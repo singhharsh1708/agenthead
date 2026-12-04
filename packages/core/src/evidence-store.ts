@@ -5,11 +5,11 @@ import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { BlobArchive, sha256 } from "./blobs.js";
 import {
-  BlobNotFoundError,
   ExcludedPathError,
   InvalidQueryError,
   OutsideProjectError,
   SourceNotFoundError,
+  StoreSourceError,
 } from "./errors.js";
 import { SecretFilter, type SecretFilterOptions } from "./secret-filter.js";
 import {
@@ -193,13 +193,22 @@ export class EvidenceStore {
     return bytes.subarray(start, end);
   }
 
-  /** Resolve a file source inside the project, following symlinks, and hash its bytes. */
+  /**
+   * Resolve a file source inside the project, following symlinks, and hash its
+   * bytes. The relative path is the real location, so a source is identified
+   * by the file it names rather than by the link it was reached through.
+   */
   private readSource(path: string) {
-    const { absolutePath, relativePath } = this.resolveSource(path);
+    const { absolutePath, relativePath, requestedPath } =
+      this.resolveSource(path);
     try {
-      return { relativePath, hash: sha256(readFileSync(absolutePath)) };
+      return {
+        relativePath,
+        requestedPath,
+        hash: sha256(readFileSync(absolutePath)),
+      };
     } catch (error) {
-      if (isMissing(error)) return { relativePath, hash: null };
+      if (isMissing(error)) return { relativePath, requestedPath, hash: null };
       throw error;
     }
   }
@@ -212,24 +221,18 @@ export class EvidenceStore {
         throw new ExcludedPathError(this.filter.redact(path));
       if (error instanceof OutsideProjectError)
         throw new OutsideProjectError(this.filter.redact(path));
+      if (error instanceof StoreSourceError)
+        throw new StoreSourceError(this.filter.redact(path));
       throw error;
     }
   }
 
   private storeContent(input: EvidenceInput) {
     if ("raw" in input || "blob_hash" in input) {
-      let snapshot;
-      try {
-        snapshot =
-          "raw" in input
-            ? this.archive.put(input.raw)
-            : this.archive.reference(input.blob_hash);
-      } catch (error) {
-        if ("blob_hash" in input && isMissing(error)) {
-          throw new BlobNotFoundError(input.blob_hash);
-        }
-        throw error;
-      }
+      const snapshot =
+        "raw" in input
+          ? this.archive.put(input.raw)
+          : this.archive.reference(input.blob_hash);
       const { hash: blobHash, bytes } = snapshot;
       return {
         content: null,
@@ -373,7 +376,9 @@ export class EvidenceStore {
    * Matches are in relevance order and include stale evidence.
    */
   search(query: string): EvidenceRecord[] {
+    // SQLite reads an FTS5 query up to the first NUL, which cuts a phrase short.
     const phrases = query
+      .replaceAll("\0", "")
       .split(/\s+/)
       .filter(Boolean)
       .map((token) => `"${token.replaceAll('"', '""')}"`);
@@ -382,6 +387,13 @@ export class EvidenceStore {
 
   /** Like `search`, but takes raw FTS5 syntax. Throws `InvalidQueryError` if it does not parse. */
   searchRaw(fts5Query: string): EvidenceRecord[] {
+    // SQLite would silently ignore everything after a NUL, so refuse it up front.
+    if (fts5Query.includes("\0")) {
+      throw new InvalidQueryError(
+        this.filter.redact(fts5Query),
+        new Error("Query contains a NUL byte"),
+      );
+    }
     try {
       return this.match(fts5Query);
     } catch (error) {
@@ -417,14 +429,22 @@ export class EvidenceStore {
   markStale(path: string): number {
     return this.db
       .transaction(() => {
-        const { relativePath, hash } = this.readSource(path);
+        const { relativePath, requestedPath, hash } = this.readSource(path);
+        // Rows written before the real path was stored are keyed by the path as
+        // given, hashed or plain.
         return this.db
           .prepare(
             `
               UPDATE evidence SET stale = 1
-              WHERE source_path IN (?, ?) AND stale = 0 AND source_hash IS NOT ?`,
+              WHERE source_path IN (?, ?, ?, ?) AND stale = 0 AND source_hash IS NOT ?`,
           )
-          .run(sourcePathKey(relativePath), relativePath, hash).changes;
+          .run(
+            sourcePathKey(relativePath),
+            sourcePathKey(requestedPath),
+            relativePath,
+            requestedPath,
+            hash,
+          ).changes;
       })
       .immediate();
   }

@@ -140,6 +140,20 @@ describe("workspace boundary", () => {
     );
   });
 
+  it("names a source by its real path and keeps the requested one", () => {
+    mkdirSync(join(project, "pkg"));
+    symlinkSync("pkg", join(project, "dir"));
+    symlinkSync(join("dir", "file.ts"), join(project, "link.ts"));
+    expect(boundary.resolveSource("link.ts")).toMatchObject({
+      relativePath: join("pkg", "file.ts"),
+      requestedPath: "link.ts",
+    });
+    expect(boundary.resolveSource("./dir/file.ts")).toMatchObject({
+      relativePath: join("pkg", "file.ts"),
+      requestedPath: join("dir", "file.ts"),
+    });
+  });
+
   it("pins the canonical project when opened through a symlink", () => {
     const alias = join(temp, "alias");
     symlinkSync(project, alias);
@@ -149,6 +163,7 @@ describe("workspace boundary", () => {
     expect(pinned.resolveSource(join(alias, "file"))).toEqual({
       absolutePath: join(realpathSync(project), "file"),
       relativePath: "file",
+      requestedPath: "file",
     });
   });
 

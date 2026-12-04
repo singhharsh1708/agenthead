@@ -13,6 +13,7 @@ export {
   OutsideProjectError,
   SourceNotFoundError,
   StorageSymlinkError,
+  StoreSourceError,
 } from "./errors.js";
 export { EvidenceStore } from "./evidence-store.js";
 export type {
