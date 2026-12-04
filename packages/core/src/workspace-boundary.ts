@@ -4,6 +4,7 @@ import {
   ExcludedPathError,
   OutsideProjectError,
   StorageSymlinkError,
+  StoreSourceError,
 } from "./errors.js";
 
 export interface WorkspaceBoundaryOptions {
@@ -32,6 +33,10 @@ const defaultExclusions = [
   /(?:^|\/)config\/secrets\.ya?ml[^/]*(?:\/|$)/i,
   /(?:^|\/)(?:\.?credentials(?:[._-][^/]*)?|[^/]+[-_.]credentials\.json|service[-_]account(?:[-_][^/]*)?\.json|client_secret[^/]*\.json)(?:\/|$)/i,
 ];
+
+// The store's own database and blobs. Compared without case, as the project may
+// sit on a case-insensitive filesystem.
+const storeDirectory = ".cortex";
 
 const foldCase = (value: string) =>
   sep === "\\" ? value.toLowerCase() : value;
@@ -149,10 +154,15 @@ export class WorkspaceBoundary {
         "Ambiguous source path traverses a symlink followed by ..",
       );
     }
-    return {
-      absolutePath,
-      relativePath: relative(this.realProject, absolutePath),
-      requestedPath,
-    };
+    const relativePath = relative(this.realProject, absolutePath);
+    if (source) {
+      // Both names: a link into .cortex is as much the store as the path itself.
+      for (const name of [requestedPath, relativePath]) {
+        if (name.split(sep)[0]!.toLowerCase() === storeDirectory) {
+          throw new StoreSourceError(path);
+        }
+      }
+    }
+    return { absolutePath, relativePath, requestedPath };
   }
 }

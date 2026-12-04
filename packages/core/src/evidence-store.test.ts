@@ -17,6 +17,7 @@ import {
   InvalidQueryError,
   OutsideProjectError,
   SourceNotFoundError,
+  StoreSourceError,
 } from "./index.js";
 
 const doc = {
@@ -276,6 +277,52 @@ describe("EvidenceStore", () => {
         "sub/link",
       ]) {
         expect(store.put(fromFile(path)).source).toMatchObject({ path });
+      }
+    });
+  });
+
+  describe("sources inside .cortex", () => {
+    const fromFile = (path: string) =>
+      ({
+        ...doc,
+        kind: "source",
+        source: { type: "file", path, start_line: 1, end_line: 1 },
+      }) as const;
+
+    it.each([
+      ".cortex/cortex.db",
+      "./.cortex/blobs",
+      "sub/../.cortex/cortex.db",
+      ".CORTEX/cortex.db",
+      "via-link/cortex.db",
+      "link-to-db",
+    ])("rejects %s", (path) => {
+      symlinkSync(join(project, ".cortex"), join(project, "via-link"));
+      symlinkSync(
+        join(project, ".cortex", "cortex.db"),
+        join(project, "link-to-db"),
+      );
+      mkdirSync(join(project, "sub"));
+      const absolute = join(project, path);
+      for (const candidate of [path, absolute]) {
+        expect(() => store.put(fromFile(candidate))).toThrow(StoreSourceError);
+      }
+      expect(() => store.markStale(path)).toThrow(StoreSourceError);
+      expect(store.search("durable")).toEqual([]);
+    });
+
+    it("reports the offending path and still accepts lookalike names", () => {
+      expect(() => store.put(fromFile(".cortex/cortex.db"))).toThrow(
+        expect.objectContaining({
+          name: "StoreSourceError",
+          path: ".cortex/cortex.db",
+        }),
+      );
+      mkdirSync(join(project, "pkg", ".cortex"), { recursive: true });
+      writeFileSync(join(project, "pkg", ".cortex", "note.txt"), "x");
+      writeFileSync(join(project, ".cortex-notes.md"), "x");
+      for (const path of ["pkg/.cortex/note.txt", ".cortex-notes.md"]) {
+        expect(() => store.put(fromFile(path))).not.toThrow();
       }
     });
   });

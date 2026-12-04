@@ -9,6 +9,7 @@ import {
   InvalidQueryError,
   OutsideProjectError,
   SourceNotFoundError,
+  StoreSourceError,
 } from "./errors.js";
 import { SecretFilter, type SecretFilterOptions } from "./secret-filter.js";
 import {
@@ -163,6 +164,8 @@ export class EvidenceStore {
         throw new ExcludedPathError(this.filter.redact(path));
       if (error instanceof OutsideProjectError)
         throw new OutsideProjectError(this.filter.redact(path));
+      if (error instanceof StoreSourceError)
+        throw new StoreSourceError(this.filter.redact(path));
       throw error;
     }
   }
