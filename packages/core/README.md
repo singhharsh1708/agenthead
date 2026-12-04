@@ -351,9 +351,9 @@ The ledger records what the caller reports. It does not run anything, so
 
 `store.memory` keeps a project's explicit decisions and tasks in the same
 database as its evidence, so every agent on the project reads the same record
-through the API, the CLI (`cortex decision`, `cortex task`) or the MCP server
-(the `decision_*` and `task_*` tools, which return results in the
-untrusted-evidence envelope). Ids count up per project: `D1`, `D2`, ... for
+through the API, the CLI (`cortex decision`, `cortex task`, `cortex links`) or
+the MCP server (the `decision_*`, `task_*` and `links_*` tools, which return
+results in the untrusted-evidence envelope). Ids count up per project: `D1`, `D2`, ... for
 decisions and `T1`, `T2`, ... for tasks.
 
 ```ts
@@ -368,6 +368,9 @@ store.memory.getDecision("D1")?.status; // "superseded"
 const task = store.memory.addTask({ title: "Write the migration" });
 store.memory.updateTask(task.id, { status: "done", notes: "Landed in #12." });
 store.memory.listTasks({ status: "done" });
+
+store.memory.citing(evidence.id); // { decisions: [D1], tasks: [] }
+store.memory.staleLinks(); // [{ record: "D1", evidence: "...", reason: "stale" }]
 ```
 
 A decision is never edited. To change one, add a decision whose `supersedes`
@@ -376,6 +379,28 @@ names it: the earlier decision then reports `status: "superseded"` and its
 title, status or notes it is given and adds links; it never removes a link.
 Lists are oldest first. Memory tasks are separate from the verification
 ledger's `task_id`: marking a task `done` does not consult the ledger.
+
+## Evidence links
+
+Each link is a row in the `memory_links` table (schema version 5; opening an
+older store moves its links there and keeps their order). A link holds the
+evidence row's own id, so it can be queried from the evidence side:
+
+- `citing(evidenceId)` returns the decisions and tasks that link to the
+  evidence, oldest first, as `{ decisions, tasks }`. The id may be given as
+  stored or as the store reports it. An id the store does not hold still finds
+  the records that link to it; if none do, it is an `UnknownRecordError`.
+- `staleLinks()` returns every link whose evidence is stale (its source file
+  changed or was deleted) or missing from the store, as
+  `{ record, evidence, reason }` with `reason` `"stale"` or `"missing"`:
+  decisions first, then tasks, each in link order. It first hashes the files
+  behind linked evidence again, as `markStale` does, so the report does not
+  depend on an earlier `pack`. A file the boundary now refuses, or that cannot
+  be read, keeps its last recorded state.
+
+Evidence is never deleted by Cortex, so a missing link means the database was
+changed or restored outside it, or a version 4 link named evidence the store
+did not hold.
 
 ## Field policy
 
@@ -443,7 +468,9 @@ see the linked log`, even when it is ordinary prose. Rewrite it, for example
   `"thinking": {"type": "enabled"}`, are kept).
 
 Reads apply the current secret filter again, so a stricter policy also covers
-rows written under a weaker one. A link to evidence whose id looks like a
-secret is stored as the masked id the evidence store reports, never the
-original. `UnknownRecordError` reports a decision, task or evidence id the
+rows written under a weaker one. A link stores the evidence row's own id. An id
+that looked like a secret when the evidence was written is masked in the
+evidence table, and so in the link; an id that only a later, stricter policy
+redacts is stored as the evidence table holds it, and every read reports it
+masked. `UnknownRecordError` reports a decision, task or evidence id the
 project does not hold, with the id redacted.
