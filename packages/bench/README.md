@@ -1,12 +1,33 @@
 # Cortex benchmark harness
 
-From the repository root, `npm run bench -- run --tasks packages/bench/tasks --agent fake --repeats 3 --out report.json` builds the harness and runs the local copy agent. After `npm run build`, the same CLI is available as `npx cortex-bench`. To save the Markdown table, redirect the CLI's stdout to `report.md`.
+## Offline dry run
+
+From the repository root:
+
+```sh
+npm run bench -- run --tasks packages/bench/tasks --agent fake --repeats 3 --out report.json
+```
+
+This builds the harness and runs the local copy agent with no network access or API keys. It writes JSON to `report.json` and prints a side-by-side Markdown table. After `npm run build`, the same CLI is available as `npx cortex-bench`; redirect its stdout to `report.md` to save the table. The five bundled tasks produce 15 attempts per configuration, 30 total, with 3 successes per configuration. These synthetic results exercise the harness and do not measure a real coding agent's effectiveness.
+
+## Context configurations
+
+Every task/repeat runs twice with fresh fixture copies and independent core `EvidenceStore` instances:
+
+- `baseline` sends the prompt and raw fixture text, without packing.
+- `cortex` sends the prompt and the result of core `buildPack`, always passing the attempt's store. Compressed and omitted items carry durable recovery handles.
+
+Both configurations snapshot UTF-8 fixture files without NUL bytes in stable path order, using core's secret filtering and path exclusions. `.git`, `.cortex`, `node_modules`, and binary files are skipped. Expected answers and check scripts outside the fixture are not input context. The store lives outside the agent's workspace and is removed with the attempt.
+
+Use `--context-budget <tokens>` to set the Cortex evidence-text budget (default `4000`, zero is allowed). This is separate from the USD `--budget`. Core can exceed the context budget for pinned evidence; the prompt, file labels, handles and other metadata are outside core's evidence budget. Tiny fixtures may fit entirely, so both configurations can have identical usage. Lower the budget or supply larger fixtures to exercise packing. The fake estimates tokens from the complete prepared input, including metadata, with a fixed cached prefix and output. It does not request recoveries.
 
 ## Reading the report
 
-The JSON report records the run configuration, each attempt, and summaries for the run, each task group and each task. An attempt records the task ID, group, repeat number (starting at 1), input, output and cached token counts, cost in USD, elapsed milliseconds and the check outcome. Elapsed time covers the agent and its check.
+The JSON report records the run settings as `config`, every attempt as `attempts`, and summaries for the run (`summary`), each group (`groups`) and each task (`tasks`). Each summary has adjacent `baseline` and `cortex` objects containing `attempts`, `successes`, `successRate`, `totalCost`, `costPerSuccess`, `inputTokens`, `outputTokens`, `cachedTokens` and `recoveries`. Token and recovery totals include failed attempts. The Markdown table places baseline and Cortex metrics side by side at each level.
 
-Each passing repeat counts as one success. Success rate is successes divided by attempts. **Cost per success = total cost of all attempts, including failures, divided by successful attempts.** The JSON field is `costPerSuccess` and the Markdown column is "Cost per success (USD)". Both formats show `n/a` when there are zero successes.
+Each attempt records `configuration` (`baseline` or `cortex`), task ID, group, repeat number (starting at 1), input/output/cached tokens, `recoveries`, cost in USD, elapsed milliseconds and the check outcome. Elapsed time covers the agent and its check. Recoveries are counted from core `recoveryStats()` for that attempt's store; adapters call `context.recover(handle)`, which delegates to core `recover`. Successful reads and failed recovery calls both count, including when the agent later fails. Packing or creating a handle does not count as a recovery.
+
+Each passing task repeat counts as one success. Within each configuration, success rate is successes divided by attempts. **Cost per success = total cost of all attempts, including failures, divided by successful task attempts.** The JSON field is `costPerSuccess` and the Markdown columns are "baseline Cost per success (USD)" and "cortex Cost per success (USD)". Both formats show `n/a` when there are zero successes. Empty configurations have zero counts, a success rate of zero and `n/a` cost per success.
 
 In the JSON, `cost`, `totalCost` and `costPerSuccess` are rounded to 12 significant digits so that float noise (such as `0.30000000000000004`) does not show up in diffs. The Markdown table uses 8 significant digits. Token counts are exact.
 
@@ -46,4 +67,42 @@ Each attempt starts with a fresh copy of the fixture. The check runs its argumen
 
 A check that runs too long is killed, along with every process it started, and the attempt fails with reason `timeout`. The limit is 60 seconds by default. Set `--check-timeout <seconds>` for a whole run, or `"checkTimeout": <seconds>` in a task's `task.json` to override it for that task. Temporary workspaces are removed on every path, including when the CLI receives SIGINT or SIGTERM, which also stops any running check.
 
-To plug in an agent, implement the exported `Agent` interface and pass it to `runTasks(tasks, agent, config)`. Its `run(task, context)` method gets the prompt, attempt workspace, repeat number and fixed configuration. The adapter implements the selected permissions and budget in its own tools. After doing the work, it can `return context.finish(usage)` to get a priced, checked result. If `run` throws, the runner records the attempt as failed with reason `agent_error`, charges the usage last passed to `context.finish(usage)` (zero if none), and continues with the next attempt. An adapter that has spent tokens before an error should call `finish(usage)` with that spend before rethrowing. The runner records the full cost of reported usage, including attempts that exceed the budget, and requires a passing check within budget for success.
+## Implementing a real coding agent
+
+Implement the exported `AgentAdapter` interface and pass it to `runTasks(tasks, adapter, config)`. The previous name `Agent` remains an alias. The contract is:
+
+```ts
+interface AgentAdapter {
+  readonly name: string;
+  run(
+    task: Readonly<{ id: string; group: string; prompt: string }>,
+    context: AttemptContext,
+  ): Promise<Usage>;
+}
+```
+
+`context` provides the fresh `workspace`, `repeat`, `configuration`, fixed `config`, complete initial `input`, optional Cortex `pack`, `recover(handle)` and `finish(usage)`. Send `context.input` to the agent so the selected context configuration is measured. The prompt is already included. Expose `context.recover` as an agent tool to fetch the original bytes behind view/omitted handles from `context.pack` or the serialized input. Report actual provider usage for all agent turns, including recovered text sent back to the model and tool responses; do not add `pack.usedTokens` to provider totals. Recovery counts come from the runner, not adapter-supplied telemetry.
+
+Return cumulative `{ inputTokens, outputTokens, cachedTokens }`, where `inputTokens` includes its cached subset. The runner independently prices usage, runs the check, enforces the reported cost budget and records recoveries. The adapter implements the selected permissions and spend limits in its own tools. It must start a fresh agent session for each invocation and avoid carrying context across configurations or repeats.
+
+The exported stub is a starting point for an integration:
+
+```ts
+import {
+  StubAgentAdapter,
+  runTasks,
+  type AgentAdapter,
+  type RunConfig,
+  type Task,
+} from "@atelyohq/cortex-bench";
+
+async function measure(tasks: Task[], config: RunConfig) {
+  const adapter: AgentAdapter = new StubAgentAdapter();
+  // Replace the stub's run implementation with your agent SDK/tool loop.
+  return runTasks(tasks, adapter, { ...config, agent: adapter.name });
+}
+```
+
+Calling the stub's `run(task, context)` rejects with `Coding agent adapter not configured: implement AgentAdapter.run() and pass it to runTasks().` It selects no provider and requires no credentials. The CLI currently selects only `--agent fake`; real adapters are injected through the library API.
+
+After all agent work, an adapter can instead `return context.finish(usage)` to get a priced, checked result. If `run` throws, the runner records a failed attempt with reason `agent_error`, charges the usage last passed to `context.finish(usage)` (zero if none), and continues. An adapter that has spent tokens before an error should call `finish(usage)` with that cumulative spend before rethrowing. `finish` starts the check only once, so use it after workspace edits are complete. Reported over-budget usage is charged in full; success requires a passing check within the USD budget.

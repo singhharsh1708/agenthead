@@ -66,49 +66,69 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
       budget: 1,
       rates,
       checkTimeoutMs: 60_000,
+      contextBudget: 4000,
     });
-    expect(report.attempts).toHaveLength(15);
+    expect(report.attempts).toHaveLength(30);
     expect(report.tasks).toHaveLength(5);
     expect(report.groups).toHaveLength(2);
-    for (const task of report.tasks) {
-      const repeats = report.attempts.filter(
-        (attempt) => attempt.taskId === task.taskId,
+    for (const configuration of ["baseline", "cortex"] as const) {
+      const attempts = report.attempts.filter(
+        (a) => a.configuration === configuration,
       );
-      expect(repeats.map((attempt) => attempt.repeat)).toEqual([1, 2, 3]);
-      for (const attempt of repeats) {
-        expect(attempt.wallTimeMs).toBeGreaterThan(0);
-        const cost =
-          ((attempt.inputTokens - attempt.cachedTokens) * rates.input +
-            attempt.cachedTokens * rates.cached +
-            attempt.outputTokens * rates.output) /
-          1_000_000;
-        expect(attempt.cost).toBe(roundCost(cost));
+      for (const task of report.tasks) {
+        const repeats = attempts.filter((a) => a.taskId === task.taskId);
+        expect(repeats.map((a) => a.repeat)).toEqual([1, 2, 3]);
+        for (const attempt of repeats) {
+          expect(attempt.wallTimeMs).toBeGreaterThanOrEqual(0);
+          expect(attempt.recoveries).toBe(0);
+          expect(attempt.inputTokens).toBeGreaterThan(attempt.cachedTokens);
+          expect(attempt.outputTokens).toBe(8);
+          const cost =
+            ((attempt.inputTokens - attempt.cachedTokens) * rates.input +
+              attempt.cachedTokens * rates.cached +
+              attempt.outputTokens * rates.output) /
+            1_000_000;
+          expect(attempt.cost).toBe(roundCost(cost));
+        }
       }
+      const totalCost = attempts.reduce(
+        (sum, attempt) => sum + attempt.cost,
+        0,
+      );
+      expect(report.summary[configuration]).toEqual({
+        attempts: 15,
+        successes: 3,
+        successRate: 0.2,
+        totalCost: roundCost(totalCost),
+        costPerSuccess: roundCost(totalCost / 3),
+        inputTokens: attempts.reduce((sum, a) => sum + a.inputTokens, 0),
+        outputTokens: 120,
+        cachedTokens: 240,
+        recoveries: 0,
+        tasks: 5,
+        tasksSolved: 1,
+      });
+      expect(
+        report.tasks
+          .map((t) => [
+            t.taskId,
+            t[configuration].passedAny,
+            t[configuration].passedAll,
+          ])
+          .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+      ).toEqual([
+        ["copy-note", true, true],
+        ["max-integer", false, false],
+        ["sort-lines", false, false],
+        ["sum-integers", false, false],
+        ["unique-lines", false, false],
+      ]);
     }
-    const totalCost = report.attempts.reduce(
-      (sum, attempt) => sum + attempt.cost,
-      0,
-    );
-    expect(report.summary).toEqual({
-      attempts: 15,
-      successes: 3,
-      successRate: 0.2,
-      totalCost: roundCost(totalCost),
-      costPerSuccess: roundCost(totalCost / 3),
-      tasks: 5,
-      tasksSolved: 1,
-    });
-    expect(
-      report.tasks
-        .map((t) => [t.taskId, t.passedAny, t.passedAll])
-        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
-    ).toEqual([
-      ["copy-note", true, true],
-      ["max-integer", false, false],
-      ["sort-lines", false, false],
-      ["sum-integers", false, false],
-      ["unique-lines", false, false],
-    ]);
+    expect(stdout).toContain("baseline Cost per success (USD)");
+    expect(stdout).toContain("cortex Cost per success (USD)");
+    expect(stdout).toContain("baseline Input tokens");
+    expect(stdout).toContain("cortex Output tokens");
+    expect(stdout).toContain("cortex Recoveries");
     expect(stdout).toContain("| Overall |  |  | 15 | 3 | 20% |");
     expect(stdout).toContain("| Group | numbers |  | 6 | 0 | 0% |");
     expect(stdout).toContain("n/a");
@@ -150,10 +170,10 @@ it("times out a hanging check from --check-timeout and still writes the report",
       await readFile(join(cwd, "report.json"), "utf8"),
     );
     expect(report.config.checkTimeoutMs).toBe(500);
-    expect(report.attempts[0]).toMatchObject({
-      passed: false,
-      reason: "timeout",
-    });
+    expect(report.attempts).toHaveLength(2);
+    for (const attempt of report.attempts) {
+      expect(attempt).toMatchObject({ passed: false, reason: "timeout" });
+    }
     expect(stdout).toContain("| Overall |  |  | 1 | 0 | 0% |");
     expect(
       (await readdir(cwd)).filter((name) => name.startsWith("cortex-bench-")),
@@ -200,6 +220,11 @@ it("removes its workspace and stops the check when it receives SIGTERM", async (
 it.each([
   ["--budget", "-1", "Budget must be a finite non-negative USD amount"],
   ["--repeats", "-2", "Repeats must be a positive integer"],
+  [
+    "--context-budget",
+    "-1",
+    "Context budget must be a nonnegative safe integer",
+  ],
   [
     "--check-timeout",
     "-3",
