@@ -66,6 +66,7 @@ interface Candidate {
   tokens: number;
   hash: string;
   relevance: number;
+  pathRelevance: number;
   timestamp: number;
   score: number;
   pinned: boolean;
@@ -159,6 +160,7 @@ function full(candidate: Candidate): PackItem {
 
 function compare(a: Candidate, b: Candidate): number {
   return (
+    b.pathRelevance - a.pathRelevance ||
     b.score - a.score ||
     (a.record.id < b.record.id ? -1 : a.record.id > b.record.id ? 1 : 0)
   );
@@ -227,12 +229,19 @@ export function buildPack({
     const text = bytes.toString("utf8");
     const terms = words(sourceText(record) + "\n" + text);
     const matches = [...taskWords].filter((word) => terms.has(word)).length;
+    // File names identify the requested evidence more precisely than mentions
+    // in its contents (for example, gateway logs mentioning a worker).
+    const pathTerms = words(
+      record.source.type === "file" ? record.source.path : "",
+    );
     const candidate: Candidate = {
       record,
       text,
       tokens: counter.count(text),
       hash: sha256(bytes),
       relevance: matches / Math.max(1, taskWords.size),
+      pathRelevance: [...taskWords].filter((word) => pathTerms.has(word))
+        .length,
       timestamp: Date.parse(record.extracted_at),
       score: 0,
       pinned: false,

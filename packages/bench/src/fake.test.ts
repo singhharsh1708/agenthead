@@ -25,7 +25,7 @@ const log = (line: (n: number) => string) =>
   Array.from({ length: 300 }, (_, n) => line(n) + "\n").join("");
 
 // As in the incident fixture, the gateway log mentions the worker and the same
-// request, so it comes first among the packed logs. The lookup needs the worker's.
+// request. Path relevance puts the worker first; only its handle should be read.
 const logs = {
   // Distinct lines do not compress, so the pack omits both logs.
   omitted: {
@@ -106,7 +106,7 @@ function observed() {
 }
 
 it.each(modes)(
-  "recovers the %s file a lookup names, not the first one, and meters it",
+  "recovers only the %s file a lookup names, and meters it",
   async (mode) => {
     const { agent, seen } = observed();
     const [baseline, cortex] = await runTasks([lookups[mode]], agent, {
@@ -116,10 +116,10 @@ it.each(modes)(
     expect(baseline).toMatchObject({ passed: true, recoveries: 0 });
     const packed = seen.items.filter((item) => item.mode !== "full");
     expect(packed.map((item) => [item.id, item.mode])).toEqual([
-      ["logs/gateway.log", mode],
       ["logs/worker.log", mode],
+      ["logs/gateway.log", mode],
     ]);
-    expect(seen.recovered).toEqual([packed[1]!.handle]);
+    expect(seen.recovered).toEqual([packed[0]!.handle]);
     expect(cortex).toMatchObject({ passed: true, recoveries: 1 });
     expect(cortex!.inputTokens).toBe(
       16 +

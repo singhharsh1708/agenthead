@@ -254,6 +254,31 @@ describe("context pack", () => {
     expect(included(kindPack.items).map((item) => item.id)).toEqual(["infer"]);
   });
 
+  it.each(["worker log", "logs/worker.log", "worker.log"])(
+    "ranks file path matches above body-only matches for %s",
+    (task) => {
+      const candidates = [
+        record("a-body", `${task} ${"x".repeat(80)}`, {
+          extracted_at: "2026-01-02T00:00:00Z",
+        }),
+        record("z-path", "y".repeat(80), {
+          source: {
+            type: "file",
+            path: "logs/worker.log",
+            start_line: 1,
+            end_line: 1,
+          },
+        }),
+      ];
+      const options = { task, candidates, budget: 100, tokenCounter: chars };
+      const pack = buildPack(options);
+      expect(included(pack.items).map((item) => item.id)).toEqual(["z-path"]);
+      expect(
+        buildPack({ ...options, candidates: [...candidates].reverse() }),
+      ).toEqual(pack);
+    },
+  );
+
   it.each([
     ["question", "What is caching?", ["docs"]],
     ["bug_fix", "Fix caching", ["tests"]],
