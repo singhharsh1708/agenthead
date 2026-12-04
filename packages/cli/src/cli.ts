@@ -1,6 +1,7 @@
 import process from "node:process";
 import { UsageError, type Context } from "./context.js";
 import { ingest, init, pack, recover, stats } from "./commands.js";
+import { hook } from "./hook-command.js";
 import { ledger } from "./ledger-command.js";
 import { decision, task } from "./memory-command.js";
 
@@ -45,6 +46,11 @@ export const help = `Usage: cortex <command> [options]
   task update <id>                        Replace --title, --status or --notes; --link adds
                                           Decisions and tasks never store credentials or model
                                           reasoning: text that looks like either is refused.
+  hook post-tool | stop [--task <id>]     Claude Code hooks, reading the event on stdin:
+                                          post-tool stores Bash output as evidence; stop, when
+                                          a task is set (--task or CORTEX_TASK), keeps Claude
+                                          from stopping once while it is not verified.
+                                          A hook never fails Claude Code: errors go to stderr
 
 Recoveries count core recovery calls from all clients, including failed attempts.
 
@@ -61,6 +67,7 @@ const commands = {
   ledger,
   decision,
   task,
+  hook,
 };
 
 function describe(error: unknown): string {
