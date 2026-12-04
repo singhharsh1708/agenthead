@@ -1,0 +1,73 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  closeSync,
+  fsyncSync,
+  linkSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { BlobCorruptedError } from "./errors.js";
+
+export function sha256(content: string | Uint8Array): string {
+  return createHash("sha256").update(content).digest("hex");
+}
+
+function inspect(
+  path: string,
+  hash: string,
+): "intact" | "missing" | "corrupted" {
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
+    throw error;
+  }
+  return sha256(bytes) === hash ? "intact" : "corrupted";
+}
+
+export function archiveRaw(blobsDir: string, bytes: Uint8Array): string {
+  const hash = sha256(bytes);
+  const directory = join(blobsDir, hash.slice(0, 2));
+  const destination = join(directory, hash);
+  const state = inspect(destination, hash);
+  if (state === "intact") return hash;
+
+  mkdirSync(directory, { recursive: true });
+  const temporary = join(directory, `.${randomUUID()}.tmp`);
+  const fd = openSync(temporary, "wx", 0o600);
+  try {
+    writeFileSync(fd, bytes);
+    fsyncSync(fd);
+    // Publish the complete file atomically, even when two writers race.
+    if (state === "corrupted") {
+      renameSync(temporary, destination);
+    } else {
+      try {
+        linkSync(temporary, destination);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        // Another writer got there first; make sure what it left is sound.
+        if (inspect(destination, hash) === "corrupted") {
+          renameSync(temporary, destination);
+        }
+      }
+    }
+  } finally {
+    closeSync(fd);
+    rmSync(temporary, { force: true });
+  }
+  return hash;
+}
+
+export function readRaw(blobsDir: string, hash: string): Buffer {
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid SHA-256 digest");
+  const bytes = readFileSync(join(blobsDir, hash.slice(0, 2), hash));
+  if (sha256(bytes) !== hash) throw new BlobCorruptedError(hash);
+  return bytes;
+}
