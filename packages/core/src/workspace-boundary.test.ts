@@ -95,6 +95,24 @@ describe("workspace boundary", () => {
     }
   });
 
+  it("refuses a plainly named link to an existing excluded file", () => {
+    mkdirSync(join(project, "keys"));
+    writeFileSync(join(project, ".env"), "TOKEN=1");
+    writeFileSync(join(project, "keys", "id_rsa"), "key");
+    symlinkSync(".env", join(project, "notes.txt"));
+    symlinkSync(join(project, ".env"), join(project, "absolute.txt"));
+    symlinkSync(join("keys", "id_rsa"), join(project, "nested.txt"));
+    symlinkSync("keys", join(project, "docs"));
+    for (const name of [
+      "notes.txt",
+      "absolute.txt",
+      "nested.txt",
+      "docs/id_rsa",
+    ]) {
+      expect(() => boundary.resolveSource(name)).toThrow(ExcludedPathError);
+    }
+  });
+
   it("applies extra relative-path exclusions to both requested and resolved names", () => {
     const custom = new WorkspaceBoundary(project, {
       excludedPaths: [/^alias\/config\.json$/g, /^internal\/private\.txt$/],

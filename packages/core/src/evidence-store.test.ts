@@ -158,9 +158,12 @@ describe("EvidenceStore", () => {
     expect(() => store.searchRaw(query)).toThrow(InvalidQueryError);
   });
 
-  it("search strips NUL bytes and searchRaw reports them as InvalidQueryError", () => {
+  it("search treats NUL bytes as word breaks and searchRaw reports them as InvalidQueryError", () => {
     const match = store.put({ ...doc, content: "the rollback window" });
-    expect(store.search("roll\0back")).toEqual([match]);
+    const pair = store.put({ ...doc, content: "zebra alpha" });
+    expect(store.search("zebra\0alpha")).toEqual([pair]);
+    expect(store.search("alpha\0\0zebra")).toEqual([pair]);
+    expect(store.search("roll\0back")).toEqual([]);
     expect(store.search("\0rollback\0")).toEqual([match]);
     expect(store.search("\0")).toEqual([]);
     expect(() => store.searchRaw("roll\0back")).toThrow(InvalidQueryError);
