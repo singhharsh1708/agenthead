@@ -17,3 +17,11 @@ export class InvalidQueryError extends Error {
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** A stored blob's bytes no longer hash to its name. */
+export class BlobCorruptedError extends Error {
+  override readonly name = "BlobCorruptedError";
+  constructor(readonly hash: string) {
+    super(`Blob ${hash} is corrupted: its contents do not match its SHA-256`);
+  }
+}

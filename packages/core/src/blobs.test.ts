@@ -6,11 +6,23 @@ import {
   rmSync,
   statSync,
   utimesSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { archiveRaw, readRaw } from "./blobs.js";
+import { BlobCorruptedError } from "./errors.js";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    fsyncSync: vi.fn(actual.fsyncSync),
+    linkSync: vi.fn(actual.linkSync),
+  };
+});
+const { fsyncSync, linkSync } = await import("node:fs");
 
 describe("raw evidence archive", () => {
   let project: string;
@@ -58,5 +70,50 @@ describe("raw evidence archive", () => {
     expect(() => readRaw(blobs, "0".repeat(64))).toThrow(
       expect.objectContaining({ code: "ENOENT" }),
     );
+  });
+
+  it("fsyncs the temporary file before linking it into place", () => {
+    vi.mocked(fsyncSync).mockClear();
+    vi.mocked(linkSync).mockClear();
+    archiveRaw(blobs, Buffer.from("durable bytes"));
+    expect(fsyncSync).toHaveBeenCalledTimes(1);
+    expect(linkSync).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fsyncSync).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(linkSync).mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("detects a corrupted blob on read", () => {
+    const bytes = Buffer.from("original evidence");
+    const hash = archiveRaw(blobs, bytes);
+    const blob = join(blobs, hash.slice(0, 2), hash);
+    for (const damaged of [
+      Buffer.from("original evidencE"),
+      Buffer.from("original"),
+      Buffer.alloc(0),
+    ]) {
+      writeFileSync(blob, damaged);
+      const failure = (() => {
+        try {
+          readRaw(blobs, hash);
+        } catch (error) {
+          return error;
+        }
+      })();
+      expect(failure).toBeInstanceOf(BlobCorruptedError);
+      expect(failure).toMatchObject({ name: "BlobCorruptedError", hash });
+    }
+  });
+
+  it("replaces a corrupted blob when the same bytes are archived again", () => {
+    const bytes = Buffer.from("original evidence");
+    const hash = archiveRaw(blobs, bytes);
+    const directory = join(blobs, hash.slice(0, 2));
+    writeFileSync(join(directory, hash), "truncated");
+    expect(() => readRaw(blobs, hash)).toThrow(BlobCorruptedError);
+
+    expect(archiveRaw(blobs, bytes)).toBe(hash);
+    expect(readRaw(blobs, hash).equals(bytes)).toBe(true);
+    expect(readdirSync(directory)).toEqual([hash]);
   });
 });
