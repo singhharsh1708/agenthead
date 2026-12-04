@@ -134,6 +134,15 @@ describe("EvidenceStore", () => {
     expect(() => store.searchRaw(query)).toThrow(InvalidQueryError);
   });
 
+  it("search strips NUL bytes and searchRaw reports them as InvalidQueryError", () => {
+    const match = store.put({ ...doc, content: "the rollback window" });
+    expect(store.search("roll\0back")).toEqual([match]);
+    expect(store.search("\0rollback\0")).toEqual([match]);
+    expect(store.search("\0")).toEqual([]);
+    expect(() => store.searchRaw("roll\0back")).toThrow(InvalidQueryError);
+    expect(() => store.searchRaw('"roll\0back"')).toThrow(InvalidQueryError);
+  });
+
   it("search matches tokens literally", () => {
     const quoted = store.put({ ...doc, content: 'She said "hello" today' });
     const hyphen = store.put({

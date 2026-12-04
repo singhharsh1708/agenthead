@@ -316,7 +316,9 @@ export class EvidenceStore {
    * Matches are in relevance order and include stale evidence.
    */
   search(query: string): EvidenceRecord[] {
+    // SQLite reads an FTS5 query up to the first NUL, which cuts a phrase short.
     const phrases = query
+      .replaceAll("\0", "")
       .split(/\s+/)
       .filter(Boolean)
       .map((token) => `"${token.replaceAll('"', '""')}"`);
@@ -325,6 +327,13 @@ export class EvidenceStore {
 
   /** Like `search`, but takes raw FTS5 syntax. Throws `InvalidQueryError` if it does not parse. */
   searchRaw(fts5Query: string): EvidenceRecord[] {
+    // SQLite would silently ignore everything after a NUL, so refuse it up front.
+    if (fts5Query.includes("\0")) {
+      throw new InvalidQueryError(
+        this.filter.redact(fts5Query),
+        new Error("Query contains a NUL byte"),
+      );
+    }
     try {
       return this.match(fts5Query);
     } catch (error) {
