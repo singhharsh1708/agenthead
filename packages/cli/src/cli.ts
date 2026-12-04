@@ -2,7 +2,7 @@ import process from "node:process";
 import { UsageError, type Context } from "./context.js";
 import { ingest, init, pack, recover, stats } from "./commands.js";
 import { ledger } from "./ledger-command.js";
-import { decision, task } from "./memory-command.js";
+import { decision, links, task } from "./memory-command.js";
 
 export const help = `Usage: cortex <command> [options]
 
@@ -45,6 +45,10 @@ export const help = `Usage: cortex <command> [options]
   task update <id>                        Replace --title, --status or --notes; --link adds
                                           Decisions and tasks never store credentials or model
                                           reasoning: text that looks like either is refused.
+  links citing <evidence-id>              Decisions and tasks that link to the evidence, even
+                                          evidence the store no longer holds
+  links stale                             Links whose evidence is stale (its file changed) or
+                                          missing from the store
 
 Recoveries count core recovery calls from all clients, including failed attempts.
 
@@ -61,6 +65,7 @@ const commands = {
   ledger,
   decision,
   task,
+  links,
 };
 
 function describe(error: unknown): string {

@@ -1533,9 +1533,65 @@ describe("cortex decision and cortex task", () => {
     expect(await json(["task", "list"])).toEqual([]);
   });
 
+  it("lists what links to evidence and which links are stale", async () => {
+    write("schema.sql", "CREATE TABLE a (b);\n");
+    const { id: file } = await json<{ id: string }>(["ingest", "schema.sql"]);
+    const { id: log } = await json<{ id: string }>(["ingest", "-"], "ok\n");
+    await cortex(["decision", "add", "Keep one table", "--link", file]);
+    await cortex(["task", "add", "Index it", "--link", log, "--link", file]);
+    await cortex(["task", "add", "Unrelated", "--link", log]);
+
+    expect((await cortex(["links", "citing", file])).stdout).toBe(
+      "D1 [accepted] Keep one table\nT1 [open] Index it\n",
+    );
+    const citing = await json<{ decisions: DecisionJson[]; tasks: TaskJson[] }>(
+      ["links", "citing", log],
+    );
+    expect(citing.decisions).toEqual([]);
+    expect(citing.tasks.map(({ id }) => id)).toEqual(["T1", "T2"]);
+    expect(citing.tasks[0]).toMatchObject({ links: [log, file] });
+    const { id: lone } = await json<{ id: string }>(["ingest", "-"], "lone\n");
+    expect((await cortex(["links", "citing", lone])).stdout).toBe(
+      "No decision or task links to this evidence.\n",
+    );
+
+    expect((await cortex(["links", "stale"])).stdout).toBe(
+      "No links to stale or missing evidence.\n",
+    );
+    write("schema.sql", "CREATE TABLE a (c);\n");
+    expect((await cortex(["links", "stale"])).stdout).toBe(
+      `D1 -> ${file} [stale]\nT1 -> ${file} [stale]\n`,
+    );
+    expect(await json(["links", "stale"])).toEqual([
+      { record: "D1", evidence: file, reason: "stale" },
+      { record: "T1", evidence: file, reason: "stale" },
+    ]);
+  });
+
+  it("rejects malformed links commands", async () => {
+    for (const [args, code, message] of [
+      [["links"], 2, "Missing links subcommand: citing, stale"],
+      [["links", "cited"], 2, 'Unknown links subcommand "cited"'],
+      [["links", "citing"], 2, "Give one evidence id"],
+      [["links", "citing", "a", "b"], 2, "Give one evidence id"],
+      [["links", "stale", "now"], 2, "cortex links stale takes no arguments"],
+      [["links", "citing", "nope"], 1, 'No evidence "nope" in this project'],
+    ] as const) {
+      const result = await cortex([...args]);
+      expect(result.code, args.join(" ")).toBe(code);
+      expect(result.stderr).toContain(message);
+    }
+  });
+
   it("is listed in the help", async () => {
     const { stdout } = await cortex(["--help"]);
-    for (const usage of ["decision add", "decision show", "task update"]) {
+    for (const usage of [
+      "decision add",
+      "decision show",
+      "task update",
+      "links citing",
+      "links stale",
+    ]) {
       expect(stdout).toContain(usage);
     }
     expect(stdout).toContain("never store credentials or model");
