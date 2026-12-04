@@ -8,12 +8,16 @@ export const help = `Usage: cortex <command> [options]
   ingest <file | ->                       Store a file, or piped output, as evidence.
                                           Secrets are redacted first. Piped input is a
                                           tool_output; a file is a source.
+                                          Binary evidence is not searchable or packed;
+                                          recover it by the returned handle.
       --kind <kind>                       Override the evidence kind
   pack --task "<text>" --budget <tokens>  Print the evidence for a task within a token budget.
                                           The budget counts evidence text only, not the task,
                                           the headers or the omission notes.
   recover <handle>                        Print the original behind a recovery handle
   stats                                   Store size, records by kind, recoveries, tokens saved
+
+Recoveries count core recovery calls from all clients, including failed attempts.
 
 Every command accepts --json for machine-readable output. Errors exit non-zero
 (2 for a usage error, 1 otherwise) and print to stderr.

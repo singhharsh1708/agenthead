@@ -9,16 +9,18 @@ import { join } from "node:path";
 
 /**
  * What the store itself does not track: how often context was packed and
- * recovered, and the tokens that compressed views saved. Counts only, so the
+ * the tokens that compressed views saved. Counts only, so the
  * ledger holds nothing that needs the secret filter.
  */
-export type LedgerEvent =
-  | { type: "pack"; usedTokens: number; savedTokens: number; omitted: number }
-  | { type: "recover" };
+export type LedgerEvent = {
+  type: "pack";
+  usedTokens: number;
+  savedTokens: number;
+  omitted: number;
+};
 
 export interface LedgerTotals {
   packs: number;
-  recoveries: number;
   tokensSaved: number;
 }
 
@@ -41,7 +43,7 @@ export function recordEvent(cwd: string, event: LedgerEvent): void {
 }
 
 export function readTotals(cwd: string): LedgerTotals {
-  const totals: LedgerTotals = { packs: 0, recoveries: 0, tokensSaved: 0 };
+  const totals: LedgerTotals = { packs: 0, tokensSaved: 0 };
   const path = join(cwd, ledgerFile);
   if (!existsSync(path)) return totals;
   refuseSymlink(path);
@@ -56,8 +58,6 @@ export function readTotals(cwd: string): LedgerTotals {
     if (event.type === "pack") {
       totals.packs++;
       totals.tokensSaved += event.savedTokens;
-    } else if (event.type === "recover") {
-      totals.recoveries++;
     }
   }
   return totals;

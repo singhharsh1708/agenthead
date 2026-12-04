@@ -1,8 +1,9 @@
 import { readFileSync, statSync } from "node:fs";
 import { isUtf8 } from "node:buffer";
-import { join, relative, resolve } from "node:path";
+import { join } from "node:path";
 import {
   EvidenceStore,
+  WorkspaceBoundary,
   type EvidenceKind,
   type EvidenceSource,
 } from "@atelyohq/cortex-core";
@@ -101,16 +102,18 @@ export async function ingest(args: string[], ctx: Context): Promise<void> {
       defaultKind = "tool_output";
       name = "stdin";
     } else {
-      const absolute = resolve(ctx.cwd, target);
-      const stats = statOrUndefined(absolute);
+      const { absolutePath, requestedPath } = new WorkspaceBoundary(
+        ctx.cwd,
+      ).resolveSource(target);
+      const stats = statOrUndefined(absolutePath);
       if (!stats) throw new CommandError(`File not found: ${target}`);
       if (stats.isDirectory()) {
         throw new CommandError(`${target} is a directory; ingest takes a file`);
       }
-      input = readFileSync(absolute);
+      input = readFileSync(absolutePath);
       source = {
         type: "file",
-        path: relative(ctx.cwd, absolute),
+        path: requestedPath,
         start_line: 1,
         end_line: lineCount(input.toString("utf8")),
       };
@@ -222,6 +225,11 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     const fresh = records.filter((record) => !record.stale);
     const skippedStale = records.length - fresh.length;
     const packed = packEvidence(store, fresh, values.task, budget);
+    if (skippedStale > 0 && !values.json) {
+      ctx.stderr.write(
+        `cortex: skipped ${skippedStale} stale evidence record${skippedStale === 1 ? "" : "s"}\n`,
+      );
+    }
     recordEvent(ctx.cwd, {
       type: "pack",
       usedTokens: packed.usedTokens,
@@ -294,7 +302,6 @@ export async function recover(args: string[], ctx: Context): Promise<void> {
   } finally {
     store.close();
   }
-  recordEvent(ctx.cwd, { type: "recover" });
   if (!values.json) {
     ctx.stdout.write(bytes);
     return;
@@ -318,8 +325,12 @@ export async function stats(args: string[], ctx: Context): Promise<void> {
   noExtraArguments(positionals, "stats");
   const store = openStore(ctx);
   let counts;
+  let recoveries;
   try {
     counts = store.stats();
+    recoveries = store
+      .recoveryStats()
+      .byTask.reduce((sum, row) => sum + row.count, 0);
   } finally {
     store.close();
   }
@@ -332,13 +343,13 @@ export async function stats(args: string[], ctx: Context): Promise<void> {
   emit(
     ctx,
     values.json,
-    { sizeBytes, records: { total, stale, byKind }, ...totals },
+    { sizeBytes, records: { total, stale, byKind }, ...totals, recoveries },
     [
       `Store size:    ${sizeBytes} bytes`,
       `Records:       ${total} (${stale} stale)`,
       ...kinds.map((kind) => `  ${kind.padEnd(12)} ${byKind[kind]}`),
       `Packs:         ${totals.packs}`,
-      `Recoveries:    ${totals.recoveries}`,
+      `Recoveries:    ${recoveries}`,
       `Tokens saved:  ${totals.tokensSaved}`,
     ].join("\n"),
   );

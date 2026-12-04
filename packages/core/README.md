@@ -87,6 +87,14 @@ is eligible for full-text indexing. The file-source fingerprint used by
 `markStale` still covers the entire source file so a change in a redacted
 value also marks the evidence stale.
 
+Binary evidence is archived but is not searchable, so it never appears in
+search-based context packs. In the CLI, keep the handle returned by
+`cortex ingest file.bin --kind tool_output` and use `cortex recover <handle>`
+to retrieve its bytes. Explicit binary candidates are rejected by `buildPack`.
+CLI `stats` uses core's `recoveryStats()` for its recovery count, including
+failed attempts and calls from other clients; pack and token-savings totals
+come from the CLI ledger.
+
 The defaults cover cloud and service credentials, JWTs, PEM private keys,
 password-bearing connection strings, `Authorization: Bearer|Basic` values,
 assignments to `password`, `passwd`, `secret`, `token`, `api_key` and `*_key`

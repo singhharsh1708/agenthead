@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import {
+import fs, {
   appendFileSync,
   existsSync,
   mkdirSync,
@@ -9,11 +9,13 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { EvidenceStore } from "@atelyohq/cortex-core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { run } from "./cli.js";
 
 const bin = fileURLToPath(new URL("../bin/cortex.js", import.meta.url));
@@ -267,6 +269,36 @@ describe("cortex ingest", () => {
       rmSync(outside, { recursive: true, force: true });
     }
   });
+
+  it("checks excluded, outside and symlinked paths before reading their bytes", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "cortex-outside-"));
+    writeFileSync(join(outside, "private.bin"), Buffer.from([0, 255]));
+    write(".env", Buffer.from([0, 255]));
+    symlinkSync(join(outside, "private.bin"), join(project, "link.bin"));
+    symlinkSync(join(project, ".env"), join(project, "env-link.bin"));
+    const read = vi.spyOn(fs, "readFileSync");
+    syncBuiltinESMExports();
+    try {
+      for (const [path, message] of [
+        [join(outside, "private.bin"), "outside the project"],
+        ["link.bin", "outside the project"],
+        [".env", "is excluded"],
+        ["env-link.bin", "is excluded"],
+        [".cortex/cortex.db", "inside the evidence store"],
+      ]) {
+        read.mockClear();
+        const result = await cortex(["ingest", path!]);
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain(message);
+        expect(result.stdout).toBe("");
+        expect(read).not.toHaveBeenCalled();
+      }
+    } finally {
+      read.mockRestore();
+      syncBuiltinESMExports();
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
 });
 
 interface PackJson {
@@ -308,6 +340,7 @@ describe("cortex pack", () => {
       "500",
     ]);
     expect(result.code).toBe(0);
+    expect(result.stderr).toBe("");
     expect(result.stdout).toContain("function login()");
     expect(result.stdout).toContain("login failed: bad token");
     expect(result.stdout).not.toContain("invoice");
@@ -414,21 +447,55 @@ describe("cortex pack", () => {
     expect(pack.pinnedOverflow).toBeGreaterThan(0);
   });
 
-  it("skips evidence from a file that changed since it was ingested", async () => {
-    write("auth.ts", "export const login = 1;\n");
-    await cortex(["ingest", "auth.ts"]);
-    write("auth.ts", "export const login = 2;\n");
+  it.each([1, 2])(
+    "reports %i stale records on stderr in text mode",
+    async (count) => {
+      for (let i = 0; i < count; i++) {
+        const file = `auth-${i}.ts`;
+        write(file, "export const login = 1;\n");
+        await cortex(["ingest", file]);
+        write(file, "export const login = 2;\n");
+      }
+      const pack = await json<PackJson>([
+        "pack",
+        "--task",
+        "login",
+        "--budget",
+        "100",
+      ]);
+      expect(pack.items).toEqual([]);
+      expect(pack.skippedStale).toBe(count);
+      const text = await cortex(["pack", "--task", "login", "--budget", "100"]);
+      expect(text.code).toBe(0);
+      expect(text.stdout).toContain("No evidence matched the task.");
+      expect(text.stderr).toBe(
+        `cortex: skipped ${count} stale evidence record${count === 1 ? "" : "s"}\n`,
+      );
+    },
+  );
+
+  it("keeps binary evidence out of search and packs, with recovery by handle", async () => {
+    const bytes = Buffer.concat([
+      Buffer.from("binaryneedle"),
+      Buffer.from([0, 255]),
+    ]);
+    const stored = await json<{ handle: string }>(["ingest", "-"], bytes);
+    const store = new EvidenceStore(project);
+    try {
+      expect(store.search("binaryneedle")).toEqual([]);
+      expect(store.searchRaw("binaryneedle")).toEqual([]);
+    } finally {
+      store.close();
+    }
     const pack = await json<PackJson>([
       "pack",
       "--task",
-      "login",
+      "binaryneedle",
       "--budget",
       "100",
     ]);
     expect(pack.items).toEqual([]);
-    expect(pack.skippedStale).toBe(1);
-    const text = await cortex(["pack", "--task", "login", "--budget", "100"]);
-    expect(text.stdout).toContain("No evidence matched the task.");
+    expect((await cortex(["recover", stored.handle])).raw).toEqual(bytes);
   });
 
   it("handles a task with no usable words and one with no matches", async () => {
@@ -585,6 +652,28 @@ describe("cortex stats", () => {
     expect((await json<StatsJson>(["stats"])).records.stale).toBe(1);
   });
 
+  it("counts core recoveries across clients and failures, ignoring old CLI ledger entries", async () => {
+    const { handle } = await json<{ handle: string }>(["ingest"], "hello\n");
+    const store = new EvidenceStore(project);
+    try {
+      store.recover(handle, { taskId: "sdk" });
+      expect(() => store.recover("bad-handle")).toThrow();
+    } finally {
+      store.close();
+    }
+    expect((await cortex(["recover", handle])).code).toBe(0);
+    expect(
+      (await cortex(["recover", `sha256:${"a".repeat(64)}:0:1`])).code,
+    ).toBe(1);
+    appendFileSync(
+      join(project, ".cortex", "cli-events.jsonl"),
+      '{"type":"recover"}\n{"type":"recover"}\n',
+    );
+    const stats = await json<StatsJson>(["stats"]);
+    expect(stats.recoveries).toBe(4);
+    expect((await cortex(["stats"])).stdout).toMatch(/Recoveries:\s+4/);
+  });
+
   it("sums the tokens saved by compressed views recorded in the ledger", async () => {
     const ledger = join(project, ".cortex", "cli-events.jsonl");
     const pack = { type: "pack", usedTokens: 10, omitted: 0 };
@@ -627,6 +716,9 @@ describe("the command line", () => {
       expect(result.code).toBe(0);
       expect(result.stdout).toContain("Usage: cortex <command>");
       expect(result.stdout).toContain("The budget counts evidence text only");
+      expect(result.stdout).toContain(
+        "Binary evidence is not searchable or packed",
+      );
     }
   });
 
