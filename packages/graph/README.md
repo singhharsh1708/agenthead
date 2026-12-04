@@ -198,7 +198,12 @@ up on `PATH`. The lookup skips relative entries, and directories and executables
 that resolve inside the project, so it never picks an executable the project
 provides; configure an absolute path to use one from the project. The server runs
 in the project root with Cortex's environment, minus relative `PATH` entries,
-which would resolve inside the project. That is not isolation (see Trust).
+which would resolve inside the project, and with `TMPDIR`, `TMP` and `TEMP` set to
+the bridge's own temporary directory. The bridge makes that directory, readable
+only by you, in the system temporary directory when its first server starts, and
+`close()` removes it with whatever the servers left there, such as the files of a
+server that was killed. If Node exits without `close()`, it stays. That is not
+isolation (see Trust).
 Cortex never installs a server and makes no network requests. It starts the
 server without a shell and discards its stderr.
 
@@ -333,7 +338,8 @@ across files, change notifications after indexing, one server per language, the
 fallback when no server is available
 or it cannot serve, `PATH` lookup and the server's `PATH`, a missed start-up
 deadline, a slow request it cancels while keeping the server, a server that
-leaves a cancelled request unanswered (stopped with its child process), crashes, malformed and
+leaves a cancelled request unanswered (stopped with its child process), each
+bridge's temporary directory, crashes, malformed and
 oversized messages, error answers, dropped locations outside the project, in
 excluded files or malformed, Node exiting with the bridge left open, and the
 entry point. When `typescript-language-server` and `pyright-langserver` are both

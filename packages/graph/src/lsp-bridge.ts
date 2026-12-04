@@ -3,9 +3,12 @@ import {
   accessSync,
   constants,
   existsSync,
+  mkdtempSync,
   realpathSync,
+  rmSync,
   statSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, delimiter, extname, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { WorkspaceBoundary } from "@atelyohq/cortex-core";
@@ -152,17 +155,20 @@ function findOnPath(name: string, root: string): string | undefined {
 
 /**
  * The caller's environment without relative PATH entries, which would resolve
- * inside the project: the server runs in the project root.
+ * inside the project: the server runs in the project root. Its temporary
+ * directory is `temporary`, under the names Node, Python and Windows read.
  */
-function serverEnvironment(): NodeJS.ProcessEnv {
+function serverEnvironment(temporary: string): NodeJS.ProcessEnv {
   const env = { ...process.env };
   const path = process.env.PATH ?? "";
+  const replaced = ["PATH", "TMPDIR", "TMP", "TEMP"];
   for (const key of Object.keys(env))
-    if (key.toUpperCase() === "PATH") delete env[key];
+    if (replaced.includes(key.toUpperCase())) delete env[key];
   env.PATH = path
     .split(delimiter)
     .filter((entry) => isAbsolute(entry))
     .join(delimiter);
+  env.TMPDIR = env.TMP = env.TEMP = temporary;
   return env;
 }
 
@@ -177,6 +183,8 @@ export class LspBridge {
   private readonly startupTimeoutMs: number;
   private readonly timeoutMs: number;
   private readonly servers = new Map<Family, Promise<Server | LspFailure>>();
+  /** The servers' temporary directory: made for the first, removed by close(). */
+  private temporary: string | undefined;
   private closed = false;
 
   constructor(
@@ -275,7 +283,10 @@ export class LspBridge {
     }
   }
 
-  /** Shut down every server this bridge started. Later queries throw. */
+  /**
+   * Shut down every server this bridge started and remove their temporary
+   * directory. Later queries throw.
+   */
   async close(): Promise<void> {
     this.closed = true;
     await Promise.all(
@@ -285,6 +296,8 @@ export class LspBridge {
           await server.client.stop(this.timeoutMs);
       }),
     );
+    if (this.temporary)
+      rmSync(this.temporary, { recursive: true, force: true });
   }
 
   private async query(
@@ -384,11 +397,14 @@ export class LspBridge {
     if (!command) return "unavailable";
     let client: LspClient | undefined;
     try {
+      // Private to the user, outside the project, and gone after close(),
+      // with whatever a killed server left in it.
+      this.temporary ??= mkdtempSync(join(tmpdir(), "cortex-lsp-servers-"));
       client = new LspClient(
         command,
         config.args ?? [],
         root,
-        serverEnvironment(),
+        serverEnvironment(this.temporary),
       );
       const rootUri = pathToFileURL(root).href;
       const result = await client.request(

@@ -6,13 +6,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, isAbsolute, join, relative } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExcludedPathError, OutsideProjectError } from "@atelyohq/cortex-core";
@@ -698,11 +699,34 @@ describe("LSP bridge", () => {
       { encoding: "utf8", timeout: 15_000 },
     );
     expect([child.stdout, child.status]).toEqual(["lsp\n", 0]);
-    // The orphaned server reads end of input and exits by itself.
+    // The orphaned server reads end of input and exits by itself. Without
+    // close(), its temporary directory stays.
     await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]), {
       timeout: 5000,
     });
+    const temporary = received()[0]!.tmpdir as string;
+    expect(existsSync(temporary)).toBe(true);
+    rmSync(temporary, { recursive: true, force: true });
   }, 30_000);
+
+  it("gives each bridge its own temporary directory and removes it on close", async () => {
+    const first = open({ typescript: fake("ok", {}, "first") });
+    const second = open({ typescript: fake("ok", {}, "second") });
+    await Promise.all([first.definitions(call), second.definitions(call)]);
+    const temporary = (name: string) => received(name)[0]!.tmpdir as string;
+    const [one, two] = [temporary("first"), temporary("second")];
+    expect(one).not.toBe(two);
+    for (const name of ["first", "second"]) {
+      expect(dirname(temporary(name))).toBe(tmpdir());
+      // What the server leaves there goes with the directory.
+      expect(readdirSync(temporary(name))).toEqual([`fake-${pids(name)[0]}`]);
+    }
+    await first.close();
+    expect(existsSync(one)).toBe(false);
+    expect(existsSync(two)).toBe(true);
+    await second.close();
+    expect(existsSync(two)).toBe(false);
+  });
 
   it("is exported from the lsp entry point, not the package root", async () => {
     expect((await import("@atelyohq/cortex-graph/lsp")).LspBridge).toBe(
