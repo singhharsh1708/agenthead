@@ -205,12 +205,12 @@ export function renderPack(pack: ContextPack): string {
   return parts.join("\n\n");
 }
 
-/** The pack an attempt sends: none for baseline. */
+/** The pack an attempt sends: none for baseline, nor for a Cortex noop. */
 function sentPack({
   configuration,
   pack,
 }: AttemptContext): ContextPack | undefined {
-  return configuration === "cortex" ? pack : undefined;
+  return configuration === "cortex" && pack && !pack.noop ? pack : undefined;
 }
 
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
@@ -361,7 +361,8 @@ const checkReports = {
 /**
  * Drives a Claude model through the Messages API with a small tool loop.
  * Baseline attempts start from the task prompt alone and explore with the
- * file tools; Cortex attempts also get the attempt's pack and a recover tool.
+ * file tools; Cortex attempts also get the attempt's pack and a recover tool,
+ * unless the pack is a noop: then they send exactly what baseline sends.
  * Everything else (system prompt, tools, limits, caching) is the same.
  */
 export class ClaudeAgentAdapter implements AgentAdapter {

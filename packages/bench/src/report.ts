@@ -11,6 +11,8 @@ export interface Metrics {
   /** USD charged at worst case for calls that reported no usage; part of totalCost. */
   unreportedCost: number;
   recoveries: number;
+  /** Attempts in which Cortex sent no pack; always 0 for baseline. */
+  noopAttempts: number;
   /** Elapsed time of all attempts, each covering its agent and check. */
   wallTimeMs: number;
   /** Cost of all attempts, failures included, in USD. */
@@ -58,6 +60,7 @@ function summarize(attempts: readonly Attempt[]): Metrics {
   let cacheWriteTokens = 0;
   let unreportedCost = 0;
   let recoveries = 0;
+  let noopAttempts = 0;
   let wallTimeMs = 0;
   for (const attempt of attempts) {
     if (attempt.passed) successes++;
@@ -68,6 +71,7 @@ function summarize(attempts: readonly Attempt[]): Metrics {
     cacheWriteTokens += attempt.cacheWriteTokens;
     unreportedCost += attempt.unreportedCost;
     recoveries += attempt.recoveries;
+    if (attempt.noop) noopAttempts++;
     wallTimeMs += attempt.wallTimeMs;
   }
   return {
@@ -80,6 +84,7 @@ function summarize(attempts: readonly Attempt[]): Metrics {
     cacheWriteTokens,
     unreportedCost,
     recoveries,
+    noopAttempts,
     wallTimeMs,
     totalCost,
     costPerSuccess: successes ? totalCost / successes : "n/a",
@@ -197,6 +202,7 @@ function cells(metrics: Metrics | TaskMetrics): (string | number)[] {
     metrics.inputTokens,
     metrics.outputTokens,
     metrics.recoveries,
+    metrics.noopAttempts,
     seconds.format(metrics.wallTimeMs / 1000),
     ...("passedAny" in metrics
       ? [metrics.passedAny ? "yes" : "no", metrics.passedAll ? "yes" : "no"]
@@ -224,6 +230,7 @@ export function renderMarkdown(report: Report): string {
     "Input tokens",
     "Output tokens",
     "Recoveries",
+    "Noop attempts",
     "Wall time (s)",
     "Passed any",
     "Passed all",
@@ -282,6 +289,8 @@ export function renderMarkdown(report: Report): string {
     ),
     "",
     "Cost per success = total cost of all attempts / successful attempts, separately for each configuration.",
+    "",
+    `Cortex sent no pack (noop) in ${report.summary.cortex.noopAttempts} of ${report.summary.cortex.attempts} attempts; those attempts got baseline's input.`,
     "",
     `Tasks solved at least once: baseline ${report.summary.baseline.tasksSolved} of ${report.summary.baseline.tasks}; cortex ${report.summary.cortex.tasksSolved} of ${report.summary.cortex.tasks}.`,
     "",

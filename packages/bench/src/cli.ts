@@ -51,7 +51,10 @@ const help = `Usage: cortex-bench run [--tasks <dir>] [options]
   --permissions read-only|workspace-write   Agent access (default workspace-write)
   --check-timeout <seconds>            Kill a check after this long (default 60; task.json
                                        can set its own checkTimeout)
-  --context-budget <tokens>            Cortex evidence token budget (default 4000)
+  --context-budget <tokens|adaptive>   Cortex evidence token budget. The default,
+                                       adaptive, lets core size the pack (1,000 to
+                                       4,000 tokens) and send none when it would not
+                                       pay; a number packs to that budget, every time
   --fake-recover                       Let the fake recover files its task names
                                        when Cortex shows a view or omits them
   --out <file>                         JSON report path (default report.json)
@@ -127,7 +130,7 @@ export async function runCli(
       "budget-usd": { type: "string" },
       permissions: { type: "string", default: "workspace-write" },
       "check-timeout": { type: "string" },
-      "context-budget": { type: "string", default: "4000" },
+      "context-budget": { type: "string", default: "adaptive" },
       "fake-recover": { type: "boolean", default: false },
       out: { type: "string", default: "report.json" },
     },
@@ -202,9 +205,12 @@ export async function runCli(
     permissions: values.permissions,
     repeats: Number(values.repeats),
     rates,
-    contextBudget: values["context-budget"].trim()
-      ? Number(values["context-budget"])
-      : NaN,
+    contextBudget:
+      values["context-budget"] === "adaptive"
+        ? "adaptive"
+        : values["context-budget"].trim()
+          ? Number(values["context-budget"])
+          : NaN,
     ...(agent === "fake" ? { fakeRecover: values["fake-recover"] } : {}),
     checkTimeoutMs:
       checkTimeoutSeconds === undefined

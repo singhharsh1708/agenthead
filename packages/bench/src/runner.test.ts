@@ -364,7 +364,7 @@ it("rejects a non-positive check timeout", async () => {
   ).rejects.toThrow("Check timeout");
 });
 
-it.each([-1, 1.5, NaN, Infinity])(
+it.each([-1, 1.5, NaN, Infinity, "Adaptive" as "adaptive"])(
   "rejects invalid context budget %s",
   async (contextBudget) => {
     await expect(
@@ -372,6 +372,45 @@ it.each([-1, 1.5, NaN, Infinity])(
     ).rejects.toThrow("Context budget");
   },
 );
+
+it("gives a noop Cortex attempt baseline's input and records the noop", async () => {
+  const inputs: string[] = [];
+  const agent: Agent = {
+    name: "noop-agent",
+    async run(_, { configuration, input, pack, repeat, workspace, finish }) {
+      inputs.push(input);
+      if (configuration === "baseline") expect(pack).toBeUndefined();
+      else
+        expect(pack).toMatchObject({
+          noop: true,
+          noopReason: "small",
+          items: [],
+        });
+      await writeFile(join(workspace, "answer.txt"), "hello");
+      const result = await finish({
+        inputTokens: 1,
+        cachedTokens: 0,
+        outputTokens: 1,
+      });
+      if (configuration === "cortex" && repeat === 2)
+        throw new Error("after finish");
+      return result;
+    },
+  };
+  const attempts = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+    repeats: 2,
+    contextBudget: "adaptive",
+  });
+  expect(new Set(inputs).size).toBe(1);
+  expect(attempts.map((a) => [a.configuration, a.noop, a.reason])).toEqual([
+    ["baseline", false, undefined],
+    ["cortex", true, undefined],
+    ["baseline", false, undefined],
+    ["cortex", true, "agent_error"],
+  ]);
+});
 
 it("records a throwing agent as a failed attempt with its known usage and carries on", async () => {
   const usage = { inputTokens: 10, cachedTokens: 0, outputTokens: 5 };

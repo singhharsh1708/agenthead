@@ -33,8 +33,11 @@ export interface RunConfig {
   readonly rates: Readonly<Rates>;
   /** Default time a check may run before it is killed; a task can override it. */
   readonly checkTimeoutMs: number;
-  /** Token budget for Cortex evidence text, excluding prompt and metadata. */
-  readonly contextBudget: number;
+  /**
+   * Token budget for Cortex evidence text, excluding prompt and metadata, or
+   * "adaptive" for core's adaptive budget and its decision to send no pack.
+   */
+  readonly contextBudget: number | "adaptive";
   /** Let the fake agent recover the views and omissions of files its task names. */
   readonly fakeRecover?: boolean;
 }
@@ -55,6 +58,8 @@ export interface Attempt extends AttemptResult {
   configuration: Configuration;
   /** Core recovery calls, including failed reads, during this attempt. */
   recoveries: number;
+  /** Cortex decided to send no pack, so the attempt got baseline's input. */
+  noop: boolean;
   reason?: FailureReason;
   /** Adapter failure or budget stop details, alongside the machine-readable reason. */
   error?: string;
@@ -70,7 +75,10 @@ export interface AttemptContext {
   readonly configuration: Configuration;
   /** Complete initial input: task prompt and raw or packed fixture evidence. */
   readonly input: string;
-  /** Present for Cortex; view and omitted items expose recoverable handles. */
+  /**
+   * Present for Cortex; view and omitted items expose recoverable handles.
+   * When it is a noop, Cortex sends nothing extra and input is baseline's.
+   */
   readonly pack?: ContextPack;
   /** USD left under the run's cap when this attempt started; Infinity without one. */
   readonly remainingRunBudget: number;
@@ -159,6 +167,7 @@ async function runAttempt(
       evidenceStore
         .recoveryStats()
         .byTask.reduce((sum, row) => sum + row.count, 0);
+    const noop = prepared.pack?.noop ?? false;
     const start = performance.now();
     const checkTimeoutMs = task.checkTimeoutMs ?? config.checkTimeoutMs;
     let timedOut = false;
@@ -232,6 +241,7 @@ async function runAttempt(
           repeat,
           configuration,
           recoveries: recoveries(),
+          noop,
           ...known,
           cost: calculateCost(known, config.rates),
           wallTimeMs: performance.now() - start,
@@ -249,6 +259,7 @@ async function runAttempt(
         repeat,
         configuration,
         recoveries: recoveries(),
+        noop,
         ...result,
         ...(timedOut ? { reason: "timeout" as const } : {}),
       },
@@ -286,8 +297,13 @@ export async function runTasks(
   if (!Number.isFinite(config.checkTimeoutMs) || config.checkTimeoutMs <= 0) {
     throw new Error("Check timeout must be a positive number of milliseconds");
   }
-  if (!Number.isSafeInteger(config.contextBudget) || config.contextBudget < 0) {
-    throw new Error("Context budget must be a nonnegative safe integer");
+  if (
+    config.contextBudget !== "adaptive" &&
+    (!Number.isSafeInteger(config.contextBudget) || config.contextBudget < 0)
+  ) {
+    throw new Error(
+      'Context budget must be a nonnegative safe integer or "adaptive"',
+    );
   }
   const fixed = Object.freeze({
     ...config,

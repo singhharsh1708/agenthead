@@ -338,6 +338,91 @@ describe("tool loop", () => {
   });
 });
 
+describe("adaptive pack", () => {
+  const adaptive = { contextBudget: "adaptive" } as const;
+  // Message and tool-use ids differ between the two attempts' replies.
+  const normalized = (requests: Params[]) =>
+    JSON.parse(
+      JSON.stringify(requests).replace(/"(msg|toolu)_\d+"/g, '"id"'),
+    ) as unknown;
+
+  it("sends exactly the baseline requests when the pack is a noop", async () => {
+    // The fixture is about 2,000 tokens of files, under the noop threshold.
+    const { attempts, requests, settings } = await run(solve, adaptive);
+    expect(attempts.map((a) => [a.configuration, a.noop, a.passed])).toEqual([
+      ["baseline", false, true],
+      ["cortex", true, true],
+    ]);
+    expect(requests).toHaveLength(8);
+    expect(requests[4]).toEqual(requests[0]);
+    expect(normalized(requests.slice(4))).toEqual(
+      normalized(requests.slice(0, 4)),
+    );
+    const report = buildReport(settings, attempts);
+    expect(report.summary.baseline.noopAttempts).toBe(0);
+    expect(report.summary.cortex.noopAttempts).toBe(1);
+    expect(renderMarkdown(report)).toContain(
+      "Cortex sent no pack (noop) in 1 of 1 attempts",
+    );
+    expect(JSON.parse(serializeReport(report)).config.contextBudget).toBe(
+      "adaptive",
+    );
+  });
+
+  it("offers no recover tool on a noop, as in baseline", async () => {
+    const { attempts, requests } = await run(
+      (turn) =>
+        turn === 0
+          ? reply([tool("recover", { path: "notes.txt" })], "tool_use")
+          : reply([text("Done.")], "end_turn"),
+      adaptive,
+    );
+    const unknown = {
+      is_error: true,
+      content:
+        'Unknown tool "recover". Tools: list_files, read_file, write_file, run_check',
+    };
+    expect(results(requests[1])).toMatchObject([unknown]);
+    expect(results(requests[3])).toMatchObject([unknown]);
+    expect(attempts.map((a) => a.recoveries)).toEqual([0, 0]);
+  });
+
+  it("sends a compact pack within the adaptive budget for a larger repository", async () => {
+    const fixture = await mkdtemp(join(root, "large-"));
+    await writeFile(join(fixture, "input.txt"), "hello\n");
+    // Distinct lines do not compress, so these cannot fit 1,000 tokens.
+    for (const name of ["changelog.md", "history.md", "roadmap.md"])
+      await writeFile(
+        join(fixture, name),
+        Array.from({ length: 500 }, (_, n) => `${name} entry ${n}\n`).join(""),
+      );
+    let opening = "";
+    const { attempts, requests } = await run(
+      (turn, params) => {
+        opening = params.messages[0]!.content as string;
+        return turn === 0
+          ? reply([tool("recover", { path: "history.md" })], "tool_use")
+          : reply([text("Done.")], "end_turn");
+      },
+      adaptive,
+      // Naming input.txt would make the pack a noop: the task names its file.
+      { fixture, prompt: "Copy the input to the answer file." },
+    );
+    const cortex = attempts.find((a) => a.configuration === "cortex")!;
+    expect(cortex).toMatchObject({ noop: false, recoveries: 1 });
+    expect(opening).toContain(
+      'Omitted: ["changelog.md","history.md","roadmap.md"]',
+    );
+    expect(opening).toContain('<file path="input.txt" mode="full">\nhello\n');
+    expect(opening).not.toContain("sha256");
+    // The fixture holds about 7,900 tokens of text; the opening sends a few dozen.
+    expect(Buffer.byteLength(opening)).toBeLessThan(600);
+    expect(results(requests.at(-1))[0]!.content).toContain(
+      "history.md entry 499",
+    );
+  });
+});
+
 describe("cost", () => {
   it("prices every input category from the reported usage", async () => {
     const { attempts } = await run(

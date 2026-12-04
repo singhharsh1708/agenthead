@@ -81,25 +81,32 @@ export async function prepareContext(
   workspace: string,
   task: { id: string; prompt: string },
   configuration: Configuration,
-  budget: number,
+  budget: number | "adaptive",
 ) {
   const candidates = await collectEvidence(store, workspace, task.id);
   const pack =
     configuration === "cortex"
-      ? buildPack({ task: task.prompt, candidates, budget, store })
+      ? buildPack({
+          task: task.prompt,
+          candidates,
+          budget: budget === "adaptive" ? undefined : budget,
+          store,
+        })
       : undefined;
-  const items = pack
-    ? pack.items.map((item) => ({
-        id: item.id,
-        mode: item.mode,
-        ...(item.mode === "omitted" ? {} : { text: item.text }),
-        ...("handle" in item ? { handle: item.handle } : {}),
-      }))
-    : candidates.map(({ id, content }) => ({
-        id,
-        mode: "full",
-        text: content,
-      }));
+  // A noop pack sends nothing extra, so the input is baseline's.
+  const items =
+    pack && !pack.noop
+      ? pack.items.map((item) => ({
+          id: item.id,
+          mode: item.mode,
+          ...(item.mode === "omitted" ? {} : { text: item.text }),
+          ...("handle" in item ? { handle: item.handle } : {}),
+        }))
+      : candidates.map(({ id, content }) => ({
+          id,
+          mode: "full",
+          text: content,
+        }));
   return {
     input: `${task.prompt}${heading}${JSON.stringify(items)}`,
     pack,
