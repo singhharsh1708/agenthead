@@ -200,7 +200,11 @@ it("removes its workspace and stops the check when it receives SIGTERM", async (
 it.each([
   ["--budget", "-1", "Budget must be a finite non-negative USD amount"],
   ["--repeats", "-2", "Repeats must be a positive integer"],
-  ["--check-timeout", "-3", "Check timeout must be a positive number"],
+  [
+    "--check-timeout",
+    "-3",
+    "Check timeout must be a positive number of seconds",
+  ],
 ])(
   "reports %s %s with the harness's own message",
   async (flag, value, message) => {

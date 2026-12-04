@@ -106,6 +106,17 @@ export async function runCli(args: string[]): Promise<void> {
     throw new Error(`Missing pricing for model '${values.model}'`);
   }
 
+  const checkTimeoutSeconds =
+    values["check-timeout"] === undefined
+      ? undefined
+      : Number(values["check-timeout"]);
+  if (
+    checkTimeoutSeconds !== undefined &&
+    (!Number.isFinite(checkTimeoutSeconds) || checkTimeoutSeconds <= 0)
+  ) {
+    throw new Error("Check timeout must be a positive number of seconds");
+  }
+
   const config: RunConfig = {
     agent: values.agent,
     model: values.model,
@@ -114,9 +125,9 @@ export async function runCli(args: string[]): Promise<void> {
     repeats: Number(values.repeats),
     rates,
     checkTimeoutMs:
-      values["check-timeout"] === undefined
+      checkTimeoutSeconds === undefined
         ? DEFAULT_CHECK_TIMEOUT_MS
-        : Number(values["check-timeout"]) * 1000,
+        : checkTimeoutSeconds * 1000,
   };
   const tasks = await loadTasks(values.tasks);
   // Ctrl-C or a kill must not leave temp workspaces or check processes behind.
