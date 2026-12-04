@@ -17,6 +17,7 @@ import {
   InvalidQueryError,
   OutsideProjectError,
   SourceNotFoundError,
+  StoreSourceError,
 } from "./index.js";
 
 const doc = {
@@ -134,6 +135,15 @@ describe("EvidenceStore", () => {
     expect(() => store.searchRaw(query)).toThrow(InvalidQueryError);
   });
 
+  it("search strips NUL bytes and searchRaw reports them as InvalidQueryError", () => {
+    const match = store.put({ ...doc, content: "the rollback window" });
+    expect(store.search("roll\0back")).toEqual([match]);
+    expect(store.search("\0rollback\0")).toEqual([match]);
+    expect(store.search("\0")).toEqual([]);
+    expect(() => store.searchRaw("roll\0back")).toThrow(InvalidQueryError);
+    expect(() => store.searchRaw('"roll\0back"')).toThrow(InvalidQueryError);
+  });
+
   it("search matches tokens literally", () => {
     const quoted = store.put({ ...doc, content: 'She said "hello" today' });
     const hyphen = store.put({
@@ -205,6 +215,14 @@ describe("EvidenceStore", () => {
     expect(store.get("absent")).toBeUndefined();
   });
 
+  it("readRaw reports a missing blob with BlobNotFoundError", () => {
+    const missing = "0".repeat(64);
+    expect(() => store.readRaw(missing)).toThrow(BlobNotFoundError);
+    expect(() => store.readRaw(missing)).toThrow(
+      expect.objectContaining({ hash: missing }),
+    );
+  });
+
   describe("file sources outside the project", () => {
     let outside: string;
     beforeEach(() => {
@@ -259,6 +277,52 @@ describe("EvidenceStore", () => {
         "sub/link",
       ]) {
         expect(store.put(fromFile(path)).source).toMatchObject({ path });
+      }
+    });
+  });
+
+  describe("sources inside .cortex", () => {
+    const fromFile = (path: string) =>
+      ({
+        ...doc,
+        kind: "source",
+        source: { type: "file", path, start_line: 1, end_line: 1 },
+      }) as const;
+
+    it.each([
+      ".cortex/cortex.db",
+      "./.cortex/blobs",
+      "sub/../.cortex/cortex.db",
+      ".CORTEX/cortex.db",
+      "via-link/cortex.db",
+      "link-to-db",
+    ])("rejects %s", (path) => {
+      symlinkSync(join(project, ".cortex"), join(project, "via-link"));
+      symlinkSync(
+        join(project, ".cortex", "cortex.db"),
+        join(project, "link-to-db"),
+      );
+      mkdirSync(join(project, "sub"));
+      const absolute = join(project, path);
+      for (const candidate of [path, absolute]) {
+        expect(() => store.put(fromFile(candidate))).toThrow(StoreSourceError);
+      }
+      expect(() => store.markStale(path)).toThrow(StoreSourceError);
+      expect(store.search("durable")).toEqual([]);
+    });
+
+    it("reports the offending path and still accepts lookalike names", () => {
+      expect(() => store.put(fromFile(".cortex/cortex.db"))).toThrow(
+        expect.objectContaining({
+          name: "StoreSourceError",
+          path: ".cortex/cortex.db",
+        }),
+      );
+      mkdirSync(join(project, "pkg", ".cortex"), { recursive: true });
+      writeFileSync(join(project, "pkg", ".cortex", "note.txt"), "x");
+      writeFileSync(join(project, ".cortex-notes.md"), "x");
+      for (const path of ["pkg/.cortex/note.txt", ".cortex-notes.md"]) {
+        expect(() => store.put(fromFile(path))).not.toThrow();
       }
     });
   });
@@ -320,6 +384,59 @@ describe("EvidenceStore", () => {
     expect(store.markStale(path)).toBe(1);
     expect(store.get(current.id)).toEqual({ ...current, stale: true });
     expect(store.get(other.id)).toEqual(other);
+  });
+
+  describe("staleness by real path", () => {
+    const fromFile = (path: string) =>
+      ({
+        ...doc,
+        kind: "source",
+        content: "line one",
+        source: { type: "file", path, start_line: 1, end_line: 1 },
+      }) as const;
+    let real: string;
+    beforeEach(() => {
+      real = join(project, "pkg", "real.ts");
+      mkdirSync(join(project, "pkg"));
+      writeFileSync(real, "line one\n");
+      symlinkSync(real, join(project, "link.ts"));
+    });
+
+    it("marks a record added through a symlink when the real path changes", () => {
+      const record = store.put(fromFile("link.ts"));
+      writeFileSync(real, "line one\nline two\n");
+      expect(store.markStale("pkg/real.ts")).toBe(1);
+      expect(store.get(record.id)).toMatchObject({ stale: true });
+    });
+
+    it("marks a record added by real path when the symlink is named", () => {
+      const record = store.put(fromFile("pkg/real.ts"));
+      writeFileSync(real, "line one\nline two\n");
+      expect(store.markStale("link.ts")).toBe(1);
+      expect(store.get(record.id)).toMatchObject({ stale: true });
+    });
+
+    it("keeps the source as the caller wrote it", () => {
+      const record = store.put(fromFile("link.ts"));
+      expect(record.source).toMatchObject({ path: "link.ts" });
+    });
+
+    it.each([
+      ["hashed", (path: string) => "\0" + sha256(path)],
+      ["plain", (path: string) => path],
+    ])("still marks rows stored under the requested path (%s)", (_, key) => {
+      const record = store.put(fromFile("link.ts"));
+      store.close();
+      const raw = new Database(join(project, ".cortex", "cortex.db"));
+      raw
+        .prepare("UPDATE evidence SET source_path = ? WHERE id = ?")
+        .run(key("link.ts"), record.id);
+      raw.close();
+      store = new EvidenceStore(project);
+      writeFileSync(real, "line one\nline two\n");
+      expect(store.markStale("link.ts")).toBe(1);
+      expect(store.get(record.id)).toMatchObject({ stale: true });
+    });
   });
 
   it("keeps a record stale even if its source file returns to the old content", () => {

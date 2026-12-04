@@ -34,6 +34,16 @@ export class OutsideProjectError extends Error {
   }
 }
 
+/** A file source is inside `.cortex/`, where the store keeps its own database and blobs. */
+export class StoreSourceError extends Error {
+  override readonly name = "StoreSourceError";
+  constructor(readonly path: string) {
+    super(
+      `Source file ${JSON.stringify(path)} is inside the evidence store (.cortex/)`,
+    );
+  }
+}
+
 /** A source path or its symlink target matches a credential-file exclusion. */
 export class ExcludedPathError extends Error {
   override readonly name = "ExcludedPathError";
