@@ -18,6 +18,7 @@ export {
   BlobCorruptedError,
   BlobNotFoundError,
   ExcludedPathError,
+  ForbiddenContentError,
   InvalidQueryError,
   OutsideProjectError,
   RecoveryNotFoundError,
@@ -25,8 +26,24 @@ export {
   SourceNotFoundError,
   StorageSymlinkError,
   StoreSourceError,
+  UnknownRecordError,
 } from "./errors.js";
 export { EvidenceStore } from "./evidence-store.js";
+export {
+  decisionStatuses,
+  memoryLimits,
+  taskStates,
+} from "./project-memory.js";
+export type {
+  Decision,
+  DecisionInput,
+  DecisionStatus,
+  ProjectMemory,
+  Task,
+  TaskInput,
+  TaskState,
+  TaskUpdate,
+} from "./project-memory.js";
 export type {
   EvidenceInput,
   EvidenceKind,

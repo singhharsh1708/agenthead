@@ -19,13 +19,15 @@ describe("evidence database migrations", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it("creates evidence, FTS5, recovery logging and the ledger in an empty database", () => {
+  it("creates evidence, FTS5, recovery logging, the ledger and project memory in an empty database", () => {
     expect(db.pragma("user_version", { simple: true })).toBe(0);
     migrate(db);
-    expect(db.pragma("user_version", { simple: true })).toBe(3);
+    expect(db.pragma("user_version", { simple: true })).toBe(4);
     expect(db.prepare("SELECT id FROM evidence").all()).toEqual([]);
     expect(db.prepare("SELECT * FROM recovery_log").all()).toEqual([]);
     expect(db.prepare("SELECT id FROM ledger").all()).toEqual([]);
+    expect(db.prepare("SELECT id FROM memory_decisions").all()).toEqual([]);
+    expect(db.prepare("SELECT id FROM memory_tasks").all()).toEqual([]);
     expect(
       db
         .prepare("SELECT rowid FROM evidence_fts WHERE evidence_fts MATCH ?")
@@ -53,7 +55,7 @@ describe("evidence database migrations", () => {
     const original = db.prepare("SELECT * FROM evidence").all();
 
     migrate(db);
-    expect(db.pragma("user_version", { simple: true })).toBe(3);
+    expect(db.pragma("user_version", { simple: true })).toBe(4);
     expect(db.prepare("SELECT * FROM evidence").all()).toEqual(original);
     expect(
       db
@@ -76,20 +78,58 @@ describe("evidence database migrations", () => {
     ]);
   });
 
-  it("adds the ledger to a version 2 database without touching its records", () => {
+  it("adds the ledger and project memory to a version 2 database without touching its records", () => {
     migrate(db);
-    db.exec("DROP TABLE ledger_claim_checks; DROP TABLE ledger");
+    db.exec(`
+      DROP TABLE memory_tasks; DROP TABLE memory_decisions;
+      DROP TABLE ledger_claim_checks; DROP TABLE ledger;
+    `);
     db.pragma("user_version = 2");
     db.prepare(
       "INSERT INTO recovery_log (handle, compressor, task_id, timestamp) VALUES (?, ?, ?, ?)",
     ).run("handle", "logs", "task", "2026-01-02T00:00:00.000Z");
 
     migrate(db);
-    expect(db.pragma("user_version", { simple: true })).toBe(3);
+    expect(db.pragma("user_version", { simple: true })).toBe(4);
     expect(db.prepare("SELECT handle FROM recovery_log").all()).toEqual([
       { handle: "handle" },
     ]);
     expect(db.prepare("SELECT id FROM ledger").all()).toEqual([]);
+    expect(db.prepare("SELECT id FROM memory_tasks").all()).toEqual([]);
+  });
+
+  it("adds project memory to a version 3 database without touching its records", () => {
+    migrate(db);
+    db.exec("DROP TABLE memory_tasks; DROP TABLE memory_decisions");
+    db.pragma("user_version = 3");
+    db.exec(`
+      INSERT INTO evidence (
+        id, kind, content, content_hash, source, extracted_at, provenance, produced_by, task_id
+      ) VALUES (
+        'existing', 'doc', 'original documentation', 'digest', '{}',
+        '2026-01-01T00:00:00Z', 'observed', 'tester', 'task'
+      );
+      INSERT INTO ledger (task_id, kind, provenance, produced_by, created_at, text)
+      VALUES ('task', 'fact', 'observed', 'tester', '2026-01-02T00:00:00.000Z', 'uses sqlite');
+    `);
+    const evidence = db.prepare("SELECT * FROM evidence").all();
+    const ledger = db.prepare("SELECT * FROM ledger").all();
+
+    migrate(db);
+    expect(db.pragma("user_version", { simple: true })).toBe(4);
+    expect(db.prepare("SELECT * FROM evidence").all()).toEqual(evidence);
+    expect(db.prepare("SELECT * FROM ledger").all()).toEqual(ledger);
+    expect(db.prepare("SELECT id FROM memory_decisions").all()).toEqual([]);
+    expect(db.prepare("SELECT id FROM memory_tasks").all()).toEqual([]);
+    db.prepare(
+      `INSERT INTO memory_tasks (title, status, notes, links, created_at, updated_at)
+       VALUES ('Ship', 'open', '', '[]', 'now', 'now')`,
+    ).run();
+
+    migrate(db);
+    expect(db.prepare("SELECT title FROM memory_tasks").all()).toEqual([
+      { title: "Ship" },
+    ]);
   });
 
   it("rolls back a failed upgrade and leaves version 1 usable", () => {
@@ -109,6 +149,7 @@ describe("evidence database migrations", () => {
     migrate(db);
     expect(db.prepare("SELECT * FROM recovery_log").all()).toEqual([]);
     expect(db.prepare("SELECT id FROM ledger").all()).toEqual([]);
+    expect(db.prepare("SELECT id FROM memory_decisions").all()).toEqual([]);
   });
 
   it("preserves existing records and their search terms when reopened", () => {
