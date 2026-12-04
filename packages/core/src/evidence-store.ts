@@ -5,9 +5,13 @@ import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { BlobArchive, sha256 } from "./blobs.js";
 import {
+  BlobCorruptedError,
+  BlobNotFoundError,
   ExcludedPathError,
   InvalidQueryError,
   OutsideProjectError,
+  RecoveryNotFoundError,
+  RecoveryStaleError,
   SourceNotFoundError,
   StoreSourceError,
 } from "./errors.js";
@@ -62,6 +66,17 @@ export interface EvidenceRecord extends EvidenceMetadata {
 
 /** Content address and half-open byte range in the project's blob archive. */
 export type RecoveryHandle = `sha256:${string}:${number}:${number}`;
+
+export interface RecoveryOptions {
+  taskId?: string;
+  compressor?: string;
+}
+
+/** Call counts, including failed attempts. Null labels mean no label was supplied. */
+export interface RecoveryStats {
+  byCompressor: { compressor: string | null; count: number }[];
+  byTask: { taskId: string | null; count: number }[];
+}
 
 type EvidenceRow = Omit<EvidenceRecord, "source" | "stale"> & {
   source: string;
@@ -168,8 +183,27 @@ export class EvidenceStore {
     };
   }
 
-  /** Verify and filter the entire blob before resolving any byte offsets. */
-  recover(handle: string): Buffer {
+  /** Log the call, then verify and filter the entire blob before resolving byte offsets. */
+  recover(handle: string, options: RecoveryOptions = {}): Buffer {
+    const safeHandle = this.filter.redact(handle);
+    // Persist the attempt before validation so failed recoveries are counted too.
+    this.db
+      .prepare(
+        `
+      INSERT INTO recovery_log (handle, compressor, task_id, timestamp)
+      VALUES (?, ?, ?, ?)
+    `,
+      )
+      .run(
+        safeHandle,
+        options.compressor === undefined
+          ? null
+          : this.filter.redact(options.compressor),
+        options.taskId === undefined
+          ? null
+          : this.filter.redact(options.taskId),
+        new Date().toISOString(),
+      );
     const match = /^sha256:([a-f0-9]{64}):(0|[1-9]\d*):(0|[1-9]\d*)$/.exec(
       handle,
     );
@@ -183,14 +217,56 @@ export class EvidenceStore {
       end < start
     )
       throw new RangeError("Invalid recovery byte range");
-    const bytes = this.readRaw(hash);
+    let bytes: Buffer;
+    try {
+      bytes = this.readRaw(hash);
+    } catch (error) {
+      if (error instanceof BlobNotFoundError)
+        throw new RecoveryNotFoundError(safeHandle, { cause: error });
+      if (error instanceof BlobCorruptedError)
+        throw new RecoveryStaleError(safeHandle, "integrity", { cause: error });
+      throw error;
+    }
     // Offsets belong to this exact snapshot. A stricter policy may change them.
     if (sha256(bytes) !== hash)
-      throw new Error(
-        "Recovery snapshot is unavailable under the current secret policy",
-      );
+      throw new RecoveryStaleError(safeHandle, "secret-policy");
     if (end > bytes.length) throw new RangeError("Invalid recovery byte range");
     return bytes.subarray(start, end);
+  }
+
+  /** Aggregate the durable call log, including unlabeled and failed attempts. */
+  recoveryStats(): RecoveryStats {
+    // Read both dimensions from one snapshot while other store connections log calls.
+    return this.db.transaction(() => ({
+      byCompressor: this.recoveryCounts("compressor").map(
+        ({ label, count }) => ({ compressor: label, count }),
+      ),
+      byTask: this.recoveryCounts("task_id").map(({ label, count }) => ({
+        taskId: label,
+        count,
+      })),
+    }))();
+  }
+
+  private recoveryCounts(column: "compressor" | "task_id") {
+    const counts = new Map<string | null, number>();
+    const rows = this.db
+      .prepare<[], { label: string | null; count: number }>(
+        `
+      SELECT ${column} AS label, COUNT(*) AS count FROM recovery_log GROUP BY ${column}
+    `,
+      )
+      .all();
+    // Apply stricter read policies to legacy labels, combining any redacted groups.
+    for (const row of rows) {
+      const label = row.label === null ? null : this.filter.redact(row.label);
+      counts.set(label, (counts.get(label) ?? 0) + row.count);
+    }
+    return [...counts]
+      .sort(([a], [b]) =>
+        a === b ? 0 : a === null ? -1 : b === null ? 1 : a.localeCompare(b),
+      )
+      .map(([label, count]) => ({ label, count }));
   }
 
   /**
