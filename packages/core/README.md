@@ -300,18 +300,30 @@ oldest first.
 | `claim`     | A statement not yet proven, with optional `check_ids`    | `inferred`         |
 
 Check output passed as `output` is filtered, archived and hashed, and the entry
-carries a handle for `store.recover`. A claim links to checks of the same task,
-at creation or later with `store.ledgerLink(claimId, checkId)`. Every stored
-text field, the command and the diff go through the secret filter, and entries
-are filtered again on read.
+carries a handle for `store.recover`. A change takes an inline `diff` or a
+`diff_hash` with the `evidence_handle` that recovers it, never both: a `diff`
+with an `evidence_handle` is a `TypeError`, because the inline diff is its own
+evidence and the handle would be dropped. An unknown `kind` or `provenance` is
+also a `TypeError`. A claim links to checks of the same task, at creation or
+later with `store.ledgerLink(claimId, checkId)`. Every stored text field, the
+command and the diff go through the secret filter, and entries are filtered
+again on read.
 
 `store.taskStatus(taskId)` returns `verified: true` only when the task has a
 change and every command run since the last change last exited 0 as an
 `executed` check. A later change voids earlier checks; a failure stands until
 the same command passes again. Entries are ordered by id, never by timestamp.
-Otherwise `reasons` says why, and `unverified_claims` lists each claim with no
-linked check that still counts (it ran after the last change, passed, and has
-not been overturned by a later run of the same command).
+Otherwise `reasons` says why. `unverified_claims` lists each claim that no check
+backs. A claim is backed only by the latest run of its command since the last
+change, and only if that run passed: a claim linked to an earlier pass is
+unverified once the command has run again, even if the later run also passed.
+After re-running a command, link the claim to the new check.
+
+The same ledger is available as `cortex ledger add|show|status` and as the MCP
+tools `ledger_record` and `ledger_status`. `cortex ledger status` exits 0
+whether or not the task is verified, so it can be read like any other command;
+`cortex ledger status --task <id> --require` exits 1 when the task is not
+verified, for use as a gate in a script or CI step.
 
 The ledger records what the caller reports. It does not run anything, so
 `executed` is an attestation by whoever recorded the check.

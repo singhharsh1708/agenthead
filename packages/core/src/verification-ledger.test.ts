@@ -128,6 +128,22 @@ describe("verification ledger", () => {
       ],
       [{ kind: "change", task_id: "t", diff_hash: hash }, /evidence_handle/],
       [
+        {
+          kind: "change",
+          task_id: "t",
+          diff: "x",
+          evidence_handle: `sha256:${hash}:0:1`,
+        },
+        /inline diff cannot have an evidence_handle/,
+      ],
+      [{ kind: "note", task_id: "t", text: "x" }, /Unknown ledger kind "note"/],
+      [{ kind: "toString", task_id: "t", text: "x" }, /Unknown ledger kind/],
+      [{ task_id: "t", text: "x" }, /Unknown ledger kind/],
+      [
+        { kind: "fact", task_id: "t", text: "x", provenance: "guessed" },
+        /Unknown ledger provenance "guessed"/,
+      ],
+      [
         { kind: "change", task_id: "t", diff_hash: "zz", evidence_handle: "h" },
         /SHA-256/,
       ],
@@ -306,6 +322,38 @@ describe("verification ledger", () => {
       expect(result.reasons).toEqual(['check "npm test" last exited 1']);
       // The earlier pass no longer backs the claim.
       expect(result.unverified_claims.map((c) => c.id)).toEqual([done.id]);
+    });
+
+    it("backs a claim only with the latest run of its command", () => {
+      change();
+      const first = check(0);
+      const old = claim("done", [first.id]);
+      check(1);
+      const latest = check(0);
+      const current = claim("done again", [latest.id]);
+      const result = status();
+      expect(result.verified).toBe(true);
+      // The first pass was overturned and the command later passed again, but
+      // only the latest pass backs a claim.
+      expect(result.unverified_claims.map((c) => c.id)).toEqual([old.id]);
+      expect(result.unverified_claims).not.toContainEqual(current);
+    });
+
+    it("does not back a claim with an older pass that a later pass replaced", () => {
+      change();
+      const first = check(0);
+      const old = claim("done", [first.id]);
+      check(0);
+      expect(status().unverified_claims.map((c) => c.id)).toEqual([old.id]);
+    });
+
+    it("backs a claim with the latest passing run of each command it links", () => {
+      change();
+      const lint = check(0, "npm run lint");
+      check(0, "npm test");
+      const done = claim("lint is clean", [lint.id]);
+      expect(status().unverified_claims).toEqual([]);
+      expect(done.check_ids).toEqual([lint.id]);
     });
 
     it("recovers when the failing command passes again", () => {

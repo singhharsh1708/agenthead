@@ -288,7 +288,10 @@ async function show(args: string[], ctx: Context): Promise<void> {
 }
 
 async function status(args: string[], ctx: Context): Promise<void> {
-  const { values, positionals } = parse(args, { task: { type: "string" } });
+  const { values, positionals } = parse(args, {
+    task: { type: "string" },
+    require: { type: "boolean" },
+  });
   if (positionals.length > 0) {
     throw new UsageError("cortex ledger status takes no arguments");
   }
@@ -297,6 +300,10 @@ async function status(args: string[], ctx: Context): Promise<void> {
   try {
     const result = store.taskStatus(task);
     emit(ctx, values.json, result, describeStatus(result));
+    // Status reports and exits 0 by default; --require makes it a gate.
+    if (values.require && !result.verified) {
+      throw new CommandError(`Task ${result.task_id} is not verified`);
+    }
   } finally {
     store.close();
   }

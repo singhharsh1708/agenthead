@@ -2,6 +2,27 @@
 
 Cortex is a local-first context layer for coding agents, shipped as a TypeScript library, a CLI and an MCP server. It is in early development.
 
+## Verification ledger
+
+Each task has an append-only ledger in the project's evidence database: facts
+read, inferences drawn, changes made, checks run (command, exit code, filtered
+output) and claims. A task is verified only when it has a change and every
+command run since the last change last passed as an `executed` check, so "done"
+can be checked against what was actually run. A claim is backed only by the
+latest run of its command since the last change.
+
+```sh
+cortex ledger add change --task fix-42 --diff-file change.diff
+npm test > test.log 2>&1; code=$?
+cortex ledger add check --task fix-42 --command "npm test" --exit-code "$code" --output-file test.log
+cortex ledger status --task fix-42 --require   # exit 1 unless verified
+```
+
+`cortex ledger status` exits 0 either way; `--require` makes it a gate. The same
+ledger is served as the MCP tools `ledger_record` and `ledger_status`. The
+ledger records what the caller reports and runs nothing itself. See the
+[core package](packages/core/README.md#verification-ledger).
+
 ## Build and test
 
 Requires Node 22 (see `.nvmrc`).
