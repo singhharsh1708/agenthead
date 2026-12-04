@@ -6,7 +6,14 @@ export type {
   Compressor,
   TokenCounter,
 } from "./compressors.js";
-export type { PackPolicy } from "./pack.js";
+export { buildPack } from "./pack.js";
+export type {
+  BuildPackOptions,
+  ContextPack,
+  OmittedPackItem,
+  PackItem,
+  PackPolicy,
+} from "./pack.js";
 export {
   BlobCorruptedError,
   BlobNotFoundError,
