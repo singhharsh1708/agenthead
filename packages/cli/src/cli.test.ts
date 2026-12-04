@@ -902,6 +902,49 @@ describe("cortex ledger", () => {
     expect(text.stdout).toContain("FAIL");
   });
 
+  it("exits 0 from status by default and 1 with --require until verified", async () => {
+    const bare = await cortex(["ledger", "status", "--task", "t"]);
+    expect(bare.code).toBe(0);
+    const unmet = await cortex([
+      "ledger",
+      "status",
+      "--task",
+      "t",
+      "--require",
+    ]);
+    expect(unmet.code).toBe(1);
+    expect(unmet.stdout).toContain("Task t: NOT VERIFIED");
+    expect(unmet.stderr).toContain("Task t is not verified");
+    const asJson = await cortex([
+      "ledger",
+      "status",
+      "--task",
+      "t",
+      "--require",
+      "--json",
+    ]);
+    expect(asJson.code).toBe(1);
+    expect(JSON.parse(asJson.stdout)).toMatchObject({ verified: false });
+
+    await addChange();
+    await addCheck(0);
+    const met = await cortex(["ledger", "status", "--task", "t", "--require"]);
+    expect(met.code).toBe(0);
+    expect(met.stdout).toContain("Task t: VERIFIED");
+    expect(met.stderr).toBe("");
+
+    await addCheck(1);
+    const failed = await cortex([
+      "ledger",
+      "status",
+      "--task",
+      "t",
+      "--require",
+    ]);
+    expect(failed.code).toBe(1);
+    expect((await cortex(["ledger", "status", "--task", "t"])).code).toBe(0);
+  });
+
   it("redacts secrets before storing", async () => {
     await add(["fact", "--text", `key ${awsKey}`]);
     await addCheck(0, `token ${awsKey}`, `deploy ${awsKey}`);
@@ -1041,7 +1084,9 @@ describe("cortex ledger", () => {
   });
 
   it("is listed in the help", async () => {
-    expect((await cortex(["--help"])).stdout).toContain("ledger status");
+    const help = (await cortex(["--help"])).stdout;
+    expect(help).toContain("ledger status");
+    expect(help).toContain("--require");
   });
 });
 
@@ -1353,6 +1398,12 @@ describe("cortex decision and cortex task", () => {
     [["task", "update", "--status", "done"], /Give one task id/],
     [["task", "update", "D1", "--status", "done"], /Invalid task id "D1"/],
     [["task", "list", "--status", "superseded"], /Unknown --status/],
+    [["decision", "show", "D1234567890123456"], /Invalid decision id/],
+    [["decision", "add", "x", "--supersedes", "D1234567890123456"], /Invalid/],
+    [
+      ["task", "update", "T1234567890123456", "--status", "done"],
+      /Invalid task/,
+    ],
   ])("rejects bad usage %#", async (args, message) => {
     const result = await cortex(args);
     expect(result.code).toBe(2);

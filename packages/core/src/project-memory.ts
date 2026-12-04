@@ -77,24 +77,32 @@ export interface EvidenceIds {
   present(id: string): string;
 }
 
-// Model reasoning in the forms models and model APIs emit it. A decision's
-// rationale is welcome: "Rationale:" and "Reasoning: X is faster" are allowed.
+// An accident guard, not a defence: it stops an agent from pasting its own
+// reasoning into memory by mistake, in the forms models and model APIs emit it.
+// Anyone who wants to get reasoning past it can (plain prose, other tag names,
+// other encodings), and honest text that quotes these forms is refused too (see
+// "Model reasoning" in the core README). A decision's rationale is welcome:
+// "Rationale:" and "Reasoning: X is faster" are allowed.
+//
+// Quotes in the JSON forms may be single or double; angle brackets and quotes
+// may be HTML-escaped (see `unescapeHtml`), and tags may have spaces inside.
 const reasoningMarkers: readonly { type: string; pattern: RegExp }[] = [
   {
     type: "reasoning-tag",
     pattern:
-      /<\/?(?:[a-z][\w-]*:)?(?:think|thinking|reasoning|scratchpad|chain[-_]of[-_]thought|inner[-_]monologue)(?:\s[^<>]*)?>/i,
+      /<\s*(?:\/\s*)?(?:[a-z][\w-]*:)?(?:think|thinking|reasoning|scratchpad|chain[-_]of[-_]thought|inner[-_]monologue)(?:\s[^<>]*)?>/i,
   },
   {
     // Content blocks such as {"type": "thinking", ...}.
     type: "reasoning-block",
-    pattern: /"type"\s*:\s*"(?:thinking|redacted_thinking|reasoning)"/i,
+    pattern:
+      /["']type["']\s*:\s*["'](?:thinking|redacted_thinking|reasoning)["']/i,
   },
   {
     // Text values only: settings such as "thinking": {"type": "enabled"} are not reasoning.
     type: "reasoning-field",
     pattern:
-      /"(?:thinking|reasoning|reasoning_content|reasoning_text|chain_of_thought)"\s*:\s*"/i,
+      /["'](?:thinking|reasoning|reasoning_content|reasoning_text|chain_of_thought)["']\s*:\s*["']/i,
   },
   {
     // Transcript labels such as ReAct's "Thought:" at the start of a line.
@@ -103,6 +111,32 @@ const reasoningMarkers: readonly { type: string; pattern: RegExp }[] = [
       /^[\t >*#-]*(?:thought|thinking|chain[- ]of[- ]thought|scratchpad|inner monologue)\s*:/im,
   },
 ];
+
+// The HTML escapes of `<`, `>`, `"` and `'`, with or without the semicolon.
+const htmlEscape =
+  /&(?:#0*(\d{1,7})|#x0*([0-9a-f]{1,6})|(lt|gt|quot|apos));?/gi;
+const htmlEscaped: Record<string, string> = {
+  "60": "<",
+  "62": ">",
+  "34": '"',
+  "39": "'",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
+/** `&lt;thinking&gt;` read as `<thinking>`; other escapes are left as they are. */
+function unescapeHtml(text: string): string {
+  if (!text.includes("&")) return text;
+  return text.replace(
+    htmlEscape,
+    (whole, dec?: string, hex?: string, name?: string) => {
+      const key = name?.toLowerCase() ?? dec ?? String(parseInt(hex!, 16));
+      return htmlEscaped[key] ?? whole;
+    },
+  );
+}
 
 const redactionMarker = /\[REDACTED:([a-z][a-z0-9-]*)\]/g;
 // A title is one line. Body and notes may also hold tabs and line breaks.
@@ -401,8 +435,9 @@ export class ProjectMemory {
         });
       throw new ForbiddenContentError(field, "credential", [...new Set(found)]);
     }
+    const unescaped = unescapeHtml(text);
     const reasoning = reasoningMarkers
-      .filter(({ pattern }) => pattern.test(text))
+      .filter(({ pattern }) => pattern.test(unescaped))
       .map(({ type }) => type);
     if (reasoning.length > 0) {
       throw new ForbiddenContentError(field, "model-reasoning", reasoning);

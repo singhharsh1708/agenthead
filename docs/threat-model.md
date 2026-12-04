@@ -2,7 +2,7 @@
 
 This document describes what Cortex protects, where the trust boundaries are, and, for each threat, the defence in the code and the test that covers it. A threat marked **Planned** has no implementation yet. Every code and test reference below was checked against the repository.
 
-Only `packages/core` has behaviour today: the evidence store, the secret filter and the workspace boundary. `packages/cli` and `packages/mcp` contain only a package name.
+`packages/core` holds the evidence store, the secret filter, the workspace boundary, the verification ledger and project memory. `packages/cli` (the `cortex` command) and `packages/mcp` (the `cortex-mcp` stdio server) call into it and add no evidence storage of their own; the CLI also appends pack counts to `.cortex/cli-events.jsonl`. `packages/graph` (the code graph) and `packages/bench` (the benchmark harness) are not covered by this model.
 
 ## Scope and assets
 
@@ -13,18 +13,19 @@ Cortex keeps its state inside the project it serves: a SQLite database at `.cort
 | Project source                 | The workspace, outside `.cortex`              | Cortex reads it only to hash file sources            |
 | Archived tool output           | `.cortex/blobs/<xx>/<sha256>`                 | Confidentiality and integrity                        |
 | Evidence database              | `.cortex/cortex.db`, including the FTS5 index | Confidentiality; records stay tied to their source   |
+| Ledger and project memory      | `.cortex/cortex.db`, separate tables          | Confidentiality; no credentials or model reasoning   |
 | Secrets present in a workspace | `.env*` files, key files, tokens in output    | Must not reach the database, the archive or an agent |
 
-In scope: the agent or tool supplying evidence, the content that comes back out, and the files Cortex reads and writes. Out of scope: an attacker who can already write to the project directory or to `.cortex`. Blob corruption is detected (see Credential leakage), but database rows are not integrity-protected.
+In scope: the agent or tool supplying evidence, the content that comes back out, and the files Cortex reads and writes. Out of scope: an attacker who can already write to the project directory or to `.cortex`. Blob corruption is detected (see Credential leakage), but database rows are not integrity-protected. Also out of scope: whether what a caller reports is true. The verification ledger records the checks a caller says it ran; a caller that reports a check it never ran, or marks it `executed` without running it, is not detected.
 
 ## Trust boundaries
 
-| Boundary                         | What crosses it                                   | Controls today                                                                                  |
-| -------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Agent <-> Cortex                 | Evidence, file paths, blob hashes, search queries | Secret filter on input; boundary check on paths; hash validation; parameterised, quoted queries |
-| Cortex <-> filesystem            | File sources, the database, blobs                 | `WorkspaceBoundary`: project root, credential exclusions, symlink checks                        |
-| Stored content <-> model context | Records and archived bytes returned to the agent  | Filter re-applied on every read; framing as untrusted data is Planned                           |
-| Project <-> project              | Evidence and files of other workspaces            | One database and archive per project root; paths outside the root refused                       |
+| Boundary                         | What crosses it                                   | Controls today                                                                                     |
+| -------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Agent <-> Cortex                 | Evidence, file paths, blob hashes, search queries | Secret filter on input; boundary check on paths; hash validation; parameterised, quoted queries    |
+| Cortex <-> filesystem            | File sources, the database, blobs                 | `WorkspaceBoundary`: project root, credential exclusions, symlink checks                           |
+| Stored content <-> model context | Records and archived bytes returned to the agent  | Filter re-applied on every read; MCP results in an untrusted-data envelope; CLI output is unmarked |
+| Project <-> project              | Evidence and files of other workspaces            | One database and archive per project root; paths outside the root refused                          |
 
 ## Threats
 
@@ -32,11 +33,11 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 
 **What could go wrong.** Stored evidence, such as tool output, a fetched document or a source comment, contains text written to steer the model ("ignore previous instructions"). When Cortex returns it, the agent treats it as an instruction.
 
-**Defence today.** None against the injection itself. Cortex returns stored content unchanged and does not execute it. Groundwork: every record carries `kind`, `provenance`, `source`, `produced_by` and `task_id` (`EvidenceRecord` in `packages/core/src/evidence-store.ts`, with `CHECK` constraints in `packages/core/src/migrations.ts`), so a consumer can tell observed output from inference. Search text is bound as a statement parameter, and `EvidenceStore.search` quotes each token as an FTS5 phrase, so query text cannot change query syntax.
+**Defence today.** None against the injection itself: Cortex does not execute stored content. The MCP server wraps every result that carries stored content (search, recover, pack, ledger and memory tools) in a labelled envelope (`untrusted` in `packages/mcp/src/envelope.ts`): a notice that the block is data and not instructions, and delimiters carrying a random nonce that the stored text cannot guess, so it cannot forge the closing line. This lowers the chance that an agent obeys the content; it does not prevent it. The CLI prints stored content (`recover`, `pack`, `ledger show`, `decision show`, `task list`) as plain text with no marking. Every record also carries metadata that lets a consumer tell observed output from inference: every record carries `kind`, `provenance`, `source`, `produced_by` and `task_id` (`EvidenceRecord` in `packages/core/src/evidence-store.ts`, with `CHECK` constraints in `packages/core/src/migrations.ts`), so a consumer can tell observed output from inference. Search text is bound as a statement parameter, and `EvidenceStore.search` quotes each token as an FTS5 phrase, so query text cannot change query syntax.
 
-**Tests.** Groundwork only: `packages/core/src/evidence-store.test.ts`, "preserves supplied metadata and supports FTS5 phrases and operators"; "search matches tokens literally"; "search never throws on ordinary text: %j".
+**Tests.** Envelope, in `packages/mcp/src/server.test.ts`: "wraps stored text in a labelled data envelope the text cannot close"; "wraps hostile metadata as well as content"; "wraps stored ledger text in an envelope it cannot close"; "wraps hostile memory text in an envelope it cannot close". Nothing tests the CLI output, which is unmarked. Groundwork: `packages/core/src/evidence-store.test.ts`, "preserves supplied metadata and supports FTS5 phrases and operators"; "search matches tokens literally"; "search never throws on ordinary text: %j".
 
-**Planned.** The CLI and MCP layers return retrieved content in a form that marks it as untrusted data with its source and provenance, never as instructions.
+**Planned.** The CLI marks retrieved content as untrusted data the way the MCP server does. Neither layer can force an agent to treat the content as data.
 
 ### 2. Credential leakage
 
@@ -51,6 +52,7 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 - UTF-16: `redactBytes` detects UTF-16LE and BE (`sniffUtf16`: a byte order mark, or mostly-ASCII code units in one byte order), decodes, filters and re-encodes in the same byte order, and keeps lone surrogates and a trailing odd byte. Other bytes are filtered as UTF-8 or Latin-1, unmatched bytes unchanged.
 - Long connection-string passwords: the ADO/ODBC and libpq expressions match the first 256 characters of a value, and `extendValue` then extends the match to the value's real end (closing quote or brace, the next `;`, or unescaped whitespace), so the whole password is redacted at any length.
 - Exemptions that keep evidence usable: Subresource Integrity and `sha*-` or `sha*=` digests, and `data:` URI payloads, are skipped by the high-entropy fallback only (`digestPrefix`, `digestSeparator`, `dataUri`). Specific detectors still run over them.
+- `VerificationLedger` (`packages/core/src/verification-ledger.ts`) filters `task_id`, `produced_by`, text, command, diff and the recovery handle before the insert, hashes the filtered diff, archives check output through `BlobArchive.put` (so it is filtered too), and filters entries again on read.
 - `EvidenceStore.put` filters content, source metadata, `produced_by`, `task_id`, `extracted_at` and caller-supplied IDs before the SQLite insert (`storeContent`, `filterSource`, `filterMetadata`, `filterId` in `packages/core/src/evidence-store.ts`).
 - `BlobArchive.put` filters tool output before hashing and writing, so no original blob exists. The FTS index is built from the filtered text.
 - `EvidenceStore.decode` and `BlobArchive.read` filter again on every read, so a stricter policy also covers rows and blobs written earlier. `BlobArchive.reference` rewrites a legacy blob under its filtered digest.
@@ -71,11 +73,11 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
   - "sk- prefix": "leaves the name %s alone"; "still redacts keys at the start of a token".
 - `packages/core/src/evidence-security.test.ts`: "filters each credential before publishing records, search terms and archive bytes" (records, FTS vocabulary, WAL and every blob on disk); "filters credentials echoed in source and query diagnostics"; "keeps redacted filenames and IDs distinct for lookup and staleness"; "applies configured patterns to older evidence and new references to its blobs".
 - `packages/core/src/blobs.test.ts`: "detects a corrupted blob on read"; "replaces a corrupted blob when the same bytes are archived again".
-- `packages/core/src/project-memory.test.ts`: "refuses credentials in every text field without storing or echoing them" (every file under `.cortex`, WAL included); "refuses model reasoning %j"; "keeps credentials out of the errors for bad field names and links"; "redacts rows written under a weaker policy when read under a stricter one"; "links evidence by the id the store reports, never by a raw secret". `packages/cli/src/cli.test.ts`: "refuses credentials and model reasoning without echoing or storing them". `packages/mcp/src/server.test.ts`: "refuses credentials, model reasoning and unknown fields without storing or echoing them".
+- `packages/core/src/verification-ledger.test.ts`, "secret filtering": "redacts what it stores, in the database and on the way out"; "hashes the filtered diff, so the hash matches what was stored"; "finds a task whose id needed redacting". `packages/cli/src/cli.test.ts`, "cortex ledger": "redacts secrets before storing". `packages/mcp/src/server.test.ts`, "verification ledger": "redacts secrets before storing them". `packages/core/src/project-memory.test.ts`: "refuses credentials in every text field without storing or echoing them" (every file under `.cortex`, WAL included); "refuses model reasoning %j"; "keeps rationale and settings %j" (the allowed forms); "keeps credentials out of the errors for bad field names and links"; "redacts rows written under a weaker policy when read under a stricter one"; "links evidence by the id the store reports, never by a raw secret". `packages/cli/src/cli.test.ts`: "refuses credentials and model reasoning without echoing or storing them". `packages/mcp/src/server.test.ts`: "refuses credentials, model reasoning and unknown fields without storing or echoing them".
 
 **Limits.**
 
-- Project memory detects model reasoning by its tags, API blocks and fields, and transcript labels; reasoning written as plain prose is stored.
+- Project memory detects model reasoning by its tags (including tags with spaces inside and HTML-escaped tags), API blocks and fields (in double or single quotes), and transcript labels. It is an accident guard, not a defence: reasoning written as plain prose, under another tag name, in JSON with backslash-escaped quotes or in other encodings is stored. It also refuses honest text that quotes these forms, such as a line starting `Thinking:` or a note that mentions `<reasoning>` (listed in `packages/core/README.md`, "Field policy").
 - Detection is pattern and entropy based; a secret in an unrecognised format and low entropy is not redacted. An unquoted, all-letter value after a key (`password: hunter`) is treated as code and kept; the same value with a digit, or in quotes, is redacted.
 - Decoding is one level and covers only the escapes listed above. Base64- or hex-encoded secrets, double-encoded text such as `%2541`, and UTF-16 without a byte order mark and without mostly-ASCII content are not matched. A UTF-32 mark is not treated as UTF-16.
 - The entropy fallback skips Subresource Integrity values, `sha*-` and `sha*=` digests, and `data:` payloads, so a high-entropy secret placed in one of those positions is not redacted by it. Specific detectors still apply.
@@ -118,7 +120,7 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 
 **What could go wrong.** Cortex or an agent acting through it runs a destructive or exfiltrating command, for example one taken from stored content.
 
-**Defence today.** Cortex does not execute commands. The `command` evidence source (`EvidenceSource` in `packages/core/src/evidence-store.ts`) is a string that is filtered and stored, never run. No package imports `node:child_process`; this was checked by search, and no test enforces it.
+**Defence today.** Cortex does not execute commands. The `command` evidence source (`EvidenceSource` in `packages/core/src/evidence-store.ts`) and the `command` of a ledger check are strings that are filtered and stored, never run. `packages/core`, `packages/cli`, `packages/mcp` and `packages/graph` do not import `node:child_process`; this was checked by search, and no test enforces it. The benchmark harness (`packages/bench/src/tasks.ts`) spawns the check commands of its own bundled tasks; it is not part of the evidence path.
 
 **Tests.** The command string is filtered when stored: `packages/core/src/evidence-security.test.ts`, "filters each credential before publishing records, search terms and archive bytes". Nothing tests that commands are never executed.
 
@@ -181,14 +183,14 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 
 ## Summary
 
-| Threat                        | Defence in code                   | Test coverage   |
-| ----------------------------- | --------------------------------- | --------------- |
-| Prompt injection              | Planned (groundwork only)         | Groundwork only |
-| Credential leakage            | Yes                               | Yes             |
-| Unauthorised file access      | Yes                               | Yes             |
-| Malicious plugins or backends | Planned                           | Planned         |
-| Dangerous commands            | None to defend (nothing executes) | Planned         |
-| Stale knowledge               | Yes                               | Yes             |
-| Cross-project leakage         | Yes                               | Yes             |
-| Data collection               | None to defend (no network code)  | Planned         |
-| Regex denial of service       | Yes (built-in detectors)          | Yes             |
+| Threat                        | Defence in code                      | Test coverage |
+| ----------------------------- | ------------------------------------ | ------------- |
+| Prompt injection              | Partial (MCP envelope; CLI unmarked) | MCP only      |
+| Credential leakage            | Yes                                  | Yes           |
+| Unauthorised file access      | Yes                                  | Yes           |
+| Malicious plugins or backends | Planned                              | Planned       |
+| Dangerous commands            | None to defend (nothing executes)    | Planned       |
+| Stale knowledge               | Yes                                  | Yes           |
+| Cross-project leakage         | Yes                                  | Yes           |
+| Data collection               | None to defend (no network code)     | Planned       |
+| Regex denial of service       | Yes (built-in detectors)             | Yes           |

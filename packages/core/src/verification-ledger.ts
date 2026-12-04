@@ -84,6 +84,12 @@ export interface TaskStatus {
 const digest = /^[a-f0-9]{64}$/;
 const handlePattern = /^sha256:([a-f0-9]{64}):(0|[1-9]\d*):(0|[1-9]\d*)$/;
 
+const provenances: readonly LedgerProvenance[] = [
+  "observed",
+  "inferred",
+  "executed",
+];
+
 const defaultProvenance: Record<LedgerKind, LedgerProvenance> = {
   fact: "observed",
   inference: "inferred",
@@ -127,7 +133,8 @@ function checkDigest(hash: string, field: string): void {
  * Whether a task is verified is a pure function of its entries. It is verified
  * when it has a change, and every command that was run after the last change
  * last passed. A later change voids every earlier check, and a failure stands
- * until that same command passes again.
+ * until that same command passes again. A claim is backed only by the latest
+ * run of its command since the last change, and only if that run passed.
  */
 export function statusOf(taskId: string, entries: LedgerEntry[]): TaskStatus {
   const lastChange = entries.findLast((e) => e.kind === "change")?.id ?? 0;
@@ -144,19 +151,10 @@ export function statusOf(taskId: string, entries: LedgerEntry[]): TaskStatus {
     exit_code: e.exit_code!,
     passed: e.exit_code === 0,
   }));
-  const passing = new Set(checks.filter((c) => c.passed).map((c) => c.id));
-  // A linked check backs a claim only while it still counts: it ran after the
-  // last change and nothing later has overturned it.
-  const valid = new Set(
-    executed
-      .filter(
-        (e) =>
-          e.exit_code === 0 &&
-          e.id > lastChange &&
-          passing.has(latest.get(e.command!)!.id),
-      )
-      .map((e) => e.id),
-  );
+  // A linked check backs a claim only if it is the latest run of its command
+  // since the last change and it passed. An older pass, even one that a later
+  // pass of the same command has replaced, backs nothing.
+  const valid = new Set(checks.filter((c) => c.passed).map((c) => c.id));
   const changes = entries.filter((e) => e.kind === "change").length;
   const reasons: string[] = [];
   if (changes === 0) reasons.push("no change recorded");
@@ -193,7 +191,20 @@ export class VerificationLedger {
   ) {}
 
   add(input: LedgerInput): LedgerEntry {
+    // Callers reach this from JavaScript and JSON: refuse an unknown kind or
+    // provenance here, not as a SQLite CHECK failure.
+    if (!Object.hasOwn(defaultProvenance, input.kind))
+      throw new TypeError(
+        `Unknown ledger kind ${JSON.stringify(this.filter.redact(String(input.kind)))}; expected one of ${Object.keys(defaultProvenance).join(", ")}`,
+      );
     const kind = input.kind;
+    if (
+      input.provenance !== undefined &&
+      !provenances.includes(input.provenance)
+    )
+      throw new TypeError(
+        `Unknown ledger provenance ${JSON.stringify(this.filter.redact(String(input.provenance)))}; expected one of ${provenances.join(", ")}`,
+      );
     const provenance = input.provenance ?? defaultProvenance[kind];
     // Everything below is validated and filtered before anything is archived.
     const row = {
@@ -244,6 +255,11 @@ export class VerificationLedger {
         if (input.diff !== undefined) {
           if (input.diff_hash !== undefined)
             throw new TypeError("Give a diff or a diff_hash, not both");
+          // An inline diff is its own evidence; a handle would be dropped.
+          if (input.evidence_handle !== undefined)
+            throw new TypeError(
+              "A change with an inline diff cannot have an evidence_handle; give a diff_hash with it instead",
+            );
           row.diff = this.filter.redact(need(input.diff, "a diff", kind));
           row.diff_hash = sha256(row.diff);
         } else {

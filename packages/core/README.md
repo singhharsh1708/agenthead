@@ -300,18 +300,30 @@ oldest first.
 | `claim`     | A statement not yet proven, with optional `check_ids`    | `inferred`         |
 
 Check output passed as `output` is filtered, archived and hashed, and the entry
-carries a handle for `store.recover`. A claim links to checks of the same task,
-at creation or later with `store.ledgerLink(claimId, checkId)`. Every stored
-text field, the command and the diff go through the secret filter, and entries
-are filtered again on read.
+carries a handle for `store.recover`. A change takes an inline `diff` or a
+`diff_hash` with the `evidence_handle` that recovers it, never both: a `diff`
+with an `evidence_handle` is a `TypeError`, because the inline diff is its own
+evidence and the handle would be dropped. An unknown `kind` or `provenance` is
+also a `TypeError`. A claim links to checks of the same task, at creation or
+later with `store.ledgerLink(claimId, checkId)`. Every stored text field, the
+command and the diff go through the secret filter, and entries are filtered
+again on read.
 
 `store.taskStatus(taskId)` returns `verified: true` only when the task has a
 change and every command run since the last change last exited 0 as an
 `executed` check. A later change voids earlier checks; a failure stands until
 the same command passes again. Entries are ordered by id, never by timestamp.
-Otherwise `reasons` says why, and `unverified_claims` lists each claim with no
-linked check that still counts (it ran after the last change, passed, and has
-not been overturned by a later run of the same command).
+Otherwise `reasons` says why. `unverified_claims` lists each claim that no check
+backs. A claim is backed only by the latest run of its command since the last
+change, and only if that run passed: a claim linked to an earlier pass is
+unverified once the command has run again, even if the later run also passed.
+After re-running a command, link the claim to the new check.
+
+The same ledger is available as `cortex ledger add|show|status` and as the MCP
+tools `ledger_record` and `ledger_status`. `cortex ledger status` exits 0
+whether or not the task is verified, so it can be read like any other command;
+`cortex ledger status --task <id> --require` exits 1 when the task is not
+verified, for use as a gate in a script or CI step.
 
 The ledger records what the caller reports. It does not run anything, so
 `executed` is an attestation by whoever recorded the check.
@@ -360,7 +372,8 @@ ledger's `task_id`: marking a task `done` does not consult the ledger.
 
 The store sets ids, `superseded_by` and the `created_at` and `updated_at`
 timestamps. Any other field, such as `reasoning` or `password`, is a
-`TypeError`, as are wrong types, unknown statuses and malformed ids. Text over
+`TypeError`, as are wrong types, unknown statuses and malformed ids (`D` or `T`, then one to
+15 digits with no leading zero; the CLI refuses a longer id as a usage error). Text over
 its limit and more than 50 links are a `RangeError`.
 `memoryLimits`, `decisionStatuses` and `taskStates` export these limits and
 values.
@@ -377,19 +390,38 @@ and `types` say what was found and whose message never repeats the value:
   markers already in the text are kept, so redacted evidence can be quoted.
 - Model reasoning (`reason: "model-reasoning"`): a reasoning tag, opening,
   closing or namespaced, such as `<thinking>`, `<think>`, `<reasoning>`,
-  `<scratchpad>`, `<chain_of_thought>` or `<inner_monologue>`
-  (`reasoning-tag`); an API reasoning block, `"type": "thinking"`,
-  `"redacted_thinking"` or `"reasoning"` (`reasoning-block`); a `"thinking"`,
-  `"reasoning"`, `"reasoning_content"`, `"reasoning_text"` or
-  `"chain_of_thought"` field holding a string (`reasoning-field`); or a
-  transcript label starting a line, `Thought:`, `Thinking:`,
-  `Chain of thought:`, `Scratchpad:` or `Inner monologue:`
-  (`reasoning-label`).
+  `<scratchpad>`, `<chain_of_thought>` or `<inner_monologue>`, with or without
+  spaces inside the brackets (`< thinking >`, `</ think>`) and with the brackets
+  HTML-escaped (`&lt;thinking&gt;`, `&#60;think&#62;`) (`reasoning-tag`); an API
+  reasoning block, `"type": "thinking"`, `"redacted_thinking"` or `"reasoning"`,
+  in double or single quotes (`reasoning-block`); a `"thinking"`, `"reasoning"`,
+  `"reasoning_content"`, `"reasoning_text"` or `"chain_of_thought"` field
+  holding a string, in double or single quotes (`reasoning-field`); or a
+  transcript label starting a line, `Thought:`, `Thinking:`, `Chain of
+thought:`, `Scratchpad:` or `Inner monologue:` (`reasoning-label`).
 
 A decision's rationale is welcome: `Rationale:` and `Reasoning: SQLite needs no
 server` are accepted, as are settings such as `"thinking": {"type": "enabled"}`.
-Detection is pattern based, so a credential the filter does not recognise, or
-reasoning written as plain prose, is stored.
+
+The reasoning check is an accident guard. It stops an agent pasting its own
+thinking into memory by mistake; it does not stop anyone who means to. Reasoning
+written as plain prose, under another tag name, in a JSON string with
+backslash-escaped quotes, in fullwidth or otherwise encoded characters, or split
+across fields is stored. The credential check has the same limit: a credential
+the filter does not recognise is stored.
+
+Because the check looks only at the text, it also refuses honest text that
+contains one of these forms. Known false positives:
+
+- A line that starts with a label, such as `Thinking: use WAL` or `Scratchpad:
+see the linked log`, even when it is ordinary prose. Rewrite it, for example
+  `Rationale: use WAL`.
+- A note that mentions a tag, such as `the model emits <reasoning> blocks`,
+  including inside a code span or an HTML snippet that holds one of the tag
+  names. Describe it without the brackets: `the reasoning tag`.
+- A quoted API payload or config that holds `"type": "thinking"` or a
+  `"reasoning": "..."` string (settings whose value is an object, such as
+  `"thinking": {"type": "enabled"}`, are kept).
 
 Reads apply the current secret filter again, so a stricter policy also covers
 rows written under a weaker one. A link to evidence whose id looks like a
