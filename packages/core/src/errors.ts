@@ -25,3 +25,11 @@ export class BlobCorruptedError extends Error {
     super(`Blob ${hash} is corrupted: its contents do not match its SHA-256`);
   }
 }
+
+/** A file source resolves to a location outside the project root. */
+export class OutsideProjectError extends Error {
+  override readonly name = "OutsideProjectError";
+  constructor(readonly path: string) {
+    super(`Source file ${JSON.stringify(path)} is outside the project`);
+  }
+}

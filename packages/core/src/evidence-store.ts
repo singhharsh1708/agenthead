@@ -1,10 +1,10 @@
 import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import Database from "better-sqlite3";
 import { archiveRaw, readRaw, sha256 } from "./blobs.js";
-import { InvalidQueryError } from "./errors.js";
+import { InvalidQueryError, OutsideProjectError } from "./errors.js";
 import { migrate } from "./migrations.js";
 
 export type EvidenceKind =
@@ -57,12 +57,23 @@ type EvidenceRow = Omit<EvidenceRecord, "source" | "stale"> & {
 const columns = `evidence.id, kind, evidence.content, blob_hash, content_hash,
                  source, extracted_at, stale, provenance, produced_by, task_id`;
 
+function isInside(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return (
+    rel !== "" &&
+    rel !== ".." &&
+    !rel.startsWith(`..${sep}`) &&
+    !isAbsolute(rel)
+  );
+}
+
 function decode(row: EvidenceRow): EvidenceRecord {
   return { ...row, source: JSON.parse(row.source), stale: Boolean(row.stale) };
 }
 
 export class EvidenceStore {
   private readonly project: string;
+  private readonly realProject: string;
   private readonly blobs: string;
   private readonly db: Database.Database;
 
@@ -71,6 +82,7 @@ export class EvidenceStore {
     const directory = join(this.project, ".cortex");
     this.blobs = join(directory, "blobs");
     mkdirSync(directory, { recursive: true });
+    this.realProject = realpathSync(this.project);
     this.db = new Database(join(directory, "cortex.db"));
     try {
       this.db.pragma("journal_mode = WAL");
@@ -87,6 +99,18 @@ export class EvidenceStore {
 
   readRaw(hash: string): Buffer {
     return readRaw(this.blobs, hash);
+  }
+
+  /** Resolve a file source inside the project, following symlinks, and hash its bytes. */
+  private readSource(path: string) {
+    const file = resolve(this.project, path);
+    if (!isInside(this.project, file)) throw new OutsideProjectError(path);
+    const real = realpathSync(file);
+    if (!isInside(this.realProject, real)) throw new OutsideProjectError(path);
+    return {
+      relativePath: relative(this.project, file),
+      hash: sha256(readFileSync(real)),
+    };
   }
 
   private storeContent(input: EvidenceInput) {
@@ -112,12 +136,13 @@ export class EvidenceStore {
 
   /** Insert immutable evidence. Raw tool output is archived before indexing. */
   put(input: EvidenceInput): EvidenceRecord {
+    // Validate the source before archiving anything.
+    const file =
+      input.source.type === "file" ? this.readSource(input.source.path) : null;
     const { searchText, ...payload } = this.storeContent(input);
     return this.db
       .transaction(() => {
         const { source, kind, provenance, produced_by, task_id } = input;
-        const file =
-          source.type === "file" ? resolve(this.project, source.path) : null;
         const record: EvidenceRecord = {
           id: input.id ?? randomUUID(),
           kind,
@@ -143,8 +168,8 @@ export class EvidenceStore {
           .run({
             ...record,
             source: JSON.stringify(source),
-            source_path: file === null ? null : relative(this.project, file),
-            source_hash: file === null ? null : sha256(readFileSync(file)),
+            source_path: file?.relativePath ?? null,
+            source_hash: file?.hash ?? null,
           });
         if (searchText !== null) {
           this.db

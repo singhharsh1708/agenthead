@@ -4,13 +4,18 @@ import {
   mkdtempSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
-import { EvidenceStore, InvalidQueryError } from "./index.js";
+import {
+  EvidenceStore,
+  InvalidQueryError,
+  OutsideProjectError,
+} from "./index.js";
 
 const doc = {
   kind: "doc",
@@ -193,6 +198,64 @@ describe("EvidenceStore", () => {
       store.put({ ...tool, id: "absent", blob_hash: missing }),
     ).toThrow();
     expect(store.get("absent")).toBeUndefined();
+  });
+
+  describe("file sources outside the project", () => {
+    let outside: string;
+    beforeEach(() => {
+      outside = mkdtempSync(join(tmpdir(), "cortex-outside-"));
+      writeFileSync(join(outside, "secret.txt"), "outside secret");
+      mkdirSync(join(project, "sub"));
+      writeFileSync(join(project, "inside.txt"), "inside");
+    });
+    afterEach(() => rmSync(outside, { recursive: true, force: true }));
+
+    const fromFile = (path: string) =>
+      ({
+        ...doc,
+        kind: "source",
+        source: { type: "file", path, start_line: 1, end_line: 1 },
+      }) as const;
+
+    it.each([
+      ["a .. escape", () => "../" + basename(outside) + "/secret.txt"],
+      ["a bare .. escape", () => "../secret.txt"],
+      ["an absolute path", () => join(outside, "secret.txt")],
+      [
+        "a symlink to an outside file",
+        () => {
+          symlinkSync(join(outside, "secret.txt"), join(project, "link.txt"));
+          return "link.txt";
+        },
+      ],
+      [
+        "a symlink to an outside directory",
+        () => {
+          symlinkSync(outside, join(project, "linkdir"));
+          return "linkdir/secret.txt";
+        },
+      ],
+      ["the project root itself", () => "."],
+    ])("rejects %s", (_, makePath) => {
+      const path = makePath();
+      expect(() => store.put(fromFile(path))).toThrow(OutsideProjectError);
+      expect(() => store.put(fromFile(path))).toThrow(
+        expect.objectContaining({ name: "OutsideProjectError", path }),
+      );
+      expect(store.search("durable")).toEqual([]);
+    });
+
+    it("accepts paths and symlinks that stay inside the project", () => {
+      symlinkSync(join(project, "inside.txt"), join(project, "sub", "link"));
+      for (const path of [
+        "inside.txt",
+        "sub/../inside.txt",
+        join(project, "inside.txt"),
+        "sub/link",
+      ]) {
+        expect(store.put(fromFile(path)).source).toMatchObject({ path });
+      }
+    });
   });
 
   it("marks older file snapshots stale once and preserves their evidence and search results", () => {
