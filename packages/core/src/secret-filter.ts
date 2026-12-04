@@ -196,9 +196,22 @@ function sniffUtf16(buffer: Buffer): "le" | "be" | undefined {
 const isTextByte = (byte: number) =>
   (byte >= 0x20 && byte < 0x7f) || byte === 9 || byte === 10 || byte === 13;
 
+// Every match of a global expression. matchAll copies the expression on each
+// call, which would dominate the cost of scanning many short decoded runs.
+function* matches(pattern: RegExp, text: string): Generator<RegExpExecArray> {
+  pattern.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text))) {
+    // An empty match does not move the expression on by itself.
+    if (match[0] === "") pattern.lastIndex++;
+    yield match;
+  }
+}
+
 const escapes = /\\[/"]|\\u[\da-fA-F]{4}|\\x[\da-fA-F]{2}|%[0-7][\da-fA-F]/g;
 
-interface UnescapedView {
+/** Text decoded from the original, mapped back to it unit by unit. */
+interface View {
   text: string;
   /** Original offsets of the escape (or character) behind each decoded unit. */
   starts: Int32Array;
@@ -207,9 +220,9 @@ interface UnescapedView {
 
 // Decode \/, \", \uXXXX, \xXX and ASCII percent-escapes, remembering where each
 // decoded unit came from. Returns undefined when nothing was decoded.
-function unescapeView(text: string): UnescapedView | undefined {
-  const matches = [...text.matchAll(escapes)];
-  if (!matches.length) return undefined;
+function unescapeView(text: string): View | undefined {
+  const found = [...matches(escapes, text)];
+  if (!found.length) return undefined;
   const starts = new Int32Array(text.length);
   const ends = new Int32Array(text.length);
   const out: string[] = [];
@@ -222,7 +235,7 @@ function unescapeView(text: string): UnescapedView | undefined {
     }
     out.push(text.slice(from, to));
   };
-  for (const match of matches) {
+  for (const match of found) {
     copy(match.index);
     const raw = match[0];
     starts[length] = match.index;
@@ -237,6 +250,83 @@ function unescapeView(text: string): UnescapedView | undefined {
   copy(text.length);
   return { text: out.join(""), starts, ends };
 }
+
+const nonAscii = /[^\0-\x7f]/;
+const ascii = /^[\0-\x7f]+$/;
+
+// The ASCII a compatibility character stands for: fullwidth "ＡＫＩＡ", mathematical
+// "𝐀", ligatures, superscripts, circled and Roman numerals, wide spaces. NFKC
+// maps about 1,400 code points to ASCII, none to more than four characters.
+// Characters it maps to other non-ASCII text are left alone. Built once, on
+// first use, from every code point (tens of milliseconds).
+let asciiForms: Map<number, string> | undefined;
+
+function asciiForm(code: number): string | undefined {
+  if (!asciiForms) {
+    asciiForms = new Map();
+    for (let point = 0x80; point <= 0x10ffff; point++) {
+      if (point === 0xd800) point = 0xe000;
+      const char = String.fromCodePoint(point);
+      const normal = char.normalize("NFKC");
+      if (normal !== char && ascii.test(normal)) asciiForms.set(point, normal);
+    }
+  }
+  return asciiForms.get(code);
+}
+
+// A view of `base` (the text, or a view of it) with each compatibility
+// character replaced by its ASCII, mapped back to the original text. Returns
+// undefined when nothing was replaced. Linear: two passes, and at most four
+// output units per input unit.
+function compatibilityView(base: string | View): View | undefined {
+  const text = typeof base === "string" ? base : base.text;
+  if (!nonAscii.test(text) || text.normalize("NFKC") === text) return undefined;
+  let length = 0;
+  let replaced = false;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i)!;
+    const size = code > 0xffff ? 2 : 1;
+    const form = code < 0x80 ? undefined : asciiForm(code);
+    if (form !== undefined) replaced = true;
+    length += form?.length ?? size;
+    i += size - 1;
+  }
+  if (!replaced) return undefined;
+  const view = typeof base === "string" ? undefined : base;
+  const starts = new Int32Array(length);
+  const ends = new Int32Array(length);
+  const out: string[] = [];
+  let unit = 0;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i)!;
+    const size = code > 0xffff ? 2 : 1;
+    const form = code < 0x80 ? undefined : asciiForm(code);
+    const start = view ? view.starts[i]! : i;
+    const end = view ? view.ends[i + size - 1]! : i + size;
+    for (let k = 0; k < (form?.length ?? size); k++) {
+      starts[unit] = start;
+      ends[unit++] = end;
+    }
+    if (form !== undefined) {
+      out.push(text.slice(from, i), form);
+      from = i + size;
+    }
+    i += size - 1;
+  }
+  out.push(text.slice(from));
+  return { text: out.join(""), starts, ends };
+}
+
+// Base64 and base64url runs long enough to hide a credential (16 characters
+// decode to 12 bytes). The lookbehind keeps a failed match from restarting
+// inside the same run. Runs longer than the bound are not decoded; the entropy
+// fallback still judges them.
+const base64Run = /(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{16,}={0,2}/g;
+const base64Max = 65_536;
+// Decoded bytes are read as text only when they are valid UTF-8 without
+// control characters other than tab and line breaks.
+const control = /(?![\t\n\r])\p{Cc}/u;
 
 // Generic assignments: password=..., "api_key": "...", DB_PASSWORD: ..., and
 // Authorization headers. Only the value is redacted. The key list is closed and
@@ -379,7 +469,7 @@ export class SecretFilter {
   }
 
   private scanAssignments(text: string, spans: Span[]): void {
-    for (const match of text.matchAll(assignment)) {
+    for (const match of matches(assignment, text)) {
       const groups = match.groups!;
       const quoted = groups.uv === undefined;
       const value = groups.dq ?? groups.sq ?? groups.uv!;
@@ -401,12 +491,12 @@ export class SecretFilter {
     }
   }
 
-  private scan(text: string): Span[] {
+  private scan(text: string, fallback: boolean): Span[] {
     const spans: Span[] = [];
     const closers = new Map<string, number>();
     for (const { type, pattern, extend } of this.patterns) {
       let consumed = 0;
-      for (const match of text.matchAll(pattern)) {
+      for (const match of matches(pattern, text)) {
         if (!match[0].length) continue;
         let end = match.index + match[0].length;
         if (extend && match.index >= consumed) {
@@ -417,7 +507,7 @@ export class SecretFilter {
     }
     if (!this.disabled.has("credential")) this.scanAssignments(text, spans);
     if (!this.disabled.has("authorization")) {
-      for (const match of text.matchAll(authorization)) {
+      for (const match of matches(authorization, text)) {
         const [start, end] = match.indices!.groups!.value!;
         const value = match.groups!.value!;
         if (
@@ -429,12 +519,12 @@ export class SecretFilter {
         }
       }
     }
-    if (this.candidates) {
-      const uris = [...text.matchAll(dataUri)].map(
+    if (fallback && this.candidates) {
+      const uris = [...matches(dataUri, text)].map(
         (uri) => [uri.index, uri.index + uri[0].length] as const,
       );
       let uri = 0;
-      for (const match of text.matchAll(this.candidates)) {
+      for (const match of matches(this.candidates, text)) {
         const candidate = match[0];
         while (uri < uris.length && uris[uri]![1] <= match.index) uri++;
         if (uri < uris.length && uris[uri]![0] <= match.index) continue;
@@ -471,20 +561,61 @@ export class SecretFilter {
     return spans;
   }
 
-  redact(text: string): string {
-    const spans = this.scan(text);
-    // Secrets also hide behind JSON, string-literal and URL escapes. Match the
-    // decoded view and redact the original spans it came from.
-    const view = unescapeView(text);
-    if (view) {
-      for (const { start, end, type } of this.scan(view.text)) {
-        spans.push({
-          start: view.starts[start]!,
-          end: view.ends[end - 1]!,
-          type,
-        });
-      }
+  /**
+   * Spans in the text and in decoded views of it, in the text's offsets.
+   * Secrets also hide behind JSON, string-literal and URL escapes, behind
+   * Unicode compatibility forms such as fullwidth letters, and in base64. Each
+   * view is matched and the original characters it came from are redacted.
+   * Decoded base64 is itself text: its views are matched, its base64 is not.
+   */
+  private detect(text: string, decoded: boolean): Span[] {
+    // Base64 is judged by entropy before decoding; the fallback does not run
+    // again on decoded text, which keeps the digest and data: exemptions.
+    const fallback = !decoded;
+    const spans = this.scan(text, fallback);
+    const escaped = unescapeView(text);
+    if (escaped) this.scanView(escaped, fallback, spans);
+    const compatibility = compatibilityView(escaped ?? text);
+    if (compatibility) this.scanView(compatibility, fallback, spans);
+    if (!decoded) this.scanBase64(compatibility ?? escaped ?? text, spans);
+    return spans;
+  }
+
+  private scanView(view: View, fallback: boolean, spans: Span[]): void {
+    for (const { start, end, type } of this.scan(view.text, fallback)) {
+      spans.push({
+        start: view.starts[start]!,
+        end: view.ends[end - 1]!,
+        type,
+      });
     }
+  }
+
+  /** A base64 run that decodes to text holding a secret is redacted whole. */
+  private scanBase64(base: string | View, spans: Span[]): void {
+    const view = typeof base === "string" ? undefined : base;
+    const text = view ? view.text : (base as string);
+    for (const match of matches(base64Run, text)) {
+      const run = match[0];
+      if (run.length > base64Max) continue;
+      const bytes = Buffer.from(run, "base64");
+      if (!isUtf8(bytes)) continue;
+      const decoded = bytes.toString("utf8");
+      if (control.test(decoded)) continue;
+      const found = this.detect(decoded, true);
+      if (!found.length) continue;
+      const first = found.reduce((a, b) => (b.start < a.start ? b : a));
+      const end = match.index + run.length;
+      spans.push({
+        start: view ? view.starts[match.index]! : match.index,
+        end: view ? view.ends[end - 1]! : end,
+        type: first.type,
+      });
+    }
+  }
+
+  redact(text: string): string {
+    const spans = this.detect(text, false);
     if (!spans.length) return text;
     spans.sort((a, b) => a.start - b.start || b.end - a.end);
     // A custom expression can itself match a label. Keep our complete markers

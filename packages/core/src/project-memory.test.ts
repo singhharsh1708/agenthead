@@ -23,6 +23,11 @@ const awsKey = "AKIA" + "FAKE".repeat(4);
 const github = "ghp_" + "FakeGh".repeat(6);
 const dbPassword = "fakePasswordForMemoryTest";
 const connection = `postgres://fake:${dbPassword}@db.invalid/test`;
+// The same key, base64-encoded and in fullwidth letters.
+const encodedKey = Buffer.from(awsKey).toString("base64");
+const wideKey = awsKey.replace(/[!-~]/g, (char) =>
+  String.fromCodePoint(char.codePointAt(0)! + 0xfee0),
+);
 
 const evidence = {
   kind: "doc",
@@ -530,6 +535,22 @@ describe("project memory", () => {
           "aws-access-key",
           () => store.memory.updateTask(task.id, { notes: `key ${awsKey}` }),
         ],
+        [
+          "body",
+          encodedKey,
+          "aws-access-key",
+          () =>
+            store.memory.addDecision({
+              title: "Rotate",
+              body: `AWS_ACCESS_KEY_ID: ${encodedKey}`,
+            }),
+        ],
+        [
+          "notes",
+          wideKey,
+          "aws-access-key",
+          () => store.memory.updateTask(task.id, { notes: `key ${wideKey}` }),
+        ],
       ];
       for (const [field, secret, type, attempt] of attempts) {
         expect(attempt, `${field} ${type}`).toThrow(
@@ -544,8 +565,10 @@ describe("project memory", () => {
       }
       expect(store.memory.listDecisions()).toEqual([]);
       expect(store.memory.listTasks()).toEqual([task]);
-      for (const secret of [awsKey, github, dbPassword]) {
-        expect(storeFiles()).not.toContain(secret);
+      for (const secret of [awsKey, github, dbPassword, encodedKey, wideKey]) {
+        expect(storeFiles()).not.toContain(
+          Buffer.from(secret).toString("latin1"),
+        );
       }
     });
 

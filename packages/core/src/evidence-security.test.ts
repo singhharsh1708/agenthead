@@ -181,6 +181,45 @@ describe("evidence security", () => {
     }
   });
 
+  it("filters base64-encoded and fullwidth credentials in evidence and the ledger", () => {
+    const encoded = Buffer.from(github).toString("base64");
+    const wide = awsId.replace(/[!-~]/g, (char) =>
+      String.fromCodePoint(char.codePointAt(0)! + 0xfee0),
+    );
+    const text = `env: ${encoded}\nkey: ${wide}\n`;
+    const redacted =
+      "env: [REDACTED:github-token]\nkey: [REDACTED:aws-access-key]\n";
+    const doc = store.put({
+      ...metadata,
+      kind: "doc",
+      content: text,
+      source: { type: "url", url: "https://example.invalid/env" },
+    });
+    expect(doc.content).toBe(redacted);
+    const output = store.put({
+      ...metadata,
+      kind: "tool_output",
+      raw: Buffer.from(text),
+      source: { type: "command", command: "printenv", exit_code: 0 },
+    });
+    expect(store.readRaw(output.blob_hash!).toString("utf8")).toBe(redacted);
+    expect(store.ledgerAdd({ kind: "fact", task_id: "t", text }).text).toBe(
+      redacted,
+    );
+
+    const files = readdirSync(join(project, ".cortex"), {
+      recursive: true,
+      withFileTypes: true,
+    })
+      .filter((entry) => entry.isFile())
+      .map((entry) => readFileSync(join(entry.parentPath, entry.name)));
+    for (const secret of [encoded, wide, github, awsId]) {
+      for (const file of files) {
+        expect(file.includes(Buffer.from(secret))).toBe(false);
+      }
+    }
+  });
+
   it("filters credentials echoed in source and query diagnostics", () => {
     const path = "../" + awsId;
     expect(() => store.markStale(path)).toThrow(
