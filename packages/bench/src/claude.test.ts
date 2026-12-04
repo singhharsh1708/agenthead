@@ -265,33 +265,43 @@ describe("tool loop", () => {
     expect(first).toContain(
       '<file path="input.txt" mode="full">\nhello\n</file>',
     );
+    // At a 64-token budget, the notes are too large to send whole.
     expect(first).toMatch(
-      /<file path="notes.txt" mode="(view|omitted)" handle="sha256:/,
+      /<file path="notes.txt" mode="view">|Omitted: \["notes.txt"\]/,
     );
+    expect(first).not.toContain("sha256");
   });
 
-  it("recovers packed context through core, counted for the attempt", async () => {
-    let handle = "";
-    const { attempts, requests } = await run((turn, params) => {
-      const opening = params.messages[0]!.content as string;
-      handle = /handle="(sha256:[^"]+)"/.exec(opening)?.[1] ?? "";
+  it("recovers packed context by path through core, counted for the attempt", async () => {
+    const { attempts, requests } = await run((turn) => {
       if (turn === 0)
         return reply(
-          [tool("recover", { handle }), tool("recover", { handle: "bad" })],
+          [
+            tool("recover", { path: "notes.txt" }),
+            tool("recover", { path: "input.txt" }),
+            tool("recover", { path: "missing.txt" }),
+            tool("recover", {}),
+          ],
           "tool_use",
         );
       return reply([text("Done.")], "end_turn");
     });
     const cortex = attempts.find((a) => a.configuration === "cortex")!;
-    expect(cortex.recoveries).toBe(2);
-    const [recovered, invalid] = results(requests.at(-1));
+    // Only the packed file reaches core; the others are refused first.
+    expect(cortex.recoveries).toBe(1);
+    const [recovered, full, missing, empty] = results(requests.at(-1));
     expect(recovered).toMatchObject({
       content: "Background evidence about the project.\n".repeat(200),
     });
-    expect(invalid).toMatchObject({
-      is_error: true,
-      content: "Invalid recovery handle",
-    });
+    expect(recovered).not.toHaveProperty("is_error");
+    expect([full, missing, empty]).toMatchObject([
+      {
+        is_error: true,
+        content: 'The context pack shows "input.txt" in full',
+      },
+      { is_error: true, content: 'The context pack has no file "missing.txt"' },
+      { is_error: true, content: "Missing path" },
+    ]);
     // Baseline has no recover tool, so the call is an error and nothing is read.
     const baseline = attempts.find((a) => a.configuration === "baseline")!;
     expect(baseline.recoveries).toBe(0);
@@ -881,19 +891,32 @@ describe("API key", () => {
   });
 });
 
-it("renders omitted items without text and keeps a full item's text whole", () => {
-  expect(
-    renderPack({
-      items: [
-        { id: "a.ts", mode: "full", text: "x", tokens: 1 },
-        { id: "b.log", mode: "omitted", handle: "sha256:ab:0:1", tokens: 0 },
-      ],
-      usedTokens: 1,
-      omitted: [],
-      noop: false,
-      pinnedOverflow: 0,
-    }),
-  ).toContain(
-    '<file path="a.ts" mode="full">\nx\n</file>\n\n<file path="b.log" mode="omitted" handle="sha256:ab:0:1" />',
+it("renders files whole, views without handles, and omissions once as a list of paths", () => {
+  const omitted = (id: string) =>
+    ({ id, mode: "omitted", handle: `sha256:${id}:0:1`, tokens: 0 }) as const;
+  const rendered = renderPack({
+    items: [
+      { id: "a.ts", mode: "full", text: "x", tokens: 1 },
+      omitted("b.log"),
+      omitted('c "quoted".md'),
+      {
+        id: "d.log",
+        mode: "view",
+        text: "y\n",
+        handle: "sha256:d:0:1",
+        tokens: 1,
+      },
+    ],
+    usedTokens: 2,
+    omitted: [omitted("b.log"), omitted('c "quoted".md')],
+    noop: false,
+    budget: 2,
+    candidateTokens: 4,
+    pinnedOverflow: 0,
+  });
+  expect(rendered).toMatch(/^Cortex selected this context/);
+  expect(rendered).toContain(
+    '\n\n<file path="a.ts" mode="full">\nx\n</file>\n\nOmitted: ["b.log","c \\"quoted\\".md"]\n\n<file path="d.log" mode="view">\ny\n</file>',
   );
+  expect(rendered).not.toContain("sha256");
 });
