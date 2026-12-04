@@ -21,6 +21,12 @@ import {
   type WorkspaceBoundaryOptions,
 } from "./workspace-boundary.js";
 import { migrate } from "./migrations.js";
+import {
+  VerificationLedger,
+  type LedgerEntry,
+  type LedgerInput,
+  type TaskStatus,
+} from "./verification-ledger.js";
 
 export type EvidenceKind =
   | "source"
@@ -119,6 +125,7 @@ export class EvidenceStore {
   private readonly filter: SecretFilter;
   private readonly archive: BlobArchive;
   private readonly db: Database.Database;
+  private readonly ledger: VerificationLedger;
 
   constructor(project: string, options: EvidenceStoreOptions = {}) {
     this.filter = new SecretFilter(options.secretFilter);
@@ -140,6 +147,7 @@ export class EvidenceStore {
       );
       this.db.pragma("journal_mode = WAL");
       migrate(this.db);
+      this.ledger = new VerificationLedger(this.db, this.filter, this.archive);
     } catch (error) {
       this.db.close();
       throw error;
@@ -542,6 +550,30 @@ export class EvidenceStore {
           ).changes;
       })
       .immediate();
+  }
+
+  /** Append an entry to a task's verification ledger. Everything stored is secret-filtered. */
+  ledgerAdd(input: LedgerInput): LedgerEntry {
+    return this.ledger.add(input);
+  }
+
+  /** Link a claim to a check recorded for the same task. */
+  ledgerLink(claimId: number, checkId: number): LedgerEntry {
+    return this.ledger.link(claimId, checkId);
+  }
+
+  /** A task's ledger entries, oldest first. */
+  ledgerEntries(taskId: string): LedgerEntry[] {
+    return this.ledger.entries(taskId);
+  }
+
+  /**
+   * Verified only when the task has a change and every command run since the
+   * last change last exited 0 as an executed check. Otherwise says why not, and
+   * lists the claims no passing check backs.
+   */
+  taskStatus(taskId: string): TaskStatus {
+    return this.ledger.status(taskId);
   }
 
   close(): void {

@@ -19,12 +19,13 @@ describe("evidence database migrations", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it("creates evidence, FTS5 and recovery logging in an empty database", () => {
+  it("creates evidence, FTS5, recovery logging and the ledger in an empty database", () => {
     expect(db.pragma("user_version", { simple: true })).toBe(0);
     migrate(db);
-    expect(db.pragma("user_version", { simple: true })).toBe(2);
+    expect(db.pragma("user_version", { simple: true })).toBe(3);
     expect(db.prepare("SELECT id FROM evidence").all()).toEqual([]);
     expect(db.prepare("SELECT * FROM recovery_log").all()).toEqual([]);
+    expect(db.prepare("SELECT id FROM ledger").all()).toEqual([]);
     expect(
       db
         .prepare("SELECT rowid FROM evidence_fts WHERE evidence_fts MATCH ?")
@@ -52,7 +53,7 @@ describe("evidence database migrations", () => {
     const original = db.prepare("SELECT * FROM evidence").all();
 
     migrate(db);
-    expect(db.pragma("user_version", { simple: true })).toBe(2);
+    expect(db.pragma("user_version", { simple: true })).toBe(3);
     expect(db.prepare("SELECT * FROM evidence").all()).toEqual(original);
     expect(
       db
@@ -75,6 +76,22 @@ describe("evidence database migrations", () => {
     ]);
   });
 
+  it("adds the ledger to a version 2 database without touching its records", () => {
+    migrate(db);
+    db.exec("DROP TABLE ledger_claim_checks; DROP TABLE ledger");
+    db.pragma("user_version = 2");
+    db.prepare(
+      "INSERT INTO recovery_log (handle, compressor, task_id, timestamp) VALUES (?, ?, ?, ?)",
+    ).run("handle", "logs", "task", "2026-01-02T00:00:00.000Z");
+
+    migrate(db);
+    expect(db.pragma("user_version", { simple: true })).toBe(3);
+    expect(db.prepare("SELECT handle FROM recovery_log").all()).toEqual([
+      { handle: "handle" },
+    ]);
+    expect(db.prepare("SELECT id FROM ledger").all()).toEqual([]);
+  });
+
   it("rolls back a failed upgrade and leaves version 1 usable", () => {
     db.exec(
       readFileSync(
@@ -91,6 +108,7 @@ describe("evidence database migrations", () => {
     db.exec("DROP INDEX recovery_log_task");
     migrate(db);
     expect(db.prepare("SELECT * FROM recovery_log").all()).toEqual([]);
+    expect(db.prepare("SELECT id FROM ledger").all()).toEqual([]);
   });
 
   it("preserves existing records and their search terms when reopened", () => {
