@@ -1,0 +1,22 @@
+{
+  "name": "@atelyohq/cortex-bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "cortex-bench": "./bin/cortex-bench.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "tasks"
+  ]
+}

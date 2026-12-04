@@ -1,0 +1,7 @@
+{
+  "id": "sort-lines",
+  "group": "text",
+  "prompt": "Sort the lines of input.txt in ascending alphabetical order and write them to answer.txt, one per line with a final newline.",
+  "fixture": "fixture",
+  "check": ["node", "{taskDir}/../check-answer.mjs", "{taskDir}/expected.txt"]
+}

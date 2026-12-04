@@ -1,0 +1,266 @@
+import {
+  access,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { fakeAgent } from "./fake.js";
+import { buildReport } from "./report.js";
+import { runTasks, type Agent, type RunConfig } from "./runner.js";
+import type { Task } from "./tasks.js";
+
+const config: RunConfig = {
+  agent: "fake",
+  model: "fake",
+  budget: 1,
+  permissions: "workspace-write",
+  rates: { input: 1, output: 2, cached: 0.5 },
+  repeats: 1,
+  checkTimeoutMs: 60_000,
+};
+let task: Task;
+
+beforeAll(async () => {
+  const fixture = await mkdtemp(join(tmpdir(), "bench-runner-test-"));
+  await writeFile(join(fixture, "input.txt"), "hello");
+  task = {
+    id: "copy",
+    group: "files",
+    prompt: "Copy the input.",
+    fixture,
+    check: [
+      process.execPath,
+      "-e",
+      "process.exitCode = require('node:fs').readFileSync('answer.txt', 'utf8') === 'hello' ? 0 : 1",
+    ],
+  };
+});
+afterAll(() => rm(task.fixture, { recursive: true, force: true }));
+
+it("runs every repeat in its own workspace, meters failed work, and cleans up", async () => {
+  const workspaces: string[] = [];
+  const usage = { inputTokens: 4, outputTokens: 1, cachedTokens: 2 };
+  const agent: Agent = {
+    name: "custom",
+    async run(_, { config, workspace, repeat, finish }) {
+      expect(config).toMatchObject({
+        model: "fixed-model",
+        budget: 1,
+        permissions: "workspace-write",
+      });
+      workspaces.push(workspace);
+      if (repeat === 1) {
+        await writeFile(join(workspace, "answer.txt"), "hello");
+      }
+      return finish(usage);
+    },
+  };
+  const attempts = await runTasks([task], agent, {
+    ...config,
+    model: "fixed-model",
+    agent: agent.name,
+    repeats: 2,
+  });
+  expect(attempts.map(({ repeat, passed }) => [repeat, passed])).toEqual([
+    [1, true],
+    [2, false],
+  ]);
+  for (const attempt of attempts) {
+    expect(attempt).toMatchObject({ taskId: "copy", group: "files", ...usage });
+    expect(attempt.cost).toBeCloseTo(5 / 1_000_000, 12);
+    expect(attempt.wallTimeMs).toBeGreaterThanOrEqual(0);
+  }
+  expect(new Set(workspaces).size).toBe(2);
+  for (const directory of workspaces) {
+    await expect(access(directory)).rejects.toMatchObject({ code: "ENOENT" });
+  }
+  await expect(access(join(task.fixture, "answer.txt"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+});
+
+it("honors the fake's write permission and refuses unaffordable simulated work", async () => {
+  const [writable] = await runTasks([task], fakeAgent, config);
+  const [readOnly] = await runTasks([task], fakeAgent, {
+    ...config,
+    permissions: "read-only",
+  });
+  const [noBudget] = await runTasks([task], fakeAgent, {
+    ...config,
+    budget: 0,
+  });
+  expect(writable?.passed).toBe(true);
+  expect(readOnly?.passed).toBe(false);
+  expect(readOnly?.cost).toBe(writable?.cost);
+  expect(noBudget).toMatchObject({
+    passed: false,
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedTokens: 0,
+    cost: 0,
+  });
+});
+
+it("charges over-budget usage even when the workspace passes its check", async () => {
+  const agent: Agent = {
+    name: "over-budget",
+    async run(_, { workspace, finish }) {
+      await writeFile(join(workspace, "answer.txt"), "hello");
+      return finish({
+        inputTokens: 1_000_000,
+        cachedTokens: 0,
+        outputTokens: 0,
+      });
+    },
+  };
+  const [attempt] = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+    budget: 0.5,
+  });
+  expect(attempt).toMatchObject({ cost: 1, passed: false });
+});
+
+it("prices and checks results from adapters that supply their own telemetry", async () => {
+  const agent: Agent = {
+    name: "external",
+    async run() {
+      return {
+        inputTokens: 1_000_000,
+        cachedTokens: 0,
+        outputTokens: 0,
+        cost: 0,
+        wallTimeMs: 0,
+        passed: true,
+      };
+    },
+  };
+  const [attempt] = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+  });
+  expect(attempt).toMatchObject({ cost: 1, passed: false });
+});
+
+it("runs the check once when the adapter returns the finish helper's result", async () => {
+  const check = [
+    process.execPath,
+    "-e",
+    "require('node:fs').writeFileSync('checked', '', {flag: 'wx'})",
+  ];
+  const [attempt] = await runTasks([{ ...task, check }], fakeAgent, config);
+  expect(attempt?.passed).toBe(true);
+});
+
+it("materializes linked fixture files so writes stay inside an attempt", async () => {
+  const fixture = await mkdtemp(join(tmpdir(), "bench-linked-test-"));
+  try {
+    await writeFile(join(fixture, "input.txt"), "hello");
+    await writeFile(join(fixture, "original.txt"), "unchanged");
+    await symlink("original.txt", join(fixture, "answer.txt"), "file");
+    const [attempt] = await runTasks([{ ...task, fixture }], fakeAgent, config);
+    expect(attempt?.passed).toBe(true);
+    expect(await readFile(join(fixture, "answer.txt"), "utf8")).toBe(
+      "unchanged",
+    );
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
+
+it("fails an attempt whose check hangs, records the timeout and removes the workspace", async () => {
+  const workspaces: string[] = [];
+  const agent: Agent = {
+    name: "hang",
+    async run(_, { workspace, finish }) {
+      workspaces.push(workspace);
+      return finish({ inputTokens: 1, cachedTokens: 0, outputTokens: 1 });
+    },
+  };
+  const hanging = {
+    ...task,
+    check: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+  };
+  const start = performance.now();
+  const [attempt] = await runTasks([hanging], agent, {
+    ...config,
+    agent: agent.name,
+    checkTimeoutMs: 300,
+  });
+  expect(performance.now() - start).toBeLessThan(5000);
+  expect(attempt).toMatchObject({ passed: false, reason: "timeout" });
+  expect(attempt?.wallTimeMs).toBeGreaterThanOrEqual(300);
+  expect(workspaces).toHaveLength(1);
+  await expect(access(workspaces[0]!)).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+});
+
+it("lets a task's own check timeout override the run's", async () => {
+  const hanging = {
+    ...task,
+    checkTimeoutMs: 200,
+    check: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+  };
+  const [attempt] = await runTasks([hanging], fakeAgent, config);
+  expect(attempt).toMatchObject({ passed: false, reason: "timeout" });
+});
+
+it("rejects a non-positive check timeout", async () => {
+  await expect(
+    runTasks([task], fakeAgent, { ...config, checkTimeoutMs: 0 }),
+  ).rejects.toThrow("Check timeout");
+});
+
+it("records a throwing agent as a failed attempt with its known usage and carries on", async () => {
+  const usage = { inputTokens: 10, cachedTokens: 0, outputTokens: 5 };
+  const workspaces: string[] = [];
+  const agent: Agent = {
+    name: "flaky",
+    async run(_, { workspace, repeat, finish }) {
+      workspaces.push(workspace);
+      if (repeat === 1) throw new Error("boom before any usage");
+      if (repeat === 2) {
+        await finish(usage);
+        throw new Error("boom after spending");
+      }
+      await writeFile(join(workspace, "answer.txt"), "hello");
+      return finish(usage);
+    },
+  };
+  const attempts = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+    repeats: 3,
+  });
+  expect(attempts).toMatchObject([
+    {
+      repeat: 1,
+      passed: false,
+      reason: "agent_error",
+      inputTokens: 0,
+      outputTokens: 0,
+      cost: 0,
+    },
+    {
+      repeat: 2,
+      passed: false,
+      reason: "agent_error",
+      ...usage,
+      cost: 20 / 1_000_000,
+    },
+    { repeat: 3, passed: true },
+  ]);
+  expect(attempts[2]).not.toHaveProperty("reason");
+  expect(
+    buildReport({ ...config, repeats: 3 }, attempts).summary,
+  ).toMatchObject({ attempts: 3, successes: 1, tasksSolved: 1 });
+  for (const directory of workspaces) {
+    await expect(access(directory)).rejects.toMatchObject({ code: "ENOENT" });
+  }
+});
