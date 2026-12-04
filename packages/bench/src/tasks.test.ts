@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { checkWorkspace, loadTasks, type Task } from "./tasks.js";
 
-const bundled = fileURLToPath(new URL("../tasks/", import.meta.url));
+const bundled = fileURLToPath(new URL("../tasks/dry-run/", import.meta.url));
 let scratch: string;
 
 beforeEach(async () => {

@@ -16,7 +16,7 @@ import { roundCost, type Report } from "./report.js";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/cortex-bench.js", import.meta.url));
-const tasks = fileURLToPath(new URL("../tasks/", import.meta.url));
+const tasks = fileURLToPath(new URL("../tasks/dry-run/", import.meta.url));
 
 // 42 attempts with real checks; the default 5 s is too tight on a loaded machine.
 it("runs the CLI with no credentials and reports every attempt at the selected prices", async () => {

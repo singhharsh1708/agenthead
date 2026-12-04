@@ -9,7 +9,7 @@ it("keeps the named worker log from the incident fixture at 25,000 tokens", asyn
   const project = mkdtempSync(join(tmpdir(), "cortex-incident-pack-"));
   const workspace = join(project, "workspace");
   cpSync(
-    new URL("../tasks/incident-summary/fixture/", import.meta.url),
+    new URL("../tasks/dry-run/incident-summary/fixture/", import.meta.url),
     workspace,
     {
       recursive: true,
@@ -19,7 +19,7 @@ it("keeps the named worker log from the incident fixture at 25,000 tokens", asyn
   try {
     const task = JSON.parse(
       readFileSync(
-        new URL("../tasks/incident-trace/task.json", import.meta.url),
+        new URL("../tasks/dry-run/incident-trace/task.json", import.meta.url),
         "utf8",
       ),
     ) as { id: string; prompt: string };

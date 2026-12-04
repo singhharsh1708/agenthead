@@ -5,7 +5,7 @@
 From the repository root:
 
 ```sh
-npm run bench -- run --tasks packages/bench/tasks --agent fake --fake-recover --repeats 3 --out report.json
+npm run bench -- run --tasks packages/bench/tasks/dry-run --agent fake --fake-recover --repeats 3 --out report.json
 ```
 
 This builds the harness and runs the local fake agent with no network access or API keys. It writes JSON to `report.json` and prints a side-by-side Markdown table. After `npm run build`, the same CLI is available as `npx cortex-bench`; redirect its stdout to `report.md` to save the table. The seven bundled tasks produce 21 attempts per configuration, 42 total, with 9 successes per configuration. These synthetic results exercise the harness and do not measure a real coding agent's effectiveness.
