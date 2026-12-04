@@ -18,13 +18,19 @@ export interface SecretFilterOptions {
 }
 
 // Failed starts rescan their value, so unanchored loops are quadratic on input
-// that repeats a prefix. Bound every value; longer secrets are still found by
-// the key-value and entropy rules.
+// that repeats a prefix. Bound every value in the expression. A match that
+// reaches the bound is then extended to the value's real end in code
+// (extendValue), which runs once per match and never rescans.
 const valueMax = 256;
 
 // ADO.NET/ODBC support quotes, doubled delimiters, and braced ODBC values.
 const adoPassword = new RegExp(
   `\\b(?:Password|Pwd)\\s*=\\s*(?:"(?:[^"]|""){0,${valueMax}}"|'(?:[^']|''){0,${valueMax}}'|\\{(?:[^}]|}}){0,${valueMax}}\\}|[^;\\r\\n]{1,${valueMax}})`,
+).source;
+// A password that fills the whole bound matches without needing the context
+// that short values require.
+const adoOverflow = new RegExp(
+  `\\b(?:Password|Pwd)\\s*=\\s*(?:"(?:[^"]|""){${valueMax}}|'(?:[^']|''){${valueMax}}|\\{(?:[^}]|}}){${valueMax}}|[^;\\r\\n]{${valueMax}})`,
 ).source;
 const adoField =
   /(?:Server|Data Source|Driver|DSN|Initial Catalog|Database|Uid|User ID|Host|Port|Provider|Encrypt)\s*=/
@@ -38,8 +44,16 @@ const pgValue = new RegExp(
   `(?:'(?:[^'\\\\]|\\\\.){0,${valueMax}}'|(?:[^\\s"'\\\\]|\\\\.){1,${valueMax}})`,
 ).source;
 const pgPassword = /\bpassword\s*=\s*/.source + pgValue;
+const pgOverflow = new RegExp(
+  `\\bpassword\\s*=\\s*(?:'(?:[^'\\\\]|\\\\.){${valueMax}}|(?:[^\\s"'\\\\]|\\\\.){${valueMax}})`,
+).source;
 
-const builtins: SecretPattern[] = [
+interface Builtin extends SecretPattern {
+  /** The match ends in a password value that may continue past the bound. */
+  extend?: "ado" | "pg";
+}
+
+const builtins: Builtin[] = [
   {
     type: "pem-private-key",
     pattern:
@@ -53,16 +67,18 @@ const builtins: SecretPattern[] = [
   {
     type: "connection-string",
     pattern: new RegExp(
-      `;\\s*${adoPassword}|${adoPassword}(?=;\\s*${adoField})`,
+      `;\\s*${adoPassword}|${adoPassword}(?=;\\s*${adoField})|${adoOverflow}`,
       "i",
     ),
+    extend: "ado",
   },
   {
     type: "connection-string",
     pattern: new RegExp(
-      `${pgField}${pgValue}\\s+${pgPassword}|${pgPassword}(?=\\s+${pgField})`,
+      `${pgField}${pgValue}\\s+${pgPassword}|${pgPassword}(?=\\s+${pgField})|${pgOverflow}`,
       "i",
     ),
+    extend: "pg",
   },
   { type: "aws-access-key", pattern: /(?:AKIA|ASIA)[A-Z0-9]{16}/ },
   {
@@ -229,7 +245,7 @@ function unescapeView(text: string): UnescapedView | undefined {
 // cannot rescan the input. An unquoted value ends at a ";" that starts the next
 // "name=" pair, so connection strings keep their other fields.
 const assignment = new RegExp(
-  String.raw`(?<![\w-])(?<q>["']?)(?<key>[\w-]*(?:password|passwd|passphrase|secret|token|api[_-]?key|secret[_-]?key|private[_-]?key)|[\w-]*_key)\k<q>[ \t]*(?<sep>=>|:=|[:=])(?!=)(?<pre>[ \t]*)(?:"(?<dq>(?:[^"\\\r\n]|\\.)*)|'(?<sq>(?:[^'\\\r\n]|\\.)*)|(?<uv>(?:[^\s"'\x60;]|;(?![ \t]*[\w. -]{1,32}=))+))`,
+  String.raw`(?<![\w-])(?<q>["']?)(?<key>[\w-]*(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|secret[_-]?key|private[_-]?key)|[\w-]*_key)\k<q>[ \t]*(?<sep>=>|:=|[:=])(?!=)(?<pre>[ \t]*)(?:"(?<dq>(?:[^"\\\r\n]|\\.)*)|'(?<sq>(?:[^'\\\r\n]|\\.)*)|(?<uv>(?:[^\s"'\x60;]|;(?![ \t]*[\w. -]{1,32}=))+))`,
   "gid",
 );
 const authorization =
@@ -253,17 +269,67 @@ function isCredential(
   if (
     value.length < 4 ||
     placeholderValue.test(value) ||
-    placeholderValue.test(value.replace(/[,;)\]}]+$/, ""))
+    placeholderValue.test(value.replace(/[,;:)\]}]+$/, ""))
   )
     return false;
   if (publicKey.test(key) || version.test(value)) return false;
+  // PWD and OLDPWD hold the working directory.
+  if (/pwd$/i.test(key) && /^(?:\/|[A-Za-z]:[\\/])/.test(value)) return false;
   if (quoted) return true;
+  // "def connect(passwd=default_pw):" ends a signature, not a value.
+  if (/\):$/.test(value)) return false;
   if (/^[\w$.]+\(/.test(value)) return false;
   if (/^\d+$/.test(value) && !/pass|secret/i.test(key)) return false;
   if (envStyle) return true;
   // Plain words, member chains, calls, types and regex literals are code.
   if (/[()[\]{}<>|\\]/.test(value) || value.startsWith("/")) return false;
   return /\d/.test(value) || !/^[A-Za-z_$][\w$.-]*$/.test(value);
+}
+
+const adoKey = /\b(?:Password|Pwd)\s*=\s*/i;
+const pgKey = /\bpassword\s*=\s*/i;
+const valueEnds: Record<string, RegExp> = {
+  '"': /"(?:[^"]|"")*"/y,
+  "'": /'(?:[^']|'')*'/y,
+  "{": /\{(?:[^}]|}})*\}/y,
+  ado: /[^;\r\n]*/y,
+  pgQuoted: /'(?:[^'\\]|\\.)*'/y,
+  pg: /(?:[^\s"'\\]|\\.)*/y,
+};
+const closer: Record<string, string> = { '"': '"', "'": "'", "{": "}" };
+
+// The match ends inside a password value that filled the bound. Find where the
+// value really ends: the closing quote or brace, or for an unquoted value the
+// next ";" (ADO) or unescaped whitespace (libpq). A closer that does not occur
+// later in the text makes the quoted form impossible, which keeps an
+// unterminated quote from scanning to the end of the input once per match.
+function extendValue(
+  text: string,
+  start: number,
+  end: number,
+  kind: "ado" | "pg",
+  closers: Map<string, number>,
+): number {
+  const key = (kind === "ado" ? adoKey : pgKey).exec(text.slice(start, end));
+  if (!key) return end;
+  const from = start + key.index + key[0].length;
+  const open = text[from]!;
+  const quoted = kind === "ado" ? open : open === "'" ? "pgQuoted" : "";
+  const quote = valueEnds[quoted];
+  if (quote) {
+    const wanted = closer[open]!;
+    let last = closers.get(wanted);
+    if (last === undefined)
+      closers.set(wanted, (last = text.lastIndexOf(wanted)));
+    if (last > from) {
+      quote.lastIndex = from;
+      if (quote.test(text)) return Math.max(end, quote.lastIndex);
+    }
+  }
+  const plain = valueEnds[kind]!;
+  plain.lastIndex = from;
+  plain.test(text);
+  return Math.max(end, plain.lastIndex);
 }
 
 interface Span {
@@ -273,7 +339,7 @@ interface Span {
 }
 
 export class SecretFilter {
-  private readonly patterns: SecretPattern[];
+  private readonly patterns: Builtin[];
   private readonly candidates?: RegExp;
   private readonly minLength: number;
   private readonly threshold: number;
@@ -298,13 +364,13 @@ export class SecretFilter {
     this.patterns = [
       ...builtins.filter(({ type }) => !disabled.has(type)),
       ...(options.patterns ?? []),
-    ].map(({ type, pattern }) => {
+    ].map(({ type, pattern, extend }: Builtin) => {
       if (!/^[a-z][a-z0-9-]*$/.test(type)) {
         throw new TypeError("Secret pattern type must be a lowercase label");
       }
       // Scan every occurrence, independent of the caller's flags and lastIndex.
       const flags = pattern.flags.replace(/[gy]/g, "") + "g";
-      return { type, pattern: new RegExp(pattern.source, flags) };
+      return { type, pattern: new RegExp(pattern.source, flags), extend };
     });
     this.labels = new Set(this.patterns.map(({ type }) => type));
     for (const label of ["high-entropy", "credential", "authorization"]) {
@@ -337,15 +403,16 @@ export class SecretFilter {
 
   private scan(text: string): Span[] {
     const spans: Span[] = [];
-    for (const { type, pattern } of this.patterns) {
+    const closers = new Map<string, number>();
+    for (const { type, pattern, extend } of this.patterns) {
+      let consumed = 0;
       for (const match of text.matchAll(pattern)) {
-        if (match[0].length) {
-          spans.push({
-            start: match.index,
-            end: match.index + match[0].length,
-            type,
-          });
+        if (!match[0].length) continue;
+        let end = match.index + match[0].length;
+        if (extend && match.index >= consumed) {
+          end = consumed = extendValue(text, match.index, end, extend, closers);
         }
+        spans.push({ start: match.index, end, type });
       }
     }
     if (!this.disabled.has("credential")) this.scanAssignments(text, spans);

@@ -153,6 +153,86 @@ describe("SecretFilter", () => {
     );
   });
 
+  describe("long connection-string passwords", () => {
+    const filter = new SecretFilter();
+    const marker = "[REDACTED:connection-string]";
+
+    it.each([300, 1000])(
+      "redacts ODBC Pwd values of %i characters to their real end",
+      (length) => {
+        const body = "Fake1".repeat(length / 5);
+        const cases: [string, string][] = [
+          [
+            `Server=db;Pwd=${body};Database=app`,
+            `Server=db${marker};Database=app`,
+          ],
+          [`Pwd=${body};Server=db`, `${marker};Server=db`],
+          [
+            `Server=db;Pwd="${body};x""${body}";Database=app`,
+            `Server=db${marker};Database=app`,
+          ],
+          [`Pwd="${body};x";Server=db`, `${marker};Server=db`],
+          [
+            `Server=db;Pwd={${body};}}${body}};Database=app`,
+            `Server=db${marker};Database=app`,
+          ],
+          [`Pwd={${body};x};Server=db`, `${marker};Server=db`],
+          [
+            `Server=db;Password='${body} it''s';Database=app`,
+            `Server=db${marker};Database=app`,
+          ],
+        ];
+        for (const [input, expected] of cases) {
+          expect(filter.redact(input)).toBe(expected);
+        }
+      },
+    );
+
+    it("redacts an ADO value with a space after the bound", () => {
+      const value = "A".repeat(255) + " tail words, more tail";
+      expect(filter.redact(`Server=db;Password=${value};Database=app`)).toBe(
+        `Server=db${marker};Database=app`,
+      );
+      expect(filter.redact(`Password=${value};Server=db`)).toBe(
+        `${marker};Server=db`,
+      );
+    });
+
+    it("redacts long libpq passwords completely", () => {
+      // The ADO rule also reads "password=" and may take the rest of the line,
+      // so assert on what must go, not on what else goes with it.
+      const body = "Fake1".repeat(60);
+      for (const input of [
+        `host=a password=${body} dbname=x`,
+        `host=a password='${body} two words\\'q' dbname=x`,
+        `password=${body}\\ more dbname=x`,
+        `password=${body}`,
+      ]) {
+        const output = filter.redact(input);
+        expect(output).toContain(marker);
+        expect(output).not.toMatch(/Fake1|two words|more/);
+      }
+    });
+
+    it("treats pwd as a key but not the working directory", () => {
+      expect(filter.redact("pwd: FakePass1")).toBe(
+        "pwd: [REDACTED:credential]",
+      );
+      const safe = "PWD=/home/dev/project\nOLDPWD=/tmp/x\nPWD=C:\\work\\p";
+      expect(filter.redact(safe)).toBe(safe);
+    });
+
+    it("does not redact a signature that defaults a password parameter", () => {
+      const code = [
+        "def __init__(self, passwd=None):",
+        "def connect(passwd=default_pw):",
+        "def f(self, password=None, token=None,",
+        "connect(host, passwd=None)",
+      ].join("\n");
+      expect(filter.redact(code)).toBe(code);
+    });
+  });
+
   describe("sk- prefix", () => {
     const filter = new SecretFilter();
 
@@ -521,6 +601,14 @@ describe("SecretFilter", () => {
       "eyJa.b",
       ";Password=",
       "Password=",
+      "Pwd=",
+      // Values that reach the bound are extended to their end in code.
+      `Pwd="${"a".repeat(300)}`,
+      `Pwd={${"a".repeat(300)}`,
+      `;Pwd=${"a".repeat(300)}`,
+      `Pwd='${"a ".repeat(150)}''`,
+      `host=a password=${"a".repeat(300)}`,
+      `host=a password='${"a".repeat(300)}`,
       ";Pwd={",
       "Pwd={",
       'Password="',
@@ -528,6 +616,7 @@ describe("SecretFilter", () => {
       "password=",
       "host=a password=",
       "host=a ",
+      "host=a password='",
       "-----BEGIN ",
       "-----BEGIN A ",
       "-----BEGIN PRIVATE KEY-----\n",
@@ -595,10 +684,10 @@ describe("SecretFilter", () => {
       expect(filter.redact(`token=${jwt}`)).toBe("token=[REDACTED:jwt]");
       expect(
         filter.redact(
-          ";Password=;Password=".repeat(50) + ";Password=fake;Server=db",
+          ";Password=;Password=\n".repeat(50) + ";Password=fake;Server=db",
         ),
       ).toBe(
-        ";Password=;Password=".repeat(50) +
+        ";Password=;Password=\n".repeat(50) +
           "[REDACTED:connection-string];Server=db",
       );
     });

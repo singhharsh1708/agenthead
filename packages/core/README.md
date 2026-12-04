@@ -41,9 +41,13 @@ individual built-ins by their placeholder labels. Entropy is measured in bits
 per character, with exemptions for hex digests, UUIDs, SRI and `sha*-`/`sha*=`
 base64 digests, and `data:` URI payloads. Assignments are skipped when the
 value is empty, a placeholder (`changeme`, `<...>`, `${...}`, `xxx`, `***`), or
-unquoted code such as `password = getConfig()` or `token: string`. Values
-longer than 256 characters inside connection strings are only partly matched by
-the connection-string rules and rely on the assignment and entropy rules.
+unquoted code such as `password = getConfig()` or `token: string`. Connection-string passwords (ADO/ODBC `Password`/`Pwd`, libpq `password`) are
+redacted in full at any length: the expressions match the first 256
+characters and the filter then extends the match to the real end of the value
+(the next `;`, or the closing quote or brace, or for libpq the next unescaped
+space). A value that long may take the rest of its line with it. `PWD` and
+`OLDPWD` paths and unquoted signatures like `def f(passwd=None):` are not
+treated as credentials.
 
 File sources and staleness checks resolve symlinks within the configured
 project root. Exclusions apply to both the supplied name and the resolved
