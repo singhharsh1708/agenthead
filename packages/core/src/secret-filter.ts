@@ -17,10 +17,15 @@ export interface SecretFilterOptions {
   minEntropyLength?: number;
 }
 
+// Failed starts rescan their value, so unanchored loops are quadratic on input
+// that repeats a prefix. Bound every value; longer secrets are still found by
+// the key-value and entropy rules.
+const valueMax = 256;
+
 // ADO.NET/ODBC support quotes, doubled delimiters, and braced ODBC values.
-const adoPassword =
-  /\b(?:Password|Pwd)\s*=\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')*'|\{(?:[^}]|}})*\}|[^;\r\n]+)/
-    .source;
+const adoPassword = new RegExp(
+  `\\b(?:Password|Pwd)\\s*=\\s*(?:"(?:[^"]|""){0,${valueMax}}"|'(?:[^']|''){0,${valueMax}}'|\\{(?:[^}]|}}){0,${valueMax}}\\}|[^;\\r\\n]{1,${valueMax}})`,
+).source;
 const adoField =
   /(?:Server|Data Source|Driver|DSN|Initial Catalog|Database|Uid|User ID|Host|Port|Provider|Encrypt)\s*=/
     .source;
@@ -29,7 +34,9 @@ const adoField =
 const pgField =
   /\b(?:host|hostaddr|port|dbname|user|service|sslmode|options|connect_timeout)\s*=\s*/
     .source;
-const pgValue = /(?:'(?:[^'\\]|\\.)*'|(?:[^\s"'\\]|\\.)+)/.source;
+const pgValue = new RegExp(
+  `(?:'(?:[^'\\\\]|\\\\.){0,${valueMax}}'|(?:[^\\s"'\\\\]|\\\\.){1,${valueMax}})`,
+).source;
 const pgPassword = /\bpassword\s*=\s*/.source + pgValue;
 
 const builtins: SecretPattern[] = [
@@ -97,7 +104,8 @@ const builtins: SecretPattern[] = [
   { type: "stripe-key", pattern: /(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{12,}/ },
   { type: "anthropic-api-key", pattern: /sk-ant-[\w-]{12,}/ },
   { type: "openai-api-key", pattern: /sk-(?!ant-)[\w-]{16,}/ },
-  { type: "jwt", pattern: /eyJ[\w-]+\.[\w-]+\.[\w-]+/ },
+  // Anchored so a run of "eyJ" cannot start a new scan at every occurrence.
+  { type: "jwt", pattern: /(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]+/ },
 ];
 
 function placeholder(type: string): string {

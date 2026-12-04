@@ -152,4 +152,78 @@ describe("SecretFilter", () => {
       Buffer.from(title + "[REDACTED:aws-access-key]"),
     );
   });
+
+  describe("adversarial input", () => {
+    // Each prefix repeats to 1 MB, bare and whitespace-separated, so a failed
+    // match at every occurrence would rescan the rest of the input.
+    const prefixes = [
+      "eyJ",
+      "eyJa",
+      "eyJa.",
+      "eyJa.b",
+      ";Password=",
+      "Password=",
+      ";Pwd={",
+      "Pwd={",
+      'Password="',
+      "Password='",
+      "password=",
+      "host=a password=",
+      "host=a ",
+      "-----BEGIN ",
+      "-----BEGIN A ",
+      "-----BEGIN PRIVATE KEY-----\n",
+      "a://:",
+      "ab.",
+      "AKIA",
+      "ASIA",
+      "aws_secret_access_key=",
+      "aws_session_token=",
+      "AIza",
+      "ya29.",
+      "AccountKey=",
+      "AZURE_CLIENT_SECRET=",
+      "a1Q~",
+      "&sig=",
+      "ghp_",
+      "github_pat_",
+      "xoxb-",
+      "xapp-",
+      "https://hooks.slack.com/services/",
+      "sk_live_",
+      "sk-ant-",
+      "sk-",
+      "A",
+      "a/",
+      "-",
+    ];
+    const filter = new SecretFilter();
+    const size = 1_000_000;
+
+    it.each(prefixes)("redacts 1 MB of %j in under a second", (prefix) => {
+      for (const separator of ["", " ", "\n"]) {
+        const unit = prefix + separator;
+        const input = unit.repeat(Math.ceil(size / unit.length));
+        const start = performance.now();
+        filter.redact(input);
+        expect(performance.now() - start).toBeLessThan(1000);
+      }
+    });
+
+    it("still redacts anchored tokens that follow a long run", () => {
+      const jwt = "eyJub3QtYS1yZWFsLWtleQ.eyJmYWtlIjp0cnVlfQ.fake";
+      expect(filter.redact("eyJ".repeat(1000) + " " + jwt)).toBe(
+        "eyJ".repeat(1000) + " [REDACTED:jwt]",
+      );
+      expect(filter.redact(`token=${jwt}`)).toBe("token=[REDACTED:jwt]");
+      expect(
+        filter.redact(
+          ";Password=;Password=".repeat(50) + ";Password=fake;Server=db",
+        ),
+      ).toBe(
+        ";Password=;Password=".repeat(50) +
+          "[REDACTED:connection-string];Server=db",
+      );
+    });
+  });
 });
