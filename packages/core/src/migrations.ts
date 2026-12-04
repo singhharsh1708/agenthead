@@ -1,6 +1,14 @@
 import type Database from "better-sqlite3";
+import { maskedId, opaqueId } from "./evidence-id.js";
 
-const migrations = [
+interface Migration {
+  version: number;
+  sql: string;
+  /** Runs after the SQL, in the same transaction. */
+  data?: (db: Database.Database) => void;
+}
+
+const migrations: Migration[] = [
   {
     version: 1,
     sql: `
@@ -109,7 +117,74 @@ const migrations = [
       ) STRICT;
     `,
   },
+  {
+    version: 5,
+    sql: `
+      -- One row per evidence link, so memory can be queried by evidence.
+      -- evidence_id is the evidence row's own id, or the id of evidence the
+      -- store no longer holds. Insertion order is link order.
+      CREATE TABLE memory_links (
+        id INTEGER PRIMARY KEY,
+        decision_id INTEGER REFERENCES memory_decisions(id),
+        task_id INTEGER REFERENCES memory_tasks(id),
+        evidence_id TEXT NOT NULL,
+        CHECK ((decision_id IS NULL) <> (task_id IS NULL)),
+        UNIQUE (decision_id, evidence_id),
+        UNIQUE (task_id, evidence_id)
+      ) STRICT;
+
+      CREATE INDEX memory_links_evidence ON memory_links(evidence_id);
+
+      -- Version 4 never stored a duplicate or a non-string link; IGNORE keeps
+      -- a hand-edited array from blocking the upgrade.
+      INSERT OR IGNORE INTO memory_links (decision_id, evidence_id)
+        SELECT d.id, j.value FROM memory_decisions d, json_each(d.links) j
+        ORDER BY d.id, j.key;
+      INSERT OR IGNORE INTO memory_links (task_id, evidence_id)
+        SELECT t.id, j.value FROM memory_tasks t, json_each(t.links) j
+        ORDER BY t.id, j.key;
+
+      ALTER TABLE memory_decisions DROP COLUMN links;
+      ALTER TABLE memory_tasks DROP COLUMN links;
+    `,
+    data: unmaskLinks,
+  },
 ];
+
+/**
+ * Version 4 stored the id the store reported. For evidence stored under a
+ * plain id that a later, stricter policy redacts, that is the masked form:
+ * replace it with the evidence's own id, once per record.
+ */
+function unmaskLinks(db: Database.Database): void {
+  const masked = db
+    .prepare<[], { id: number; evidence_id: string }>(
+      `SELECT l.id, l.evidence_id FROM memory_links l
+       WHERE NOT EXISTS (SELECT 1 FROM evidence e WHERE e.id = l.evidence_id)
+       ORDER BY l.id`,
+    )
+    .all()
+    .filter((link) => maskedId.test(link.evidence_id));
+  if (masked.length === 0) return;
+  const stored = new Map<string, string>();
+  for (const id of db
+    .prepare<[], string>("SELECT id FROM evidence")
+    .pluck()
+    .all()) {
+    stored.set(opaqueId(id), id);
+  }
+  const update = db.prepare(
+    "UPDATE OR IGNORE memory_links SET evidence_id = ? WHERE id = ?",
+  );
+  const remove = db.prepare("DELETE FROM memory_links WHERE id = ?");
+  for (const link of masked) {
+    const id = stored.get(link.evidence_id);
+    // Left as it is, a link to evidence the store does not hold reads as missing.
+    if (id === undefined) continue;
+    // The record already links the same evidence by its own id.
+    if (update.run(id, link.id).changes === 0) remove.run(link.id);
+  }
+}
 
 export function migrate(db: Database.Database): void {
   // Lock before reading the version so simultaneous opens can't apply it twice.
@@ -123,9 +198,10 @@ export function migrate(db: Database.Database): void {
         `Unsupported evidence database version ${currentVersion}`,
       );
     }
-    for (const { version, sql } of migrations) {
+    for (const { version, sql, data } of migrations) {
       if (version > currentVersion) {
         db.exec(sql);
+        data?.(db);
         db.pragma(`user_version = ${version}`);
       }
     }

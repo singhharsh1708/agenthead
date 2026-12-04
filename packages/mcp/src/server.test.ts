@@ -137,7 +137,7 @@ describe("cortex-mcp over stdio", () => {
 
   describe("tool list", () => {
     use(shared);
-    it("lists the fifteen tools, each with an object input schema", async () => {
+    it("lists the seventeen tools, each with an object input schema", async () => {
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([
         "decision_add",
@@ -147,6 +147,8 @@ describe("cortex-mcp over stdio", () => {
         "ingest",
         "ledger_record",
         "ledger_status",
+        "links_citing",
+        "links_stale",
         "pack",
         "recover",
         "references",
@@ -163,9 +165,9 @@ describe("cortex-mcp over stdio", () => {
       const search = tools.find((tool) => tool.name === "search")!;
       expect(search.inputSchema.required).toEqual(["query"]);
       const memory = tools.filter((tool) =>
-        /^(decision|task)_/.test(tool.name),
+        /^(decision|task|links)_/.test(tool.name),
       );
-      expect(memory).toHaveLength(6);
+      expect(memory).toHaveLength(8);
       for (const tool of memory) {
         expect(tool.inputSchema["additionalProperties"], tool.name).toBe(false);
       }
@@ -732,6 +734,50 @@ describe("cortex-mcp over stdio", () => {
       expect(ids(await reply("task_list", { status: "blocked" }))).toEqual([
         "T2",
       ]);
+    });
+
+    it("finds what links to evidence and which links are stale", async () => {
+      writeFileSync(join(project, "schema.sql"), "CREATE TABLE a (b);\n");
+      const file = JSON.parse(
+        (
+          await call(client, "ingest", {
+            kind: "source",
+            content: "CREATE TABLE a (b);",
+            source: {
+              type: "file",
+              path: "schema.sql",
+              start_line: 1,
+              end_line: 1,
+            },
+            provenance: "observed",
+          })
+        ).text,
+      ).id;
+      const note = await ingestDoc();
+      await reply("decision_add", { title: "One table", links: [file] });
+      await reply("task_add", { title: "Index it", links: [note, file] });
+
+      const citing = await reply("links_citing", { evidence_id: file });
+      expect(citing.decisions.map((d: { id: string }) => d.id)).toEqual(["D1"]);
+      expect(citing.tasks).toMatchObject([{ id: "T1", links: [note, file] }]);
+      expect(await reply("links_stale")).toEqual([]);
+
+      writeFileSync(join(project, "schema.sql"), "CREATE TABLE a (c);\n");
+      expect(await reply("links_stale")).toEqual([
+        { record: "D1", evidence: file, reason: "stale" },
+        { record: "T1", evidence: file, reason: "stale" },
+      ]);
+      for (const args of [
+        { evidence_id: "nope" },
+        { evidence_id: note, extra: true },
+        {},
+      ]) {
+        const result = await call(client, "links_citing", args);
+        expect(result.isError, JSON.stringify(args)).toBe(true);
+      }
+      expect(
+        (await call(client, "links_citing", { evidence_id: "nope" })).text,
+      ).toContain('No evidence "nope" in this project');
     });
 
     it("shares memory with other clients of the project", async () => {

@@ -4,6 +4,7 @@ import {
   taskStates,
   type Decision,
   type EvidenceStore,
+  type StaleLink,
   type Task,
 } from "@atelyohq/cortex-core";
 import { UsageError, emit, openStore, parse, type Context } from "./context.js";
@@ -84,9 +85,13 @@ function describeDecision(decision: Decision): string {
   return lines.join("\n");
 }
 
+function taskLine(task: Task): string {
+  return `${task.id} [${task.status}] ${task.title}`;
+}
+
 /** A task and its details; notes are indented so tasks in a list stay apart. */
 function describeTask(task: Task): string {
-  const lines = [`${task.id} [${task.status}] ${task.title}`];
+  const lines = [taskLine(task)];
   if (task.links.length > 0) lines.push(`  Links: ${task.links.join(", ")}`);
   lines.push(`  Updated: ${task.updated_at}`);
   if (task.notes) {
@@ -214,6 +219,46 @@ function taskUpdate(args: string[], ctx: Context): void {
   });
 }
 
+function linksCiting(args: string[], ctx: Context): void {
+  const { values, positionals } = parse(args, {});
+  const [evidence, ...extra] = positionals;
+  if (evidence === undefined || evidence === "" || extra.length > 0) {
+    throw new UsageError("Give one evidence id");
+  }
+  withStore(ctx, (store) => {
+    const { decisions, tasks } = store.memory.citing(evidence);
+    const lines = [...decisions.map(decisionLine), ...tasks.map(taskLine)];
+    emit(
+      ctx,
+      values.json,
+      { decisions, tasks },
+      lines.length > 0
+        ? lines.join("\n")
+        : "No decision or task links to this evidence.",
+    );
+  });
+}
+
+function staleLine(link: StaleLink): string {
+  return `${link.record} -> ${link.evidence} [${link.reason}]`;
+}
+
+function linksStale(args: string[], ctx: Context): void {
+  const { values, positionals } = parse(args, {});
+  noArguments(positionals, "links stale");
+  withStore(ctx, (store) => {
+    const stale = store.memory.staleLinks();
+    emit(
+      ctx,
+      values.json,
+      stale,
+      stale.length > 0
+        ? stale.map(staleLine).join("\n")
+        : "No links to stale or missing evidence.",
+    );
+  });
+}
+
 type Subcommands = Record<string, (args: string[], ctx: Context) => void>;
 
 function dispatch(
@@ -241,6 +286,7 @@ const decisionSubcommands = {
   show: decisionShow,
 };
 const taskSubcommands = { add: taskAdd, list: taskList, update: taskUpdate };
+const linksSubcommands = { citing: linksCiting, stale: linksStale };
 
 export async function decision(args: string[], ctx: Context): Promise<void> {
   dispatch("decision", decisionSubcommands, args, ctx);
@@ -248,4 +294,8 @@ export async function decision(args: string[], ctx: Context): Promise<void> {
 
 export async function task(args: string[], ctx: Context): Promise<void> {
   dispatch("task", taskSubcommands, args, ctx);
+}
+
+export async function links(args: string[], ctx: Context): Promise<void> {
+  dispatch("links", linksSubcommands, args, ctx);
 }

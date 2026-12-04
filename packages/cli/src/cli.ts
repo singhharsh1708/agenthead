@@ -3,7 +3,7 @@ import { UsageError, type Context } from "./context.js";
 import { ingest, init, pack, recover, stats } from "./commands.js";
 import { definitions, graph, references } from "./graph-command.js";
 import { ledger } from "./ledger-command.js";
-import { decision, task } from "./memory-command.js";
+import { decision, links, task } from "./memory-command.js";
 
 export const help = `Usage: cortex <command> [options]
 
@@ -46,6 +46,10 @@ export const help = `Usage: cortex <command> [options]
   task update <id>                        Replace --title, --status or --notes; --link adds
                                           Decisions and tasks never store credentials or model
                                           reasoning: text that looks like either is refused.
+  links citing <evidence-id>              Decisions and tasks that link to the evidence, even
+                                          evidence the store no longer holds
+  links stale                             Links whose evidence is stale (its file changed) or
+                                          missing from the store
   graph index                             Build or update the code graph in .cortex/graph.db,
                                           which pack also uses for ranking
   definitions <file>:<line>:<column>      Where the symbol at a position is declared
@@ -72,6 +76,7 @@ const commands = {
   ledger,
   decision,
   task,
+  links,
   graph,
   definitions,
   references,
