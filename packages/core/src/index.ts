@@ -20,6 +20,8 @@ export {
   ExcludedPathError,
   InvalidQueryError,
   OutsideProjectError,
+  RecoveryNotFoundError,
+  RecoveryStaleError,
   SourceNotFoundError,
   StorageSymlinkError,
   StoreSourceError,
@@ -33,6 +35,8 @@ export type {
   EvidenceStoreOptions,
   Provenance,
   RecoveryHandle,
+  RecoveryOptions,
+  RecoveryStats,
 } from "./evidence-store.js";
 export { WorkspaceBoundary } from "./workspace-boundary.js";
 export type { WorkspaceBoundaryOptions } from "./workspace-boundary.js";

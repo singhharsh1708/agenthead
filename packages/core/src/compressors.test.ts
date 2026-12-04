@@ -71,7 +71,13 @@ describe("compressor registry", () => {
         approximateTokenCounter.count(result.view),
     );
     expect(result.savedTokens).toBeGreaterThan(0);
-    expect(store.recover(result.handle)).toEqual(raw);
+    expect(
+      store.recover(result.handle, { compressor: name, taskId: "round-trip" }),
+    ).toEqual(raw);
+    expect(store.recoveryStats()).toEqual({
+      byCompressor: [{ compressor: name, count: 1 }],
+      byTask: [{ taskId: "round-trip", count: 1 }],
+    });
     expect(store.get(record.id)).toEqual(record);
   });
 

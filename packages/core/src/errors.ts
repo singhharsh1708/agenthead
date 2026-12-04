@@ -77,3 +77,34 @@ export class BlobNotFoundError extends Error {
     );
   }
 }
+
+/** A recovery handle's archived original no longer exists. */
+export class RecoveryNotFoundError extends Error {
+  override readonly name = "RecoveryNotFoundError";
+  constructor(
+    readonly handle: string,
+    options?: ErrorOptions,
+  ) {
+    super(
+      `Original for recovery handle ${JSON.stringify(handle)} is missing from the archive`,
+      options,
+    );
+  }
+}
+
+/** A recovery handle no longer identifies the exact bytes that can be returned. */
+export class RecoveryStaleError extends Error {
+  override readonly name = "RecoveryStaleError";
+  constructor(
+    readonly handle: string,
+    readonly reason: "integrity" | "secret-policy",
+    options?: ErrorOptions,
+  ) {
+    super(
+      reason === "integrity"
+        ? `Original for recovery handle ${JSON.stringify(handle)} is stale: its contents do not match its SHA-256`
+        : `Original for recovery handle ${JSON.stringify(handle)} is stale under the current secret policy; obtain a new handle`,
+      options,
+    );
+  }
+}
