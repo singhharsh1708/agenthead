@@ -202,3 +202,73 @@ or the current secret policy changes its readable bytes (`reason: "secret-policy
 Both errors expose `handle`; archive failures retain the underlying blob error
 as `cause`. Malformed handles still raise `TypeError`, and invalid byte ranges
 raise `RangeError`.
+
+## Building a context pack
+
+`buildPack` selects evidence for a task within a token budget. It reuses
+`CompressorRegistry` and its approximate token counter; pass a `TokenCounter`
+to use a model tokenizer instead.
+
+```ts
+import { buildPack } from "@atelyohq/cortex-core";
+
+const pack = buildPack({
+  task: "Fix cache expiry in src/cache.ts",
+  candidates: store.search("cache"),
+  budget: 4_000,
+  store,
+});
+
+for (const item of pack.items) {
+  if (item.mode !== "omitted") console.log(item.text);
+}
+for (const item of pack.omitted) {
+  const originalBytes = store.recover(item.handle);
+}
+```
+
+The result contains `items`, `usedTokens`, `omitted`, `noop`, and
+`pinnedOverflow`. Every candidate appears once in `items`, as `full`, `view`
+or `omitted`. Full items carry their original text; views carry compressor
+text and a recovery handle. Omitted items have a handle and zero text tokens,
+and also appear in the `omitted` inventory. `usedTokens` is the sum of item
+text tokens; the task, IDs, handles and other metadata are outside this budget.
+Callers must reserve space for that metadata when choosing a model budget.
+
+Errors, failing test results, source files named in the task, and task-related
+decisions and requirements stay full. Requirements use the existing `doc`
+kind, identified by `requirement`, `must`, `shall` or `acceptance criteria` in
+the text or source. Task relevance uses lexical overlap or an explicit record
+ID/file mention. Test failures are detected from a nonzero command exit code
+or common failure markers; a report of zero failures alone does not pin a test.
+For `security_review` tasks, every evidence kind has router retention 1 and
+stays full, even when pack policy overrides lower its ranking weight.
+If pinned text alone exceeds the budget, `pinnedOverflow` reports the excess
+and unpinned items are omitted. This is the only budget overflow permitted.
+
+Otherwise, candidates are ranked by task word overlap, recency relative to
+the newest candidate, exact-content duplication, and policy kind weights.
+Invalid timestamps and stale records receive no recency boost. Ties use record
+IDs, so packing does not depend on the wall clock or candidate order. Pinned
+items form the first block. Remaining selected items alternate between the
+start and end in descending importance, with omission placeholders in the
+middle. Selection considers full text first, then a worthwhile view, then
+omission, in priority order.
+
+When all full text fits, `noop` is true and input order and text are preserved;
+compressors are not called. Otherwise, a view must save at least 16 tokens and
+10% of the original by default. Smaller savings retain full text if it fits;
+an item that cannot fit is omitted to enforce the budget. A supplied `policy`
+can override `kindWeights`, `minSavingsTokens` and `minSavingsRatio`, defined
+by the pack module's exported `PackPolicy`. Default kind weights come from
+`policyFor(classifyTask(task).class).retention` in the task router; savings
+thresholds belong to the pack module.
+
+The `store` argument is optional for inline records. Without it, handles identify
+the SHA-256 digest and UTF-8 byte range of the original candidate text, which
+the caller must retain for recovery. With a store, snapshots are archived and
+handles work with `store.recover`, including after reopening. Blob-backed
+records require a store. Stored records and their filtered contents are read
+again by ID, so caller edits cannot bypass the store's current secret policy.
+Non-text bytes, duplicate record IDs, invalid budgets and invalid token counts
+are rejected. The builder leaves candidate objects and evidence rows unchanged.

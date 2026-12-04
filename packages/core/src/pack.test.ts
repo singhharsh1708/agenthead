@@ -1,0 +1,618 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sha256 } from "./blobs.js";
+import {
+  approximateTokenCounter,
+  buildPack,
+  CompressorRegistry,
+  EvidenceStore,
+  type EvidenceKind,
+  type EvidenceRecord,
+  type PackItem,
+  policyFor,
+  classifyTask,
+} from "./index.js";
+
+const chars = { count: (text: string) => text.length };
+const metadata = {
+  source: { type: "command", command: "runner", exit_code: 0 },
+  provenance: "observed",
+  produced_by: "test",
+  task_id: "packing",
+} as const;
+
+function record(
+  id: string,
+  text: string,
+  overrides: Partial<EvidenceRecord> = {},
+): EvidenceRecord {
+  return {
+    ...metadata,
+    id,
+    kind: "doc",
+    content: text,
+    content_hash: sha256(text),
+    blob_hash: null,
+    extracted_at: "2026-01-01T00:00:00Z",
+    stale: false,
+    ...overrides,
+  };
+}
+
+function included(items: PackItem[]) {
+  return items.filter((item) => item.mode !== "omitted");
+}
+
+describe("context pack", () => {
+  it("leaves fitting items intact, in input order, without running compressors", () => {
+    const spy = vi.spyOn(CompressorRegistry.prototype, "compress");
+    try {
+      const candidates = [
+        record("later", "cache trace\n".repeat(50)),
+        record("first", "cache failed", { kind: "error" }),
+      ];
+      const before = structuredClone(candidates);
+      const tokens = candidates.reduce(
+        (sum, item) => sum + item.content!.length,
+        0,
+      );
+      expect(
+        buildPack({
+          task: "Fix cache",
+          candidates,
+          budget: tokens,
+          tokenCounter: chars,
+        }),
+      ).toEqual({
+        items: candidates.map((item) => ({
+          id: item.id,
+          mode: "full",
+          text: item.content,
+          tokens: item.content!.length,
+        })),
+        usedTokens: tokens,
+        omitted: [],
+        noop: true,
+        pinnedOverflow: 0,
+      });
+      expect(candidates).toEqual(before);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("handles an empty pack and uses the approximate counter by default", () => {
+    expect(buildPack({ task: "", candidates: [], budget: 0 })).toEqual({
+      items: [],
+      usedTokens: 0,
+      omitted: [],
+      noop: true,
+      pinnedOverflow: 0,
+    });
+    const pack = buildPack({
+      task: "",
+      candidates: [record("a", "12345")],
+      budget: 2,
+    });
+    expect(pack.items[0]?.tokens).toBe(approximateTokenCounter.count("12345"));
+    expect(pack.noop).toBe(true);
+  });
+
+  it("pins task requirements, decisions, errors, failing tests and named source files", () => {
+    const candidates = [
+      record("requirements", "Requirement: cache must expire"),
+      record("decision", "Use cache expiry", { kind: "decision" }),
+      record("error", "cache error", { kind: "error" }),
+      record("test", "cache failed", {
+        kind: "test_result",
+        source: { type: "command", command: "tests", exit_code: 1 },
+      }),
+      record("source", "const expiry = 1;", {
+        kind: "source",
+        source: {
+          type: "file",
+          path: "src/cache.ts",
+          start_line: 1,
+          end_line: 1,
+        },
+      }),
+      record("other", "unrelated background"),
+      record("unrelated-decision", "Use blue widgets", { kind: "decision" }),
+      record("unrelated-requirement", "Requirement: widgets must be blue"),
+    ];
+    const pinnedTokens = candidates
+      .slice(0, 5)
+      .reduce((sum, item) => sum + item.content!.length, 0);
+    const pack = buildPack({
+      task: "Fix cache expiry in src/cache.ts",
+      candidates,
+      budget: pinnedTokens,
+      tokenCounter: chars,
+    });
+    expect(
+      pack.items
+        .slice(0, 5)
+        .map((item) => item.id)
+        .sort(),
+    ).toEqual(["decision", "error", "requirements", "source", "test"]);
+    expect(pack.items.slice(0, 5).every((item) => item.mode === "full")).toBe(
+      true,
+    );
+    expect(pack.usedTokens).toBe(pinnedTokens);
+    expect(pack.pinnedOverflow).toBe(0);
+    expect(pack.omitted).toHaveLength(3);
+  });
+
+  it("reports pinned overflow and omits every unpinned item", () => {
+    const candidate = record("error", "failure details\n".repeat(10), {
+      kind: "error",
+    });
+    const pack = buildPack({
+      task: "Fix failure",
+      candidates: [record("other", "x"), candidate],
+      budget: 5,
+      tokenCounter: chars,
+    });
+    expect(pack.items[0]).toEqual({
+      id: "error",
+      mode: "full",
+      text: candidate.content,
+      tokens: candidate.content!.length,
+    });
+    expect(pack.pinnedOverflow).toBe(candidate.content!.length - 5);
+    expect(pack.usedTokens).toBe(5 + pack.pinnedOverflow);
+    expect(pack.omitted.map((item) => item.id)).toEqual(["other"]);
+  });
+
+  it.each([
+    ["\u001b[31mFAIL cache.test.ts\u001b[0m", true],
+    ["FAILED cache_test.py::test_cache", true],
+    ["Tests: 1 failed, 3 passed", true],
+    ["AssertionError: expected 1 to equal 2", true],
+    ["not ok 1 - cache", true],
+    ["# fail 1", true],
+    ["Tests: 0 failed, 3 passed", false],
+    ["3 passed", false],
+  ])("recognizes test failures in %j", (text, pinned) => {
+    const pack = buildPack({
+      task: "cache",
+      budget: 0,
+      tokenCounter: chars,
+      candidates: [record("test", text, { kind: "test_result" })],
+    });
+    expect(pack.items[0]?.mode).toBe(pinned ? "full" : "omitted");
+    expect(pack.pinnedOverflow).toBe(pinned ? text.length : 0);
+  });
+
+  it.each(["src/cache.ts:12", "`cache.ts`", ".\\src\\cache.ts"])(
+    "pins named files in %s without pinning a substring match",
+    (name) => {
+      const candidates = ["cache.ts", "cache.tsx", "other-cache.ts"].map(
+        (file) =>
+          record(file, "contents", {
+            kind: "source",
+            source: {
+              type: "file",
+              path: `src/${file}`,
+              start_line: 1,
+              end_line: 1,
+            },
+          }),
+      );
+      const pack = buildPack({ task: `Change ${name}`, candidates, budget: 0 });
+      expect(included(pack.items).map((item) => item.id)).toEqual(["cache.ts"]);
+    },
+  );
+
+  it("selects by lexical relevance before using the remaining space for lower-value views", () => {
+    const important = record("important", "cache cache expiry");
+    const background = record("background", "unrelated log entry\n".repeat(40));
+    const pack = buildPack({
+      task: "cache expiry",
+      candidates: [background, important],
+      budget: 70,
+      tokenCounter: chars,
+    });
+    expect(pack.items.map((item) => item.mode)).toEqual(["full", "view"]);
+    expect(pack.items[0]?.id).toBe("important");
+    expect(pack.items[1]).toMatchObject({
+      text: expect.stringContaining("×40"),
+    });
+    expect(pack.usedTokens).toBeLessThanOrEqual(70);
+  });
+
+  it("uses recency, duplicate penalties and policy kind weights", () => {
+    const candidates = [
+      record("duplicate", "same text"),
+      record("original", "same text", { extracted_at: "2026-01-02T00:00:00Z" }),
+      record("different", "other text"),
+    ];
+    const pack = buildPack({
+      task: "",
+      candidates,
+      budget: 19,
+      tokenCounter: chars,
+    });
+    expect(included(pack.items).map((item) => item.id)).toEqual([
+      "original",
+      "different",
+    ]);
+    expect(pack.omitted.map((item) => item.id)).toEqual(["duplicate"]);
+    const kindPack = buildPack({
+      task: "",
+      budget: 4,
+      tokenCounter: chars,
+      candidates: [
+        record("doc", "docs"),
+        record("infer", "idea", { kind: "inference" }),
+      ],
+      policy: { kindWeights: { inference: 10 } },
+    });
+    expect(included(kindPack.items).map((item) => item.id)).toEqual(["infer"]);
+  });
+
+  it.each([
+    ["question", "What is caching?", ["docs"]],
+    ["bug_fix", "Fix caching", ["tests"]],
+    ["feature", "Add caching", ["tests"]],
+    ["architecture", "Design caching", ["docs"]],
+    ["security_review", "Security review of caching", ["docs", "tests"]],
+    ["learning", "Teach me caching", ["docs"]],
+    ["refactor", "Refactor caching", ["tests"]],
+  ] as const)(
+    "derives kind weights from the real router's %s retention policy",
+    (taskClass, task, expected) => {
+      const candidates = [
+        record("docs", "notes"),
+        record("tests", "green", { kind: "test_result" }),
+      ];
+      const options = { task, candidates, budget: 5, tokenCounter: chars };
+      expect(classifyTask(task).class).toBe(taskClass);
+      const pack = buildPack(options);
+      expect(pack).toEqual(
+        buildPack({
+          ...options,
+          policy: { kindWeights: policyFor(taskClass).retention },
+        }),
+      );
+      expect(included(pack.items).map((item) => item.id)).toEqual(expected);
+    },
+  );
+
+  it("pins every evidence kind at full detail for security reviews despite pack overrides", () => {
+    const kinds: EvidenceKind[] = [
+      "source",
+      "tool_output",
+      "test_result",
+      "doc",
+      "decision",
+      "error",
+      "inference",
+    ];
+    const candidates = kinds.map((kind) =>
+      record(kind, `${kind} background line\n`.repeat(40), { kind }),
+    );
+    const budget = 5;
+    const spy = vi.spyOn(CompressorRegistry.prototype, "compress");
+    try {
+      const pack = buildPack({
+        task: "Security review of caching",
+        candidates,
+        budget,
+        tokenCounter: chars,
+        policy: {
+          kindWeights: Object.fromEntries(kinds.map((kind) => [kind, 0])),
+          minSavingsTokens: 0,
+          minSavingsRatio: 0,
+        },
+      });
+      for (const candidate of candidates) {
+        expect(pack.items.find((item) => item.id === candidate.id)).toEqual({
+          id: candidate.id,
+          mode: "full",
+          text: candidate.content,
+          tokens: candidate.content!.length,
+        });
+      }
+      const total = candidates.reduce(
+        (sum, candidate) => sum + candidate.content!.length,
+        0,
+      );
+      expect(pack.items).toHaveLength(candidates.length);
+      expect(pack.usedTokens).toBe(total);
+      expect(pack.pinnedOverflow).toBe(total - budget);
+      expect(pack.omitted).toEqual([]);
+      expect(pack.noop).toBe(false);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("keeps pinned evidence first and puts the next most important items at both ends", () => {
+    const candidates = [
+      record("pinned", "failure", { kind: "error" }),
+      ...["a", "b", "c", "d", "e"].map((id) => record(id, `${id}...`)),
+      record("z", "cannot fit"),
+    ];
+    const pack = buildPack({
+      task: "",
+      candidates,
+      budget: 27,
+      tokenCounter: chars,
+    });
+    expect(pack.items.map((item) => item.id)).toEqual([
+      "pinned",
+      "a",
+      "c",
+      "e",
+      "z",
+      "d",
+      "b",
+    ]);
+    expect(pack.omitted.map((item) => item.id)).toEqual(["z"]);
+  });
+
+  it("skips views whose savings are too small or below the configured ratio", () => {
+    const candidate = record("short", "a line\na line\n");
+    const pack = buildPack({
+      task: "",
+      candidates: [candidate],
+      budget: 13,
+      tokenCounter: chars,
+    });
+    expect(pack.items[0]?.mode).toBe("omitted");
+    expect(
+      buildPack({
+        task: "",
+        candidates: [candidate],
+        budget: 13,
+        tokenCounter: chars,
+        policy: { minSavingsTokens: 1, minSavingsRatio: 0 },
+      }).items[0]?.mode,
+    ).toBe("view");
+    expect(
+      buildPack({
+        task: "",
+        candidates: [candidate],
+        budget: 13,
+        tokenCounter: chars,
+        policy: { minSavingsTokens: 1, minSavingsRatio: 0.9 },
+      }).items[0]?.mode,
+    ).toBe("omitted");
+    expect(
+      buildPack({
+        task: "",
+        candidates: [candidate],
+        budget: 14,
+        tokenCounter: chars,
+      }).noop,
+    ).toBe(true);
+  });
+
+  it("issues content-addressed byte handles for omitted inline evidence", () => {
+    const text = "Résumé 🍎";
+    const pack = buildPack({
+      task: "",
+      candidates: [record("utf8", text)],
+      budget: 0,
+    });
+    expect(pack.omitted).toEqual([
+      {
+        id: "utf8",
+        mode: "omitted",
+        tokens: 0,
+        handle: `sha256:${sha256(text)}:0:${Buffer.byteLength(text)}`,
+      },
+    ]);
+    expect(pack.items).toEqual(pack.omitted);
+    expect(pack.usedTokens).toBe(0);
+  });
+
+  it("never exceeds any budget except for reported pinned overflow", () => {
+    const candidates = [
+      record("error", "failure", { kind: "error" }),
+      record("long", "a long repeated line\n".repeat(20)),
+      record("small", "short"),
+      record("empty", ""),
+    ];
+    for (let budget = 0; budget <= 450; budget++) {
+      const pack = buildPack({
+        task: "",
+        candidates,
+        budget,
+        tokenCounter: chars,
+      });
+      expect(pack.usedTokens).toBe(
+        pack.items.reduce((sum, item) => sum + item.tokens, 0),
+      );
+      expect(pack.usedTokens).toBeLessThanOrEqual(budget + pack.pinnedOverflow);
+      expect(pack.pinnedOverflow).toBe(Math.max(0, 7 - budget));
+      for (const item of included(pack.items))
+        expect(item.tokens).toBe(item.text!.length);
+      expect(pack.items).toHaveLength(candidates.length);
+      expect(pack.omitted).toEqual(
+        pack.items.filter((item) => item.mode === "omitted"),
+      );
+    }
+  });
+
+  it("is deterministic across input permutations, clocks, invalid dates and tied scores", () => {
+    const candidates = [
+      record("b", "text"),
+      record("a", "text"),
+      record("invalid", "other", { extracted_at: "invalid" }),
+      record("stale", "fresh", { stale: true }),
+    ];
+    const before = structuredClone(candidates);
+    const options = { task: "", candidates, budget: 8, tokenCounter: chars };
+    const pack = buildPack(options);
+    const now = vi.spyOn(Date, "now").mockReturnValue(0);
+    try {
+      expect(buildPack(options)).toEqual(pack);
+      expect(
+        buildPack({ ...options, candidates: [...candidates].reverse() }),
+      ).toEqual(pack);
+      expect(candidates).toEqual(before);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it.each([-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects invalid budget %s",
+    (budget) => {
+      expect(() => buildPack({ task: "", candidates: [], budget })).toThrow(
+        RangeError,
+      );
+    },
+  );
+
+  it("rejects invalid counters, policies and duplicate IDs", () => {
+    const options = { task: "", candidates: [record("a", "text")], budget: 1 };
+    for (const count of [-1, 0.5, NaN, Infinity]) {
+      expect(() =>
+        buildPack({ ...options, tokenCounter: { count: () => count } }),
+      ).toThrow(RangeError);
+    }
+    expect(() =>
+      buildPack({ ...options, policy: { minSavingsRatio: 2 } }),
+    ).toThrow(RangeError);
+    expect(() =>
+      buildPack({ ...options, policy: { kindWeights: { doc: NaN } } }),
+    ).toThrow(RangeError);
+    expect(() =>
+      buildPack({
+        ...options,
+        candidates: [options.candidates[0]!, options.candidates[0]!],
+      }),
+    ).toThrow("Duplicate evidence id");
+  });
+});
+
+describe("stored context packs", () => {
+  let project: string;
+  let store: EvidenceStore;
+  beforeEach(() => {
+    project = mkdtempSync(join(tmpdir(), "cortex-pack-"));
+    store = new EvidenceStore(project);
+  });
+  afterEach(() => {
+    store.close();
+    rmSync(project, { recursive: true, force: true });
+  });
+
+  it("uses registry views and durable handles for both views and omissions", () => {
+    const repeated = "a long background message\n".repeat(40);
+    const view = store.put({
+      ...metadata,
+      id: "a",
+      kind: "tool_output",
+      raw: Buffer.from(repeated),
+    });
+    const omitted = store.put({
+      ...metadata,
+      id: "b",
+      kind: "doc",
+      content: "unique context that will not fit".repeat(20),
+    });
+    const result = new CompressorRegistry(store, chars).compress(view);
+    const pack = buildPack({
+      task: "",
+      candidates: [omitted, view],
+      budget: result.view.length,
+      store,
+      tokenCounter: chars,
+    });
+    expect(included(pack.items)).toEqual([
+      {
+        id: "a",
+        mode: "view",
+        text: result.view,
+        handle: result.handle,
+        tokens: result.view.length,
+      },
+    ]);
+    expect(pack.omitted.map((item) => item.id)).toEqual(["b"]);
+    store.close();
+    store = new EvidenceStore(project);
+    for (const item of pack.items) {
+      if (item.mode !== "full")
+        expect(store.recover(item.handle).toString()).toBe(
+          item.id === "a" ? repeated : omitted.content,
+        );
+    }
+    expect(
+      buildPack({
+        task: "",
+        candidates: [omitted, view],
+        budget: result.view.length,
+        store,
+        tokenCounter: chars,
+      }),
+    ).toEqual(pack);
+  });
+
+  it("reads filtered store snapshots instead of caller edits and pins actual failures", () => {
+    const failure = store.put({
+      ...metadata,
+      kind: "test_result",
+      content: "FAIL cache\npassword=veryPrivateValue",
+    });
+    const raw = store.put({
+      ...metadata,
+      kind: "tool_output",
+      raw: Buffer.from("password=veryPrivateValue"),
+    });
+    const pack = buildPack({
+      task: "cache",
+      candidates: [{ ...failure, kind: "doc", content: "password=leak" }, raw],
+      budget: 0,
+      store,
+    });
+    expect(pack.items[0]?.mode).toBe("full");
+    expect(pack.items[0]).toMatchObject({
+      text: expect.stringContaining("[REDACTED:credential]"),
+    });
+    expect(JSON.stringify(pack)).not.toMatch(/veryPrivateValue|password=leak/);
+    expect(store.recover(pack.omitted[0]!.handle).toString()).toBe(
+      "password=[REDACTED:credential]",
+    );
+  });
+
+  it("keeps blob-backed source files full when named in the task", () => {
+    writeFileSync(join(project, "code.ts"), "const x = 1;");
+    const hash = store.archiveRaw(Buffer.from("const x = 1;"));
+    const source = store.put({
+      ...metadata,
+      kind: "source",
+      blob_hash: hash,
+      source: { type: "file", path: "code.ts", start_line: 1, end_line: 1 },
+    });
+    const pack = buildPack({
+      task: "Change code.ts",
+      candidates: [source],
+      budget: 0,
+      store,
+    });
+    expect(pack.items[0]).toMatchObject({ mode: "full", text: "const x = 1;" });
+    expect(pack.pinnedOverflow).toBeGreaterThan(0);
+  });
+
+  it("rejects unresolved blob evidence, missing records and non-text bytes", () => {
+    const blob = store.put({
+      ...metadata,
+      kind: "tool_output",
+      raw: Buffer.from([0xff]),
+    });
+    const options = { task: "", candidates: [blob], budget: 100 };
+    expect(() => buildPack(options)).toThrow("requires a store");
+    expect(() => buildPack({ ...options, store })).toThrow("UTF-8 text");
+    expect(() =>
+      buildPack({ ...options, candidates: [record("missing", "text")], store }),
+    ).toThrow("does not exist");
+  });
+});
