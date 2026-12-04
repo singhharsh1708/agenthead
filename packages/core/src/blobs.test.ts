@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { archiveRaw, readRaw } from "./blobs.js";
+import { WorkspaceBoundary } from "./workspace-boundary.js";
 import { BlobCorruptedError } from "./errors.js";
 
 vi.mock("node:fs", async (importOriginal) => {
@@ -27,8 +28,10 @@ const { fsyncSync, linkSync } = await import("node:fs");
 describe("raw evidence archive", () => {
   let project: string;
   let blobs: string;
+  let boundary: WorkspaceBoundary;
   beforeEach(() => {
     project = mkdtempSync(join(tmpdir(), "cortex-blobs-"));
+    boundary = new WorkspaceBoundary(project);
     blobs = join(project, ".cortex", "blobs");
   });
   afterEach(() => rmSync(project, { recursive: true, force: true }));
@@ -43,9 +46,9 @@ describe("raw evidence archive", () => {
     ["empty output", () => Buffer.alloc(0)],
   ] as const)("round-trips %s byte-exactly", (_, makeBytes) => {
     const bytes = makeBytes();
-    const hash = archiveRaw(blobs, bytes);
+    const hash = archiveRaw(boundary, bytes);
     expect(hash).toBe(createHash("sha256").update(bytes).digest("hex"));
-    expect(readRaw(blobs, hash).equals(bytes)).toBe(true);
+    expect(readRaw(boundary, hash).equals(bytes)).toBe(true);
     expect(
       readFileSync(join(blobs, hash.slice(0, 2), hash)).equals(bytes),
     ).toBe(true);
@@ -53,21 +56,21 @@ describe("raw evidence archive", () => {
 
   it("reuses the original blob on a second write", () => {
     const bytes = Buffer.from("same bytes");
-    const hash = archiveRaw(blobs, bytes);
+    const hash = archiveRaw(boundary, bytes);
     const directory = join(blobs, hash.slice(0, 2));
     const blob = join(directory, hash);
     utimesSync(blob, 1, 1);
 
-    expect(archiveRaw(blobs, Buffer.from(bytes))).toBe(hash);
+    expect(archiveRaw(boundary, Buffer.from(bytes))).toBe(hash);
     expect(statSync(blob).mtimeMs).toBe(1000);
     expect(readdirSync(directory)).toEqual([hash]);
   });
 
   it("rejects malformed digests and reports a missing blob", () => {
     for (const hash of ["../cortex.db", "A".repeat(64), "0".repeat(63)]) {
-      expect(() => readRaw(blobs, hash)).toThrow("Invalid SHA-256 digest");
+      expect(() => readRaw(boundary, hash)).toThrow("Invalid SHA-256 digest");
     }
-    expect(() => readRaw(blobs, "0".repeat(64))).toThrow(
+    expect(() => readRaw(boundary, "0".repeat(64))).toThrow(
       expect.objectContaining({ code: "ENOENT" }),
     );
   });
@@ -75,7 +78,7 @@ describe("raw evidence archive", () => {
   it("fsyncs the temporary file before linking it into place", () => {
     vi.mocked(fsyncSync).mockClear();
     vi.mocked(linkSync).mockClear();
-    archiveRaw(blobs, Buffer.from("durable bytes"));
+    archiveRaw(boundary, Buffer.from("durable bytes"));
     expect(fsyncSync).toHaveBeenCalledTimes(1);
     expect(linkSync).toHaveBeenCalledTimes(1);
     expect(vi.mocked(fsyncSync).mock.invocationCallOrder[0]).toBeLessThan(
@@ -85,7 +88,7 @@ describe("raw evidence archive", () => {
 
   it("detects a corrupted blob on read", () => {
     const bytes = Buffer.from("original evidence");
-    const hash = archiveRaw(blobs, bytes);
+    const hash = archiveRaw(boundary, bytes);
     const blob = join(blobs, hash.slice(0, 2), hash);
     for (const damaged of [
       Buffer.from("original evidencE"),
@@ -95,7 +98,7 @@ describe("raw evidence archive", () => {
       writeFileSync(blob, damaged);
       const failure = (() => {
         try {
-          readRaw(blobs, hash);
+          readRaw(boundary, hash);
         } catch (error) {
           return error;
         }
@@ -107,13 +110,13 @@ describe("raw evidence archive", () => {
 
   it("replaces a corrupted blob when the same bytes are archived again", () => {
     const bytes = Buffer.from("original evidence");
-    const hash = archiveRaw(blobs, bytes);
+    const hash = archiveRaw(boundary, bytes);
     const directory = join(blobs, hash.slice(0, 2));
     writeFileSync(join(directory, hash), "truncated");
-    expect(() => readRaw(blobs, hash)).toThrow(BlobCorruptedError);
+    expect(() => readRaw(boundary, hash)).toThrow(BlobCorruptedError);
 
-    expect(archiveRaw(blobs, bytes)).toBe(hash);
-    expect(readRaw(blobs, hash).equals(bytes)).toBe(true);
+    expect(archiveRaw(boundary, bytes)).toBe(hash);
+    expect(readRaw(boundary, hash).equals(bytes)).toBe(true);
     expect(readdirSync(directory)).toEqual([hash]);
   });
 });

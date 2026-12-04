@@ -1,15 +1,15 @@
 import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { archiveRaw, readRaw, sha256 } from "./blobs.js";
 import {
   BlobNotFoundError,
   InvalidQueryError,
-  OutsideProjectError,
   SourceNotFoundError,
 } from "./errors.js";
+import { WorkspaceBoundary } from "./workspace-boundary.js";
 import { migrate } from "./migrations.js";
 
 export type EvidenceKind =
@@ -62,16 +62,6 @@ type EvidenceRow = Omit<EvidenceRecord, "source" | "stale"> & {
 const columns = `evidence.id, kind, evidence.content, blob_hash, content_hash,
                  source, extracted_at, stale, provenance, produced_by, task_id`;
 
-function isInside(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return (
-    rel !== "" &&
-    rel !== ".." &&
-    !rel.startsWith(`..${sep}`) &&
-    !isAbsolute(rel)
-  );
-}
-
 function isMissing(error: unknown): boolean {
   const { code } = error as NodeJS.ErrnoException;
   return code === "ENOENT" || code === "ENOTDIR";
@@ -82,18 +72,22 @@ function decode(row: EvidenceRow): EvidenceRecord {
 }
 
 export class EvidenceStore {
-  private readonly project: string;
-  private readonly realProject: string;
-  private readonly blobs: string;
+  private readonly boundary: WorkspaceBoundary;
   private readonly db: Database.Database;
 
-  constructor(project: string) {
-    this.project = resolve(project);
-    const directory = join(this.project, ".cortex");
-    this.blobs = join(directory, "blobs");
-    mkdirSync(directory, { recursive: true });
-    this.realProject = realpathSync(this.project);
-    this.db = new Database(join(directory, "cortex.db"));
+  constructor(
+    project: string,
+    options: { excludedPaths?: readonly RegExp[] } = {},
+  ) {
+    mkdirSync(project, { recursive: true });
+    this.boundary = new WorkspaceBoundary(project, options);
+    const dbPath = join(".cortex", "cortex.db");
+    const database = this.boundary.resolveStorage(dbPath);
+    for (const suffix of ["-journal", "-wal", "-shm"]) {
+      this.boundary.resolveStorage(dbPath + suffix);
+    }
+    mkdirSync(dirname(database), { recursive: true });
+    this.db = new Database(database);
     try {
       this.db.pragma("journal_mode = WAL");
       migrate(this.db);
@@ -104,28 +98,20 @@ export class EvidenceStore {
   }
 
   archiveRaw(bytes: Uint8Array): string {
-    return archiveRaw(this.blobs, bytes);
+    return archiveRaw(this.boundary, bytes);
   }
 
   readRaw(hash: string): Buffer {
-    return readRaw(this.blobs, hash);
+    return readRaw(this.boundary, hash);
   }
 
   /** Resolve a file source inside the project, following symlinks, and hash its bytes. */
   private readSource(path: string) {
-    const file = resolve(this.project, path);
-    if (!isInside(this.project, file)) throw new OutsideProjectError(path);
+    const { absolutePath, relativePath } = this.boundary.resolveSource(path);
     try {
-      const real = realpathSync(file);
-      if (!isInside(this.realProject, real)) {
-        throw new OutsideProjectError(path);
-      }
-      return {
-        relativePath: relative(this.project, file),
-        hash: sha256(readFileSync(real)),
-      };
+      return { relativePath, hash: sha256(readFileSync(absolutePath)) };
     } catch (error) {
-      if (isMissing(error)) throw new SourceNotFoundError(path);
+      if (isMissing(error)) return { relativePath, hash: null };
       throw error;
     }
   }
@@ -164,6 +150,9 @@ export class EvidenceStore {
     // Validate the source before archiving anything.
     const file =
       input.source.type === "file" ? this.readSource(input.source.path) : null;
+    if (input.source.type === "file" && file?.hash === null) {
+      throw new SourceNotFoundError(input.source.path);
+    }
     const { searchText, ...payload } = this.storeContent(input);
     return this.db
       .transaction(() => {
@@ -259,22 +248,16 @@ export class EvidenceStore {
   // Staleness is one-way: evidence is immutable, so reverting a file does not revive its records.
   /** Re-hash a file and return the number of newly stale records, including for a deleted file. */
   markStale(path: string): number {
-    const file = resolve(this.project, path);
     return this.db
       .transaction(() => {
-        let hash: string | null = null;
-        try {
-          hash = sha256(readFileSync(file));
-        } catch (error) {
-          if (!isMissing(error)) throw error;
-        }
+        const { relativePath, hash } = this.readSource(path);
         return this.db
           .prepare(
             `
               UPDATE evidence SET stale = 1
               WHERE source_path = ? AND stale = 0 AND source_hash IS NOT ?`,
           )
-          .run(relative(this.project, file), hash).changes;
+          .run(relativePath, hash).changes;
       })
       .immediate();
   }

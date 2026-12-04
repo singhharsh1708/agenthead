@@ -10,7 +10,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import type { WorkspaceBoundary } from "./workspace-boundary.js";
 import { BlobCorruptedError } from "./errors.js";
 
 export function sha256(content: string | Uint8Array): string {
@@ -31,10 +32,13 @@ function inspect(
   return sha256(bytes) === hash ? "intact" : "corrupted";
 }
 
-export function archiveRaw(blobsDir: string, bytes: Uint8Array): string {
+export function archiveRaw(
+  boundary: WorkspaceBoundary,
+  bytes: Uint8Array,
+): string {
   const hash = sha256(bytes);
-  const directory = join(blobsDir, hash.slice(0, 2));
-  const destination = join(directory, hash);
+  const destination = boundary.resolveStorage(blobPath(hash));
+  const directory = dirname(destination);
   const state = inspect(destination, hash);
   if (state === "intact") return hash;
 
@@ -65,9 +69,13 @@ export function archiveRaw(blobsDir: string, bytes: Uint8Array): string {
   return hash;
 }
 
-export function readRaw(blobsDir: string, hash: string): Buffer {
+function blobPath(hash: string): string {
+  return join(".cortex", "blobs", hash.slice(0, 2), hash);
+}
+
+export function readRaw(boundary: WorkspaceBoundary, hash: string): Buffer {
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid SHA-256 digest");
-  const bytes = readFileSync(join(blobsDir, hash.slice(0, 2), hash));
+  const bytes = readFileSync(boundary.resolveStorage(blobPath(hash)));
   if (sha256(bytes) !== hash) throw new BlobCorruptedError(hash);
   return bytes;
 }
