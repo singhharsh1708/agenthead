@@ -9,7 +9,9 @@ export const help = `Usage: cortex <command> [options]
                                           Secrets are redacted first. Piped input is a
                                           tool_output; a file is a source.
       --kind <kind>                       Override the evidence kind
-  pack --task "<text>" --budget <tokens>  Print the evidence for a task within a token budget
+  pack --task "<text>" --budget <tokens>  Print the evidence for a task within a token budget.
+                                          The budget counts evidence text only, not the task,
+                                          the headers or the omission notes.
   recover <handle>                        Print the original behind a recovery handle
   stats                                   Store size, records by kind, recoveries, tokens saved
 

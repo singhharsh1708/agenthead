@@ -276,8 +276,16 @@ interface PackJson {
   savedTokens: number;
   omitted: number;
   noop: boolean;
+  pinnedOverflow: number;
   skippedStale: number;
-  items: { id: string; kind: string; mode: string; text?: string }[];
+  items: {
+    id: string;
+    kind: string;
+    mode: string;
+    text?: string;
+    handle?: string;
+    tokens: number;
+  }[];
 }
 
 describe("cortex pack", () => {
@@ -349,8 +357,61 @@ describe("cortex pack", () => {
       "omitted",
     ]);
     const text = await cortex(["pack", "--task", "login", "--budget", "20"]);
-    expect(text.stdout).toContain("Omitted over budget:");
+    expect(text.stdout).toMatch(
+      /\[omitted over budget: [\w-]+; full text: cortex recover sha256:/,
+    );
     expect(text.stdout).not.toContain("b".repeat(400));
+  });
+
+  it("recovers the original behind a view or an omitted handle", async () => {
+    // A retry loop folds into a short view; unique text cannot be compressed.
+    const retries = "worker: connection refused, retrying\n".repeat(300);
+    const unique = Array.from(
+      { length: 150 },
+      (_, i) => `row ${i} deploy ${i * 7919}\n`,
+    ).join("");
+    await cortex(["ingest", "-"], retries);
+    await cortex(["ingest", "-"], unique);
+    const pack = await json<PackJson>([
+      "pack",
+      "--task",
+      "worker deploy",
+      "--budget",
+      "150",
+    ]);
+    expect(pack.usedTokens).toBeLessThanOrEqual(150);
+    const view = pack.items.find((item) => item.mode === "view");
+    const omitted = pack.items.find((item) => item.mode === "omitted");
+    expect(view).toBeDefined();
+    expect(omitted).toBeDefined();
+    expect(pack.savedTokens).toBeGreaterThan(0);
+    expect(pack.omitted).toBe(1);
+
+    const viewed = await cortex(["recover", view!.handle!]);
+    expect(viewed.stdout).toBe(retries);
+    const left = await cortex(["recover", omitted!.handle!]);
+    expect(left.stdout).toBe(unique);
+
+    const stats = await json<StatsJson>(["stats"]);
+    expect(stats.tokensSaved).toBe(pack.savedTokens);
+    expect(stats).toMatchObject({ packs: 1, recoveries: 2 });
+  });
+
+  it("warns when pinned evidence alone exceeds the budget", async () => {
+    await cortex(
+      ["ingest", "-", "--kind", "error"],
+      "login " + "x".repeat(400),
+    );
+    const result = await cortex(["pack", "--task", "login", "--budget", "10"]);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toMatch(
+      /warning: pinned evidence .* exceeds the budget by \d+ tokens/,
+    );
+    const pack = JSON.parse(
+      (await cortex(["pack", "--task", "login", "--budget", "10", "--json"]))
+        .stdout,
+    ) as PackJson;
+    expect(pack.pinnedOverflow).toBeGreaterThan(0);
   });
 
   it("skips evidence from a file that changed since it was ingested", async () => {
@@ -465,7 +526,7 @@ describe("cortex recover", () => {
   it("fails when the handle names nothing in this store", async () => {
     const missing = await cortex(["recover", `sha256:${"a".repeat(64)}:0:1`]);
     expect(missing.code).toBe(1);
-    expect(missing.stderr).toContain("No archived blob");
+    expect(missing.stderr).toContain("missing from the archive");
 
     const { handle } = await json<{ handle: string }>(["ingest"], "abc");
     const range = handle.replace(/:0:3$/, ":0:99");
@@ -565,6 +626,7 @@ describe("the command line", () => {
       const result = await cortex(args);
       expect(result.code).toBe(0);
       expect(result.stdout).toContain("Usage: cortex <command>");
+      expect(result.stdout).toContain("The budget counts evidence text only");
     }
   });
 

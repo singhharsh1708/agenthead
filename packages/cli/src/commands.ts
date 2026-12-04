@@ -1,7 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { isUtf8 } from "node:buffer";
 import { join, relative, resolve } from "node:path";
-import Database from "better-sqlite3";
 import {
   EvidenceStore,
   type EvidenceKind,
@@ -227,31 +226,32 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
       type: "pack",
       usedTokens: packed.usedTokens,
       savedTokens: packed.savedTokens,
-      omitted: packed.omitted,
+      omitted: packed.omitted.length,
     });
     const lines: string[] = [];
-    packed.items.forEach((item, index) => {
-      if (item.mode === "omitted") return;
+    for (const item of packed.items) {
+      if (item.mode === "omitted") {
+        lines.push(
+          `[omitted over budget: ${item.id}; full text: cortex recover ${item.handle}]`,
+          "",
+        );
+        continue;
+      }
       const how =
         item.mode === "view"
           ? `compressed view; full text: cortex recover ${item.handle}`
           : "full";
-      lines.push(
-        `## ${item.id} [${packed.kinds[index]}, ${how}]`,
-        item.text ?? "",
-        "",
-      );
-    });
-    const omitted = packed.items.filter((item) => item.mode === "omitted");
-    if (omitted.length > 0) {
-      lines.push(
-        `Omitted over budget: ${omitted.map((item) => item.id).join(", ")}`,
-      );
+      lines.push(`## ${item.id} [${item.kind}, ${how}]`, item.text, "");
     }
     if (packed.items.length === 0) lines.push("No evidence matched the task.");
     lines.push(
       `Used ${packed.usedTokens} of ${budget} tokens; task class ${packed.taskClass}.`,
     );
+    if (packed.pinnedOverflow > 0) {
+      ctx.stderr.write(
+        `cortex: warning: pinned evidence alone exceeds the budget by ${packed.pinnedOverflow} tokens\n`,
+      );
+    }
     emit(
       ctx,
       values.json,
@@ -260,14 +260,12 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
         budget,
         usedTokens: packed.usedTokens,
         savedTokens: packed.savedTokens,
-        omitted: packed.omitted,
+        omitted: packed.omitted.length,
         noop: packed.noop,
+        pinnedOverflow: packed.pinnedOverflow,
         skippedStale,
         skippedBinary: packed.skippedBinary,
-        items: packed.items.map((item, index) => ({
-          ...item,
-          kind: packed.kinds[index],
-        })),
+        items: packed.items,
       },
       lines.join("\n").trimEnd(),
     );
@@ -318,25 +316,17 @@ export async function recover(args: string[], ctx: Context): Promise<void> {
 export async function stats(args: string[], ctx: Context): Promise<void> {
   const { values, positionals } = parse(args, {});
   noExtraArguments(positionals, "stats");
-  openStore(ctx).close(); // Reports a missing store and applies any pending migration.
-  const db = new Database(join(ctx.cwd, databaseFile), { readonly: true });
-  const byKind = Object.fromEntries(kinds.map((kind) => [kind, 0]));
-  let total = 0;
-  let stale = 0;
+  const store = openStore(ctx);
+  let counts;
   try {
-    const rows = db
-      .prepare<[], { kind: string; stale: number; n: number }>(
-        "SELECT kind, stale, COUNT(*) AS n FROM evidence GROUP BY kind, stale",
-      )
-      .all();
-    for (const row of rows) {
-      byKind[row.kind] = (byKind[row.kind] ?? 0) + row.n;
-      total += row.n;
-      if (row.stale) stale += row.n;
-    }
+    counts = store.stats();
   } finally {
-    db.close();
+    store.close();
   }
+  const byKind = Object.fromEntries(
+    kinds.map((kind) => [kind, counts.byKind[kind] ?? 0]),
+  );
+  const { total, stale } = counts;
   const sizeBytes = directorySize(join(ctx.cwd, ".cortex"));
   const totals = readTotals(ctx.cwd);
   emit(
