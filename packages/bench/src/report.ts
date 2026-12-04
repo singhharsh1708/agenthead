@@ -7,7 +7,10 @@ export interface Metrics {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  cacheWriteTokens: number;
   recoveries: number;
+  /** Elapsed time of all attempts, each covering its agent and check. */
+  wallTimeMs: number;
   /** Cost of all attempts, failures included, in USD. */
   totalCost: number;
   /** Cost per success = totalCost / successes; "n/a" with no successes. */
@@ -42,14 +45,18 @@ function summarize(attempts: readonly Attempt[]): Metrics {
   let inputTokens = 0;
   let outputTokens = 0;
   let cachedTokens = 0;
+  let cacheWriteTokens = 0;
   let recoveries = 0;
+  let wallTimeMs = 0;
   for (const attempt of attempts) {
     if (attempt.passed) successes++;
     totalCost += attempt.cost;
     inputTokens += attempt.inputTokens;
     outputTokens += attempt.outputTokens;
     cachedTokens += attempt.cachedTokens;
+    cacheWriteTokens += attempt.cacheWriteTokens;
     recoveries += attempt.recoveries;
+    wallTimeMs += attempt.wallTimeMs;
   }
   return {
     attempts: attempts.length,
@@ -58,7 +65,9 @@ function summarize(attempts: readonly Attempt[]): Metrics {
     inputTokens,
     outputTokens,
     cachedTokens,
+    cacheWriteTokens,
     recoveries,
+    wallTimeMs,
     totalCost,
     costPerSuccess: successes ? totalCost / successes : "n/a",
   };
@@ -148,6 +157,10 @@ const dollars = new Intl.NumberFormat("en-US", {
   useGrouping: false,
   maximumSignificantDigits: 8,
 });
+const seconds = new Intl.NumberFormat("en-US", {
+  useGrouping: false,
+  maximumFractionDigits: 1,
+});
 
 function cells(metrics: Metrics | TaskMetrics): (string | number)[] {
   return [
@@ -161,6 +174,7 @@ function cells(metrics: Metrics | TaskMetrics): (string | number)[] {
     metrics.inputTokens,
     metrics.outputTokens,
     metrics.recoveries,
+    seconds.format(metrics.wallTimeMs / 1000),
     ...("passedAny" in metrics
       ? [metrics.passedAny ? "yes" : "no", metrics.passedAll ? "yes" : "no"]
       : ["", ""]),
@@ -187,6 +201,7 @@ export function renderMarkdown(report: Report): string {
     "Input tokens",
     "Output tokens",
     "Recoveries",
+    "Wall time (s)",
     "Passed any",
     "Passed all",
   ];
@@ -211,7 +226,12 @@ export function renderMarkdown(report: Report): string {
       ...headings.map((heading) => `baseline ${heading}`),
       ...headings.map((heading) => `cortex ${heading}`),
     ]),
-    row(["---", "---", "---", ...Array<string>(20).fill("---:")]),
+    row([
+      "---",
+      "---",
+      "---",
+      ...Array<string>(headings.length * 2).fill("---:"),
+    ]),
     row([
       "Overall",
       "",

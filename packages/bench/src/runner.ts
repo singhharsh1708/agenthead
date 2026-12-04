@@ -30,7 +30,7 @@ export interface RunConfig {
 export const configurations = ["baseline", "cortex"] as const;
 export type Configuration = (typeof configurations)[number];
 
-export type AttemptResult = Usage & {
+export type AttemptResult = Required<Usage> & {
   cost: number;
   wallTimeMs: number;
   passed: boolean;
@@ -122,11 +122,17 @@ async function runAttempt(
     let timedOut = false;
     let check: ReturnType<typeof checkWorkspace> | undefined;
     // The usage most recently reported to finish(), kept in case the agent throws.
-    let known: Usage = { inputTokens: 0, cachedTokens: 0, outputTokens: 0 };
+    let known: Required<Usage> = {
+      inputTokens: 0,
+      cachedTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+    };
     async function finish(usage: Usage): Promise<AttemptResult> {
       const { inputTokens, cachedTokens, outputTokens } = usage;
+      const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
       const cost = calculateCost(usage, config.rates);
-      known = { inputTokens, cachedTokens, outputTokens };
+      known = { inputTokens, cachedTokens, cacheWriteTokens, outputTokens };
       check ??= checkWorkspace(
         task,
         workspace,
@@ -137,6 +143,7 @@ async function runAttempt(
       return {
         inputTokens,
         cachedTokens,
+        cacheWriteTokens,
         outputTokens,
         cost,
         wallTimeMs: performance.now() - start,

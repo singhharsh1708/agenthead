@@ -35,9 +35,9 @@ Use `--context-budget <tokens>` to set the Cortex evidence-text budget (default 
 
 ## Reading the report
 
-The JSON report records the run settings as `config`, every attempt as `attempts`, and summaries for the run (`summary`), each group (`groups`) and each task (`tasks`). Each summary has adjacent `baseline` and `cortex` objects containing `attempts`, `successes`, `successRate`, `totalCost`, `costPerSuccess`, `inputTokens`, `outputTokens`, `cachedTokens` and `recoveries`. Token and recovery totals include failed attempts. The Markdown table places baseline and Cortex metrics side by side at each level.
+The JSON report records the run settings as `config`, every attempt as `attempts`, and summaries for the run (`summary`), each group (`groups`) and each task (`tasks`). Each summary has adjacent `baseline` and `cortex` objects containing `attempts`, `successes`, `successRate`, `totalCost`, `costPerSuccess`, `inputTokens`, `outputTokens`, `cachedTokens`, `cacheWriteTokens`, `recoveries` and `wallTimeMs`. Token, recovery and wall time totals include failed attempts. The Markdown table places baseline and Cortex metrics side by side at each level, with wall time in seconds.
 
-Each attempt records `configuration` (`baseline` or `cortex`), task ID, group, repeat number (starting at 1), input/output/cached tokens, `recoveries`, cost in USD, elapsed milliseconds and the check outcome. An adapter failure also retains its message in `error`, alongside `reason: "agent_error"`, in the JSON report, and the Markdown lists each such attempt with its message under "Adapter errors" after the summary lines. Elapsed time covers the agent and its check. Recoveries are counted from core `recoveryStats()` for that attempt's store; adapters call `context.recover(handle)`, which delegates to core `recover`. Successful reads and failed recovery calls both count, including when the agent later fails. Packing or creating a handle does not count as a recovery.
+Each attempt records `configuration` (`baseline` or `cortex`), task ID, group, repeat number (starting at 1), input/output/cache-read/cache-write tokens, `recoveries`, cost in USD, elapsed milliseconds and the check outcome. An adapter failure also retains its message in `error`, alongside `reason: "agent_error"`, in the JSON report, and the Markdown lists each such attempt with its message under "Adapter errors" after the summary lines. Elapsed time covers the agent and its check. Recoveries are counted from core `recoveryStats()` for that attempt's store; adapters call `context.recover(handle)`, which delegates to core `recover`. Successful reads and failed recovery calls both count, including when the agent later fails. Packing or creating a handle does not count as a recovery.
 
 Each passing task repeat counts as one success. Within each configuration, success rate is successes divided by attempts. **Cost per success = total cost of all attempts, including failures, divided by successful task attempts.** The JSON field is `costPerSuccess` and the Markdown columns are "baseline Cost per success (USD)" and "cortex Cost per success (USD)". Both formats show `n/a` when there are zero successes. Empty configurations have zero counts, a success rate of zero and `n/a` cost per success.
 
@@ -55,7 +55,7 @@ Supply a model-keyed JSON file with `--pricing prices.json --model local`. These
 { "local": { "input": 1, "output": 2, "cached": 0.25 } }
 ```
 
-`inputTokens` includes `cachedTokens`. Cost is `((inputTokens - cachedTokens) × input + cachedTokens × cached + outputTokens × output) / 1,000,000`.
+`inputTokens` includes `cachedTokens` (cache reads) and `cacheWriteTokens` (cache writes). An optional `cacheWrite` rate prices cache writes; without one they cost the `input` rate. Cost is `((inputTokens - cachedTokens - cacheWriteTokens) × input + cachedTokens × cached + cacheWriteTokens × cacheWrite + outputTokens × output) / 1,000,000`.
 
 ## Task sets are trusted code
 
@@ -95,7 +95,7 @@ interface AgentAdapter {
 
 `context` provides the fresh `workspace`, `repeat`, `configuration`, fixed `config`, complete initial `input`, optional Cortex `pack`, `recover(handle)` and `finish(usage)`. Send `context.input` to the agent so the selected context configuration is measured. The prompt is already included. Expose `context.recover` as an agent tool to fetch the original bytes behind view/omitted handles from `context.pack` or the serialized input. Report actual provider usage for all agent turns, including recovered text sent back to the model and tool responses; do not add `pack.usedTokens` to provider totals. Recovery counts come from the runner, not adapter-supplied telemetry.
 
-Return cumulative `{ inputTokens, outputTokens, cachedTokens }`, where `inputTokens` includes its cached subset. The runner independently prices usage, runs the check, enforces the reported cost budget and records recoveries. The adapter implements the selected permissions and spend limits in its own tools. It must start a fresh agent session for each invocation and avoid carrying context across configurations or repeats.
+Return cumulative `{ inputTokens, outputTokens, cachedTokens, cacheWriteTokens }`, where `inputTokens` includes the cache-read and cache-write subsets; `cacheWriteTokens` may be left out when there are none. The runner independently prices usage, runs the check, enforces the reported cost budget and records recoveries. The adapter implements the selected permissions and spend limits in its own tools. It must start a fresh agent session for each invocation and avoid carrying context across configurations or repeats.
 
 The exported stub is a starting point for an integration:
 
