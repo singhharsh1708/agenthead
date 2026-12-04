@@ -31,6 +31,12 @@ export interface Compressor {
   compress(record: EvidenceRecord): CompressionResult;
 }
 
+/** Stored or caller-owned snapshots used by the same compression formats. */
+export type CompressionSource = Pick<
+  EvidenceStore,
+  "get" | "readRaw" | "getOriginal"
+>;
+
 interface TextFormat {
   name: string;
   matches(text: string, kind: EvidenceKind): boolean;
@@ -57,7 +63,7 @@ export class CompressorRegistry {
   readonly compressors: readonly Compressor[];
 
   constructor(
-    private readonly store: EvidenceStore,
+    private readonly store: CompressionSource,
     private readonly counter: TokenCounter = approximateTokenCounter,
   ) {
     this.compressors = formats.map((format) => ({

@@ -53,6 +53,29 @@ describe("EvidenceStore", () => {
     rmSync(project, { recursive: true, force: true });
   });
 
+  it("reports evidence counts by kind and staleness", () => {
+    expect(store.stats()).toEqual({ total: 0, stale: 0, byKind: {} });
+    const path = join(project, "source.ts");
+    writeFileSync(path, "export {};\n");
+    store.put(doc);
+    store.put(doc);
+    store.put({
+      kind: "source",
+      content: "export {};",
+      source: { type: "file", path: "source.ts", start_line: 1, end_line: 1 },
+      provenance: "observed",
+      produced_by: "indexer",
+      task_id: "task-1",
+    });
+    writeFileSync(path, "changed\n");
+    store.markStale("source.ts");
+    expect(store.stats()).toEqual({
+      total: 3,
+      stale: 1,
+      byKind: { doc: 2, source: 1 },
+    });
+  });
+
   it("persists complete evidence across reopens and keeps projects independent", () => {
     const record = store.put(doc);
     expect(statSync(join(project, ".cortex", "cortex.db")).isFile()).toBe(true);
@@ -135,9 +158,12 @@ describe("EvidenceStore", () => {
     expect(() => store.searchRaw(query)).toThrow(InvalidQueryError);
   });
 
-  it("search strips NUL bytes and searchRaw reports them as InvalidQueryError", () => {
+  it("search treats NUL bytes as word breaks and searchRaw reports them as InvalidQueryError", () => {
     const match = store.put({ ...doc, content: "the rollback window" });
-    expect(store.search("roll\0back")).toEqual([match]);
+    const pair = store.put({ ...doc, content: "zebra alpha" });
+    expect(store.search("zebra\0alpha")).toEqual([pair]);
+    expect(store.search("alpha\0\0zebra")).toEqual([pair]);
+    expect(store.search("roll\0back")).toEqual([]);
     expect(store.search("\0rollback\0")).toEqual([match]);
     expect(store.search("\0")).toEqual([]);
     expect(() => store.searchRaw("roll\0back")).toThrow(InvalidQueryError);
