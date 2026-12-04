@@ -1,0 +1,63 @@
+import { isUtf8 } from "node:buffer";
+import {
+  approximateTokenCounter,
+  buildPack,
+  classifyTask,
+  type ContextPack,
+  type EvidenceKind,
+  type EvidenceRecord,
+  type EvidenceStore,
+  type PackItem,
+  type TaskClass,
+} from "@atelyohq/cortex-core";
+
+export type PackedItem = PackItem & { kind: EvidenceKind };
+
+export interface PackedEvidence extends Omit<ContextPack, "items"> {
+  items: PackedItem[];
+  taskClass: TaskClass;
+  /** Tokens saved by compressed views against the full text. */
+  savedTokens: number;
+  /** Evidence skipped because it is not UTF-8 text, which a pack cannot hold. */
+  skippedBinary: number;
+}
+
+function isText(store: EvidenceStore, record: EvidenceRecord): boolean {
+  const bytes =
+    record.content === null
+      ? store.readRaw(record.blob_hash!)
+      : Buffer.from(record.content, "utf8");
+  return !bytes.includes(0) && isUtf8(bytes);
+}
+
+/** Pack the given evidence for a task within a token budget. */
+export function packEvidence(
+  store: EvidenceStore,
+  records: EvidenceRecord[],
+  task: string,
+  budget: number,
+): PackedEvidence {
+  const candidates = records.filter((record) => isText(store, record));
+  // The store is required: blob records cannot be read, or given durable handles, without it.
+  const pack = buildPack({
+    task,
+    candidates,
+    budget,
+    store,
+    tokenCounter: approximateTokenCounter,
+  });
+  const kinds = new Map(candidates.map((c) => [c.id, c.kind]));
+  let savedTokens = 0;
+  for (const item of pack.items) {
+    if (item.mode !== "view") continue;
+    const original = store.getOriginal(item.id).bytes.toString("utf8");
+    savedTokens += approximateTokenCounter.count(original) - item.tokens;
+  }
+  return {
+    ...pack,
+    items: pack.items.map((item) => ({ ...item, kind: kinds.get(item.id)! })),
+    taskClass: classifyTask(task).class,
+    savedTokens,
+    skippedBinary: records.length - candidates.length,
+  };
+}
