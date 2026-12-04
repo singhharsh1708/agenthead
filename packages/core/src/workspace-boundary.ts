@@ -21,6 +21,12 @@ const defaultExclusions = [
   /(?:^|\/)[^/]*\.(?:pem|key|p12|pfx|jks)(?:\/|$)/i,
   /(?:^|\/)id_(?:rsa|dsa|ecdsa|ed25519)[^/]*(?:\/|$)/i,
   /(?:^|\/)(?:\.npmrc|\.netrc|_netrc|\.git-credentials)(?:\/|$)/i,
+  /(?:^|\/)(?:\.pgpass|pgpass\.conf)(?:\/|$)/i,
+  /(?:^|\/)\.kube\/config[^/]*(?:\/|$)/i,
+  /(?:^|\/)\.docker\/config\.json(?:\/|$)/i,
+  /(?:^|\/)[^/]*\.tfstate(?:\.[^/]*)?(?:\/|$)/i,
+  /(?:^|\/)\.aws\/(?:config|credentials|sso|cli)[^/]*(?:\/|$)/i,
+  /(?:^|\/)config\/secrets\.ya?ml[^/]*(?:\/|$)/i,
   /(?:^|\/)(?:\.?credentials(?:[._-][^/]*)?|[^/]+[-_.]credentials\.json|service[-_]account(?:[-_][^/]*)?\.json|client_secret[^/]*\.json)(?:\/|$)/i,
 ];
 

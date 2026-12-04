@@ -47,8 +47,42 @@ describe("workspace boundary", () => {
     "secrets/gcp-credentials.json",
     "service-account.json",
     "application_default_credentials.json",
+    ".pgpass",
+    "home/.PGPASS",
+    ".kube/config",
+    "deploy/.kube/config",
+    ".kube/config.bak",
+    ".docker/config.json",
+    "ci/.docker/config.json",
+    "terraform.tfstate",
+    "infra/prod.tfstate",
+    "terraform.tfstate.backup",
+    "infra/terraform.tfstate.1700000000.backup",
+    ".aws/config",
+    "dev/.aws/config",
+    ".aws/credentials",
+    ".aws/sso/cache/token.json",
+    "config/secrets.yml",
+    "app/config/secrets.yaml",
+    "config/secrets.yml.enc",
   ])("excludes %s even before the file exists", (path) => {
     expect(() => boundary.resolveSource(path)).toThrow(ExcludedPathError);
+  });
+
+  it.each([
+    "kube/config",
+    "src/.kube/cache/discovery.json",
+    ".docker/Dockerfile",
+    "docs/config.json",
+    "terraform.tfvars",
+    "tfstate.md",
+    "aws/config",
+    ".aws-notes.md",
+    "config/secrets-policy.md",
+    "config/secrets/README.md",
+    "src/pgpass-reader.ts",
+  ])("still allows %s", (path) => {
+    expect(() => boundary.resolveSource(path)).not.toThrow();
   });
 
   it("checks excluded aliases, intermediate links and their canonical targets", () => {
