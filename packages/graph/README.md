@@ -41,8 +41,10 @@ name records enclosing declarations, such as `Counter.run` or `run.result`.
 
 Imports retain the literal module specifier and ESM/Python aliases. JS re-exports,
 literal `require()` and literal dynamic `import()` also create import edges.
-CJS/dynamic-call bindings are currently empty; TS import-equals records its alias. Calls record the textual callee, its
-terminal name, the enclosing named function, and `call` or `new`. References
+CJS variable declarations record namespace bindings and direct object-destructured
+bindings, including aliases and defaults. Dynamic-import bindings are empty;
+TS import-equals records its alias. Calls record the textual callee, its terminal
+name, the enclosing named function, and `call` or `new`. References
 record identifier, type and property occurrences, including JSX names, excluding
 recorded declaration names, parameters, import clauses, object keys, comments
 and strings. Python assignments are syntactic definition occurrences, including
@@ -61,7 +63,10 @@ Relative JS imports resolve against the permitted source inventory using direct
 files, extensionless files and `index` files. NodeNext emitted `.js`, `.jsx`,
 `.mjs` and `.cjs` specifiers also map to their TS source extensions. Python dotted
 absolute imports are rooted at the project; leading dots resolve relative to the
-importing package, including `__init__.py`. Each Python `from` binding has an import edge and can resolve to a child module. Bare JS packages, tsconfig aliases, package exports, Python `sys.path` and
+importing package, including `__init__.py`. Absolute imports also try ancestors
+reached through the importer's `__init__.py` package chain, then top-level `src/`.
+Each Python `from` binding has an import edge and can resolve to a child module.
+Bare JS packages, tsconfig aliases, package exports, Python `sys.path` and
 namespace-package search paths are not interpreted. External/unresolved imports
 remain in the graph with `target: null`; they are never read. Escaped module
 specifiers and nonliteral imports are skipped.
@@ -76,25 +81,30 @@ parser versions and indexed symbol/import/call/reference rows. Unknown future
 schema versions fail rather than overwrite data. Evidence remains in `cortex.db`.
 Close all graph connections before deleting `graph.db` and its sidecars to rebuild.
 
-Every run reads and SHA-256 hashes every supported file. Only a new file, a
+Every run reads every supported file and SHA-256 hashes valid UTF-8 sources.
+Only a new file, a
 changed content hash or an invalidated extractor version causes parsing. Size and
-mtime do not decide reuse. Changed-file entries are replaced; deleted or newly
-excluded files cascade-delete their entries. All imports are cheaply relinked
+mtime do not decide reuse. Changed-file entries are replaced; deleted, newly
+excluded or skipped files cascade-delete their entries. All imports are cheaply relinked
 against the new inventory, so adding/deleting targets updates edges from reused
 files without parsing them. No parser state is needed across process restarts.
 
 `IndexReport` contains `totalFiles`, `parsedFiles`, `reusedFiles`, `removedFiles`,
-`reusePercentage` (0–100), and `filesWithErrors`. Reuse is
+`reusePercentage` (0–100), and `filesWithErrors`. `totalFiles` includes skipped
+sources; `parsedFiles` and `reusedFiles` exclude them. Reuse is
 `100 * reusedFiles / totalFiles`; an empty project reports 100%. Source bytes and
-parse results are staged before an atomic database update. Read failures and
-invalid UTF-8/NUL-containing sources fail the run and preserve the previous graph.
+parse results are staged before an atomic database update. Read failures preserve
+the previous graph. Invalid UTF-8 and NUL-containing sources are skipped and
+reported in `filesWithErrors` on every run; their old entries are removed and
+imports targeting them become unresolved.
 Tree-sitter trees and parsers are freed after each parse; grammars are shared.
 
 All source enumeration and reads use core `WorkspaceBoundary.listSourceFiles()`
 and `readSource()`. Its default secret-path exclusions and caller exclusions apply
 to both supplied and canonical paths. `.cortex` is never a source. The graph also
-skips `.git`, `node_modules`, `dist`, `coverage`, `__pycache__`, `.venv` and `venv`
-components. This does not interpret `.gitignore`. File symlinks within the boundary
+skips `.git`, `node_modules`, `dist`, `build`, `.next`, `out`, `coverage`,
+`__pycache__`, `.venv` and `venv` components, plus `*.min.js` files. This does not
+interpret `.gitignore`. File symlinks within the boundary
 are deduplicated by canonical path; directory symlinks are not traversed. Queries
 also apply the current exclusions to stored rows. Storage and SQLite sidecars
 reject symlinks. The boundary's documented hard-link and concurrent directory
@@ -111,13 +121,19 @@ there are no install-time grammar downloads or native builds. A small internal
 TypeScript interface describes the CommonJS runtime API because the distribution's
 upstream types are not consistently shipped.
 
-The distribution and its required grammars have permissive MIT licences:
+The installed distribution's `cgmanifest.json` records runtime `0.25.1` at commit
+`fc15f621334a262039ffaded5937e2844f88da61`. Its `package.json` records the grammar
+dependency ranges below; those ranges do not identify exact grammar revisions
+used to build the WASM files. The distribution and these dependencies use MIT
+licences:
 
-- [Distribution](https://github.com/microsoft/vscode-tree-sitter-wasm/blob/v0.3.1/LICENSE)
-- [Tree-sitter runtime](https://github.com/tree-sitter/tree-sitter/blob/v0.25.10/LICENSE)
-- [TypeScript and TSX](https://github.com/tree-sitter/tree-sitter-typescript/blob/v0.23.2/LICENSE)
-- [JavaScript and JSX](https://github.com/tree-sitter/tree-sitter-javascript/blob/v0.25.0/LICENSE)
-- [Python](https://github.com/tree-sitter/tree-sitter-python/blob/v0.25.0/LICENSE)
+| Component           | Version in installed metadata | Licence                                                                                                 |
+| ------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Distribution        | `0.3.1` (`package.json`)      | [MIT](https://github.com/microsoft/vscode-tree-sitter-wasm/blob/v0.3.1/LICENSE)                         |
+| Tree-sitter runtime | `0.25.1` (`cgmanifest.json`)  | [MIT](https://github.com/tree-sitter/tree-sitter/blob/fc15f621334a262039ffaded5937e2844f88da61/LICENSE) |
+| TypeScript and TSX  | `^0.23.2` (`package.json`)    | [MIT](https://github.com/tree-sitter/tree-sitter-typescript/blob/v0.23.2/LICENSE)                       |
+| JavaScript and JSX  | `^0.25.0` (`package.json`)    | [MIT](https://github.com/tree-sitter/tree-sitter-javascript/blob/v0.25.0/LICENSE)                       |
+| Python              | `^0.25.0` (`package.json`)    | [MIT](https://github.com/tree-sitter/tree-sitter-python/blob/v0.25.0/LICENSE)                           |
 
 ## Verification
 

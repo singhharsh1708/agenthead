@@ -92,7 +92,9 @@
       ["double", "variable", 1, 9],
       ["greet", "function", 2, 10]
     ],
-    "imports": [["./math", "ts/math.ts", []]],
+    "imports": [
+      ["./math", "ts/math.ts", [{ "imported": "double", "local": "double" }]]
+    ],
     "calls": [["double", "greet", "call", 3, 10]],
     "references": [
       ["require", 1, 20],

@@ -113,6 +113,44 @@ function pythonBinding(node: SyntaxNode): { imported: string; local: string } {
   };
 }
 
+function requireBindings(node: SyntaxNode): Import["bindings"] {
+  const declaration = node.parent;
+  if (
+    declaration?.type !== "variable_declarator" ||
+    field(declaration, "value")?.id !== node.id
+  )
+    return [];
+  const pattern = field(declaration, "name");
+  if (pattern?.type === "identifier")
+    return [{ imported: "*", local: pattern.text }];
+  if (pattern?.type !== "object_pattern") return [];
+  return pattern.namedChildren.flatMap((part) => {
+    const name =
+      part.type === "pair_pattern"
+        ? field(part, "key")
+        : part.type === "object_assignment_pattern"
+          ? field(part, "left")
+          : part;
+    const value = part.type === "pair_pattern" ? field(part, "value") : name;
+    const local =
+      value?.type === "assignment_pattern" ? field(value, "left") : value;
+    const imported =
+      name &&
+      ["property_identifier", "shorthand_property_identifier_pattern"].includes(
+        name.type,
+      )
+        ? name.text
+        : literal(name);
+    return imported !== undefined &&
+      local &&
+      ["identifier", "shorthand_property_identifier_pattern"].includes(
+        local.type,
+      )
+      ? [{ imported, local: local.text }]
+      : [];
+  });
+}
+
 function jsBindings(node: SyntaxNode): Import["bindings"] {
   const result: Import["bindings"] = [];
   const visit = (part: SyntaxNode) => {
@@ -360,7 +398,7 @@ export async function parseFile(
             addImport(
               node,
               module,
-              [],
+              callee.text === "require" ? requireBindings(node) : [],
               callee.text === "require" ? "require" : "dynamic",
             );
           } else {

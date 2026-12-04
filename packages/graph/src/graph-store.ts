@@ -23,9 +23,9 @@ import type {
 } from "./types.js";
 
 // Bump when extraction or grammar versions change, even if schema is unchanged.
-const parserVersion = "@vscode/tree-sitter-wasm@0.3.1/extractor-1";
+const parserVersion = "@vscode/tree-sitter-wasm@0.3.1/extractor-2";
 const ignored =
-  /(?:^|\/)(?:\.git|node_modules|dist|coverage|__pycache__|\.venv|venv)(?:\/|$)/i;
+  /(?:^|\/)(?:\.git|node_modules|dist|build|\.next|out|coverage|__pycache__|\.venv|venv)(?:\/|$)|\.min\.js$/i;
 type Entry = SymbolDefinition | Import | Call | Reference;
 type Kind = "symbol" | "import" | "call" | "reference";
 interface FileRow {
@@ -76,11 +76,15 @@ export class GraphStore {
       const errors: string[] = [];
       let reusedFiles = 0;
       // Stage before entering a synchronous SQLite transaction. Failed reads or
-      // parsing leave the previous graph intact, including its content hashes.
+      // parser failures leave the previous graph intact, including its hashes.
       for (const file of files) {
         const bytes = this.boundary.readSource(file);
-        if (!isUtf8(bytes) || bytes.includes(0))
-          throw new Error(`Expected UTF-8 source: ${file}`);
+        if (!isUtf8(bytes) || bytes.includes(0)) {
+          errors.push(file);
+          // Drop stale entries and keep imports from linking to skipped files.
+          present.delete(file);
+          continue;
+        }
         const hash = createHash("sha256").update(bytes).digest("hex");
         const old = previous.get(file);
         if (old?.hash === hash && old.parser_version === parserVersion) {

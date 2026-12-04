@@ -13,8 +13,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EvidenceStore, StorageSymlinkError } from "@atelyohq/cortex-core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  EvidenceStore,
+  StorageSymlinkError,
+  WorkspaceBoundary,
+} from "@atelyohq/cortex-core";
 import { GraphStore } from "./index.js";
 import { parseFile } from "./parser.js";
 
@@ -197,6 +201,32 @@ describe("project code graph", () => {
     ]);
   });
 
+  it("relinks absolute Python imports when the package chain changes", async () => {
+    mkdirSync(join(project, "python/pkg/sub"), { recursive: true });
+    writeFileSync(join(project, "python/pkg/__init__.py"), "");
+    writeFileSync(join(project, "python/pkg/sub/__init__.py"), "");
+    writeFileSync(
+      join(project, "python/pkg/helpers.py"),
+      "def helper(): pass\n",
+    );
+    writeFileSync(
+      join(project, "python/pkg/sub/app.py"),
+      "import pkg.helpers\n",
+    );
+    const store = open();
+    await store.index();
+    expect(store.importers("python/pkg/helpers.py")).toEqual([
+      "python/pkg/sub/app.py",
+    ]);
+    rmSync(join(project, "python/pkg/sub/__init__.py"));
+    expect(await store.index()).toMatchObject({
+      parsedFiles: 0,
+      reusedFiles: 10,
+      removedFiles: 1,
+    });
+    expect(store.imports("python/pkg/sub/app.py")[0]!.target).toBeNull();
+  });
+
   it("honours exclusions and safe file symlinks without following directory cycles", async () => {
     for (const path of [
       ".env.local",
@@ -248,20 +278,114 @@ describe("project code graph", () => {
     expect(() => open()).toThrow(StorageSymlinkError);
   });
 
+  it("skips generated directories and minified JavaScript at any depth", async () => {
+    for (const parent of ["", "nested"]) {
+      for (const name of ["build", ".next", "out", "coverage"]) {
+        const path = join(project, parent, name);
+        mkdirSync(path, { recursive: true });
+        writeFileSync(join(path, "hidden.ts"), "const hidden = 1;\n");
+      }
+      writeFileSync(
+        join(project, parent, "bundle.min.js"),
+        "const minified = 1;\n",
+      );
+    }
+    mkdirSync(join(project, "src"));
+    writeFileSync(
+      join(project, "src/building.ts"),
+      "export const building = 1;\n",
+    );
+    writeFileSync(join(project, "bundle.js"), "const bundled = 1;\n");
+    const store = open();
+    expect(await store.index()).toMatchObject({ totalFiles: 9 });
+    expect(store.definitions("hidden")).toEqual([]);
+    expect(store.definitions("minified")).toEqual([]);
+    expect(store.definitions("building")).toHaveLength(1);
+    expect(store.definitions("bundled")).toHaveLength(1);
+  });
+
   it("rolls back a failed index and retries changed files", async () => {
     const store = open();
     await store.index();
     const snapshot = store.snapshot();
     writeFileSync(join(project, "ts/main.ts"), "const changed = 1;\n");
-    writeFileSync(join(project, "z.py"), Buffer.from([0xff, 0x00]));
-    await expect(store.index()).rejects.toThrow(/UTF-8/);
-    expect(store.snapshot()).toEqual(snapshot);
+    writeFileSync(join(project, "z.py"), "# unreadable source\n");
+    const read = vi
+      .spyOn(WorkspaceBoundary.prototype, "readSource")
+      .mockImplementation((file) => {
+        if (file === "z.py") throw new Error("Read failed");
+        return readFileSync(join(project, file));
+      });
+    try {
+      await expect(store.index()).rejects.toThrow("Read failed");
+      expect(store.snapshot()).toEqual(snapshot);
+    } finally {
+      read.mockRestore();
+    }
     rmSync(join(project, "z.py"));
     expect(await store.index()).toMatchObject({
       parsedFiles: 1,
       reusedFiles: 6,
     });
   });
+
+  it("reports Latin-1 and NUL-containing files while indexing valid sources", async () => {
+    writeFileSync(
+      join(project, "latin1.py"),
+      Buffer.from("# café\n", "latin1"),
+    );
+    writeFileSync(join(project, "nul.py"), "def hidden(): pass\n\0");
+    const store = open();
+    expect(await store.index()).toMatchObject({
+      totalFiles: 9,
+      parsedFiles: 7,
+      filesWithErrors: ["latin1.py", "nul.py"],
+    });
+    expect(store.snapshot()).toHaveLength(7);
+    expect(store.definitions("hidden")).toEqual([]);
+    expect(store.definitions("double", "ts/math.ts")).toHaveLength(1);
+    expect(await store.index()).toMatchObject({
+      parsedFiles: 0,
+      reusedFiles: 7,
+      filesWithErrors: ["latin1.py", "nul.py"],
+    });
+  });
+
+  it.each([
+    Buffer.from("# café\n", "latin1"),
+    Buffer.from("def double(): pass\n\0"),
+  ])(
+    "removes stale entries for invalid source bytes and relinks after repair (%j)",
+    async (bytes) => {
+      const store = open();
+      await store.index();
+      const file = "py/shop/helpers.py";
+      const path = join(project, file);
+      const original = readFileSync(path);
+      writeFileSync(path, bytes);
+      expect(await store.index()).toMatchObject({
+        parsedFiles: 0,
+        reusedFiles: 6,
+        removedFiles: 1,
+        filesWithErrors: [file],
+      });
+      expect(store.definitions("double", file)).toEqual([]);
+      expect(store.importers(file)).toEqual([]);
+      expect(
+        store.imports("py/shop/app.py").every((item) => item.target === null),
+      ).toBe(true);
+      writeFileSync(path, original);
+      expect(await store.index()).toMatchObject({
+        parsedFiles: 1,
+        reusedFiles: 6,
+        filesWithErrors: [],
+      });
+      expect(store.importers(file)).toEqual([
+        "py/shop/__init__.py",
+        "py/shop/app.py",
+      ]);
+    },
+  );
 
   it("reports recoverable syntax errors and indexes other valid files", async () => {
     writeFileSync(join(project, "broken.py"), "def broken(:\n  pass\n");
@@ -418,3 +542,34 @@ it("handles Python decorated/async definitions, nested calls and import aliases"
     "nested",
   ]);
 });
+
+it.each(["javascript", "typescript"] as const)(
+  "records CJS bindings in %s",
+  async (language) => {
+    const graph = await parseFile(
+      "legacy.cjs",
+      [
+        'const { double, add: sum, base = 1, scale: factor = 2 } = require("./math");',
+        'const math = require("./math");',
+        'require("./side-effect");',
+        'consume(require("./math"));',
+        'const lazy = import("./math");',
+      ].join("\n"),
+      language,
+      "hash",
+    );
+    expect(graph.hasErrors).toBe(false);
+    expect(graph.imports.map((item) => item.bindings)).toEqual([
+      [
+        { imported: "double", local: "double" },
+        { imported: "add", local: "sum" },
+        { imported: "base", local: "base" },
+        { imported: "scale", local: "factor" },
+      ],
+      [{ imported: "*", local: "math" }],
+      [],
+      [],
+      [],
+    ]);
+  },
+);

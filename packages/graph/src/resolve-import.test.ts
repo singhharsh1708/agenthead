@@ -64,6 +64,7 @@ describe("source import resolution", () => {
     ],
     ["shop/main.py", "python", "pkg", ["pkg/__init__.py"], "pkg/__init__.py"],
     ["shop/main.py", "python", "external", [], null],
+    ["tools/app.py", "python", ".helpers", ["src/helpers.py"], null],
   ] as [string, Language, string, string[], string | null][])(
     "resolves %s importing %s %s",
     (file, language, source, files, target) => {
@@ -90,5 +91,49 @@ describe("source import resolution", () => {
         resolveImport(graph.file, graph.language, item, files),
       ),
     ).toEqual(["pkg/first.py", "pkg/second/__init__.py", "pkg/__init__.py"]);
+  });
+
+  it.each([
+    ["src/pkg/app.py", ["src/pkg/__init__.py"], "src/pkg/helpers.py"],
+    [
+      "python/pkg/sub/app.py",
+      ["python/pkg/__init__.py", "python/pkg/sub/__init__.py"],
+      "python/pkg/helpers.py",
+    ],
+    ["tools/app.py", [], "src/pkg/helpers.py"],
+    ["src/pkg/app.py", [], "src/pkg/helpers.py"],
+  ])(
+    "resolves absolute Python imports from package roots for %s",
+    async (file, packages, target) => {
+      const graph = await parseFile(
+        file,
+        "import pkg.helpers\nfrom pkg import helpers\nfrom pkg.helpers import double\n",
+        "python",
+        "hash",
+      );
+      const files = new Set([file, target, ...packages]);
+      expect(
+        graph.imports.map((item) => resolveImport(file, "python", item, files)),
+      ).toEqual([target, target, target]);
+    },
+  );
+
+  it("prefers the project root and does not climb a broken package chain", () => {
+    const files = new Set([
+      "pkg/helpers.py",
+      "src/pkg/helpers.py",
+      "src/pkg/__init__.py",
+    ]);
+    expect(
+      resolveImport("src/pkg/app.py", "python", entry("pkg.helpers"), files),
+    ).toBe("pkg/helpers.py");
+    expect(
+      resolveImport(
+        "python/pkg/sub/app.py",
+        "python",
+        entry("pkg.helpers"),
+        new Set(["python/pkg/helpers.py", "python/pkg/__init__.py"]),
+      ),
+    ).toBeNull();
   });
 });

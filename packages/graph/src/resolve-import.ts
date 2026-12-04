@@ -24,17 +24,37 @@ export function resolveImport(
     const dots = /^\.+/.exec(source)?.[0].length ?? 0;
     let base = dots ? posix.dirname(file) : ".";
     for (let i = 1; i < dots; i++) base = posix.join(base, "..");
-    const module = posix.join(base, source.slice(dots).replaceAll(".", "/"));
-    const candidates = [module + ".py", posix.join(module, "__init__.py")];
-    // `from . import helpers` can name a module rather than a package symbol.
-    if (entry.bindings.length === 1 && entry.bindings[0]!.imported !== source) {
-      const child = posix.join(
-        module,
-        entry.bindings[0]!.imported.replaceAll(".", "/"),
-      );
-      candidates.unshift(child + ".py", posix.join(child, "__init__.py"));
+    const roots = new Set([base]);
+    if (!dots) {
+      // Each parent reached through a package chain can be an import root.
+      let directory = posix.dirname(file);
+      while (
+        directory !== "." &&
+        files.has(posix.join(directory, "__init__.py"))
+      ) {
+        directory = posix.dirname(directory);
+        roots.add(directory);
+      }
+      roots.add("src");
     }
-    return candidates.find((path) => files.has(path)) ?? null;
+    for (const root of roots) {
+      const module = posix.join(root, source.slice(dots).replaceAll(".", "/"));
+      const candidates = [module + ".py", posix.join(module, "__init__.py")];
+      // `from . import helpers` can name a module rather than a package symbol.
+      if (
+        entry.bindings.length === 1 &&
+        entry.bindings[0]!.imported !== source
+      ) {
+        const child = posix.join(
+          module,
+          entry.bindings[0]!.imported.replaceAll(".", "/"),
+        );
+        candidates.unshift(child + ".py", posix.join(child, "__init__.py"));
+      }
+      const target = candidates.find((path) => files.has(path));
+      if (target) return target;
+    }
+    return null;
   }
   if (!source.startsWith("./") && !source.startsWith("../")) return null;
   const base = posix.normalize(posix.join(posix.dirname(file), source));
