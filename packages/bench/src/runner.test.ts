@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { fakeAgent } from "./fake.js";
+import { buildReport } from "./report.js";
 import { runTasks, type Agent, type RunConfig } from "./runner.js";
 import type { Task } from "./tasks.js";
 
@@ -214,4 +215,52 @@ it("rejects a non-positive check timeout", async () => {
   await expect(
     runTasks([task], fakeAgent, { ...config, checkTimeoutMs: 0 }),
   ).rejects.toThrow("Check timeout");
+});
+
+it("records a throwing agent as a failed attempt with its known usage and carries on", async () => {
+  const usage = { inputTokens: 10, cachedTokens: 0, outputTokens: 5 };
+  const workspaces: string[] = [];
+  const agent: Agent = {
+    name: "flaky",
+    async run(_, { workspace, repeat, finish }) {
+      workspaces.push(workspace);
+      if (repeat === 1) throw new Error("boom before any usage");
+      if (repeat === 2) {
+        await finish(usage);
+        throw new Error("boom after spending");
+      }
+      await writeFile(join(workspace, "answer.txt"), "hello");
+      return finish(usage);
+    },
+  };
+  const attempts = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+    repeats: 3,
+  });
+  expect(attempts).toMatchObject([
+    {
+      repeat: 1,
+      passed: false,
+      reason: "agent_error",
+      inputTokens: 0,
+      outputTokens: 0,
+      cost: 0,
+    },
+    {
+      repeat: 2,
+      passed: false,
+      reason: "agent_error",
+      ...usage,
+      cost: 20 / 1_000_000,
+    },
+    { repeat: 3, passed: true },
+  ]);
+  expect(attempts[2]).not.toHaveProperty("reason");
+  expect(
+    buildReport({ ...config, repeats: 3 }, attempts).summary,
+  ).toMatchObject({ attempts: 3, successes: 1, tasksSolved: 1 });
+  for (const directory of workspaces) {
+    await expect(access(directory)).rejects.toMatchObject({ code: "ENOENT" });
+  }
 });

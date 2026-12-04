@@ -24,7 +24,7 @@ export type AttemptResult = Usage & {
 };
 
 /** Why an attempt failed, when the cause is not simply a failing check. */
-export type FailureReason = "timeout";
+export type FailureReason = "timeout" | "agent_error";
 
 export interface Attempt extends AttemptResult {
   reason?: FailureReason;
@@ -76,9 +76,12 @@ async function runAttempt(
     const start = performance.now();
     let timedOut = false;
     let check: ReturnType<typeof checkWorkspace> | undefined;
+    // The usage most recently reported to finish(), kept in case the agent throws.
+    let known: Usage = { inputTokens: 0, cachedTokens: 0, outputTokens: 0 };
     async function finish(usage: Usage): Promise<AttemptResult> {
       const { inputTokens, cachedTokens, outputTokens } = usage;
       const cost = calculateCost(usage, config.rates);
+      known = { inputTokens, cachedTokens, outputTokens };
       check ??= checkWorkspace(
         task,
         workspace,
@@ -96,10 +99,26 @@ async function runAttempt(
       };
     }
     const { id, group, prompt } = task;
-    const result = await agent.run(
-      { id, group, prompt },
-      { workspace, repeat, config, finish },
-    );
+    let result: AttemptResult;
+    try {
+      result = await agent.run(
+        { id, group, prompt },
+        { workspace, repeat, config, finish },
+      );
+    } catch {
+      // A broken agent fails its own attempt; the rest of the run carries on.
+      await check?.catch(() => undefined);
+      return {
+        taskId: id,
+        group,
+        repeat,
+        ...known,
+        cost: calculateCost(known, config.rates),
+        wallTimeMs: performance.now() - start,
+        passed: false,
+        reason: "agent_error",
+      };
+    }
     const finished = await finish(result);
     return {
       taskId: id,
