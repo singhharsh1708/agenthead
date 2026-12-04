@@ -57,6 +57,7 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 - Error messages from `resolveSource` and `searchRaw` are filtered, so a credential in a path or query is not echoed in an exception.
 - Blob temporary files are created with mode `0o600` (`writeBlob` in `packages/core/src/blobs.ts`). No test checks the mode.
 - `readBlob` verifies the SHA-256 of a blob on read and throws `BlobCorruptedError` on a mismatch.
+- Project memory (`ProjectMemory` in `packages/core/src/project-memory.ts`) refuses a decision or task whose title, body or notes the secret filter would change, or that looks like model reasoning, with `ForbiddenContentError`, which names the field and the detectors but never the value. Fields outside the documented policy (`packages/core/README.md`, "Field policy") are refused, links are stored as the evidence ids the store reports, and reads filter again. The MCP memory tools take strict schemas, so an extra field such as `reasoning` is refused rather than dropped.
 
 **Tests.**
 
@@ -70,9 +71,11 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
   - "sk- prefix": "leaves the name %s alone"; "still redacts keys at the start of a token".
 - `packages/core/src/evidence-security.test.ts`: "filters each credential before publishing records, search terms and archive bytes" (records, FTS vocabulary, WAL and every blob on disk); "filters credentials echoed in source and query diagnostics"; "keeps redacted filenames and IDs distinct for lookup and staleness"; "applies configured patterns to older evidence and new references to its blobs".
 - `packages/core/src/blobs.test.ts`: "detects a corrupted blob on read"; "replaces a corrupted blob when the same bytes are archived again".
+- `packages/core/src/project-memory.test.ts`: "refuses credentials in every text field without storing or echoing them" (every file under `.cortex`, WAL included); "refuses model reasoning %j"; "keeps credentials out of the errors for bad field names and links"; "redacts rows written under a weaker policy when read under a stricter one"; "links evidence by the id the store reports, never by a raw secret". `packages/cli/src/cli.test.ts`: "refuses credentials and model reasoning without echoing or storing them". `packages/mcp/src/server.test.ts`: "refuses credentials, model reasoning and unknown fields without storing or echoing them".
 
 **Limits.**
 
+- Project memory detects model reasoning by its tags, API blocks and fields, and transcript labels; reasoning written as plain prose is stored.
 - Detection is pattern and entropy based; a secret in an unrecognised format and low entropy is not redacted. An unquoted, all-letter value after a key (`password: hunter`) is treated as code and kept; the same value with a digit, or in quotes, is redacted.
 - Decoding is one level and covers only the escapes listed above. Base64- or hex-encoded secrets, double-encoded text such as `%2541`, and UTF-16 without a byte order mark and without mostly-ASCII content are not matched. A UTF-32 mark is not treated as UTF-16.
 - The entropy fallback skips Subresource Integrity values, `sha*-` and `sha*=` digests, and `data:` payloads, so a high-entropy secret placed in one of those positions is not redacted by it. Specific detectors still apply.
@@ -135,9 +138,9 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 
 **What could go wrong.** Evidence from one project is returned in another, or a project's files are read through it.
 
-**Defence today.** Each `EvidenceStore` opens one project root and keeps its own `.cortex/cortex.db` and blob archive inside it (`EvidenceStore` constructor). Nothing is shared between stores, there is no global index, and `WorkspaceBoundary` refuses any file source outside that root, including by symlink and sibling directories with a common name prefix.
+**Defence today.** Each `EvidenceStore` opens one project root and keeps its own `.cortex/cortex.db` and blob archive inside it (`EvidenceStore` constructor). Nothing is shared between stores, there is no global index, and `WorkspaceBoundary` refuses any file source outside that root, including by symlink and sibling directories with a common name prefix. Project memory lives in the same database: decision and task ids count per project, links must name evidence in the same store, a root opened through a symlink uses the real project's database, and a `.cortex` that links elsewhere is refused (`StorageSymlinkError`).
 
-**Tests.** `packages/core/src/evidence-store.test.ts`: "persists complete evidence across reopens and keeps projects independent". `packages/core/src/workspace-boundary.test.ts`: "refuses traversal, outside links and dangling links to an outside destination" (includes the sibling `root-backup`); "pins the canonical project when opened through a symlink".
+**Tests.** `packages/core/src/evidence-store.test.ts`: "persists complete evidence across reopens and keeps projects independent". `packages/core/src/workspace-boundary.test.ts`: "refuses traversal, outside links and dangling links to an outside destination" (includes the sibling `root-backup`); "pins the canonical project when opened through a symlink". `packages/core/src/project-memory.test.ts`: "keeps %s project's decisions and tasks apart" (sibling and nested); "uses the real project's memory through a symlinked root"; "refuses a store directory that links to another project's". `packages/cli/src/cli.test.ts`: "keeps each project's memory to itself, including through a symlinked root"; "refuses a .cortex directory that links to another project's store". `packages/mcp/src/server.test.ts`: "keeps each project's memory to itself, including through a symlinked root"; "refuses to serve a project whose store links to another project's".
 
 **Limits.** A project nested inside another is inside the outer project's boundary. Opening a store on a parent directory exposes its subdirectories as file sources.
 
@@ -167,6 +170,7 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 
 - "redacts 1 MB of %j in under a second": 66 prefixes (one test each) covering the JWT, connection-string (ADO, ODBC, libpq, including values past the bound and unterminated quotes or braces), PEM, URL, cloud and provider key, `sk-` prefix, escape, `token=`, `Authorization`, `*_key`, `data:` and `sha512-` patterns. Each prefix is repeated to 1 MB bare, space-separated and newline-separated, and the test fails if `redact` takes 1000 ms or more.
 - "still redacts anchored tokens that follow a long run": the anchoring does not stop real tokens after a long run of `eyJ` or repeated `;Password=` from being redacted.
+- Project memory checks text only after its length limit (20,000 characters) and then runs the secret filter and its reasoning patterns: `packages/core/src/project-memory.test.ts`, "checks adversarial text at the length limit in under a second %#".
 
 **Limits.**
 
