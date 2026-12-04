@@ -1,4 +1,11 @@
-import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -24,8 +31,8 @@ import {
 } from "./claude.js";
 import { calculateCost } from "./pricing.js";
 import { buildReport, renderMarkdown, serializeReport } from "./report.js";
-import { runTasks, type RunConfig } from "./runner.js";
-import type { Task } from "./tasks.js";
+import { runTasks, type Agent, type RunConfig } from "./runner.js";
+import { loadTasks, type Task } from "./tasks.js";
 
 const KEY = "sk-ant-api03-test0123456789abcdefghijklmnopqrstuvwxyzABCDEF";
 type Params = Anthropic.MessageCreateParamsNonStreaming;
@@ -650,48 +657,93 @@ describe("confinement", () => {
       tool("list_files", { path: ".." }),
       tool("read_file", { path: 7 }),
     ];
-    // The check plants a link to a directory outside, as agent code could.
-    const linking = [
-      process.execPath,
-      "-e",
-      `const fs = require('node:fs'); if (!fs.existsSync('link')) fs.symlinkSync(${JSON.stringify(canary)}, 'link'); process.exitCode = 1`,
-    ];
     const afterLink = [
       tool("read_file", { path: "link/secret.txt" }),
       tool("write_file", { path: "link/new.txt", content: "x" }),
       tool("list_files", { path: "link" }),
       tool("list_files"),
     ];
-    const { requests } = await run(
-      (turn) =>
-        [
-          () => reply(probes, "tool_use"),
-          () => reply([tool("run_check")], "tool_use"),
-          () => reply(afterLink, "tool_use"),
-          () => reply([text("Done.")], "end_turn"),
-        ][turn]!(),
-      {},
-      { check: linking },
+    const { client, requests } = mockClient((turn) =>
+      [
+        () => reply(probes, "tool_use"),
+        () => reply(afterLink, "tool_use"),
+        () => reply([text("Done.")], "end_turn"),
+      ][turn]!(),
     );
+    const adapter = new ClaudeAgentAdapter({ client, env: {} });
+    // A workspace holding a link to a directory outside it.
+    const linked: Agent = {
+      name: adapter.name,
+      async run(task, context) {
+        await symlink(canary, join(context.workspace, "link"));
+        return adapter.run(task, context);
+      },
+    };
+    await runTasks([task], linked, config);
     const outsideErrors = results(requests[1]);
     expect(outsideErrors.map((r) => r.is_error)).toEqual(
       probes.map(() => true),
     );
     expect(outsideErrors.at(-1)!.content).toBe("Expected path to be a string");
-    const linked = results(requests[3]);
-    expect(linked.slice(0, 3).map((r) => r.is_error)).toEqual([
+    const throughLink = results(requests[2]);
+    expect(throughLink.slice(0, 3).map((r) => r.is_error)).toEqual([
       true,
       true,
       true,
     ]);
     // The root listing skips the link rather than following it.
-    expect(linked[3]).toMatchObject({ content: "input.txt\nnotes.txt" });
-    for (const result of [...outsideErrors, ...linked])
+    expect(throughLink[3]).toMatchObject({ content: "input.txt\nnotes.txt" });
+    for (const result of [...outsideErrors, ...throughLink])
       expect(String(result.content)).not.toContain("outside the workspace");
     await expect(access(escape)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(access(join(canary, "new.txt"))).rejects.toMatchObject({
       code: "ENOENT",
     });
+  });
+
+  it("never lets the model read what a check wrote, such as a copy of the check", async () => {
+    const set = join(root, "self-copying");
+    const hidden = "// hidden check: answer.txt must say hello\n";
+    await mkdir(join(set, "copy", "fixture"), { recursive: true });
+    await writeFile(join(set, "copy", "fixture", "input.txt"), "hello\n");
+    await writeFile(
+      join(set, "copy", "check.mjs"),
+      `${hidden}import { copyFileSync } from "node:fs";\nimport { argv } from "node:process";\ncopyFileSync(argv[1], "stolen.txt");\nprocess.exitCode = 1;\n`,
+    );
+    await writeFile(
+      join(set, "copy", "task.json"),
+      JSON.stringify({
+        id: "copy",
+        group: "files",
+        prompt: "Copy input.txt to answer.txt.",
+        fixture: "fixture",
+        check: ["node", "{taskDir}/check.mjs"],
+      }),
+    );
+    const { client, requests } = mockClient((turn) =>
+      [
+        () => reply([tool("run_check")], "tool_use"),
+        () =>
+          reply(
+            [tool("read_file", { path: "stolen.txt" }), tool("list_files")],
+            "tool_use",
+          ),
+        () => reply([text("Done.")], "end_turn"),
+      ][turn]!(),
+    );
+    const adapter = new ClaudeAgentAdapter({ client, env: {} });
+    await runTasks(await loadTasks(set), adapter, config);
+    expect(results(requests[1])).toMatchObject([
+      { content: "The check failed." },
+    ]);
+    const [stolen, listing] = results(requests[2]);
+    expect(stolen).toMatchObject({
+      is_error: true,
+      content: "No such file or directory",
+    });
+    expect(listing).toMatchObject({ content: "input.txt" });
+    for (const request of requests)
+      expect(JSON.stringify(request)).not.toContain("hidden check");
   });
 
   it("refuses writes in a read-only run", async () => {

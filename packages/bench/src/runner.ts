@@ -76,7 +76,7 @@ export interface AttemptContext {
   readonly remainingRunBudget: number;
   /** Read archived context through core and log the recovery for this attempt. */
   recover(handle: RecoveryHandle): Buffer;
-  /** Run the task's check on the workspace as it is now, without finishing. */
+  /** Run the task's check on a copy of the workspace as it is now, without finishing. */
   runCheck(): Promise<CheckOutcome>;
   /** Return this after all agent work to obtain checked, priced telemetry. */
   finish(usage: Usage): Promise<AttemptResult>;

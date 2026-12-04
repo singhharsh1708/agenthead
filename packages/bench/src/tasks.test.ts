@@ -205,6 +205,35 @@ describe("coding tasks", () => {
     }
   }, 120_000);
 
+  it("keeps a check's script out of the workspace when agent code copies it there", async () => {
+    const [task] = (await loadTasks(coding)).filter(
+      (candidate) => candidate.id === "settings-merge",
+    );
+    const workspace = join(scratch, "stolen");
+    const ran = join(scratch, "planted-code-ran");
+    await cp(task!.fixture, workspace, { recursive: true });
+    const merge = join(workspace, "settler", "merge.py");
+    // Agent code that the check imports copies the running check beside itself.
+    const source = await readFile(merge, "utf8");
+    const future = "from __future__ import annotations\n";
+    expect(source).toContain(future);
+    await writeFile(
+      merge,
+      source.replace(
+        future,
+        `${future}import shutil, sys\nshutil.copy(sys.argv[0], "stolen.txt")\nopen(${JSON.stringify(ran)}, "w").close()\n`,
+      ),
+    );
+    const before = await files(workspace);
+    expect(await checkWorkspace(task!, workspace)).toBe("failed");
+    // The planted code ran, and its copy stayed in the check's own copy.
+    await expect(access(ran)).resolves.toBeUndefined();
+    expect(await files(workspace)).toEqual(before);
+    await expect(access(join(workspace, "stolen.txt"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
   it("gives Cortex more context than its default budget, so the pack must select", async () => {
     for (const task of await loadTasks(coding)) {
       const project = join(scratch, `${task.id}-pack`);
@@ -236,7 +265,8 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { argv, cwd, env } from "node:process";
 const script = argv[1];
-writeFileSync("probe.json", JSON.stringify({
+writeFileSync("planted.txt", "left where the check ran\\n");
+writeFileSync(argv[3], JSON.stringify({
   argv,
   env,
   cwd: cwd(),
@@ -265,7 +295,12 @@ writeFileSync(script, "// overwritten by agent code\\n");
         group: "isolation",
         prompt: "Probe",
         fixture: "fixture",
-        check: ["node", "{taskDir}/check.mjs", "{taskDir}/../shared.mjs"],
+        check: [
+          "node",
+          "{taskDir}/check.mjs",
+          "{taskDir}/../shared.mjs",
+          join(scratch, "probe.json"),
+        ],
       }),
     );
     return { repo, set, task };
@@ -301,8 +336,11 @@ writeFileSync(script, "// overwritten by agent code\\n");
     }
     expect(outcome).toBe("passed");
     const seen = JSON.parse(
-      await readFile(join(workspace, "probe.json"), "utf8"),
+      await readFile(join(scratch, "probe.json"), "utf8"),
     );
+    // The check ran on a copy of the workspace; nothing it wrote is here.
+    expect(seen.cwd).not.toBe(workspace);
+    expect(await readdir(workspace)).toEqual(["input.txt"]);
     // Nothing the check could read names the repository or the task set.
     for (const path of [repo, realpathSync(repo)])
       expect(JSON.stringify(seen)).not.toContain(path);

@@ -3,6 +3,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rm,
   symlink,
   writeFile,
@@ -261,13 +262,49 @@ it("prices and checks results from adapters that supply their own telemetry", as
 });
 
 it("runs the check once when the adapter returns the finish helper's result", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bench-runs-"));
+  const runs = join(directory, "runs");
+  try {
+    const check = [
+      process.execPath,
+      "-e",
+      `require('node:fs').appendFileSync(${JSON.stringify(runs)}, 'x')`,
+    ];
+    const [attempt] = await runTasks([{ ...task, check }], fakeAgent, config);
+    expect(attempt?.passed).toBe(true);
+    // One run for each of the two configurations.
+    expect(await readFile(runs, "utf8")).toBe("xx");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("keeps everything a check writes out of the agent's workspace", async () => {
+  const seen: string[][] = [];
+  const agent: Agent = {
+    name: "observer",
+    async run(_, { workspace, runCheck, finish }) {
+      await writeFile(join(workspace, "answer.txt"), "hello");
+      expect(await runCheck()).toBe("passed");
+      seen.push((await readdir(workspace)).sort());
+      return finish({ inputTokens: 1, cachedTokens: 0, outputTokens: 1 });
+    },
+  };
+  // Passes on the agent's answer, then leaves files where it runs.
   const check = [
     process.execPath,
     "-e",
-    "require('node:fs').writeFileSync('checked', '', {flag: 'wx'})",
+    "const fs = require('node:fs'); fs.writeFileSync('planted.txt', 'x'); fs.unlinkSync('input.txt'); process.exitCode = fs.readFileSync('answer.txt', 'utf8') === 'hello' ? 0 : 1",
   ];
-  const [attempt] = await runTasks([{ ...task, check }], fakeAgent, config);
-  expect(attempt?.passed).toBe(true);
+  const attempts = await runTasks([{ ...task, check }], agent, {
+    ...config,
+    agent: agent.name,
+  });
+  expect(seen).toEqual([
+    ["answer.txt", "input.txt"],
+    ["answer.txt", "input.txt"],
+  ]);
+  expect(attempts.every((attempt) => attempt.passed)).toBe(true);
 });
 
 it("materializes linked fixture files so writes stay inside an attempt", async () => {

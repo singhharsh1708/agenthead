@@ -205,33 +205,42 @@ function packageRoot(name: string, from: string): string {
   }
 }
 
+/** Copy-on-write clones where the filesystem has them, plain copies elsewhere. */
+const cloned = { recursive: true, mode: constants.COPYFILE_FICLONE } as const;
+
 /**
- * A private copy of what the check may use, outside the workspace and away
- * from the task set: agent code that a check runs sees and can change only
- * the copy, which is removed after the run.
+ * Throwaway copies for one check run, removed afterwards: the workspace, so
+ * nothing the check process writes reaches the agent, and what the check may
+ * use, away from the task set, so agent code that the check runs sees and
+ * can change only the copies.
  */
-async function copyCheck(
-  task: Task & { directory: string },
-): Promise<{ root: string; taskDir: string }> {
+async function copyForCheck(
+  task: Task,
+  workspace: string,
+): Promise<{ root: string; cwd: string; taskDir?: string }> {
   const root = await mkdtemp(join(tmpdir(), "cortex-check-"));
   activeCopies.add(root);
-  const set = dirname(task.directory);
-  const taskDir = join(root, "set", basename(task.directory));
+  const cwd = join(root, "workspace");
   try {
+    // Relative links stay relative, so none of them leads back to the workspace.
+    await cp(workspace, cwd, { ...cloned, verbatimSymlinks: true });
+    if (!task.directory) return { root, cwd };
+    const set = dirname(task.directory);
+    const taskDir = join(root, "set", basename(task.directory));
     await copyTopLevelFiles(set, join(root, "set"));
     await copyTopLevelFiles(task.directory, taskDir);
-    for (const name of task.checkModules ?? []) {
-      await cp(packageRoot(name, set), join(root, "node_modules", name), {
-        recursive: true,
-        mode: constants.COPYFILE_FICLONE,
-      });
-    }
+    for (const name of task.checkModules ?? [])
+      await cp(
+        packageRoot(name, set),
+        join(root, "node_modules", name),
+        cloned,
+      );
+    return { root, cwd, taskDir };
   } catch (error) {
     activeCopies.delete(root);
     await rm(root, { recursive: true, force: true });
     throw error;
   }
-  return { root, taskDir };
 }
 
 function realOrSame(path: string): string {
@@ -314,21 +323,19 @@ export async function checkWorkspace(
   timeoutMs: number = task.checkTimeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
 ): Promise<CheckOutcome> {
   if (!task.check[0]) throw new Error(`Task ${task.id} has no check command`);
-  const copy = task.directory
-    ? await copyCheck({ ...task, directory: task.directory })
-    : undefined;
+  if (!task.directory && task.check.some((arg) => arg.includes("{taskDir}")))
+    throw new Error(`Task ${task.id} uses {taskDir} without a directory`);
+  const copy = await copyForCheck(task, workspace);
   try {
-    const [command, ...args] = task.check.map((arg) => {
-      if (!arg.includes("{taskDir}")) return arg;
-      if (!copy)
-        throw new Error(`Task ${task.id} uses {taskDir} without a directory`);
-      return arg.replaceAll("{taskDir}", () => copy.taskDir);
-    });
+    const [command, ...args] = task.check.map((arg) =>
+      copy.taskDir ? arg.replaceAll("{taskDir}", () => copy.taskDir!) : arg,
+    );
+    // Only the outcome comes back: the check runs on, and writes to, a copy.
     const child = spawn(
       command === "node" ? process.execPath : command!,
       args,
       {
-        cwd: workspace,
+        cwd: copy.cwd,
         env: checkEnvironment(task),
         stdio: "ignore",
         detached: true,
@@ -349,10 +356,8 @@ export async function checkWorkspace(
       activeChecks.delete(child);
     }
   } finally {
-    if (copy) {
-      activeCopies.delete(copy.root);
-      await rm(copy.root, { recursive: true, force: true });
-    }
+    activeCopies.delete(copy.root);
+    await rm(copy.root, { recursive: true, force: true });
   }
 }
 
