@@ -3,7 +3,8 @@
   "compilerOptions": {
     "noEmit": true,
     "paths": {
-      "@atelyohq/cortex-core": ["./packages/core/src/index.ts"]
+      "@atelyohq/cortex-core": ["./packages/core/src/index.ts"],
+      "@atelyohq/cortex-graph": ["./packages/graph/src/index.ts"]
     }
   },
   "include": ["packages/*/src"]
