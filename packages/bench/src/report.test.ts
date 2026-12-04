@@ -9,6 +9,7 @@ const config: RunConfig = {
   permissions: "workspace-write",
   repeats: 2,
   rates: { input: 1, output: 1, cached: 1 },
+  checkTimeoutMs: 60_000,
 };
 
 function attempt(

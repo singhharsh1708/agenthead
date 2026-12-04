@@ -1,9 +1,9 @@
-import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { checkWorkspace, loadTasks } from "./tasks.js";
+import { checkWorkspace, loadTasks, type Task } from "./tasks.js";
 
 const bundled = fileURLToPath(new URL("../tasks/", import.meta.url));
 let scratch: string;
@@ -29,9 +29,9 @@ it("checks each bundled task from its own working directory", async () => {
   for (const task of tasks) {
     const workspace = join(scratch, task.id);
     await cp(task.fixture, workspace, { recursive: true });
-    expect(await checkWorkspace(task, workspace)).toBe(false);
+    expect(await checkWorkspace(task, workspace)).toBe("failed");
     await writeFile(join(workspace, "answer.txt"), solutions.get(task.id)!);
-    expect(await checkWorkspace(task, workspace)).toBe(true);
+    expect(await checkWorkspace(task, workspace)).toBe("passed");
   }
 });
 
@@ -60,4 +60,51 @@ it("requires a check command in the task manifest", async () => {
     }),
   );
   await expect(loadTasks(scratch)).rejects.toThrow("check argv");
+});
+
+async function writeTask(name: string, extra: object): Promise<void> {
+  const task = join(scratch, name);
+  await mkdir(task);
+  await writeFile(
+    join(task, "task.json"),
+    JSON.stringify({
+      id: name,
+      group: "text",
+      prompt: "Copy a file",
+      fixture: ".",
+      check: ["node", "-e", ""],
+      ...extra,
+    }),
+  );
+}
+
+it("reads an optional per-task check timeout in seconds", async () => {
+  await writeTask("quick", { checkTimeout: 2.5 });
+  await writeTask("plain", {});
+  const tasks = await loadTasks(scratch);
+  expect(tasks.map((task) => task.checkTimeoutMs)).toEqual([undefined, 2500]);
+});
+
+it.each([0, -1, "5", null])("rejects check timeout %j", async (value) => {
+  await writeTask("bad", { checkTimeout: value });
+  await expect(loadTasks(scratch)).rejects.toThrow("checkTimeout");
+});
+
+it("kills a hanging check and everything it started after the timeout", async () => {
+  const pidFile = join(scratch, "child.pid");
+  const task: Task = {
+    id: "hang",
+    group: "text",
+    prompt: "",
+    fixture: scratch,
+    check: ["sh", "-c", `sleep 60 & echo $! > "${pidFile}"; wait`],
+  };
+  const start = performance.now();
+  expect(await checkWorkspace(task, scratch, 400)).toBe("timeout");
+  expect(performance.now() - start).toBeLessThan(5000);
+  const grandchild = Number(await readFile(pidFile, "utf8"));
+  expect(grandchild).toBeGreaterThan(0);
+  expect(() => process.kill(grandchild, 0)).toThrow(
+    expect.objectContaining({ code: "ESRCH" }),
+  );
 });

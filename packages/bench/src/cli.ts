@@ -6,13 +6,14 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { fakeAgent } from "./fake.js";
 import { examplePricing, parsePricingTable } from "./pricing.js";
 import { buildReport, renderMarkdown } from "./report.js";
-import { runTasks, type RunConfig } from "./runner.js";
-import { loadTasks } from "./tasks.js";
+import { cleanupActive, runTasks, type RunConfig } from "./runner.js";
+import { DEFAULT_CHECK_TIMEOUT_MS, loadTasks } from "./tasks.js";
 
 const help = `Usage: cortex-bench run --tasks <dir> [options]
 
@@ -22,6 +23,8 @@ const help = `Usage: cortex-bench run --tasks <dir> [options]
   --pricing <file>                     JSON rates in USD per million tokens
   --budget <usd>                       Maximum spend per attempt (default 1)
   --permissions read-only|workspace-write   Agent access (default workspace-write)
+  --check-timeout <seconds>            Kill a check after this long (default 60; task.json
+                                       can set its own checkTimeout)
   --out <file>                         JSON report path (default report.json)
 
 The Markdown table is written to stdout.
@@ -53,6 +56,7 @@ export async function runCli(args: string[]): Promise<void> {
       pricing: { type: "string" },
       budget: { type: "string", default: "1" },
       permissions: { type: "string", default: "workspace-write" },
+      "check-timeout": { type: "string" },
       out: { type: "string", default: "report.json" },
     },
   });
@@ -88,9 +92,28 @@ export async function runCli(args: string[]): Promise<void> {
     permissions: values.permissions,
     repeats: Number(values.repeats),
     rates,
+    checkTimeoutMs:
+      values["check-timeout"] === undefined
+        ? DEFAULT_CHECK_TIMEOUT_MS
+        : Number(values["check-timeout"]) * 1000,
   };
   const tasks = await loadTasks(values.tasks);
-  const report = buildReport(config, await runTasks(tasks, fakeAgent, config));
+  // Ctrl-C or a kill must not leave temp workspaces or check processes behind.
+  const signals = ["SIGINT", "SIGTERM"] as const;
+  const handlers = signals.map((signal) => {
+    const handler = () => {
+      cleanupActive();
+      process.exit(128 + constants.signals[signal]);
+    };
+    process.once(signal, handler);
+    return handler;
+  });
+  let report;
+  try {
+    report = buildReport(config, await runTasks(tasks, fakeAgent, config));
+  } finally {
+    signals.forEach((signal, i) => process.off(signal, handlers[i]!));
+  }
   await writeJsonReport(values.out, JSON.stringify(report, null, 2) + "\n");
   process.stdout.write(renderMarkdown(report));
 }

@@ -20,6 +20,7 @@ const config: RunConfig = {
   permissions: "workspace-write",
   rates: { input: 1, output: 2, cached: 0.5 },
   repeats: 1,
+  checkTimeoutMs: 60_000,
 };
 let task: Task;
 
@@ -169,4 +170,48 @@ it("materializes linked fixture files so writes stay inside an attempt", async (
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }
+});
+
+it("fails an attempt whose check hangs, records the timeout and removes the workspace", async () => {
+  const workspaces: string[] = [];
+  const agent: Agent = {
+    name: "hang",
+    async run(_, { workspace, finish }) {
+      workspaces.push(workspace);
+      return finish({ inputTokens: 1, cachedTokens: 0, outputTokens: 1 });
+    },
+  };
+  const hanging = {
+    ...task,
+    check: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+  };
+  const start = performance.now();
+  const [attempt] = await runTasks([hanging], agent, {
+    ...config,
+    agent: agent.name,
+    checkTimeoutMs: 300,
+  });
+  expect(performance.now() - start).toBeLessThan(5000);
+  expect(attempt).toMatchObject({ passed: false, reason: "timeout" });
+  expect(attempt?.wallTimeMs).toBeGreaterThanOrEqual(300);
+  expect(workspaces).toHaveLength(1);
+  await expect(access(workspaces[0]!)).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+});
+
+it("lets a task's own check timeout override the run's", async () => {
+  const hanging = {
+    ...task,
+    checkTimeoutMs: 200,
+    check: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+  };
+  const [attempt] = await runTasks([hanging], fakeAgent, config);
+  expect(attempt).toMatchObject({ passed: false, reason: "timeout" });
+});
+
+it("rejects a non-positive check timeout", async () => {
+  await expect(
+    runTasks([task], fakeAgent, { ...config, checkTimeoutMs: 0 }),
+  ).rejects.toThrow("Check timeout");
 });

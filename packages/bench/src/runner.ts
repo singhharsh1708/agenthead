@@ -1,8 +1,9 @@
+import { rmSync } from "node:fs";
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { calculateCost, type Rates, type Usage } from "./pricing.js";
-import { checkWorkspace, type Task } from "./tasks.js";
+import { checkWorkspace, killActiveChecks, type Task } from "./tasks.js";
 
 export interface RunConfig {
   readonly agent: string;
@@ -12,6 +13,8 @@ export interface RunConfig {
   readonly permissions: "read-only" | "workspace-write";
   readonly repeats: number;
   readonly rates: Readonly<Rates>;
+  /** Default time a check may run before it is killed; a task can override it. */
+  readonly checkTimeoutMs: number;
 }
 
 export type AttemptResult = Usage & {
@@ -20,7 +23,11 @@ export type AttemptResult = Usage & {
   passed: boolean;
 };
 
+/** Why an attempt failed, when the cause is not simply a failing check. */
+export type FailureReason = "timeout";
+
 export interface Attempt extends AttemptResult {
+  reason?: FailureReason;
   taskId: string;
   group: string;
   repeat: number;
@@ -42,6 +49,20 @@ export interface Agent {
   ): Promise<AttemptResult>;
 }
 
+const activeWorkspaces = new Set<string>();
+
+/**
+ * Kill running checks and delete the temp workspaces of attempts in flight.
+ * Synchronous, so it is safe to call from a signal handler before exiting.
+ */
+export function cleanupActive(): void {
+  killActiveChecks();
+  for (const workspace of activeWorkspaces) {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+  activeWorkspaces.clear();
+}
+
 async function runAttempt(
   task: Task,
   repeat: number,
@@ -49,22 +70,29 @@ async function runAttempt(
   agent: Agent,
 ): Promise<Attempt> {
   const workspace = await mkdtemp(join(tmpdir(), "cortex-bench-"));
+  activeWorkspaces.add(workspace);
   try {
     await cp(task.fixture, workspace, { recursive: true, dereference: true });
     const start = performance.now();
-    let check: Promise<boolean> | undefined;
+    let timedOut = false;
+    let check: ReturnType<typeof checkWorkspace> | undefined;
     async function finish(usage: Usage): Promise<AttemptResult> {
       const { inputTokens, cachedTokens, outputTokens } = usage;
       const cost = calculateCost(usage, config.rates);
-      check ??= checkWorkspace(task, workspace);
-      const passed = await check;
+      check ??= checkWorkspace(
+        task,
+        workspace,
+        task.checkTimeoutMs ?? config.checkTimeoutMs,
+      );
+      const outcome = await check;
+      timedOut = outcome === "timeout";
       return {
         inputTokens,
         cachedTokens,
         outputTokens,
         cost,
         wallTimeMs: performance.now() - start,
-        passed: passed && cost <= config.budget,
+        passed: outcome === "passed" && cost <= config.budget,
       };
     }
     const { id, group, prompt } = task;
@@ -72,9 +100,17 @@ async function runAttempt(
       { id, group, prompt },
       { workspace, repeat, config, finish },
     );
-    return { taskId: id, group, repeat, ...(await finish(result)) };
+    const finished = await finish(result);
+    return {
+      taskId: id,
+      group,
+      repeat,
+      ...finished,
+      ...(timedOut ? { reason: "timeout" as const } : {}),
+    };
   } finally {
     await rm(workspace, { recursive: true, force: true });
+    activeWorkspaces.delete(workspace);
   }
 }
 
@@ -94,6 +130,9 @@ export async function runTasks(
   }
   if (!["read-only", "workspace-write"].includes(config.permissions)) {
     throw new Error("Permissions must be read-only or workspace-write");
+  }
+  if (!Number.isFinite(config.checkTimeoutMs) || config.checkTimeoutMs <= 0) {
+    throw new Error("Check timeout must be a positive number of milliseconds");
   }
   const fixed = Object.freeze({
     ...config,

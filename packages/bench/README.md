@@ -36,4 +36,6 @@ Give each immediate subdirectory of the task set a `task.json` manifest. For exa
 
 Each attempt starts with a fresh copy of the fixture. The check runs its argument array directly in that workspace. `{taskDir}` expands to the manifest's directory so checks and expected files can live alongside the fixture. A zero exit code passes the check.
 
+A check that runs too long is killed, along with every process it started, and the attempt fails with reason `timeout`. The limit is 60 seconds by default. Set `--check-timeout <seconds>` for a whole run, or `"checkTimeout": <seconds>` in a task's `task.json` to override it for that task. Temporary workspaces are removed on every path, including when the CLI receives SIGINT or SIGTERM, which also stops any running check.
+
 To plug in an agent, implement the exported `Agent` interface and pass it to `runTasks(tasks, agent, config)`. Its `run(task, context)` method gets the prompt, attempt workspace, repeat number and fixed configuration. The adapter implements the selected permissions and budget in its own tools. After doing the work, it can `return context.finish(usage)` to get a priced, checked result. The runner records the full cost of reported usage, including attempts that exceed the budget, and requires a passing check within budget for success.
