@@ -179,6 +179,48 @@ function sniffUtf16(buffer: Buffer): "le" | "be" | undefined {
 const isTextByte = (byte: number) =>
   (byte >= 0x20 && byte < 0x7f) || byte === 9 || byte === 10 || byte === 13;
 
+const escapes = /\\[/"]|\\u[\da-fA-F]{4}|\\x[\da-fA-F]{2}|%[0-7][\da-fA-F]/g;
+
+interface UnescapedView {
+  text: string;
+  /** Original offsets of the escape (or character) behind each decoded unit. */
+  starts: Int32Array;
+  ends: Int32Array;
+}
+
+// Decode \/, \", \uXXXX, \xXX and ASCII percent-escapes, remembering where each
+// decoded unit came from. Returns undefined when nothing was decoded.
+function unescapeView(text: string): UnescapedView | undefined {
+  const matches = [...text.matchAll(escapes)];
+  if (!matches.length) return undefined;
+  const starts = new Int32Array(text.length);
+  const ends = new Int32Array(text.length);
+  const out: string[] = [];
+  let length = 0;
+  let from = 0;
+  const copy = (to: number) => {
+    for (let i = from; i < to; i++) {
+      starts[length] = i;
+      ends[length++] = i + 1;
+    }
+    out.push(text.slice(from, to));
+  };
+  for (const match of matches) {
+    copy(match.index);
+    const raw = match[0];
+    starts[length] = match.index;
+    ends[length++] = match.index + raw.length;
+    out.push(
+      raw[0] === "\\" && (raw[1] === "/" || raw[1] === '"')
+        ? raw[1]
+        : String.fromCharCode(parseInt(raw.slice(raw[0] === "%" ? 1 : 2), 16)),
+    );
+    from = match.index + raw.length;
+  }
+  copy(text.length);
+  return { text: out.join(""), starts, ends };
+}
+
 interface Span {
   start: number;
   end: number;
@@ -221,7 +263,7 @@ export class SecretFilter {
     this.labels.add("high-entropy");
   }
 
-  redact(text: string): string {
+  private scan(text: string): Span[] {
     const spans: Span[] = [];
     for (const { type, pattern } of this.patterns) {
       for (const match of text.matchAll(pattern)) {
@@ -271,6 +313,23 @@ export class SecretFilter {
           }
           start += token.length + 1;
         }
+      }
+    }
+    return spans;
+  }
+
+  redact(text: string): string {
+    const spans = this.scan(text);
+    // Secrets also hide behind JSON, string-literal and URL escapes. Match the
+    // decoded view and redact the original spans it came from.
+    const view = unescapeView(text);
+    if (view) {
+      for (const { start, end, type } of this.scan(view.text)) {
+        spans.push({
+          start: view.starts[start]!,
+          end: view.ends[end - 1]!,
+          type,
+        });
       }
     }
     if (!spans.length) return text;

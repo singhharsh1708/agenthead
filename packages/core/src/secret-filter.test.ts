@@ -211,6 +211,54 @@ describe("SecretFilter", () => {
     });
   });
 
+  describe("escaped forms", () => {
+    const filter = new SecretFilter();
+    const key = "AKIA" + "FAKE".repeat(4);
+
+    it("redacts a Slack webhook with escaped slashes", () => {
+      const json = String.raw`{"text":"done","url":"https:\/\/hooks.slack.com\/services\/TFAKE\/BFAKE\/fake","ok":true}`;
+      expect(filter.redact(json)).toBe(
+        '{"text":"done","url":"[REDACTED:slack-webhook]","ok":true}',
+      );
+    });
+
+    it("redacts a URL-encoded connection string", () => {
+      const query =
+        "GET /cb?dsn=postgresql%3A%2F%2Ffake%3Afake-pass%40invalid.test%2Ffake HTTP/1.1";
+      expect(filter.redact(query)).toBe(
+        "GET /cb?dsn=[REDACTED:connection-string] HTTP/1.1",
+      );
+      expect(
+        filter.redact("redirect=postgresql://fake:fake%2Dpass@invalid.test/x"),
+      ).toBe("redirect=[REDACTED:connection-string]");
+    });
+
+    it("redacts values spelled with \\u and \\x escapes, even with escaped quotes", () => {
+      expect(filter.redact(String.raw`{"k":"AK\u0049A${key.slice(4)}"}`)).toBe(
+        '{"k":"[REDACTED:aws-access-key]"}',
+      );
+      expect(filter.redact(String.raw`"\x41KIA${key.slice(4)}" and more`)).toBe(
+        '"[REDACTED:aws-access-key]" and more',
+      );
+      expect(
+        filter.redact(
+          String.raw`{"body":"{\"url\":\"https:\u002f\u002fhooks.slack.com\u002fservices\u002fTFAKE\u002fBFAKE\u002ffake\"}"}`,
+        ),
+      ).toBe(String.raw`{"body":"{\"url\":\"[REDACTED:slack-webhook]\"}"}`);
+    });
+
+    it("leaves ordinary escapes, percent signs and plain text alone", () => {
+      const text = String.raw`100%25 sure, 50% off, %zz, a\/b, "q\"uote", \u00e9 \n`;
+      expect(filter.redact(text)).toBe(text);
+    });
+
+    it("keeps plain matches and escaped ones in the same text", () => {
+      expect(filter.redact(`${key} AK%49A${key.slice(4)}`)).toBe(
+        "[REDACTED:aws-access-key] [REDACTED:aws-access-key]",
+      );
+    });
+  });
+
   describe("UTF-16 output", () => {
     const key = "AKIA" + "FAKE".repeat(4);
     const text = `PowerShell says key: ${key} done\r\n`;
@@ -319,6 +367,14 @@ describe("SecretFilter", () => {
       "sk_live_",
       "sk-ant-",
       "sk-",
+      "\\/",
+      '\\"',
+      "%2F",
+      "%41",
+      "\\u0041",
+      "\\x41",
+      "AK%49A",
+      "https:\\/\\/hooks.slack.com\\/services\\/",
       "data:a/b,",
       "data:;a",
       "sha512-",
