@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { classifyTask, type TaskClass, type TaskSignals } from "./index.js";
+import {
+  classifyTask,
+  policyFor,
+  type EvidenceKind,
+  type PolicyOverrides,
+  type TaskClass,
+  type TaskSignals,
+} from "./index.js";
 
 const examples: Record<TaskClass, readonly string[]> = {
   question: [
@@ -168,4 +175,192 @@ describe("classifyTask", () => {
     });
     expect(classifyTask("Anything", signals).class).toBe("feature");
   });
+});
+
+// Exhaustive against the store's EvidenceKind, including its singular `doc` kind.
+const retentionOrder: Record<EvidenceKind, number> = {
+  source: 0,
+  tool_output: 1,
+  test_result: 2,
+  doc: 3,
+  decision: 4,
+  error: 5,
+  inference: 6,
+};
+
+describe("policyFor", () => {
+  it.each([
+    ["question", [0.4, 0.1, 0.2, 0.6, 0.3, 0.2, 0.2], "none", "concise"],
+    ["bug_fix", [0.9, 0.8, 1, 0.4, 0.7, 1, 0.5], "strict", "concise"],
+    ["feature", [0.8, 0.5, 0.9, 0.6, 0.8, 0.6, 0.5], "light", "concise"],
+    ["architecture", [0.7, 0.3, 0.4, 0.9, 1, 0.5, 0.8], "light", "detailed"],
+    ["security_review", [1, 1, 1, 1, 1, 1, 1], "strict", "detailed"],
+    ["learning", [0.5, 0.2, 0.3, 0.9, 0.5, 0.3, 0.6], "none", "detailed"],
+    ["refactor", [0.9, 0.6, 1, 0.4, 0.7, 0.8, 0.4], "strict", "concise"],
+  ] as const)(
+    "returns the complete default policy for %s",
+    (taskClass, levels, verification, outputStyle) => {
+      const policy = policyFor(taskClass);
+      expect(policy).toEqual({
+        retention: Object.fromEntries(
+          Object.entries(retentionOrder).map(([kind, index]) => [
+            kind,
+            levels[index],
+          ]),
+        ),
+        verification,
+        outputStyle,
+      });
+      for (const level of Object.values(policy.retention)) {
+        expect(Number.isFinite(level)).toBe(true);
+        expect(level).toBeGreaterThanOrEqual(0);
+        expect(level).toBeLessThanOrEqual(1);
+      }
+    },
+  );
+
+  it("merges multiple class overrides and preserves unspecified evidence kinds", () => {
+    const config: PolicyOverrides = {
+      feature: {
+        retention: { source: 0, doc: 1 },
+        verification: "strict",
+        outputStyle: "detailed",
+      },
+      question: { retention: { inference: 0.75 }, verification: "light" },
+    };
+    expect(policyFor("feature", config)).toEqual({
+      ...policyFor("feature"),
+      retention: { ...policyFor("feature").retention, source: 0, doc: 1 },
+      verification: "strict",
+      outputStyle: "detailed",
+    });
+    expect(policyFor("question", config)).toEqual({
+      ...policyFor("question"),
+      retention: { ...policyFor("question").retention, inference: 0.75 },
+      verification: "light",
+    });
+    expect(policyFor("refactor", config)).toEqual(policyFor("refactor"));
+  });
+
+  it("accepts empty partial overrides", () => {
+    expect(policyFor("feature", { feature: {} })).toEqual(policyFor("feature"));
+    expect(policyFor("feature", { feature: { retention: {} } })).toEqual(
+      policyFor("feature"),
+    );
+  });
+
+  it("accepts JSON config and objects with a null prototype", () => {
+    const config = JSON.parse(
+      '{"learning":{"retention":{"doc":1},"verification":"light"}}',
+    ) as PolicyOverrides;
+    expect(policyFor("learning", config).retention.doc).toBe(1);
+    expect(policyFor("learning", config).verification).toBe("light");
+    expect(
+      policyFor("learning", Object.assign(Object.create(null), config)),
+    ).toEqual(policyFor("learning", config));
+  });
+
+  it("returns independent policies without mutating defaults or frozen config", () => {
+    const config = Object.freeze({
+      feature: Object.freeze({ retention: Object.freeze({ source: 0.25 }) }),
+    });
+    const expected = policyFor("feature", config);
+    const policy = policyFor("feature", config);
+    policy.retention.source = 0;
+    policy.retention.doc = 0;
+    policy.verification = "none";
+    policy.outputStyle = "detailed";
+    expect(policyFor("feature", config)).toEqual(expected);
+    expect(policyFor("feature").retention.source).toBe(0.8);
+    expect(config.feature.retention.source).toBe(0.25);
+  });
+
+  it("permits explicit security settings that preserve full detail", () => {
+    expect(
+      policyFor("security_review", {
+        security_review: {
+          retention: { source: 1, inference: 1 },
+          verification: "strict",
+          outputStyle: "detailed",
+        },
+      }),
+    ).toEqual(policyFor("security_review"));
+  });
+
+  it.each(Object.keys(retentionOrder) as EvidenceKind[])(
+    "rejects a security retention reduction for %s",
+    (kind) => {
+      expect(() =>
+        policyFor("security_review", {
+          security_review: { retention: { [kind]: 0.99 } },
+        }),
+      ).toThrow(`overrides.security_review.retention.${kind} must remain 1`);
+    },
+  );
+
+  it.each([
+    [{ security_review: { verification: "none" } }, "verification"],
+    [{ security_review: { verification: "light" } }, "verification"],
+    [{ security_review: { outputStyle: "concise" } }, "outputStyle"],
+  ] as const)("rejects weakening security settings: %j", (config, field) => {
+    expect(() => policyFor("security_review", config)).toThrow(
+      `overrides.security_review.${field} must remain`,
+    );
+    // The whole config is validated even when selecting a different class.
+    expect(() => policyFor("question", config)).toThrow(TypeError);
+  });
+
+  it.each<[unknown, string]>([
+    [null, "overrides must be a plain object"],
+    [[], "overrides must be a plain object"],
+    ["feature", "overrides must be a plain object"],
+    [42, "overrides must be a plain object"],
+    [new Date(), "overrides must be a plain object"],
+    [Object.create({ feature: {} }), "overrides must be a plain object"],
+    [{ typo: {} }, "overrides.typo: unknown task class"],
+    [{ toString: {} }, "overrides.toString: unknown task class"],
+    [JSON.parse('{"__proto__":{}}'), "overrides.__proto__: unknown task class"],
+    [{ feature: null }, "overrides.feature must be a plain object"],
+    [{ feature: [] }, "overrides.feature must be a plain object"],
+    [{ feature: false }, "overrides.feature must be a plain object"],
+    [{ feature: undefined }, "overrides.feature must be a plain object"],
+    [{ feature: { verbosity: "detailed" } }, "overrides.feature.verbosity"],
+    [{ feature: { verification: "deep" } }, "overrides.feature.verification"],
+    [{ feature: { verification: null } }, "overrides.feature.verification"],
+    [
+      { feature: { verification: undefined } },
+      "overrides.feature.verification",
+    ],
+    [{ feature: { outputStyle: "verbose" } }, "overrides.feature.outputStyle"],
+    [{ feature: { outputStyle: false } }, "overrides.feature.outputStyle"],
+    [{ feature: { outputStyle: undefined } }, "overrides.feature.outputStyle"],
+    [{ feature: { retention: null } }, "overrides.feature.retention"],
+    [{ feature: { retention: [] } }, "overrides.feature.retention"],
+    [{ feature: { retention: 1 } }, "overrides.feature.retention"],
+    [{ feature: { retention: undefined } }, "overrides.feature.retention"],
+    [{ feature: { retention: { docs: 1 } } }, "unknown evidence kind"],
+    [{ feature: { retention: { toString: 1 } } }, "unknown evidence kind"],
+    [{ feature: { retention: { source: -0.1 } } }, "between 0 and 1"],
+    [{ feature: { retention: { source: 1.1 } } }, "between 0 and 1"],
+    [{ feature: { retention: { source: NaN } } }, "finite number"],
+    [{ feature: { retention: { source: Infinity } } }, "finite number"],
+    [{ feature: { retention: { source: -Infinity } } }, "finite number"],
+    [{ feature: { retention: { source: "0.5" } } }, "finite number"],
+    [{ feature: { retention: { source: null } } }, "finite number"],
+    [{ feature: { retention: { source: true } } }, "finite number"],
+    [{ feature: { retention: { source: undefined } } }, "finite number"],
+  ])("rejects invalid configuration %j", (config, message) => {
+    const run = () => policyFor("question", config as PolicyOverrides);
+    expect(run).toThrow(TypeError);
+    expect(run).toThrow(message);
+  });
+
+  it.each(["unknown", "toString", "__proto__"])(
+    "rejects unknown runtime task class %s",
+    (taskClass) => {
+      expect(() => policyFor(taskClass as TaskClass)).toThrow(
+        `Unknown task class: ${taskClass}`,
+      );
+    },
+  );
 });

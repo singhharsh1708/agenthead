@@ -21,5 +21,14 @@ export { WorkspaceBoundary } from "./workspace-boundary.js";
 export type { WorkspaceBoundaryOptions } from "./workspace-boundary.js";
 export { SecretFilter } from "./secret-filter.js";
 export type { SecretFilterOptions, SecretPattern } from "./secret-filter.js";
-export { classifyTask } from "./router.js";
-export type { TaskClass, TaskClassification, TaskSignals } from "./router.js";
+export { classifyTask, policyFor } from "./router.js";
+export type {
+  OutputStyle,
+  PolicyOverrides,
+  TaskClass,
+  TaskClassification,
+  TaskPolicy,
+  TaskPolicyOverride,
+  TaskSignals,
+  VerificationDepth,
+} from "./router.js";

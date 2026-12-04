@@ -1,3 +1,5 @@
+import type { EvidenceKind } from "./evidence-store.js";
+
 export type TaskClass =
   | "question"
   | "bug_fix"
@@ -201,5 +203,217 @@ export function classifyTask(
       0.5 + best.score * 0.04 + Math.min(margin, 4) * 0.04,
     ),
     reasons: best.reasons,
+  };
+}
+
+export type VerificationDepth = "none" | "light" | "strict";
+export type OutputStyle = "concise" | "detailed";
+
+export interface TaskPolicy {
+  retention: Record<EvidenceKind, number>;
+  verification: VerificationDepth;
+  outputStyle: OutputStyle;
+}
+
+export interface TaskPolicyOverride {
+  retention?: Partial<Record<EvidenceKind, number>>;
+  verification?: VerificationDepth;
+  outputStyle?: OutputStyle;
+}
+
+/** Configuration keyed by task class; unspecified fields retain their defaults. */
+export type PolicyOverrides = Partial<Record<TaskClass, TaskPolicyOverride>>;
+
+// Record<EvidenceKind, number> keeps policies exhaustive as store kinds evolve.
+const defaultPolicies: Record<TaskClass, TaskPolicy> = {
+  question: {
+    retention: {
+      source: 0.4,
+      tool_output: 0.1,
+      test_result: 0.2,
+      doc: 0.6,
+      decision: 0.3,
+      error: 0.2,
+      inference: 0.2,
+    },
+    verification: "none",
+    outputStyle: "concise",
+  },
+  bug_fix: {
+    retention: {
+      source: 0.9,
+      tool_output: 0.8,
+      test_result: 1,
+      doc: 0.4,
+      decision: 0.7,
+      error: 1,
+      inference: 0.5,
+    },
+    verification: "strict",
+    outputStyle: "concise",
+  },
+  feature: {
+    retention: {
+      source: 0.8,
+      tool_output: 0.5,
+      test_result: 0.9,
+      doc: 0.6,
+      decision: 0.8,
+      error: 0.6,
+      inference: 0.5,
+    },
+    verification: "light",
+    outputStyle: "concise",
+  },
+  architecture: {
+    retention: {
+      source: 0.7,
+      tool_output: 0.3,
+      test_result: 0.4,
+      doc: 0.9,
+      decision: 1,
+      error: 0.5,
+      inference: 0.8,
+    },
+    verification: "light",
+    outputStyle: "detailed",
+  },
+  security_review: {
+    retention: {
+      source: 1,
+      tool_output: 1,
+      test_result: 1,
+      doc: 1,
+      decision: 1,
+      error: 1,
+      inference: 1,
+    },
+    verification: "strict",
+    outputStyle: "detailed",
+  },
+  learning: {
+    retention: {
+      source: 0.5,
+      tool_output: 0.2,
+      test_result: 0.3,
+      doc: 0.9,
+      decision: 0.5,
+      error: 0.3,
+      inference: 0.6,
+    },
+    verification: "none",
+    outputStyle: "detailed",
+  },
+  refactor: {
+    retention: {
+      source: 0.9,
+      tool_output: 0.6,
+      test_result: 1,
+      doc: 0.4,
+      decision: 0.7,
+      error: 0.8,
+      inference: 0.4,
+    },
+    verification: "strict",
+    outputStyle: "concise",
+  },
+};
+
+function configRecord(value: unknown, path: string): Record<string, unknown> {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    (Object.getPrototypeOf(value) !== Object.prototype &&
+      Object.getPrototypeOf(value) !== null)
+  ) {
+    throw new TypeError(`${path} must be a plain object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function validateOverrides(overrides: PolicyOverrides): void {
+  for (const [taskClass, value] of Object.entries(
+    configRecord(overrides, "overrides"),
+  )) {
+    const path = `overrides.${taskClass}`;
+    if (!Object.hasOwn(defaultPolicies, taskClass)) {
+      throw new TypeError(`${path}: unknown task class`);
+    }
+    const defaults = defaultPolicies[taskClass as TaskClass];
+    for (const [field, setting] of Object.entries(configRecord(value, path))) {
+      const fieldPath = `${path}.${field}`;
+      if (field === "retention") {
+        for (const [kind, level] of Object.entries(
+          configRecord(setting, fieldPath),
+        )) {
+          const kindPath = `${fieldPath}.${kind}`;
+          if (!Object.hasOwn(defaults.retention, kind)) {
+            throw new TypeError(`${kindPath}: unknown evidence kind`);
+          }
+          if (
+            typeof level !== "number" ||
+            !Number.isFinite(level) ||
+            level < 0 ||
+            level > 1
+          ) {
+            throw new TypeError(
+              `${kindPath} must be a finite number between 0 and 1`,
+            );
+          }
+          if (taskClass === "security_review" && level !== 1) {
+            throw new TypeError(
+              `${kindPath} must remain 1 for security reviews`,
+            );
+          }
+        }
+      } else if (field === "verification") {
+        if (
+          typeof setting !== "string" ||
+          !["none", "light", "strict"].includes(setting)
+        ) {
+          throw new TypeError(`${fieldPath} must be none, light or strict`);
+        }
+        if (taskClass === "security_review" && setting !== "strict") {
+          throw new TypeError(
+            `${fieldPath} must remain strict for security reviews`,
+          );
+        }
+      } else if (field === "outputStyle") {
+        if (setting !== "concise" && setting !== "detailed") {
+          throw new TypeError(`${fieldPath} must be concise or detailed`);
+        }
+        if (taskClass === "security_review" && setting !== "detailed") {
+          throw new TypeError(
+            `${fieldPath} must remain detailed for security reviews`,
+          );
+        }
+      } else {
+        throw new TypeError(`${fieldPath}: unknown policy field`);
+      }
+    }
+  }
+}
+
+/**
+ * Deep-merge a class's overrides into a fresh policy. Validate the entire config,
+ * including unused classes, so invalid settings cannot remain silently dormant.
+ * Security reviews always retain all evidence with strict, detailed verification.
+ */
+export function policyFor(
+  taskClass: TaskClass,
+  overrides: PolicyOverrides = {},
+): TaskPolicy {
+  if (!Object.hasOwn(defaultPolicies, taskClass)) {
+    throw new TypeError(`Unknown task class: ${String(taskClass)}`);
+  }
+  validateOverrides(overrides);
+  const defaults = defaultPolicies[taskClass];
+  const override = Object.hasOwn(overrides, taskClass)
+    ? overrides[taskClass]
+    : undefined;
+  return {
+    retention: { ...defaults.retention, ...override?.retention },
+    verification: override?.verification ?? defaults.verification,
+    outputStyle: override?.outputStyle ?? defaults.outputStyle,
   };
 }
