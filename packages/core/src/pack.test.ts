@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sha256 } from "./blobs.js";
 import {
+  adaptiveBudget,
   approximateTokenCounter,
   buildPack,
   CompressorRegistry,
+  DEFAULT_NOOP_BELOW_TOKENS,
   EvidenceStore,
   type EvidenceKind,
   type EvidenceRecord,
@@ -75,7 +77,10 @@ describe("context pack", () => {
         })),
         usedTokens: tokens,
         omitted: [],
-        noop: true,
+        // Every candidate is sent in full, so this is a pack, not a noop.
+        noop: false,
+        budget: tokens,
+        candidateTokens: tokens,
         pinnedOverflow: 0,
       });
       expect(candidates).toEqual(before);
@@ -90,7 +95,9 @@ describe("context pack", () => {
       items: [],
       usedTokens: 0,
       omitted: [],
-      noop: true,
+      noop: false,
+      budget: 0,
+      candidateTokens: 0,
       pinnedOverflow: 0,
     });
     const pack = buildPack({
@@ -99,7 +106,7 @@ describe("context pack", () => {
       budget: 2,
     });
     expect(pack.items[0]?.tokens).toBe(approximateTokenCounter.count("12345"));
-    expect(pack.noop).toBe(true);
+    expect(pack.items[0]?.mode).toBe("full");
   });
 
   it("pins task requirements, decisions, errors, failing tests and named source files", () => {
@@ -350,8 +357,8 @@ describe("context pack", () => {
           distance: unexpected,
           impacted: unexpected,
         },
-      }).noop,
-    ).toBe(true);
+      }).items.map((item) => item.mode),
+    ).toEqual(["full"]);
   });
 
   it.each([-1, 0.5, Infinity, NaN])(
@@ -631,8 +638,8 @@ describe("context pack", () => {
         candidates: [candidate],
         budget: 14,
         tokenCounter: chars,
-      }).noop,
-    ).toBe(true);
+      }).items[0]?.mode,
+    ).toBe("full");
   });
 
   it("issues content-addressed byte handles for omitted inline evidence", () => {
@@ -732,6 +739,181 @@ describe("context pack", () => {
         candidates: [options.candidates[0]!, options.candidates[0]!],
       }),
     ).toThrow("Duplicate evidence id");
+  });
+});
+
+describe("noop decision and adaptive budget", () => {
+  const file = (id: string, text: string) =>
+    record(id, text, {
+      kind: "source",
+      source: { type: "file", path: `src/${id}`, start_line: 1, end_line: 1 },
+    });
+
+  it("sizes the adaptive budget at one token in twenty, from 1,000 to 4,000", () => {
+    expect(
+      [0, 6_000, 20_000, 20_001, 40_000, 80_000, 1_000_000].map(adaptiveBudget),
+    ).toEqual([1_000, 1_000, 1_000, 1_001, 2_000, 4_000, 4_000]);
+    for (const tokens of [-1, 0.5, NaN, Infinity])
+      expect(() => adaptiveBudget(tokens)).toThrow(RangeError);
+  });
+
+  it("sends no pack for files under the threshold, without compressing them", () => {
+    const spy = vi.spyOn(CompressorRegistry.prototype, "compress");
+    try {
+      const candidates = [
+        file("a.ts", "a".repeat(3_000)),
+        file("b.ts", "b".repeat(2_999)),
+      ];
+      expect(DEFAULT_NOOP_BELOW_TOKENS).toBe(6_000);
+      expect(
+        buildPack({ task: "Fix the parser", candidates, tokenCounter: chars }),
+      ).toEqual({
+        items: [],
+        usedTokens: 0,
+        omitted: [],
+        noop: true,
+        noopReason: "small",
+        budget: 1_000,
+        candidateTokens: 5_999,
+        pinnedOverflow: 0,
+      });
+      expect(spy).not.toHaveBeenCalled();
+      // At the threshold, Cortex packs within the adaptive budget.
+      const pack = buildPack({
+        task: "Fix the parser",
+        candidates: [...candidates, file("c.ts", "c")],
+        tokenCounter: chars,
+      });
+      expect(pack).toMatchObject({
+        noop: false,
+        budget: 1_000,
+        candidateTokens: 6_000,
+      });
+      expect(pack).not.toHaveProperty("noopReason");
+      expect(pack.usedTokens).toBeLessThanOrEqual(1_000);
+      expect(pack.omitted.length).toBeGreaterThan(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("takes the threshold from the policy, and applies it to an explicit budget only when asked", () => {
+    const candidates = [file("a.ts", "a".repeat(500))];
+    const options = { task: "", candidates, tokenCounter: chars };
+    // An explicit budget keeps the earlier behaviour by default.
+    expect(buildPack({ ...options, budget: 100 }).noop).toBe(false);
+    expect(
+      buildPack({ ...options, budget: 100, policy: { noopBelowTokens: 501 } }),
+    ).toMatchObject({ noop: true, noopReason: "small", budget: 100 });
+    // A zero threshold turns the rule off: all 500 tokens fit in 1,000.
+    expect(
+      buildPack({ ...options, policy: { noopBelowTokens: 0 } }),
+    ).toMatchObject({ noop: false, budget: 1_000, usedTokens: 500 });
+    expect(
+      buildPack({ ...options, policy: { noopBelowTokens: 500 } }).noop,
+    ).toBe(false);
+  });
+
+  it.each([
+    ["a pinned error", record("error", "TypeError: boom", { kind: "error" })],
+    ["command output", record("output", "build ok", { kind: "tool_output" })],
+  ])(
+    "packs small evidence with %s, which reaches the agent only through a pack",
+    (_, other) => {
+      const pack = buildPack({
+        task: "Fix boom",
+        candidates: [file("a.ts", "a".repeat(400)), other],
+        tokenCounter: chars,
+      });
+      expect(pack).toMatchObject({ noop: false, budget: 1_000 });
+      expect(pack.items.map((item) => [item.id, item.mode])).toEqual([
+        ["a.ts", "full"],
+        [other.id, "full"],
+      ]);
+    },
+  );
+
+  it("sends no pack when everything it would pin is a file the task names", () => {
+    const candidates = [
+      file("cache.ts", "c".repeat(2_000)),
+      file("notes.md", "n".repeat(5_000)),
+    ];
+    const task = "Fix expiry in src/cache.ts";
+    const options = { task, candidates, tokenCounter: chars };
+    expect(buildPack(options)).toMatchObject({
+      items: [],
+      noop: true,
+      noopReason: "named_files",
+      budget: 1_000,
+      candidateTokens: 7_000,
+    });
+    // A task that names no candidate pins nothing, so it gets a pack.
+    expect(buildPack({ ...options, task: "Fix cache expiry" }).noop).toBe(
+      false,
+    );
+    // Unpinned command output does not need a pack: nothing insists on it.
+    const output = record("output", "o".repeat(100), { kind: "tool_output" });
+    expect(
+      buildPack({ ...options, candidates: [...candidates, output] }).noopReason,
+    ).toBe("named_files");
+    // A pinned error does, and so does a requirement the task does not name.
+    const error = record("error", "TypeError: expiry", { kind: "error" });
+    expect(
+      buildPack({ ...options, candidates: [...candidates, error] }).noop,
+    ).toBe(false);
+    const rules = record("rules", "Cache expiry must follow the TTL.", {
+      source: {
+        type: "file",
+        path: "docs/rules.md",
+        start_line: 1,
+        end_line: 1,
+      },
+    });
+    expect(
+      buildPack({ ...options, candidates: [...candidates, rules] }).noop,
+    ).toBe(false);
+    expect(
+      buildPack({ ...options, policy: { noopNamedFiles: false } }).noop,
+    ).toBe(false);
+    expect(buildPack({ ...options, budget: 1_000 }).noop).toBe(false);
+    expect(
+      buildPack({ ...options, budget: 1_000, policy: { noopNamedFiles: true } })
+        .noopReason,
+    ).toBe("named_files");
+  });
+
+  it("packs a large candidate set within the adaptive budget unless one is given", () => {
+    const candidates = Array.from({ length: 30 }, (_, n) =>
+      file(`module-${n}.ts`, `export const value${n} = ${n};\n`.padEnd(1_000)),
+    );
+    const options = {
+      task: "Explain module 7",
+      candidates,
+      tokenCounter: chars,
+    };
+    const pack = buildPack(options);
+    expect(pack).toMatchObject({
+      noop: false,
+      budget: 1_500,
+      candidateTokens: 30_000,
+      pinnedOverflow: 0,
+    });
+    expect(pack.usedTokens).toBeLessThanOrEqual(1_500);
+    expect(pack.omitted.length).toBeGreaterThan(0);
+    const explicit = buildPack({ ...options, budget: 5_000 });
+    expect(explicit.budget).toBe(5_000);
+    expect(explicit.usedTokens).toBeGreaterThan(1_500);
+  });
+
+  it.each([
+    { noopBelowTokens: -1 },
+    { noopBelowTokens: 0.5 },
+    { noopBelowTokens: NaN },
+    { noopNamedFiles: "yes" as unknown as boolean },
+  ])("rejects the noop policy %o", (policy) => {
+    expect(() =>
+      buildPack({ task: "", candidates: [record("a", "text")], policy }),
+    ).toThrow("Invalid pack policy");
   });
 });
 

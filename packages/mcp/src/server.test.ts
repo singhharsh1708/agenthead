@@ -433,7 +433,8 @@ describe("cortex-mcp over stdio", () => {
         expect.objectContaining({ id, mode: "full", text: doc.content }),
       ]);
       expect(data.usedTokens).toBeLessThanOrEqual(500);
-      expect(data.noop).toBe(true);
+      // The match fits and is sent in full, so this is a pack, not a noop.
+      expect(data.noop).toBe(false);
     });
 
     it("compresses to a view with a recovery handle, and omits what cannot fit", async () => {

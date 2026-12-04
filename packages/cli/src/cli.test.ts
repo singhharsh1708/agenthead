@@ -468,7 +468,8 @@ describe("cortex pack", () => {
       taskClass: "bug_fix",
       budget: 100,
       omitted: 0,
-      noop: true,
+      // The one match fits, so it is sent in full: a pack, not a noop.
+      noop: false,
       skippedStale: 0,
     });
     expect(pack.usedTokens).toBeGreaterThan(0);
