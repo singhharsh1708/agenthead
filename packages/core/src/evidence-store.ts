@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import Database from "better-sqlite3";
 import { archiveRaw, readRaw, sha256 } from "./blobs.js";
+import { InvalidQueryError } from "./errors.js";
 import { migrate } from "./migrations.js";
 
 export type EvidenceKind =
@@ -164,8 +165,35 @@ export class EvidenceStore {
     return row && decode(row);
   }
 
-  /** Accepts an FTS5 query and returns matches in relevance order, including stale evidence. */
+  /**
+   * Matches ordinary text literally: every whitespace-separated token is quoted
+   * as an FTS5 phrase, so operators and punctuation never cause a syntax error.
+   * Matches are in relevance order and include stale evidence.
+   */
   search(query: string): EvidenceRecord[] {
+    const phrases = query
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((token) => `"${token.replaceAll('"', '""')}"`);
+    return this.match(phrases.join(" "));
+  }
+
+  /** Like `search`, but takes raw FTS5 syntax. Throws `InvalidQueryError` if it does not parse. */
+  searchRaw(fts5Query: string): EvidenceRecord[] {
+    try {
+      return this.match(fts5Query);
+    } catch (error) {
+      if (
+        error instanceof Database.SqliteError &&
+        error.code === "SQLITE_ERROR"
+      ) {
+        throw new InvalidQueryError(fts5Query, error);
+      }
+      throw error;
+    }
+  }
+
+  private match(query: string): EvidenceRecord[] {
     if (!query.trim()) return [];
     return this.db
       .prepare<[string], EvidenceRow>(

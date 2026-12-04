@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
-import { EvidenceStore } from "./index.js";
+import { EvidenceStore, InvalidQueryError } from "./index.js";
 
 const doc = {
   kind: "doc",
@@ -107,8 +107,48 @@ describe("EvidenceStore", () => {
       extracted_at: "2026-01-15T20:10:00.000Z",
       provenance: "inferred",
     });
-    expect(store.search('"migration window" AND rollback')).toEqual([match]);
+    expect(store.searchRaw('"migration window" AND rollback')).toEqual([match]);
     expect(store.search("unrelated")).toEqual([]);
+  });
+
+  it.each([
+    '"',
+    'hello"',
+    "(hello",
+    "hello AND (",
+    "*",
+    "- hello",
+    "better-sqlite3",
+    'say "hello',
+    "col:hello",
+    "hello NEAR(",
+  ])("search never throws on ordinary text: %j", (query) => {
+    expect(() => store.search(query)).not.toThrow();
+    expect(() => store.searchRaw(query)).toThrow(InvalidQueryError);
+  });
+
+  it("search matches tokens literally", () => {
+    const quoted = store.put({ ...doc, content: 'She said "hello" today' });
+    const hyphen = store.put({
+      ...doc,
+      content: "Uses better-sqlite3 for storage",
+    });
+    const keyword = store.put({ ...doc, content: "this and that" });
+    store.put({ ...doc, content: "unrelated words" });
+    expect(store.search('"hello"')).toEqual([quoted]);
+    expect(store.search('hello"')).toEqual([quoted]);
+    expect(store.search("(hello")).toEqual([quoted]);
+    expect(store.search("- hello")).toEqual([quoted]);
+    expect(store.search("better-sqlite3")).toEqual([hyphen]);
+    // AND is a plain word here, not an operator.
+    expect(store.search("hello AND (")).toEqual([]);
+    expect(store.search("this AND that")).toEqual([keyword]);
+    expect(store.search("*")).toEqual([]);
+    expect(store.search("")).toEqual([]);
+    expect(new Set(store.searchRaw("hello OR that"))).toEqual(
+      new Set([quoted, keyword]),
+    );
+    expect(store.searchRaw("   ")).toEqual([]);
   });
 
   it("indexes archived text and retains binary tool output verbatim", () => {

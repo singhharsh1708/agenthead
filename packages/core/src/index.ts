@@ -1,4 +1,5 @@
 export const packageName = "@atelyohq/cortex-core";
+export { InvalidQueryError } from "./errors.js";
 export { EvidenceStore } from "./evidence-store.js";
 export type {
   EvidenceInput,
