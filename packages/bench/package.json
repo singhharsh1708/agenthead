@@ -18,5 +18,8 @@
     "bin",
     "dist",
     "tasks"
-  ]
+  ],
+  "dependencies": {
+    "@atelyohq/cortex-core": "0.0.0"
+  }
 }

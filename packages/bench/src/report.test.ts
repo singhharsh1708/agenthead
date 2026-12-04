@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildReport, renderMarkdown, serializeReport } from "./report.js";
-import type { Attempt, RunConfig } from "./runner.js";
+import type { Attempt, Configuration, RunConfig } from "./runner.js";
 
 const config: RunConfig = {
   agent: "fake",
@@ -10,6 +10,7 @@ const config: RunConfig = {
   repeats: 2,
   rates: { input: 1, output: 1, cached: 1 },
   checkTimeoutMs: 60_000,
+  contextBudget: 4000,
 };
 
 function attempt(
@@ -18,6 +19,7 @@ function attempt(
   repeat: number,
   cost: number,
   passed: boolean,
+  configuration: Configuration = "baseline",
 ): Attempt {
   return {
     group,
@@ -25,10 +27,12 @@ function attempt(
     repeat,
     cost,
     passed,
+    configuration,
+    recoveries: configuration === "cortex" ? repeat : 0,
     wallTimeMs: 18,
     inputTokens: cost * 1_000_000,
-    cachedTokens: 0,
-    outputTokens: 0,
+    cachedTokens: repeat,
+    outputTokens: repeat * 10,
   };
 }
 
@@ -40,134 +44,200 @@ describe("benchmark report", () => {
     attempt("text", "b", 2, 9, true),
     attempt("json", "c", 1, 10, false),
     attempt("json", "c", 2, 12, false),
+    attempt("text", "a", 1, 0.5, true, "cortex"),
+    attempt("text", "a", 2, 1.5, false, "cortex"),
+    attempt("text", "b", 1, 1, false, "cortex"),
+    attempt("text", "b", 2, 2, false, "cortex"),
+    attempt("json", "c", 1, 2, false, "cortex"),
+    attempt("json", "c", 2, 3, false, "cortex"),
   ];
   const report = buildReport(config, attempts);
-  const noSuccesses = {
-    attempts: 2,
-    successes: 0,
-    successRate: 0,
-    totalCost: 22,
-    costPerSuccess: "n/a",
-  };
 
-  it("retains run settings and detailed attempts in the JSON report", () => {
-    const json = JSON.parse(JSON.stringify(report));
+  it("retains settings, both configurations at every level, and per-attempt telemetry", () => {
+    const json = JSON.parse(serializeReport(report));
+    expect(Object.keys(json)).toEqual([
+      "config",
+      "summary",
+      "groups",
+      "tasks",
+      "attempts",
+    ]);
     expect(json.config).toEqual(config);
     expect(json.attempts).toEqual(attempts);
+    expect(Object.keys(json.summary)).toEqual(["baseline", "cortex"]);
+    expect(json.groups.map((g: { group: string }) => g.group)).toEqual([
+      "text",
+      "json",
+    ]);
+    expect(json.tasks.map((t: { taskId: string }) => t.taskId)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    for (const entry of [...json.groups, ...json.tasks]) {
+      expect(entry).toHaveProperty("baseline.inputTokens");
+      expect(entry).toHaveProperty("cortex.outputTokens");
+      expect(entry).toHaveProperty("cortex.recoveries");
+    }
   });
 
-  it("counts each repeat and spends from failed attempts in each summary", () => {
+  it("counts repeats, tokens, recoveries and failed spend independently per configuration", () => {
     expect(report.summary).toEqual({
-      attempts: 6,
-      successes: 3,
-      successRate: 0.5,
-      totalCost: 48,
-      costPerSuccess: 16,
-      tasks: 3,
-      tasksSolved: 2,
+      baseline: {
+        attempts: 6,
+        successes: 3,
+        successRate: 0.5,
+        totalCost: 48,
+        costPerSuccess: 16,
+        inputTokens: 48_000_000,
+        outputTokens: 90,
+        cachedTokens: 9,
+        recoveries: 0,
+        tasks: 3,
+        tasksSolved: 2,
+      },
+      cortex: {
+        attempts: 6,
+        successes: 1,
+        successRate: 1 / 6,
+        totalCost: 10,
+        costPerSuccess: 10,
+        inputTokens: 10_000_000,
+        outputTokens: 90,
+        cachedTokens: 9,
+        recoveries: 9,
+        tasks: 3,
+        tasksSolved: 1,
+      },
     });
-    expect(report.groups).toEqual([
-      {
-        group: "text",
+    expect(report.groups[0]).toEqual({
+      group: "text",
+      baseline: {
         attempts: 4,
         successes: 3,
         successRate: 0.75,
         totalCost: 26,
         costPerSuccess: 26 / 3,
+        inputTokens: 26_000_000,
+        outputTokens: 60,
+        cachedTokens: 6,
+        recoveries: 0,
       },
-      { group: "json", ...noSuccesses },
-    ]);
-    expect(report.tasks).toEqual([
-      {
-        group: "text",
-        taskId: "a",
+      cortex: {
+        attempts: 4,
+        successes: 1,
+        successRate: 0.25,
+        totalCost: 5,
+        costPerSuccess: 5,
+        inputTokens: 5_000_000,
+        outputTokens: 60,
+        cachedTokens: 6,
+        recoveries: 6,
+      },
+    });
+    expect(report.tasks[0]).toEqual({
+      group: "text",
+      taskId: "a",
+      baseline: {
         attempts: 2,
         successes: 1,
         successRate: 0.5,
         totalCost: 10,
         costPerSuccess: 10,
+        inputTokens: 10_000_000,
+        outputTokens: 30,
+        cachedTokens: 3,
+        recoveries: 0,
         passedAny: true,
         passedAll: false,
       },
-      {
-        group: "text",
-        taskId: "b",
+      cortex: {
         attempts: 2,
-        successes: 2,
-        successRate: 1,
-        totalCost: 16,
-        costPerSuccess: 8,
+        successes: 1,
+        successRate: 0.5,
+        totalCost: 2,
+        costPerSuccess: 2,
+        inputTokens: 2_000_000,
+        outputTokens: 30,
+        cachedTokens: 3,
+        recoveries: 3,
         passedAny: true,
-        passedAll: true,
+        passedAll: false,
       },
-      {
-        group: "json",
-        taskId: "c",
-        ...noSuccesses,
+    });
+    expect(report.tasks[1]?.baseline.passedAll).toBe(true);
+    expect(report.tasks[1]?.cortex.passedAny).toBe(false);
+  });
+
+  it("reports n/a for zero successes, including absent configurations and empty runs", () => {
+    for (const configuration of ["baseline", "cortex"] as const) {
+      expect(report.groups[1]?.[configuration].costPerSuccess).toBe("n/a");
+      expect(report.tasks[2]?.[configuration]).toMatchObject({
+        costPerSuccess: "n/a",
         passedAny: false,
         passedAll: false,
-      },
-    ]);
+      });
+      expect(buildReport(config, []).summary[configuration]).toEqual({
+        attempts: 0,
+        successes: 0,
+        successRate: 0,
+        totalCost: 0,
+        costPerSuccess: "n/a",
+        inputTokens: 0,
+        outputTokens: 0,
+        cachedTokens: 0,
+        recoveries: 0,
+        tasks: 0,
+        tasksSolved: 0,
+      });
+    }
+    const partial = buildReport(config, attempts.slice(0, 1));
+    expect(partial.summary.baseline.successRate).toBe(1);
+    expect(partial.summary.cortex.costPerSuccess).toBe("n/a");
+    expect(partial.tasks[0]?.cortex.passedAll).toBe(false);
+    expect(renderMarkdown(buildReport(config, []))).toContain("n/a");
   });
 
-  it("reports n/a for zero successes across the entire run", () => {
-    expect(buildReport(config, attempts.slice(-2)).summary).toEqual({
-      ...noSuccesses,
-      tasks: 1,
-      tasksSolved: 0,
-    });
-    expect(buildReport(config, []).summary).toEqual({
-      attempts: 0,
-      successes: 0,
-      successRate: 0,
-      totalCost: 0,
-      costPerSuccess: "n/a",
-      tasks: 0,
-      tasksSolved: 0,
-    });
-  });
-
-  it("renders each level in Markdown with percentages and undefined ratios", () => {
+  it("renders baseline and cortex in adjacent column blocks with the same metrics", () => {
     const markdown = renderMarkdown(report);
+    expect(markdown).toContain("baseline Cost per success (USD)");
     expect(markdown).toContain(
-      "Cost per success (USD) | Passed any | Passed all |",
+      "cortex Input tokens | cortex Output tokens | cortex Recoveries",
     );
     expect(markdown).toContain(
-      "| Overall |  |  | 6 | 3 | 50% | 48 | 16 |  |  |",
+      "| Overall |  |  | 6 | 3 | 50% | 48 | 16 | 48000000 | 90 | 0 |  |  | 6 | 1 | 16.67% | 10 | 10 | 10000000 | 90 | 9 |  |  |",
     );
     expect(markdown).toContain(
-      "| Group | text |  | 4 | 3 | 75% | 26 | 8.6666667 |  |  |",
+      "| Group | text |  | 4 | 3 | 75% | 26 | 8.6666667 |",
     );
-    expect(markdown).toContain(
-      "| Task | text | a | 2 | 1 | 50% | 10 | 10 | yes | no |",
-    );
-    expect(markdown).toContain(
-      "| Task | text | b | 2 | 2 | 100% | 16 | 8 | yes | yes |",
-    );
-    expect(markdown).toContain(
-      "| Task | json | c | 2 | 0 | 0% | 22 | n/a | no | no |",
-    );
-    expect(markdown).toContain(
-      "Cost per success = total cost of all attempts / successful attempts.",
-    );
-    expect(markdown).toContain("Tasks solved at least once: 2 of 3.");
+    expect(markdown).toContain("| Task | json | c | 2 | 0 | 0% | 22 | n/a |");
+    expect(markdown).toContain("baseline 2 of 3; cortex 1 of 3.");
+    const escaped = buildReport(config, [attempt("a|b", "c\nd", 1, 0, false)]);
+    expect(renderMarkdown(escaped)).toContain("| Task | a\\|b | c d |");
   });
 });
 
 describe("report JSON", () => {
-  it("rounds cost fields to 12 significant digits and leaves the rest alone", () => {
+  it("rounds all configurations' cost fields to 12 significant digits and preserves counts", () => {
     const noisy = [
       attempt("g", "t", 1, 0.1 + 0.2, true),
       attempt("g", "t", 2, 1 / 3, false),
+      attempt("g", "t", 1, 0.1 + 0.2, true, "cortex"),
+      attempt("g", "t", 2, 1 / 3, false, "cortex"),
     ];
     const report = buildReport(config, noisy);
-    expect(report.summary.totalCost).not.toBe(0.633333333333);
     const json = JSON.parse(serializeReport(report)) as typeof report;
-    expect(json.attempts.map((a) => a.cost)).toEqual([0.3, 0.333333333333]);
-    expect(json.summary.totalCost).toBe(0.633333333333);
-    expect(json.summary.costPerSuccess).toBe(0.633333333333);
-    expect(json.groups[0]?.totalCost).toBe(0.633333333333);
-    expect(json.tasks[0]?.costPerSuccess).toBe(0.633333333333);
+    expect(json.attempts.map((a) => a.cost)).toEqual([
+      0.3, 0.333333333333, 0.3, 0.333333333333,
+    ]);
+    for (const configuration of ["baseline", "cortex"] as const) {
+      expect(json.summary[configuration].totalCost).toBe(0.633333333333);
+      expect(json.summary[configuration].costPerSuccess).toBe(0.633333333333);
+      expect(json.groups[0]?.[configuration].totalCost).toBe(0.633333333333);
+      expect(json.tasks[0]?.[configuration].costPerSuccess).toBe(
+        0.633333333333,
+      );
+    }
     expect(json.attempts[0]?.inputTokens).toBe(noisy[0]?.inputTokens);
     expect(json.config).toEqual(config);
   });
@@ -175,7 +245,7 @@ describe("report JSON", () => {
   it("keeps n/a and small costs intact", () => {
     const report = buildReport(config, [attempt("g", "t", 1, 0.000052, false)]);
     const json = JSON.parse(serializeReport(report)) as typeof report;
-    expect(json.summary.costPerSuccess).toBe("n/a");
-    expect(json.summary.totalCost).toBe(0.000052);
+    expect(json.summary.baseline.costPerSuccess).toBe("n/a");
+    expect(json.summary.baseline.totalCost).toBe(0.000052);
   });
 });

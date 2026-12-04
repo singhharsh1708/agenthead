@@ -2,6 +2,12 @@ import { rmSync } from "node:fs";
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  EvidenceStore,
+  type ContextPack,
+  type RecoveryHandle,
+} from "@atelyohq/cortex-core";
+import { prepareContext } from "./context.js";
 import { calculateCost, type Rates, type Usage } from "./pricing.js";
 import { checkWorkspace, killActiveChecks, type Task } from "./tasks.js";
 
@@ -15,7 +21,12 @@ export interface RunConfig {
   readonly rates: Readonly<Rates>;
   /** Default time a check may run before it is killed; a task can override it. */
   readonly checkTimeoutMs: number;
+  /** Token budget for Cortex evidence text, excluding prompt and metadata. */
+  readonly contextBudget: number;
 }
+
+export const configurations = ["baseline", "cortex"] as const;
+export type Configuration = (typeof configurations)[number];
 
 export type AttemptResult = Usage & {
   cost: number;
@@ -27,6 +38,9 @@ export type AttemptResult = Usage & {
 export type FailureReason = "timeout" | "agent_error";
 
 export interface Attempt extends AttemptResult {
+  configuration: Configuration;
+  /** Core recovery calls, including failed reads, during this attempt. */
+  recoveries: number;
   reason?: FailureReason;
   taskId: string;
   group: string;
@@ -37,17 +51,28 @@ export interface AttemptContext {
   readonly workspace: string;
   readonly repeat: number;
   readonly config: RunConfig;
+  readonly configuration: Configuration;
+  /** Complete initial input: task prompt and raw or packed fixture evidence. */
+  readonly input: string;
+  /** Present for Cortex; view and omitted items expose recoverable handles. */
+  readonly pack?: ContextPack;
+  /** Read archived context through core and log the recovery for this attempt. */
+  recover(handle: RecoveryHandle): Buffer;
   /** Return this after all agent work to obtain checked, priced telemetry. */
   finish(usage: Usage): Promise<AttemptResult>;
 }
 
-export interface Agent {
+/** Integrate a coding agent; the runner owns pricing, checks and recoveries. */
+export interface AgentAdapter {
   readonly name: string;
   run(
     task: Readonly<Pick<Task, "id" | "group" | "prompt">>,
     context: AttemptContext,
-  ): Promise<AttemptResult>;
+  ): Promise<Usage>;
 }
+
+/** Backwards-compatible name for adapters using context.finish(). */
+export type Agent = AgentAdapter;
 
 const activeWorkspaces = new Set<string>();
 
@@ -66,13 +91,29 @@ export function cleanupActive(): void {
 async function runAttempt(
   task: Task,
   repeat: number,
+  configuration: Configuration,
   config: RunConfig,
-  agent: Agent,
+  agent: AgentAdapter,
 ): Promise<Attempt> {
-  const workspace = await mkdtemp(join(tmpdir(), "cortex-bench-"));
-  activeWorkspaces.add(workspace);
+  const directory = await mkdtemp(join(tmpdir(), "cortex-bench-"));
+  const workspace = join(directory, "workspace");
+  activeWorkspaces.add(directory);
+  let store: EvidenceStore | undefined;
   try {
     await cp(task.fixture, workspace, { recursive: true, dereference: true });
+    store = new EvidenceStore(directory);
+    const evidenceStore = store;
+    const prepared = await prepareContext(
+      store,
+      workspace,
+      task,
+      configuration,
+      config.contextBudget,
+    );
+    const recoveries = () =>
+      evidenceStore
+        .recoveryStats()
+        .byTask.reduce((sum, row) => sum + row.count, 0);
     const start = performance.now();
     let timedOut = false;
     let check: ReturnType<typeof checkWorkspace> | undefined;
@@ -101,10 +142,19 @@ async function runAttempt(
     const { id, group, prompt } = task;
     let result: AttemptResult;
     try {
-      result = await agent.run(
+      const usage = await agent.run(
         { id, group, prompt },
-        { workspace, repeat, config, finish },
+        {
+          workspace,
+          repeat,
+          config,
+          configuration,
+          ...prepared,
+          recover: (handle) => evidenceStore.recover(handle, { taskId: id }),
+          finish,
+        },
       );
+      result = await finish(usage);
     } catch {
       // A broken agent fails its own attempt; the rest of the run carries on.
       await check?.catch(() => undefined);
@@ -112,6 +162,8 @@ async function runAttempt(
         taskId: id,
         group,
         repeat,
+        configuration,
+        recoveries: recoveries(),
         ...known,
         cost: calculateCost(known, config.rates),
         wallTimeMs: performance.now() - start,
@@ -119,23 +171,25 @@ async function runAttempt(
         reason: "agent_error",
       };
     }
-    const finished = await finish(result);
     return {
       taskId: id,
       group,
       repeat,
-      ...finished,
+      configuration,
+      recoveries: recoveries(),
+      ...result,
       ...(timedOut ? { reason: "timeout" as const } : {}),
     };
   } finally {
-    await rm(workspace, { recursive: true, force: true });
-    activeWorkspaces.delete(workspace);
+    store?.close();
+    await rm(directory, { recursive: true, force: true });
+    activeWorkspaces.delete(directory);
   }
 }
 
 export async function runTasks(
   tasks: readonly Task[],
-  agent: Agent,
+  agent: AgentAdapter,
   config: RunConfig,
 ): Promise<Attempt[]> {
   if (config.agent !== agent.name || !config.model.trim()) {
@@ -153,6 +207,9 @@ export async function runTasks(
   if (!Number.isFinite(config.checkTimeoutMs) || config.checkTimeoutMs <= 0) {
     throw new Error("Check timeout must be a positive number of milliseconds");
   }
+  if (!Number.isSafeInteger(config.contextBudget) || config.contextBudget < 0) {
+    throw new Error("Context budget must be a nonnegative safe integer");
+  }
   const fixed = Object.freeze({
     ...config,
     rates: Object.freeze({ ...config.rates }),
@@ -160,7 +217,11 @@ export async function runTasks(
   const attempts: Attempt[] = [];
   for (const task of tasks) {
     for (let repeat = 1; repeat <= fixed.repeats; repeat++) {
-      attempts.push(await runAttempt(task, repeat, fixed, agent));
+      for (const configuration of configurations) {
+        attempts.push(
+          await runAttempt(task, repeat, configuration, fixed, agent),
+        );
+      }
     }
   }
   return attempts;

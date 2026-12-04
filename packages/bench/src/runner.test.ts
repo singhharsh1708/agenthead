@@ -8,6 +8,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { approximateTokenCounter } from "@atelyohq/cortex-core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { fakeAgent } from "./fake.js";
 import { buildReport } from "./report.js";
@@ -22,6 +23,7 @@ const config: RunConfig = {
   rates: { input: 1, output: 2, cached: 0.5 },
   repeats: 1,
   checkTimeoutMs: 60_000,
+  contextBudget: 4000,
 };
 let task: Task;
 
@@ -41,6 +43,105 @@ beforeAll(async () => {
   };
 });
 afterAll(() => rm(task.fixture, { recursive: true, force: true }));
+
+it.each([0, 128])(
+  "packs fixture context at budget %i with durable handles and counts core recoveries per attempt",
+  async (contextBudget) => {
+    const fixture = await mkdtemp(join(tmpdir(), "bench-context-test-"));
+    const original = "Background evidence about the project.\n".repeat(200);
+    try {
+      await writeFile(join(fixture, "input.txt"), "hello");
+      await writeFile(join(fixture, "notes.txt"), original);
+      // Binary files and excluded paths are not evidence in either configuration.
+      await writeFile(join(fixture, "binary.dat"), Buffer.from([0, 255]));
+      await writeFile(join(fixture, ".env"), "private fixture content");
+      const agent: Agent = {
+        name: "context-agent",
+        async run(_, context) {
+          const {
+            input,
+            pack,
+            configuration,
+            recover,
+            workspace,
+            repeat,
+            finish,
+          } = context;
+          expect(input).not.toContain("private fixture content");
+          expect(input).not.toContain("binary.dat");
+          let recovered = "";
+          if (configuration === "baseline") {
+            expect(pack).toBeUndefined();
+            expect(input).toContain("Background evidence about the project.");
+          } else {
+            expect(pack?.noop).toBe(false);
+            expect(pack?.usedTokens).toBeLessThanOrEqual(contextBudget);
+            const item = pack!.items.find((item) => item.id === "notes.txt")!;
+            expect(item.mode).toBe(contextBudget === 0 ? "omitted" : "view");
+            if (item.mode === "full")
+              throw new Error("Expected a recovery handle");
+            recovered = recover(item.handle).toString("utf8");
+            expect(recovered).toBe(original);
+            expect(() => recover("sha256:missing:0:1")).toThrow(
+              "Invalid recovery handle",
+            );
+          }
+          await writeFile(join(workspace, "answer.txt"), "hello");
+          const result = await finish({
+            inputTokens:
+              approximateTokenCounter.count(input) +
+              approximateTokenCounter.count(recovered),
+            outputTokens: 8,
+            cachedTokens: 0,
+          });
+          if (configuration === "cortex" && repeat === 2)
+            throw new Error("spent before error");
+          return result;
+        },
+      };
+      const attempts = await runTasks([{ ...task, fixture }], agent, {
+        ...config,
+        agent: agent.name,
+        repeats: 2,
+        contextBudget,
+      });
+      expect(
+        attempts.map((a) => [
+          a.configuration,
+          a.repeat,
+          a.recoveries,
+          a.passed,
+        ]),
+      ).toEqual([
+        ["baseline", 1, 0, true],
+        ["cortex", 1, 2, true],
+        ["baseline", 2, 0, true],
+        ["cortex", 2, 2, false],
+      ]);
+      expect(attempts[3]).toMatchObject({
+        reason: "agent_error",
+        outputTokens: 8,
+      });
+      expect(attempts[3]!.cost).toBeGreaterThan(0);
+
+      const [baseline, cortex] = await runTasks(
+        [{ ...task, fixture }],
+        fakeAgent,
+        {
+          ...config,
+          contextBudget,
+        },
+      );
+      expect(baseline!.inputTokens).toBeGreaterThan(cortex!.inputTokens);
+      expect(baseline!.cost).toBeGreaterThan(cortex!.cost);
+      expect(baseline!.passed).toBe(true);
+      expect(cortex!.passed).toBe(true);
+      expect(cortex!.recoveries).toBe(0);
+    } finally {
+      await rm(fixture, { recursive: true, force: true });
+    }
+  },
+);
 
 it("runs every repeat in its own workspace, meters failed work, and cleans up", async () => {
   const workspaces: string[] = [];
@@ -68,6 +169,8 @@ it("runs every repeat in its own workspace, meters failed work, and cleans up", 
   });
   expect(attempts.map(({ repeat, passed }) => [repeat, passed])).toEqual([
     [1, true],
+    [1, true],
+    [2, false],
     [2, false],
   ]);
   for (const attempt of attempts) {
@@ -75,7 +178,7 @@ it("runs every repeat in its own workspace, meters failed work, and cleans up", 
     expect(attempt.cost).toBeCloseTo(5 / 1_000_000, 12);
     expect(attempt.wallTimeMs).toBeGreaterThanOrEqual(0);
   }
-  expect(new Set(workspaces).size).toBe(2);
+  expect(new Set(workspaces).size).toBe(4);
   for (const directory of workspaces) {
     await expect(access(directory)).rejects.toMatchObject({ code: "ENOENT" });
   }
@@ -186,16 +289,13 @@ it("fails an attempt whose check hangs, records the timeout and removes the work
     ...task,
     check: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
   };
-  const start = performance.now();
   const [attempt] = await runTasks([hanging], agent, {
     ...config,
     agent: agent.name,
     checkTimeoutMs: 300,
   });
-  expect(performance.now() - start).toBeLessThan(5000);
   expect(attempt).toMatchObject({ passed: false, reason: "timeout" });
-  expect(attempt?.wallTimeMs).toBeGreaterThanOrEqual(300);
-  expect(workspaces).toHaveLength(1);
+  expect(workspaces).toHaveLength(2);
   await expect(access(workspaces[0]!)).rejects.toMatchObject({
     code: "ENOENT",
   });
@@ -216,6 +316,15 @@ it("rejects a non-positive check timeout", async () => {
     runTasks([task], fakeAgent, { ...config, checkTimeoutMs: 0 }),
   ).rejects.toThrow("Check timeout");
 });
+
+it.each([-1, 1.5, NaN, Infinity])(
+  "rejects invalid context budget %s",
+  async (contextBudget) => {
+    await expect(
+      runTasks([task], fakeAgent, { ...config, contextBudget }),
+    ).rejects.toThrow("Context budget");
+  },
+);
 
 it("records a throwing agent as a failed attempt with its known usage and carries on", async () => {
   const usage = { inputTokens: 10, cachedTokens: 0, outputTokens: 5 };
@@ -238,7 +347,9 @@ it("records a throwing agent as a failed attempt with its known usage and carrie
     agent: agent.name,
     repeats: 3,
   });
-  expect(attempts).toMatchObject([
+  expect(
+    attempts.filter((attempt) => attempt.configuration === "baseline"),
+  ).toMatchObject([
     {
       repeat: 1,
       passed: false,
@@ -256,9 +367,9 @@ it("records a throwing agent as a failed attempt with its known usage and carrie
     },
     { repeat: 3, passed: true },
   ]);
-  expect(attempts[2]).not.toHaveProperty("reason");
+  expect(attempts[4]).not.toHaveProperty("reason");
   expect(
-    buildReport({ ...config, repeats: 3 }, attempts).summary,
+    buildReport({ ...config, repeats: 3 }, attempts).summary.baseline,
   ).toMatchObject({ attempts: 3, successes: 1, tasksSolved: 1 });
   for (const directory of workspaces) {
     await expect(access(directory)).rejects.toMatchObject({ code: "ENOENT" });

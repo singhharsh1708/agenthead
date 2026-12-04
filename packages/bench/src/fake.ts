@@ -1,14 +1,15 @@
 import { copyFile } from "node:fs/promises";
 import { join } from "node:path";
+import { approximateTokenCounter } from "@atelyohq/cortex-core";
 import { calculateCost } from "./pricing.js";
 import type { Agent } from "./runner.js";
 
 export const fakeAgent: Agent = {
   name: "fake",
-  async run(task, { workspace, config, finish }) {
-    // Synthetic token counts: the prompt plus a fixed cached prefix and response.
+  async run(_, { workspace, config, input, finish }) {
+    // Synthetic usage meters the complete prepared input, including metadata.
     const usage = {
-      inputTokens: 16 + Math.ceil(Buffer.byteLength(task.prompt) / 4),
+      inputTokens: 16 + approximateTokenCounter.count(input),
       cachedTokens: 16,
       outputTokens: 8,
     };

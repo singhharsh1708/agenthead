@@ -25,9 +25,11 @@ const help = `Usage: cortex-bench run --tasks <dir> [options]
   --permissions read-only|workspace-write   Agent access (default workspace-write)
   --check-timeout <seconds>            Kill a check after this long (default 60; task.json
                                        can set its own checkTimeout)
+  --context-budget <tokens>            Cortex evidence token budget (default 4000)
   --out <file>                         JSON report path (default report.json)
 
-The Markdown table is written to stdout.
+Each task/repeat runs baseline (raw context) and cortex (core buildPack).
+The side-by-side Markdown table is written to stdout.
 `;
 
 async function writeJsonReport(path: string, json: string): Promise<void> {
@@ -43,7 +45,12 @@ async function writeJsonReport(path: string, json: string): Promise<void> {
   }
 }
 
-const numericFlags = new Set(["--budget", "--repeats", "--check-timeout"]);
+const numericFlags = new Set([
+  "--budget",
+  "--repeats",
+  "--check-timeout",
+  "--context-budget",
+]);
 
 /**
  * parseArgs reads "--budget -1" as two options. Join a negative number to its
@@ -78,6 +85,7 @@ export async function runCli(args: string[]): Promise<void> {
       budget: { type: "string", default: "1" },
       permissions: { type: "string", default: "workspace-write" },
       "check-timeout": { type: "string" },
+      "context-budget": { type: "string", default: "4000" },
       out: { type: "string", default: "report.json" },
     },
   });
@@ -124,6 +132,9 @@ export async function runCli(args: string[]): Promise<void> {
     permissions: values.permissions,
     repeats: Number(values.repeats),
     rates,
+    contextBudget: values["context-budget"].trim()
+      ? Number(values["context-budget"])
+      : NaN,
     checkTimeoutMs:
       checkTimeoutSeconds === undefined
         ? DEFAULT_CHECK_TIMEOUT_MS

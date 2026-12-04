@@ -1,9 +1,13 @@
-import type { Attempt, RunConfig } from "./runner.js";
+import type { Attempt, Configuration, RunConfig } from "./runner.js";
 
 export interface Metrics {
   attempts: number;
   successes: number;
   successRate: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  recoveries: number;
   /** Cost of all attempts, failures included, in USD. */
   totalCost: number;
   /** Cost per success = totalCost / successes; "n/a" with no successes. */
@@ -11,41 +15,57 @@ export interface Metrics {
 }
 
 export interface TaskMetrics extends Metrics {
-  group: string;
-  taskId: string;
   /** At least one attempt passed. */
   passedAny: boolean;
   /** Every attempt passed. */
   passedAll: boolean;
 }
 
+type Comparison<T> = Record<Configuration, T>;
+type Summary = Metrics & {
+  tasks: number;
+  /** Tasks where at least one attempt passed in this configuration. */
+  tasksSolved: number;
+};
+
 export interface Report {
   config: RunConfig;
-  summary: Metrics & {
-    /** Number of tasks run. */
-    tasks: number;
-    /** Tasks where at least one attempt passed. */
-    tasksSolved: number;
-  };
-  groups: (Metrics & { group: string })[];
-  tasks: TaskMetrics[];
+  summary: Comparison<Summary>;
+  groups: (Comparison<Metrics> & { group: string })[];
+  tasks: (Comparison<TaskMetrics> & { group: string; taskId: string })[];
   attempts: Attempt[];
 }
 
-function summarize(attempts: Attempt[]): Metrics {
+function summarize(attempts: readonly Attempt[]): Metrics {
   let successes = 0;
   let totalCost = 0;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cachedTokens = 0;
+  let recoveries = 0;
   for (const attempt of attempts) {
     if (attempt.passed) successes++;
     totalCost += attempt.cost;
+    inputTokens += attempt.inputTokens;
+    outputTokens += attempt.outputTokens;
+    cachedTokens += attempt.cachedTokens;
+    recoveries += attempt.recoveries;
   }
   return {
     attempts: attempts.length,
     successes,
     successRate: attempts.length ? successes / attempts.length : 0,
+    inputTokens,
+    outputTokens,
+    cachedTokens,
+    recoveries,
     totalCost,
     costPerSuccess: successes ? totalCost / successes : "n/a",
   };
+}
+
+function compare<T>(build: (configuration: Configuration) => T): Comparison<T> {
+  return { baseline: build("baseline"), cortex: build("cortex") };
 }
 
 function groupBy(attempts: Attempt[], key: "group" | "taskId") {
@@ -61,26 +81,38 @@ function groupBy(attempts: Attempt[], key: "group" | "taskId") {
 export function buildReport(config: RunConfig, attempts: Attempt[]): Report {
   const groups: Report["groups"] = [];
   const tasks: Report["tasks"] = [];
+  const selected = (entries: Attempt[], configuration: Configuration) =>
+    entries.filter((attempt) => attempt.configuration === configuration);
   for (const [group, groupAttempts] of groupBy(attempts, "group")) {
-    groups.push({ group, ...summarize(groupAttempts) });
+    groups.push({
+      group,
+      ...compare((configuration) =>
+        summarize(selected(groupAttempts, configuration)),
+      ),
+    });
     for (const [taskId, taskAttempts] of groupBy(groupAttempts, "taskId")) {
-      const metrics = summarize(taskAttempts);
       tasks.push({
         group,
         taskId,
-        ...metrics,
-        passedAny: metrics.successes > 0,
-        passedAll: metrics.successes === metrics.attempts,
+        ...compare((configuration): TaskMetrics => {
+          const metrics = summarize(selected(taskAttempts, configuration));
+          return {
+            ...metrics,
+            passedAny: metrics.successes > 0,
+            passedAll:
+              metrics.attempts > 0 && metrics.successes === metrics.attempts,
+          };
+        }),
       });
     }
   }
   return {
     config,
-    summary: {
-      ...summarize(attempts),
-      tasks: tasks.length,
-      tasksSolved: tasks.filter((task) => task.passedAny).length,
-    },
+    summary: compare((configuration) => ({
+      ...summarize(selected(attempts, configuration)),
+      tasks: tasks.filter((task) => task[configuration].attempts > 0).length,
+      tasksSolved: tasks.filter((task) => task[configuration].passedAny).length,
+    })),
     groups,
     tasks,
     attempts,
@@ -94,10 +126,7 @@ export function roundCost(value: number): number {
   return Number(value.toPrecision(12));
 }
 
-/**
- * The JSON written to disk. Cost fields are rounded to 12 significant digits;
- * everything else is as recorded.
- */
+/** Cost fields are rounded to 12 significant digits; counts remain exact. */
 export function serializeReport(report: Report): string {
   return (
     JSON.stringify(
@@ -120,50 +149,85 @@ const dollars = new Intl.NumberFormat("en-US", {
   maximumSignificantDigits: 8,
 });
 
-function row(
-  scope: string,
-  group: string,
-  task: string,
-  metrics: Metrics,
-  passed: [string, string] = ["", ""],
-): string {
-  const { attempts, successes, successRate, totalCost, costPerSuccess } =
-    metrics;
-  const cells = [
-    scope,
-    group,
-    task,
-    attempts,
-    successes,
-    percent.format(successRate),
-    dollars.format(totalCost),
-    costPerSuccess === "n/a" ? "n/a" : dollars.format(costPerSuccess),
-    ...passed,
-  ].map((cell) =>
+function cells(metrics: Metrics | TaskMetrics): (string | number)[] {
+  return [
+    metrics.attempts,
+    metrics.successes,
+    percent.format(metrics.successRate),
+    dollars.format(metrics.totalCost),
+    metrics.costPerSuccess === "n/a"
+      ? "n/a"
+      : dollars.format(metrics.costPerSuccess),
+    metrics.inputTokens,
+    metrics.outputTokens,
+    metrics.recoveries,
+    ...("passedAny" in metrics
+      ? [metrics.passedAny ? "yes" : "no", metrics.passedAll ? "yes" : "no"]
+      : ["", ""]),
+  ];
+}
+
+function row(values: (string | number)[]): string {
+  const escaped = values.map((cell) =>
     String(cell)
       .replaceAll("\\", "\\\\")
       .replaceAll("|", "\\|")
       .replace(/[\r\n]+/g, " "),
   );
-  return `| ${cells.join(" | ")} |`;
+  return `| ${escaped.join(" | ")} |`;
 }
 
 export function renderMarkdown(report: Report): string {
+  const headings = [
+    "Attempts",
+    "Successes",
+    "Success rate",
+    "Total cost (USD)",
+    "Cost per success (USD)",
+    "Input tokens",
+    "Output tokens",
+    "Recoveries",
+    "Passed any",
+    "Passed all",
+  ];
   return [
-    "| Scope | Group | Task | Attempts | Successes | Success rate | Total cost (USD) | Cost per success (USD) | Passed any | Passed all |",
-    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |",
-    row("Overall", "", "", report.summary),
-    ...report.groups.map((g) => row("Group", g.group, "", g)),
-    ...report.tasks.map((t) =>
-      row("Task", t.group, t.taskId, t, [
-        t.passedAny ? "yes" : "no",
-        t.passedAll ? "yes" : "no",
+    row([
+      "Scope",
+      "Group",
+      "Task",
+      ...headings.map((heading) => `baseline ${heading}`),
+      ...headings.map((heading) => `cortex ${heading}`),
+    ]),
+    row(["---", "---", "---", ...Array<string>(20).fill("---:")]),
+    row([
+      "Overall",
+      "",
+      "",
+      ...cells(report.summary.baseline),
+      ...cells(report.summary.cortex),
+    ]),
+    ...report.groups.map((group) =>
+      row([
+        "Group",
+        group.group,
+        "",
+        ...cells(group.baseline),
+        ...cells(group.cortex),
+      ]),
+    ),
+    ...report.tasks.map((task) =>
+      row([
+        "Task",
+        task.group,
+        task.taskId,
+        ...cells(task.baseline),
+        ...cells(task.cortex),
       ]),
     ),
     "",
-    "Cost per success = total cost of all attempts / successful attempts.",
+    "Cost per success = total cost of all attempts / successful attempts, separately for each configuration.",
     "",
-    `Tasks solved at least once: ${report.summary.tasksSolved} of ${report.summary.tasks}.`,
+    `Tasks solved at least once: baseline ${report.summary.baseline.tasksSolved} of ${report.summary.baseline.tasks}; cortex ${report.summary.cortex.tasksSolved} of ${report.summary.cortex.tasks}.`,
     "",
   ].join("\n");
 }
