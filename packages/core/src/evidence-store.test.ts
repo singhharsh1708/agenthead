@@ -339,6 +339,59 @@ describe("EvidenceStore", () => {
     expect(store.get(other.id)).toEqual(other);
   });
 
+  describe("staleness by real path", () => {
+    const fromFile = (path: string) =>
+      ({
+        ...doc,
+        kind: "source",
+        content: "line one",
+        source: { type: "file", path, start_line: 1, end_line: 1 },
+      }) as const;
+    let real: string;
+    beforeEach(() => {
+      real = join(project, "pkg", "real.ts");
+      mkdirSync(join(project, "pkg"));
+      writeFileSync(real, "line one\n");
+      symlinkSync(real, join(project, "link.ts"));
+    });
+
+    it("marks a record added through a symlink when the real path changes", () => {
+      const record = store.put(fromFile("link.ts"));
+      writeFileSync(real, "line one\nline two\n");
+      expect(store.markStale("pkg/real.ts")).toBe(1);
+      expect(store.get(record.id)).toMatchObject({ stale: true });
+    });
+
+    it("marks a record added by real path when the symlink is named", () => {
+      const record = store.put(fromFile("pkg/real.ts"));
+      writeFileSync(real, "line one\nline two\n");
+      expect(store.markStale("link.ts")).toBe(1);
+      expect(store.get(record.id)).toMatchObject({ stale: true });
+    });
+
+    it("keeps the source as the caller wrote it", () => {
+      const record = store.put(fromFile("link.ts"));
+      expect(record.source).toMatchObject({ path: "link.ts" });
+    });
+
+    it.each([
+      ["hashed", (path: string) => "\0" + sha256(path)],
+      ["plain", (path: string) => path],
+    ])("still marks rows stored under the requested path (%s)", (_, key) => {
+      const record = store.put(fromFile("link.ts"));
+      store.close();
+      const raw = new Database(join(project, ".cortex", "cortex.db"));
+      raw
+        .prepare("UPDATE evidence SET source_path = ? WHERE id = ?")
+        .run(key("link.ts"), record.id);
+      raw.close();
+      store = new EvidenceStore(project);
+      writeFileSync(real, "line one\nline two\n");
+      expect(store.markStale("link.ts")).toBe(1);
+      expect(store.get(record.id)).toMatchObject({ stale: true });
+    });
+  });
+
   it("keeps a record stale even if its source file returns to the old content", () => {
     const path = join(project, "revert.ts");
     writeFileSync(path, "original\n");

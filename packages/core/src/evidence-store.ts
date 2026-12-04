@@ -135,13 +135,22 @@ export class EvidenceStore {
     return this.archive.read(hash);
   }
 
-  /** Resolve a file source inside the project, following symlinks, and hash its bytes. */
+  /**
+   * Resolve a file source inside the project, following symlinks, and hash its
+   * bytes. The relative path is the real location, so a source is identified
+   * by the file it names rather than by the link it was reached through.
+   */
   private readSource(path: string) {
-    const { absolutePath, relativePath } = this.resolveSource(path);
+    const { absolutePath, relativePath, requestedPath } =
+      this.resolveSource(path);
     try {
-      return { relativePath, hash: sha256(readFileSync(absolutePath)) };
+      return {
+        relativePath,
+        requestedPath,
+        hash: sha256(readFileSync(absolutePath)),
+      };
     } catch (error) {
-      if (isMissing(error)) return { relativePath, hash: null };
+      if (isMissing(error)) return { relativePath, requestedPath, hash: null };
       throw error;
     }
   }
@@ -360,14 +369,22 @@ export class EvidenceStore {
   markStale(path: string): number {
     return this.db
       .transaction(() => {
-        const { relativePath, hash } = this.readSource(path);
+        const { relativePath, requestedPath, hash } = this.readSource(path);
+        // Rows written before the real path was stored are keyed by the path as
+        // given, hashed or plain.
         return this.db
           .prepare(
             `
               UPDATE evidence SET stale = 1
-              WHERE source_path IN (?, ?) AND stale = 0 AND source_hash IS NOT ?`,
+              WHERE source_path IN (?, ?, ?, ?) AND stale = 0 AND source_hash IS NOT ?`,
           )
-          .run(sourcePathKey(relativePath), relativePath, hash).changes;
+          .run(
+            sourcePathKey(relativePath),
+            sourcePathKey(requestedPath),
+            relativePath,
+            requestedPath,
+            hash,
+          ).changes;
       })
       .immediate();
   }

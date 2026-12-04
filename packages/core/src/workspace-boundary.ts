@@ -13,7 +13,10 @@ export interface WorkspaceBoundaryOptions {
 
 interface WorkspacePath {
   absolutePath: string;
+  /** The real location below the real project root, with symlinks followed. */
   relativePath: string;
+  /** The normalized name the caller gave, relative to the project root. */
+  requestedPath: string;
 }
 
 const defaultExclusions = [
@@ -95,19 +98,19 @@ export class WorkspaceBoundary {
 
   private resolvePath(path: string, source: boolean): WorkspacePath {
     const requested = this.fromRoot(path, path);
-    const relativePath = relative(
+    const requestedPath = relative(
       this.realProject,
       resolve(this.realProject, requested),
     );
     if (
-      !relativePath ||
-      relativePath === ".." ||
-      relativePath.startsWith(".." + sep) ||
-      isAbsolute(relativePath) ||
+      !requestedPath ||
+      requestedPath === ".." ||
+      requestedPath.startsWith(".." + sep) ||
+      isAbsolute(requestedPath) ||
       realpathSync(this.realProject) !== this.realProject
     )
       throw new OutsideProjectError(path);
-    if (source) this.checkExclusions(relativePath, path);
+    if (source) this.checkExclusions(requestedPath, path);
 
     let absolutePath = this.realProject;
     let linkCount = 0;
@@ -140,12 +143,16 @@ export class WorkspaceBoundary {
     if (
       linkCount &&
       requested.split(sep).includes("..") &&
-      this.resolvePath(relativePath, source).absolutePath !== absolutePath
+      this.resolvePath(requestedPath, source).absolutePath !== absolutePath
     ) {
       throw new Error(
         "Ambiguous source path traverses a symlink followed by ..",
       );
     }
-    return { absolutePath, relativePath };
+    return {
+      absolutePath,
+      relativePath: relative(this.realProject, absolutePath),
+      requestedPath,
+    };
   }
 }
