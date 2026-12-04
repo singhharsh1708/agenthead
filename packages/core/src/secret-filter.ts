@@ -139,6 +139,14 @@ function looksLikePath(candidate: string): boolean {
   );
 }
 
+// Subresource Integrity values and other base64 digests are public by design
+// and look random: "sha512-<base64>", "sha256=<base64url>". A data: URI payload
+// is content, not a credential.
+const digestPrefix = /^sha(?:1|256|384|512)-/i;
+const digestSeparator = /sha(?:1|256|384|512)[=:]$/i;
+const dataUri =
+  /data:(?:[\w.+-]+\/[\w.+-]+)?(?:;[\w.+=-]+)*,[A-Za-z0-9+/=_%-]*/gi;
+
 const camelIdentifier = /^[A-Z]?[a-z]+(?:[A-Z][a-z]{2,}){3,}$/;
 
 // ASCII text in UTF-16 alternates a printable byte with NUL. A byte order mark
@@ -227,8 +235,22 @@ export class SecretFilter {
       }
     }
     if (this.candidates) {
+      const uris = [...text.matchAll(dataUri)].map(
+        (uri) => [uri.index, uri.index + uri[0].length] as const,
+      );
+      let uri = 0;
       for (const match of text.matchAll(this.candidates)) {
         const candidate = match[0];
+        while (uri < uris.length && uris[uri]![1] <= match.index) uri++;
+        if (uri < uris.length && uris[uri]![0] <= match.index) continue;
+        if (
+          digestPrefix.test(candidate) ||
+          digestSeparator.test(
+            text.slice(Math.max(0, match.index - 7), match.index),
+          )
+        ) {
+          continue;
+        }
         const parts = looksLikePath(candidate)
           ? candidate.split("/")
           : [candidate];

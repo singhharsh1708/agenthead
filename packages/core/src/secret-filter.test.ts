@@ -153,6 +153,64 @@ describe("SecretFilter", () => {
     );
   });
 
+  describe("digests and data URIs", () => {
+    const filter = new SecretFilter();
+
+    it("leaves a package-lock.json snippet unchanged", () => {
+      const lock = `{
+  "node_modules/@types/node": {
+    "version": "22.20.7",
+    "resolved": "https://registry.npmjs.org/@types/node/-/node-22.20.7.tgz",
+    "integrity": "sha512-F/Mcc4pD3YwXQCG50hb8BjB5RmrOere6hge7n2XHf0V8tpkZOVEjwYv9Ql7n0MpMn8Bv7+q12P9w6UHsBm0Sfw==",
+    "dev": true
+  },
+  "node_modules/vitest": {
+    "version": "5.1.2",
+    "integrity": "sha512-VIa2wXV208WraXUbzH+dQUrGcFpPuaiRA8HlhXS8R6/sy9cynw6OMqGj8fmAlH1hot7huTCtWUE14+FdXU3eLw==",
+    "license": "MIT"
+  }
+}`;
+      expect(filter.redact(lock)).toBe(lock);
+    });
+
+    it.each([
+      "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+      "sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC",
+      "sha256=9OjcaM3wpMDUhPPHZhPDx5zk2sAEmTYxdkJbzc8LKjw",
+    ])("exempts the digest %s", (digest) => {
+      const input = `<script integrity="${digest}" x="${digest}">`;
+      expect(filter.redact(input)).toBe(input);
+    });
+
+    it("exempts a data: PNG but still scans around it", () => {
+      const pixels = Buffer.from(
+        Array.from({ length: 120 }, (_, i) => (i * 167 + 13) % 256),
+      );
+      const png =
+        "data:image/png;base64," +
+        Buffer.concat([
+          Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+          pixels,
+        ]).toString("base64");
+      const html = `<img src="${png}"> url(${png}) data:,plain`;
+      expect(filter.redact(html)).toBe(html);
+      const key = "AKIA" + "FAKE".repeat(4);
+      expect(filter.redact(`${png} ${key}`)).toBe(
+        `${png} [REDACTED:aws-access-key]`,
+      );
+    });
+
+    it("does not exempt the same text without a digest or data prefix", () => {
+      const token = "FakeOnly+Xw9/R3mc8VL6JjT1/soB2pCED7vhN4=";
+      expect(filter.redact(`value ${token}`)).toBe(
+        "value [REDACTED:high-entropy]",
+      );
+      expect(filter.redact(`sha256 ${token}`)).toBe(
+        "sha256 [REDACTED:high-entropy]",
+      );
+    });
+  });
+
   describe("UTF-16 output", () => {
     const key = "AKIA" + "FAKE".repeat(4);
     const text = `PowerShell says key: ${key} done\r\n`;
@@ -261,6 +319,9 @@ describe("SecretFilter", () => {
       "sk_live_",
       "sk-ant-",
       "sk-",
+      "data:a/b,",
+      "data:;a",
+      "sha512-",
       "A",
       "a/",
       "-",
