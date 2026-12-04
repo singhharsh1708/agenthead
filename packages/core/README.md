@@ -167,3 +167,38 @@ search index intact. Handles work after reopening the project. Recovery checks
 blob integrity and the current secret policy before applying the offsets. If
 a stricter policy changes the snapshot, compress the record again to get a
 handle for the newly filtered bytes.
+
+`recover(handle, { taskId?, compressor? })` returns a `Buffer` containing the
+exact archived bytes in that range, including binary data and original line
+endings. Supply the compressor's `name` when known; labels are supplied by the
+caller because identical snapshots share a handle. For example:
+
+```ts
+const compressor = registry.compressors.find((entry) => entry.applies(record))!;
+const result = compressor.compress(record);
+const bytes = store.recover(result.handle, {
+  taskId: "review-42",
+  compressor: compressor.name,
+});
+store.recoveryStats();
+// {
+//   byCompressor: [{ compressor: "logs", count: 1 }],
+//   byTask: [{ taskId: "review-42", count: 1 }]
+// }
+```
+
+Every call appends to SQLite's `recovery_log` table before attempting recovery,
+including invalid handles and failed reads. Rows contain `handle`, nullable
+`compressor` and `task_id`, and an ISO 8601 UTC `timestamp`. Log labels and invalid
+handles pass through the store's secret filter. `recoveryStats()` counts calls
+per compressor and per task across store reopens. Missing labels form a `null`
+group; an unused store returns two empty arrays. Groups are sorted by label,
+with `null` first. Reading stats applies the current secret policy to labels
+and combines groups that redact to the same label.
+
+Recovery throws `RecoveryNotFoundError` if the archived original is missing,
+or `RecoveryStaleError` if its digest no longer matches (`reason: "integrity"`)
+or the current secret policy changes its readable bytes (`reason: "secret-policy"`).
+Both errors expose `handle`; archive failures retain the underlying blob error
+as `cause`. Malformed handles still raise `TypeError`, and invalid byte ranges
+raise `RangeError`.
