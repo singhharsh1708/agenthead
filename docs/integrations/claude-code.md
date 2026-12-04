@@ -1,0 +1,168 @@
+# Claude Code
+
+`cortex setup claude-code` makes Cortex available in [Claude Code](https://code.claude.com/docs) for one project. It registers the `cortex-mcp` server, adds a skill that tells Claude when to use the Cortex tools, and, with `--hooks`, adds hooks that store Bash output as evidence and, when a task is set, keep Claude from stopping once while that task is not verified.
+
+## Prerequisites
+
+`cortex` and `cortex-mcp` must be on your `PATH`, for you and for Claude Code. From a checkout of this repository:
+
+```sh
+npm ci
+npm run build
+npm link --workspace packages/cli --workspace packages/mcp
+```
+
+## Set up
+
+Run it in the project root, and start Claude Code there too. Claude Code finds a project's `.mcp.json` from a subdirectory, but it then starts the server, and runs the hooks, in that subdirectory, so they would use a different, empty `.cortex/` store.
+
+```sh
+cortex setup claude-code           # the MCP server and the skill
+cortex setup claude-code --hooks   # also the hooks
+```
+
+It writes three files:
+
+- `.mcp.json` gets a project-scoped server named `cortex`. Claude Code starts it in the directory Claude Code was started in, so `.` is the project root that `cortex-mcp` serves:
+
+  ```json
+  {
+    "mcpServers": {
+      "cortex": { "command": "cortex-mcp", "args": ["."] }
+    }
+  }
+  ```
+
+- `.claude/skills/cortex/SKILL.md` is a skill that tells Claude when to call `pack`, `search`, `recover`, `ingest`, `definitions` and `references`, the ledger tools, the memory tools and the link tools.
+- `.claude/settings.json`, with `--hooks` only, gets three hooks:
+
+  ```json
+  {
+    "hooks": {
+      "PostToolUse": [
+        {
+          "matcher": "Bash",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "cortex hook post-tool",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
+      "PostToolUseFailure": [
+        {
+          "matcher": "Bash",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "cortex hook post-tool",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
+      "Stop": [
+        {
+          "hooks": [
+            { "type": "command", "command": "cortex hook stop", "timeout": 30 }
+          ]
+        }
+      ]
+    }
+  }
+  ```
+
+How it treats files that already exist:
+
+- It merges. Other servers, hooks, settings and top-level keys stay as they are; Cortex adds its own entries alongside them.
+- It is idempotent. A second run reports every file as `unchanged` and writes nothing. A `cortex` server that runs `cortex-mcp` some other way counts as already set up and is left alone. So does a Cortex hook: any hook whose command is `cortex hook post-tool` or `cortex hook stop`, with or without arguments such as `--task fix-42`, whoever wrote it.
+- Before it changes a file, it saves the previous version as `<file>.bak`, with the same permissions, replacing any earlier `<file>.bak`. Then it writes the new version to a temporary file and renames it into place, so Claude Code never reads half a file.
+- It refuses, and writes nothing to any file, when a file is not valid JSON (comments included), when a file or key has the wrong type (such as `"hooks": []`), when `.mcp.json` already has a server named `cortex` that does not run `cortex-mcp`, and when a path it would write is a symbolic link or leaves the project.
+- A `SKILL.md` that differs from the one Cortex ships, such as one you edited, is left alone. Delete it and run setup again to get the current one.
+- JSON files it changes are written with two-space indentation.
+
+Commit `.mcp.json`, `.claude/skills/cortex/SKILL.md` and `.claude/settings.json` to share the setup; everyone who uses it needs `cortex` and `cortex-mcp` on their `PATH`. Add `.cortex/`, `.mcp.json.bak` and `.claude/*.bak` to `.gitignore`: the store holds this checkout's evidence, and the backups are local copies.
+
+## Check it in Claude Code
+
+1. In the project root, run `claude mcp list`. Until you approve the server, it shows:
+
+   ```text
+   cortex: cortex-mcp . - ⏸ Pending approval (run `claude` to approve)
+   ```
+
+2. Start `claude` in the project root and approve the `cortex` server when Claude Code asks. If the folder is new to Claude Code, it first asks you to trust it.
+3. Run `claude mcp list` again. It shows `cortex: cortex-mcp . - ✔ Connected`, and `.cortex/` now exists: the server creates the store on its first start.
+4. In Claude Code, run `/mcp`. `cortex` is listed as connected, with its tools. Select it to see them: `search`, `recover`, `ingest`, `stats`, `pack`, `ledger_record`, `ledger_status`, `decision_add`, `decision_list`, `decision_show`, `task_add`, `task_list`, `task_update`, `links_citing`, `links_stale`, `definitions` and `references`. Claude sees them as `mcp__cortex__search` and so on.
+5. Run `/skills`. `cortex` is listed among the project skills.
+6. If you installed the hooks, ask Claude to run `echo cortex-hook-check`. Then, in a terminal, `cortex pack --task "cortex hook check" --budget 200` prints that output as `tool_output` evidence.
+
+To check the stop hook without a Claude session:
+
+```sh
+echo '{}' | CORTEX_TASK=demo cortex hook stop
+```
+
+It prints a `"decision":"block"` line whose reason says task `demo` is not verified.
+
+## Language servers
+
+`definitions` and `references` answer from name matches in the code graph unless `cortex-mcp` runs with `CORTEX_LSP=on`; then an installed language server for TypeScript, JavaScript or Python answers when it can. A language server can run code from the project, so this is off by default; turn it on only for projects you trust. Claude Code passes its environment to the server, so start it with:
+
+```sh
+CORTEX_LSP=on claude
+```
+
+Setting `"env": { "CORTEX_LSP": "on" }` on the `cortex` entry in `.mcp.json` also works and applies to everyone who uses the file, but the entry is then no longer the one setup writes, so `--remove` leaves it.
+
+## The hooks
+
+### `cortex hook post-tool`
+
+Runs after each Bash command, whether it succeeded (`PostToolUse`) or failed (`PostToolUseFailure`). It stores the command's output as `tool_output` evidence, with the command and its exit code as the source, `executed` provenance, `claude-code` as the producer, and the current task, if any, as the task id. For a command that succeeded, the output is the `stdout` Claude Code reports, which holds the command's stdout and stderr together; Claude Code's own notes, such as a reset working directory, are not stored. For a failed command, it is what follows Claude Code's `Exit code N` line, which holds both streams and can include lines Claude Code adds. The store's secret filter runs before anything is written, on the output and on the command.
+
+It stores only complete output with a known exit code, so it stores nothing for other tools, for an interrupted, timed-out or backgrounded run, for image output, for empty output, for a run whose exit code Claude Code reinterpreted as success (such as `grep` with no match), for a failure Claude Code reports as timed out or killed, or for output Claude Code cut because it was long (over 30,000 characters by default, set by `BASH_MAX_OUTPUT_LENGTH`). Store a long output yourself with `cortex ingest`, or have Claude record it with `ingest`.
+
+The hook runs before Claude sees the result, which adds about a tenth of a second to each Bash command; it is not asynchronous, so the evidence is stored in order and before the session can end.
+
+### `cortex hook stop`
+
+When a task is set, it runs the same check as `cortex ledger status --task <id> --require`. If the task is not verified, it blocks Claude from stopping, once, and tells Claude why and to record its change and checks with `ledger_record`. If Claude is already continuing because of a stop hook, it lets Claude stop and shows you a warning that the task is still not verified, so a task that cannot be verified does not loop. The reason and the warning name failing checks and unverified claims by id only, because their text is stored content; `ledger_status` has the details.
+
+Each turn that ends while the task is unverified costs one more turn, because the gate applies to every turn, including ones that only answer a question. Claude learns the task id from the reason; tell it the id at the start of the session so it records its work under that id from the first turn. Set a task only while you want the gate.
+
+Without a task, it does nothing and exits 0.
+
+The task comes from, in order:
+
+1. `--task <id>` in the hook's command, such as `cortex hook stop --task fix-42`.
+2. The `CORTEX_TASK` environment variable. Start Claude Code with `CORTEX_TASK=fix-42 claude`, or set it for this checkout only in `.claude/settings.local.json`, which Claude Code applies to hooks:
+
+   ```json
+   { "env": { "CORTEX_TASK": "fix-42" } }
+   ```
+
+Use the same task id when Claude records ledger entries.
+
+### When a hook fails
+
+A hook never blocks Claude Code because of its own failure. A missing store, unreadable input or a database error is a note on stderr (shown by `claude --debug`) and exit code 0. An unknown hook name or option exits 1, which Claude Code treats as a non-blocking error; a hook never exits 2, which Claude Code would read as a block. Error notes never quote the hook input.
+
+Both hooks use the directory Claude Code passes in `CLAUDE_PROJECT_DIR`, the one the session started in, so a `cd` in a Bash command does not move them. They need an existing store there: run `cortex init`, or let the MCP server create it.
+
+## Remove
+
+```sh
+cortex setup claude-code --remove
+```
+
+This takes out the `cortex` server if it is exactly the entry setup writes, the skill if it is unchanged, and the Cortex hooks, with or without `--hooks`. A `cortex` server written or edited by hand is left, and reported. Other entries stay. A file left holding nothing but Cortex entries is deleted, along with any directory that is then empty. Every file it changes or deletes is backed up to `<file>.bak` first, except a file that holds exactly what setup would create. Running it again changes nothing. The evidence store in `.cortex/` is not touched.
+
+## Security notes
+
+- Setup writes only inside the project and only through paths with no symbolic link in them, backups included. Backups keep the permissions of the file they copy.
+- Setup does not approve the server. Claude Code asks before it starts a server from a project's `.mcp.json`.
+- With the hooks installed, the output of every Bash command Claude runs is stored, after the secret filter, which is a best-effort pattern match. The path exclusions that refuse `cortex ingest .env` do not apply to command output, so the output of `cat .env` is stored with only the filter in front of it. The hooks run no commands of their own.
+- The stop hook's reason reaches Claude without the untrusted-data envelope that MCP results carry, so it holds only Cortex's own text and ledger entry ids.

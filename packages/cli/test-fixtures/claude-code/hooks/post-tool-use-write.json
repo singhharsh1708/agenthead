@@ -1,0 +1,15 @@
+{
+  "session_id": "abc123",
+  "transcript_path": "/Users/dev/.claude/projects/app/00893aaf.jsonl",
+  "cwd": "/Users/dev/app",
+  "permission_mode": "default",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "/Users/dev/app/notes.txt",
+    "content": "file content"
+  },
+  "tool_response": { "filePath": "/Users/dev/app/notes.txt", "type": "create" },
+  "tool_use_id": "toolu_01ABC123",
+  "duration_ms": 12
+}

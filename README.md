@@ -79,3 +79,11 @@ the graph. The MCP server has the same `definitions` and `references` tools,
 with results in its untrusted-data envelope. A language server can run code
 from the project, so both answer from the graph alone unless their environment
 sets `CORTEX_LSP=on`, which you should do only for projects you trust.
+
+## Claude Code
+
+`cortex setup claude-code` registers `cortex-mcp` in the project's `.mcp.json`
+and adds a Cortex skill. `--hooks` also adds hooks that store Bash output as
+evidence and, when a task is set, keep Claude from stopping once while that task
+is not verified. `--remove` undoes it. See
+[Claude Code integration](docs/integrations/claude-code.md).

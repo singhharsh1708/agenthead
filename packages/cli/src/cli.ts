@@ -2,8 +2,10 @@ import process from "node:process";
 import { UsageError, type Context } from "./context.js";
 import { ingest, init, pack, recover, stats } from "./commands.js";
 import { definitions, graph, references } from "./graph-command.js";
+import { hook } from "./hook-command.js";
 import { ledger } from "./ledger-command.js";
 import { decision, links, task } from "./memory-command.js";
+import { setup } from "./setup-command.js";
 
 export const help = `Usage: cortex <command> [options]
 
@@ -60,6 +62,15 @@ export const help = `Usage: cortex <command> [options]
                                           installed language server (TypeScript, JavaScript,
                                           Python). A language server can run code from the
                                           project, so they are off unless you set it.
+  setup claude-code [--hooks] [--remove]  Register cortex-mcp in .mcp.json and add the Cortex
+                                          skill; --hooks adds hooks to .claude/settings.json.
+                                          Merges with existing entries and backs files up;
+                                          --remove takes out the Cortex entries
+  hook post-tool | stop [--task <id>]     Claude Code hooks, reading the event on stdin:
+                                          post-tool stores Bash output as evidence; stop, when
+                                          a task is set (--task or CORTEX_TASK), keeps Claude
+                                          from stopping once while it is not verified.
+                                          A hook never fails Claude Code: errors go to stderr
 
 Recoveries count core recovery calls from all clients, including failed attempts.
 
@@ -80,6 +91,8 @@ const commands = {
   graph,
   definitions,
   references,
+  setup,
+  hook,
 };
 
 function describe(error: unknown): string {

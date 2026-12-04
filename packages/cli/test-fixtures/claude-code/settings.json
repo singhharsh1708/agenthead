@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "allow": ["Bash(npm test)", "mcp__docs__search"],
+    "deny": ["Read(./.env)"]
+  },
+  "env": { "NODE_ENV": "development" },
+  "enabledMcpjsonServers": ["docs"],
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "./scripts/check-command.sh" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [{ "type": "command", "command": "npx prettier --write" }]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./scripts/log-bash.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "afplay done.aiff" }]
+      }
+    ]
+  }
+}
