@@ -16,6 +16,7 @@ export type {
   EvidenceSource,
   EvidenceStoreOptions,
   Provenance,
+  RecoveryHandle,
 } from "./evidence-store.js";
 export { WorkspaceBoundary } from "./workspace-boundary.js";
 export type { WorkspaceBoundaryOptions } from "./workspace-boundary.js";
