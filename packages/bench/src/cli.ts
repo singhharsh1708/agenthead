@@ -43,9 +43,30 @@ async function writeJsonReport(path: string, json: string): Promise<void> {
   }
 }
 
+const numericFlags = new Set(["--budget", "--repeats", "--check-timeout"]);
+
+/**
+ * parseArgs reads "--budget -1" as two options. Join a negative number to its
+ * flag so the harness's own validation can reject it with a clear message.
+ */
+function joinNegativeNumbers(args: string[]): string[] {
+  const joined: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const next = args[i + 1];
+    if (numericFlags.has(arg) && next !== undefined && /^-[\d.]/.test(next)) {
+      joined.push(`${arg}=${next}`);
+      i++;
+    } else {
+      joined.push(arg);
+    }
+  }
+  return joined;
+}
+
 export async function runCli(args: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
-    args,
+    args: joinNegativeNumbers(args),
     allowPositionals: true,
     options: {
       help: { type: "boolean", short: "h" },

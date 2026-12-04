@@ -196,3 +196,26 @@ it("removes its workspace and stops the check when it receives SIGTERM", async (
     await rm(cwd, { recursive: true, force: true });
   }
 });
+
+it.each([
+  ["--budget", "-1", "Budget must be a finite non-negative USD amount"],
+  ["--repeats", "-2", "Repeats must be a positive integer"],
+  ["--check-timeout", "-3", "Check timeout must be a positive number"],
+])(
+  "reports %s %s with the harness's own message",
+  async (flag, value, message) => {
+    const cwd = await mkdtemp(join(tmpdir(), "bench-cli-"));
+    try {
+      const failure = await exec(
+        process.execPath,
+        [cli, "run", "--tasks", tasks, flag, value],
+        { cwd },
+      ).catch((error: { code: number; stderr: string }) => error);
+      expect(failure).toMatchObject({ code: 1 });
+      expect((failure as { stderr: string }).stderr).toContain(message);
+      expect((failure as { stderr: string }).stderr).not.toContain("ambiguous");
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+);
