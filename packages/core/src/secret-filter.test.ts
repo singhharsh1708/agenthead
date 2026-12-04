@@ -153,6 +153,40 @@ describe("SecretFilter", () => {
     );
   });
 
+  describe("sk- prefix", () => {
+    const filter = new SecretFilter();
+
+    it.each([
+      "task-queue-manager-service",
+      "risk-assessment-pipeline-v2",
+      "desk-booking-system-frontend",
+      "disk-usage-monitor-daemon-x",
+      "mask-image-processor-worker",
+      "mask-box-image-source",
+      "mask-border-outset",
+      "mask-border-repeat",
+      "-webkit-mask-box-image-source",
+      "task-ant-queue-manager-service",
+    ])("leaves the name %s alone", (name) => {
+      const text = `${name}: value; .${name} { }\nimport "${name}"`;
+      expect(filter.redact(text)).toBe(text);
+    });
+
+    it("still redacts keys at the start of a token", () => {
+      const openai = "sk-proj-" + "OnlyFake".repeat(5);
+      const anthropic = "sk-ant-api03-" + "OnlyFake".repeat(5);
+      expect(filter.redact(`OPENAI_API_KEY=${openai}`)).toBe(
+        "OPENAI_API_KEY=[REDACTED:openai-api-key]",
+      );
+      expect(filter.redact(`"${openai}" '${anthropic}' (${anthropic})`)).toBe(
+        `"[REDACTED:openai-api-key]" '[REDACTED:anthropic-api-key]' ([REDACTED:anthropic-api-key])`,
+      );
+      expect(filter.redact(`Bearer ${openai}`)).toBe(
+        "Bearer [REDACTED:openai-api-key]",
+      );
+    });
+  });
+
   describe("digests and data URIs", () => {
     const filter = new SecretFilter();
 

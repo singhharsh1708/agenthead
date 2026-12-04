@@ -102,8 +102,9 @@ const builtins: SecretPattern[] = [
     pattern: /https:\/\/hooks\.slack\.com\/services\/[\w-]+\/[\w-]+\/[\w-]+/i,
   },
   { type: "stripe-key", pattern: /(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{12,}/ },
-  { type: "anthropic-api-key", pattern: /sk-ant-[\w-]{12,}/ },
-  { type: "openai-api-key", pattern: /sk-(?!ant-)[\w-]{16,}/ },
+  // Not preceded by a word character or hyphen: "task-queue-manager-service" is a name.
+  { type: "anthropic-api-key", pattern: /(?<![\w-])sk-ant-[\w-]{12,}/ },
+  { type: "openai-api-key", pattern: /(?<![\w-])sk-(?!ant-)[\w-]{16,}/ },
   // Anchored so a run of "eyJ" cannot start a new scan at every occurrence.
   { type: "jwt", pattern: /(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]+/ },
 ];
