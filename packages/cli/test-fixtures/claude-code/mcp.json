@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" }
+    },
+    "docs": {
+      "command": "npx",
+      "args": ["-y", "docs-server"],
+      "env": { "DOCS_ROOT": "${DOCS_ROOT:-./docs}" }
+    }
+  },
+  "x-team-note": "kept by setup and remove"
+}

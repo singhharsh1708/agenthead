@@ -1,0 +1,393 @@
+import { randomUUID } from "node:crypto";
+import {
+  closeSync,
+  fchmodSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  rmdirSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { WorkspaceBoundary } from "@atelyohq/cortex-core";
+import { skill } from "./claude-code-skill.js";
+import {
+  CommandError,
+  UsageError,
+  emit,
+  parse,
+  type Context,
+} from "./context.js";
+
+type Json = null | boolean | number | string | Json[] | JsonObject;
+interface JsonObject {
+  [key: string]: Json;
+}
+
+export const mcpFile = ".mcp.json";
+export const settingsFile = join(".claude", "settings.json");
+export const skillFile = join(".claude", "skills", "cortex", "SKILL.md");
+
+const serverName = "cortex";
+// Claude Code starts the server in the directory it was started in, which
+// must be the project root: cortex-mcp serves the directory it is given.
+const server = { command: "cortex-mcp", args: ["."] };
+
+// Bash failures arrive as PostToolUseFailure, and failing output is evidence too.
+const hooks = [
+  { event: "PostToolUse", matcher: "Bash", command: "cortex hook post-tool" },
+  {
+    event: "PostToolUseFailure",
+    matcher: "Bash",
+    command: "cortex hook post-tool",
+  },
+  { event: "Stop", command: "cortex hook stop" },
+] as const;
+const hookTimeout = 30;
+
+type Action = "created" | "updated" | "deleted" | "unchanged" | "kept";
+
+export interface FileResult {
+  file: string;
+  action: Action;
+  backup?: string;
+  note?: string;
+}
+
+interface Change {
+  path: string;
+  backupPath: string;
+  /** The file's text now; undefined when it does not exist. */
+  before: string | undefined;
+  /** The text to write; undefined deletes the file. */
+  after: string | undefined;
+  /** Save `before` to the backup path first. */
+  backup: boolean;
+  result: FileResult;
+}
+
+/**
+ * Write the file (undefined deletes it), or leave it and say why. `created`
+ * is what setup writes into a new file: deleting exactly that needs no backup.
+ */
+type Decision =
+  | { write: string | undefined; created: string }
+  | { leave: "unchanged" | "kept"; note?: string };
+
+function isObject(value: Json | undefined): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readOptional(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+function parseConfig(file: string, text: string): JsonObject {
+  let value: Json;
+  try {
+    value = JSON.parse(text) as Json;
+  } catch (error) {
+    // Report only where: the parser's message can quote the file, secrets included.
+    const at = /\b(?:line \d+ column \d+|position \d+)/.exec(
+      (error as Error).message,
+    )?.[0];
+    throw new CommandError(
+      `${file} is not valid JSON${at ? ` (at ${at})` : ""}; nothing was changed`,
+    );
+  }
+  if (!isObject(value)) {
+    throw new CommandError(
+      `${file} does not hold a JSON object; nothing was changed`,
+    );
+  }
+  return value;
+}
+
+/** The object at `key`, created when missing. Anything else there is refused. */
+function objectField(config: JsonObject, key: string, file: string) {
+  if (!Object.hasOwn(config, key)) config[key] = {};
+  const value = config[key];
+  if (!isObject(value)) {
+    throw new CommandError(
+      `${file}: "${key}" is not an object; nothing was changed`,
+    );
+  }
+  return value;
+}
+
+/** A server that runs cortex-mcp, whoever wrote it: setup leaves it alone. */
+function isCortexServer(entry: Json | undefined): boolean {
+  if (!isObject(entry)) return false;
+  const mentions = (value: Json | undefined) =>
+    typeof value === "string" && value.includes("cortex-mcp");
+  return (
+    mentions(entry.command) ||
+    (Array.isArray(entry.args) && entry.args.some(mentions))
+  );
+}
+
+function addServer(config: JsonObject): boolean {
+  const servers = objectField(config, "mcpServers", mcpFile);
+  if (Object.hasOwn(servers, serverName)) {
+    if (isCortexServer(servers[serverName])) return false;
+    throw new CommandError(
+      `${mcpFile} already has a "${serverName}" server that does not run cortex-mcp; ` +
+        "rename or remove it, then run again. Nothing was changed",
+    );
+  }
+  servers[serverName] = structuredClone(server);
+  return true;
+}
+
+function removeServer(config: JsonObject, notes: string[]): boolean {
+  const servers = config["mcpServers"];
+  if (!isObject(servers) || !Object.hasOwn(servers, serverName)) return false;
+  // Only the exact entry setup writes: anything else may be someone's own.
+  if (!isDeepStrictEqual(servers[serverName], server)) {
+    notes.push(`its "${serverName}" server is not the one setup writes`);
+    return false;
+  }
+  delete servers[serverName];
+  if (Object.keys(servers).length === 0) delete config["mcpServers"];
+  return true;
+}
+
+/** A handler this command wrote, possibly with arguments added since. */
+function isCortexHandler(handler: Json, command: string): boolean {
+  if (!isObject(handler) || typeof handler.command !== "string") return false;
+  const text = handler.command.trim();
+  return text === command || text.startsWith(command + " ");
+}
+
+function handlers(group: Json): Json[] | undefined {
+  return isObject(group) && Array.isArray(group.hooks)
+    ? group.hooks
+    : undefined;
+}
+
+function addHooks(config: JsonObject): boolean {
+  const events = objectField(config, "hooks", settingsFile);
+  let changed = false;
+  for (const hook of hooks) {
+    if (!Object.hasOwn(events, hook.event)) events[hook.event] = [];
+    const groups = events[hook.event];
+    if (!Array.isArray(groups)) {
+      throw new CommandError(
+        `${settingsFile}: "hooks.${hook.event}" is not an array; nothing was changed`,
+      );
+    }
+    const present = groups.some((group) =>
+      handlers(group)?.some((handler) =>
+        isCortexHandler(handler, hook.command),
+      ),
+    );
+    if (present) continue;
+    groups.push({
+      ...("matcher" in hook ? { matcher: hook.matcher } : {}),
+      hooks: [{ type: "command", command: hook.command, timeout: hookTimeout }],
+    });
+    changed = true;
+  }
+  return changed;
+}
+
+function removeHooks(config: JsonObject): boolean {
+  const events = config["hooks"];
+  if (!isObject(events)) return false;
+  let changed = false;
+  for (const hook of hooks) {
+    const groups = events[hook.event];
+    if (!Object.hasOwn(events, hook.event) || !Array.isArray(groups)) continue;
+    let removed = false;
+    const kept = groups.filter((group) => {
+      const list = handlers(group);
+      const rest = list?.filter((h) => !isCortexHandler(h, hook.command));
+      if (!list || !rest || rest.length === list.length) return true;
+      removed = true;
+      (group as JsonObject).hooks = rest;
+      return rest.length > 0;
+    });
+    if (!removed) continue;
+    changed = true;
+    if (kept.length === 0) delete events[hook.event];
+    else events[hook.event] = kept;
+  }
+  if (changed && Object.keys(events).length === 0) delete config["hooks"];
+  return changed;
+}
+
+function serialize(config: JsonObject): string | undefined {
+  // Everything left was ours, so the file goes rather than staying as {}.
+  return Object.keys(config).length === 0
+    ? undefined
+    : JSON.stringify(config, null, 2) + "\n";
+}
+
+/**
+ * Write through a temporary file and a rename, so a reader never sees half a
+ * file. The file gets the permissions of `modeFrom`, if that exists.
+ */
+function writeAtomic(path: string, text: string, modeFrom = path): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const mode = lstatSync(modeFrom, { throwIfNoEntry: false })?.mode;
+  const temporary = join(
+    dirname(path),
+    `.${basename(path)}.${randomUUID()}.tmp`,
+  );
+  // "wx" refuses an existing file or link at the temporary name.
+  const fd = openSync(temporary, "wx", 0o666);
+  try {
+    try {
+      if (mode !== undefined) fchmodSync(fd, mode & 0o777);
+      writeFileSync(fd, text);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temporary, path);
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
+  }
+}
+
+/** Remove the now empty directories that held `file`, deepest first. */
+function pruneEmpty(root: string, file: string): void {
+  for (let dir = dirname(file); dir !== "."; dir = dirname(dir)) {
+    try {
+      rmdirSync(join(root, dir));
+    } catch {
+      return; // Not empty, or already gone: leave it and its parents.
+    }
+  }
+}
+
+const describeAction: Record<Action, string> = {
+  created: "created",
+  updated: "updated",
+  deleted: "deleted",
+  unchanged: "unchanged",
+  kept: "left as it is",
+};
+
+export async function setup(args: string[], ctx: Context): Promise<void> {
+  const { values, positionals } = parse(args, {
+    hooks: { type: "boolean" },
+    remove: { type: "boolean" },
+  });
+  const [target, ...extra] = positionals;
+  if (target !== "claude-code" || extra.length > 0) {
+    throw new UsageError("cortex setup takes one target: claude-code");
+  }
+  const remove = values.remove === true;
+  // Every path is checked before anything is written: none may leave the
+  // project or pass through a symbolic link, the backups included.
+  const boundary = new WorkspaceBoundary(ctx.cwd);
+  const results: FileResult[] = [];
+  const changes: Change[] = [];
+
+  /** Read a file, decide what to do with it, and queue the change. */
+  const plan = (
+    file: string,
+    decide: (before: string | undefined) => Decision | undefined,
+  ) => {
+    const path = boundary.resolveStorage(file);
+    const backupPath = boundary.resolveStorage(file + ".bak");
+    const before = readOptional(path);
+    const decision = decide(before);
+    if (decision === undefined) return; // Absent and nothing to add.
+    if ("leave" in decision) {
+      const { leave: action, note } = decision;
+      results.push(note ? { file, action, note } : { file, action });
+      return;
+    }
+    const { write: after, created } = decision;
+    // A file setup created and nothing else touched holds nothing to back up.
+    const backup =
+      before !== undefined && (after !== undefined || before !== created);
+    const result: FileResult = { file, action: "deleted" };
+    results.push(result);
+    changes.push({ path, backupPath, before, after, backup, result });
+  };
+
+  const editJson =
+    (
+      file: string,
+      add: (config: JsonObject) => boolean,
+      drop: (config: JsonObject, notes: string[]) => boolean,
+    ) =>
+    (before: string | undefined): Decision | undefined => {
+      if (remove && before === undefined) return undefined;
+      const config = before === undefined ? {} : parseConfig(file, before);
+      const notes: string[] = [];
+      if (remove ? drop(config, notes) : add(config)) {
+        const fresh: JsonObject = {};
+        add(fresh);
+        return { write: serialize(config), created: serialize(fresh)! };
+      }
+      return notes.length > 0
+        ? { leave: "kept", note: notes.join("; ") }
+        : { leave: "unchanged" };
+    };
+
+  plan(mcpFile, editJson(mcpFile, addServer, removeServer));
+  plan(skillFile, (before) => {
+    if (before === undefined) {
+      return remove ? undefined : { write: skill, created: skill };
+    }
+    if (before === skill) {
+      return remove
+        ? { write: undefined, created: skill }
+        : { leave: "unchanged" };
+    }
+    return {
+      leave: "kept",
+      note: remove
+        ? "it has local changes"
+        : "it has local changes; delete it and run again to replace it",
+    };
+  });
+  if (remove || values.hooks) {
+    plan(settingsFile, editJson(settingsFile, addHooks, removeHooks));
+  }
+
+  for (const { path, backupPath, before, after, backup, result } of changes) {
+    // Keep the previous version beside the file, written the same safe way
+    // and with the same permissions.
+    if (backup) {
+      writeAtomic(backupPath, before!, path);
+      result.backup = result.file + ".bak";
+    }
+    if (after === undefined) {
+      rmSync(path);
+      pruneEmpty(boundary.root, result.file);
+      continue;
+    }
+    writeAtomic(path, after);
+    result.action = before === undefined ? "created" : "updated";
+  }
+
+  const lines = results.map(
+    (r) =>
+      `${r.file}: ${describeAction[r.action]}` +
+      (r.note ? ` (${r.note})` : "") +
+      (r.backup ? `; previous version saved as ${r.backup}` : ""),
+  );
+  if (remove && lines.length === 0) lines.push("Nothing to remove.");
+  if (!remove) {
+    lines.push(
+      "Next: start Claude Code here, approve the cortex server, and run /mcp to see its tools.",
+    );
+  }
+  emit(ctx, values.json, { files: results }, lines.join("\n"));
+}

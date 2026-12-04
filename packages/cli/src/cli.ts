@@ -4,6 +4,7 @@ import { ingest, init, pack, recover, stats } from "./commands.js";
 import { hook } from "./hook-command.js";
 import { ledger } from "./ledger-command.js";
 import { decision, task } from "./memory-command.js";
+import { setup } from "./setup-command.js";
 
 export const help = `Usage: cortex <command> [options]
 
@@ -46,6 +47,10 @@ export const help = `Usage: cortex <command> [options]
   task update <id>                        Replace --title, --status or --notes; --link adds
                                           Decisions and tasks never store credentials or model
                                           reasoning: text that looks like either is refused.
+  setup claude-code [--hooks] [--remove]  Register cortex-mcp in .mcp.json and add the Cortex
+                                          skill; --hooks adds hooks to .claude/settings.json.
+                                          Merges with existing entries and backs files up;
+                                          --remove takes out the Cortex entries
   hook post-tool | stop [--task <id>]     Claude Code hooks, reading the event on stdin:
                                           post-tool stores Bash output as evidence; stop, when
                                           a task is set (--task or CORTEX_TASK), keeps Claude
@@ -67,6 +72,7 @@ const commands = {
   ledger,
   decision,
   task,
+  setup,
   hook,
 };
 
