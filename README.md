@@ -63,3 +63,11 @@ incremental indexing and a reported file reuse percentage. Its optional
 `LspBridge`, from `@atelyohq/cortex-graph/lsp`, asks an installed language server,
 such as typescript-language-server or pyright, for definitions and references, and
 falls back to the graph.
+
+## Claude Code
+
+`cortex setup claude-code` registers `cortex-mcp` in the project's `.mcp.json`
+and adds a Cortex skill. `--hooks` also adds hooks that store Bash output as
+evidence and, when a task is set, keep Claude from stopping once while that task
+is not verified. `--remove` undoes it. See
+[Claude Code integration](docs/integrations/claude-code.md).
