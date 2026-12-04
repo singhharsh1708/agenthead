@@ -127,8 +127,11 @@ against the new inventory, so adding/deleting targets updates edges from reused
 files without parsing them. No parser state is needed across process restarts.
 
 `IndexReport` contains `totalFiles`, `parsedFiles`, `reusedFiles`, `removedFiles`,
-`reusePercentage` (0–100), and `filesWithErrors`. `totalFiles` includes skipped
-sources; `parsedFiles` and `reusedFiles` exclude them. Reuse is
+`reusePercentage` (0–100), `filesWithErrors` and `changes`. `totalFiles` includes skipped
+sources; `parsedFiles` and `reusedFiles` exclude them. `changes` lists the paths
+behind the counts, each list sorted: `added` (parsed files new to the graph),
+`changed` (parsed files it already had, including those an extractor version
+change reparsed) and `removed`. Reuse is
 `100 * reusedFiles / totalFiles`; an empty project reports 100%. Source bytes and
 parse results are staged before an atomic database update. Read failures preserve
 the previous graph. Invalid UTF-8 and NUL-containing sources are skipped and
@@ -155,8 +158,20 @@ references to, the symbol at a position. When no server is available or healthy,
 it answers from the graph instead. It is optional: nothing starts until a query
 needs a server. It lives in this package because it answers from `GraphStore`
 and checks every path with the graph's boundary. It has its own entry point,
-`@atelyohq/cortex-graph/lsp`, so importing the graph, as the CLI and MCP server
-do for ranking, never loads the code that starts processes.
+`@atelyohq/cortex-graph/lsp`, so importing the package root never loads the code
+that starts processes.
+
+The CLI's `cortex definitions` and `cortex references` and the MCP server's
+`definitions` and `references` tools use it. Because a language server can run
+code from the project (see Trust), they start servers only when their
+environment has `CORTEX_LSP=on`; then they use the default servers.
+`lspOptionsFromEnv(env)`, exported here, is that switch: `on` gives `{}`, and
+unset, empty or `off` disables both servers, so the graph answers with reason
+`disabled`. Any other value throws. Each command or tool indexes the graph
+first, so the fallback and the files opened for references are current. The
+CLI starts a bridge per command and closes it before exiting; the MCP server
+keeps one for its lifetime, passes it every index report, and closes it on
+shutdown.
 
 ```ts
 import { GraphStore } from "@atelyohq/cortex-graph";
@@ -164,8 +179,13 @@ import { LspBridge } from "@atelyohq/cortex-graph/lsp";
 
 const graph = new GraphStore("/path/to/project");
 await graph.index();
-const lsp = new LspBridge(graph, { timeoutMs: 30_000 });
+const lsp = new LspBridge(graph, {
+  startupTimeoutMs: 30_000,
+  timeoutMs: 30_000,
+});
 try {
+  // After edits, index again and tell the running servers what changed.
+  lsp.filesChanged(await graph.index());
   // Any graph location is a position: one-based line, UTF-16 column.
   for (const call of graph.references("parse", "src/main.ts")) {
     const found = await lsp.definitions(call);
@@ -190,14 +210,20 @@ up on `PATH`. The lookup skips relative entries, and directories and executables
 that resolve inside the project, so it never picks an executable the project
 provides; configure an absolute path to use one from the project. The server runs
 in the project root with Cortex's environment, minus relative `PATH` entries,
-which would resolve inside the project. That is not isolation (see Trust).
+which would resolve inside the project, and with `TMPDIR`, `TMP` and `TEMP` set to
+the bridge's own temporary directory. The bridge makes that directory, readable
+only by you, in the system temporary directory when its first server starts, and
+`close()` removes it with whatever the servers left there, such as the files of a
+server that was killed. If Node exits without `close()`, it stays. That is not
+isolation (see Trust).
 Cortex never installs a server and makes no network requests. It starts the
 server without a shell and discards its stderr.
 
 **Protocol.** The client speaks JSON-RPC 2.0 over stdio with `Content-Length`
 framing. It sends `initialize` with its `processId`, the project as `rootUri` and
 as the only `workspaceFolders` entry (pyright ignores `rootUri`), UTF-16
-positions and definition links, then `initialized`. It passes
+positions, definition links and watched-file changes that the client sends
+without registration, then `initialized`. It passes
 typescript-language-server two options: `disableAutomaticTypingAcquisition`, so
 tsserver does not download `@types` packages, and
 `tsserver.useSyntaxServer: "never"`, because the syntax server answers while the
@@ -223,9 +249,14 @@ that changed, and `textDocument/didClose` for one that is gone or no longer UTF-
 Then it opens the files the query needs with `textDocument/didOpen`. Files stay
 open, so each query reads every file the bridge has opened so far. Files the
 bridge never opened are the server's to read: tsserver watches them for changes,
-but pyright relies on its client to report changes, which this client does not
-do, so it keeps the text it read first. After editing Python files the bridge has
-not opened, create a new bridge.
+but pyright relies on its client to report changes. So pass the report of every
+`graph.index()` to `lsp.filesChanged(report)`. The bridge sends each running
+server `workspace/didChangeWatchedFiles` for the files of its language in
+`report.changes`: added files as created, changed ones as changed, and removed
+ones as deleted, or as changed if the file is still there (one that is no
+longer UTF-8, say). A server that has not started yet gets nothing; it reads the
+files when it starts. Pyright sees an edit to a file the bridge has not opened
+only after an index run reports it.
 
 **Results.** A location is kept only if its URI is a `file:` URI whose path passes
 the graph's `WorkspaceBoundary`. Locations outside the project, in excluded files
@@ -242,18 +273,25 @@ recorded at the position (`nameAt`), kept to files of the same language
 (TypeScript and JavaScript, or Python), with the name matching described above.
 A position with no recorded name gives no locations.
 
-| `reason`      | When                                                                                                                                          | The server afterwards |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| `unavailable` | No server for the file type, disabled, not found or failed to start; it does not offer the request or UTF-16 positions; the file is not UTF-8 | Not started or kept   |
-| `timeout`     | Starting it, or the request, took longer than `timeoutMs` (default 30,000)                                                                    | Stopped               |
-| `crashed`     | It exited, closed its streams or sent a malformed or oversized message                                                                        | Stopped               |
-| `error`       | It answered the query with an error                                                                                                           | Kept                  |
+| `reason`      | When                                                                                                                                | The server afterwards                    |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `disabled`    | The server for the file type is configured `false`                                                                                  | Not started                              |
+| `unavailable` | No server for the file type, not found or failed to start; it does not offer the request or UTF-16 positions; the file is not UTF-8 | Not started or kept                      |
+| `timeout`     | It did not answer `initialize` within `startupTimeoutMs` (default 30,000)                                                           | Stopped                                  |
+| `timeout`     | It did not answer the query within `timeoutMs` (default 30,000)                                                                     | Kept; stopped if it has hung (see below) |
+| `crashed`     | It exited, closed its streams or sent a malformed or oversized message                                                              | Stopped                                  |
+| `error`       | It answered the query with an error                                                                                                 | Kept                                     |
 
-A stopped server is not restarted: later queries for its files use the graph.
-Create a new bridge to try again. Stopping kills the server's process group, so
-helpers such as tsserver stop with it. The first TypeScript request waits until
-tsserver has loaded the project, which can take many seconds on a large one; a
-timeout there stops the server, so raise `timeoutMs` for large projects. An idle
+A query that misses `timeoutMs` is cancelled with `$/cancelRequest` and answered
+from the graph, and the server keeps working. The protocol requires an answer
+even to a cancelled request, so a server that sends none within another
+`timeoutMs` has hung and is stopped. A slow server is never stopped for being
+slow: the first TypeScript request waits until tsserver has loaded the project,
+which can take many seconds on a large one, and later queries get answers once
+it has. A stopped server is not restarted: later queries for its files use the
+graph. Create a new bridge to try again. Stopping kills the server's process
+group, so helpers such as tsserver stop with it. A pending or cancelled request
+keeps Node running until it is answered or its server is stopped. An idle
 bridge does not keep Node running; if Node
 exits without `close()`, the servers read end of input and exit. `close()` sends
 `shutdown` and `exit`, waits within `timeoutMs` for each step, then kills the
@@ -309,9 +347,12 @@ There are no timing assertions.
 `src/lsp-bridge.test.ts` runs `test-fixtures/fake-lsp-server.mjs`, a scripted
 server that speaks the protocol, splits its frames and sends its own requests and
 notifications. It covers answers, the files opened for references, document sync
-across files, one server per language, the fallback when no server is available
-or it cannot serve, `PATH` lookup and the server's `PATH`, hangs during start-up
-and requests (including the server's child process), crashes, malformed and
+across files, change notifications after indexing, one server per language, the
+fallback when no server is available
+or it cannot serve, `PATH` lookup and the server's `PATH`, a missed start-up
+deadline, a slow request it cancels while keeping the server, a server that
+leaves a cancelled request unanswered (stopped with its child process), each
+bridge's temporary directory, crashes, malformed and
 oversized messages, error answers, dropped locations outside the project, in
 excluded files or malformed, Node exiting with the bridge left open, and the
 entry point. When `typescript-language-server` and `pyright-langserver` are both

@@ -56,10 +56,12 @@ function within(promise: Promise<void>, ms: number): Promise<void> {
 
 /**
  * One language server process, spoken to with JSON-RPC 2.0 and Content-Length
- * framing over stdio. A request that misses its deadline, an exit, or a broken
- * frame stops the server's whole process group and fails every pending and
- * later request. The client answers requests from the server with
- * MethodNotFound and ignores its notifications.
+ * framing over stdio. A request that misses its deadline fails with "timeout"
+ * and is cancelled with `$/cancelRequest`; the server stays. A server must
+ * still answer a cancelled request, so one that has not within another
+ * deadline has hung. That, an exit or a broken frame stops the server's whole
+ * process group and fails every pending and later request. The client answers
+ * requests from the server with MethodNotFound and ignores its notifications.
  */
 export class LspClient {
   private readonly child: ChildProcess;
@@ -127,17 +129,18 @@ export class LspClient {
     const id = this.nextId++;
     const result = new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(
-        () =>
-          this.fail(
-            "timeout",
-            `${method} got no answer within ${timeoutMs} ms`,
-          ),
+        () => this.cancel(id, method, timeoutMs),
         timeoutMs,
       );
       this.pending.set(id, { resolve, reject, timer });
     });
     this.send({ jsonrpc: "2.0", id, method, params });
     return result;
+  }
+
+  /** True once the process is stopped: every request fails at once. */
+  get stopped(): boolean {
+    return this.failure !== undefined;
   }
 
   notify(method: string, params?: unknown): void {
@@ -163,6 +166,25 @@ export class LspClient {
     }
     this.kill();
     await within(this.exited, timeoutMs);
+  }
+
+  /** Fail a late request now, then stop the server if it never answers. */
+  private cancel(id: number, method: string, timeoutMs: number): void {
+    const pending = this.pending.get(id);
+    if (!pending) return;
+    pending.reject(
+      new LspError("timeout", `${method} got no answer within ${timeoutMs} ms`),
+    );
+    this.notify("$/cancelRequest", { id });
+    // The entry stays to take the answer; settling the promise again is a no-op.
+    pending.timer = setTimeout(
+      () =>
+        this.fail(
+          "timeout",
+          `${method} was cancelled and got no answer within another ${timeoutMs} ms`,
+        ),
+      timeoutMs,
+    );
   }
 
   private send(message: Record<string, unknown>): void {

@@ -62,4 +62,9 @@ export interface IndexReport {
   /** 0–100; an empty project is 100% reused. */
   reusePercentage: number;
   filesWithErrors: string[];
+  /**
+   * What this run changed in the graph, each list sorted: files it added,
+   * files whose entries it replaced and files it removed.
+   */
+  changes: { added: string[]; changed: string[]; removed: string[] };
 }

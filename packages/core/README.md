@@ -148,7 +148,10 @@ space). A value that long may take the rest of its line with it. `PWD` and
 treated as credentials.
 
 File sources and staleness checks resolve symlinks within the configured
-project root. Exclusions apply to both the supplied name and the resolved
+project root. The root itself is resolved by the operating system, which also
+gives each name its stored letter case: on a case-insensitive filesystem a root
+given as `~/Repo` for `~/repo` is still `~/repo`, the spelling other tools
+report. Exclusions apply to both the supplied name and the resolved
 path. Defaults include `.env*`, private-key files, `.npmrc`, `.netrc`, credentials
 files, `.pgpass`, `.kube/config`, `.docker/config.json`, `*.tfstate` and its
 backups, `.aws/` configuration and caches, and `config/secrets.yml`. Additional exclusions match slash-separated relative paths.

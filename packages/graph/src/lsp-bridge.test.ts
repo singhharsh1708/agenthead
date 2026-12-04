@@ -6,19 +6,21 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, isAbsolute, join, relative } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExcludedPathError, OutsideProjectError } from "@atelyohq/cortex-core";
 import { GraphStore, type Location } from "./index.js";
 import {
   LspBridge,
+  lspOptionsFromEnv,
   type LspBridgeOptions,
   type LspServerConfig,
 } from "./lsp-bridge.js";
@@ -203,7 +205,10 @@ describe("LSP bridge", () => {
       processId: process.pid,
       rootUri: pathToFileURL(project).href,
       workspaceFolders: [{ uri: pathToFileURL(project).href, name: "repo" }],
-      capabilities: { general: { positionEncodings: ["utf-16"] } },
+      capabilities: {
+        general: { positionEncodings: ["utf-16"] },
+        workspace: { didChangeWatchedFiles: { dynamicRegistration: false } },
+      },
       initializationOptions: {
         disableAutomaticTypingAcquisition: true,
         tsserver: { useSyntaxServer: "never" },
@@ -304,10 +309,68 @@ describe("LSP bridge", () => {
     expect(initialize?.params).not.toHaveProperty("initializationOptions");
   });
 
+  it("tells running servers which files an index run changed", async () => {
+    const bridge = open({
+      typescript: fake("ok", {}, "typescript"),
+      python: fake("ok", {}, "python"),
+    });
+    const helpers = { file: "py/shop/helpers.py", line: 1, column: 5 };
+    const uri = (file: string) => pathToFileURL(join(project, file)).href;
+    const watched = (name: string) =>
+      received(name)
+        .filter((line) => line.method === "workspace/didChangeWatchedFiles")
+        .map((line) => line.params);
+    // Only the TypeScript server is running.
+    await bridge.definitions(call);
+    writeFileSync(join(project, "ts/new.ts"), "export const fresh = 1;\n");
+    writeFileSync(join(project, "ts/main.ts"), "export const edited = 1;\n");
+    rmSync(join(project, "ts/view.tsx"));
+    // Dropped from the graph, but still on disk.
+    writeFileSync(
+      join(project, "ts/legacy.cjs"),
+      Buffer.from("// café\n", "latin1"),
+    );
+    writeFileSync(join(project, "py/shop/app.py"), "edited = 1\n");
+    bridge.filesChanged(await graph.index());
+    // The next query reaches the server after the notification.
+    await bridge.definitions(call);
+    expect(watched("typescript")).toEqual([
+      {
+        changes: [
+          { uri: uri("ts/new.ts"), type: 1 },
+          { uri: uri("ts/main.ts"), type: 2 },
+          { uri: uri("ts/legacy.cjs"), type: 2 },
+          { uri: uri("ts/view.tsx"), type: 3 },
+        ],
+      },
+    ]);
+    expect(existsSync(log("python"))).toBe(false);
+    // A server that starts later reads the files itself. Each server hears
+    // only of its own language's files, and nothing when none changed.
+    await bridge.definitions(helpers);
+    writeFileSync(join(project, "py/shop/helpers.py"), "def double(): ...\n");
+    bridge.filesChanged(await graph.index());
+    await bridge.definitions(helpers);
+    expect(watched("python")).toEqual([
+      { changes: [{ uri: uri("py/shop/helpers.py"), type: 2 }] },
+    ]);
+    expect(watched("typescript")).toHaveLength(1);
+    await bridge.close();
+    writeFileSync(join(project, "ts/new.ts"), "export const later = 1;\n");
+    bridge.filesChanged(await graph.index());
+    expect(watched("typescript")).toHaveLength(1);
+  });
+
   it("falls back to graph name matches when no server is available", async () => {
     vi.stubEnv("PATH", join(directory, "empty"));
+    const disabled = open({ typescript: false });
+    expect(await disabled.definitions(call)).toEqual(
+      fallback("disabled", "definitions"),
+    );
+    expect(await disabled.references(call)).toEqual(
+      fallback("disabled", "references"),
+    );
     for (const options of [
-      { typescript: false as const },
       {}, // typescript-language-server is not on PATH
       { typescript: { command: join(directory, "missing") } },
       { typescript: fake("utf-8") }, // offers no UTF-16 positions
@@ -429,30 +492,86 @@ describe("LSP bridge", () => {
     expect(received()[0]).toMatchObject({ path: valid.join(delimiter) });
   });
 
-  it.each(["hang", "hang-init"])(
-    "falls back when the server hangs (%s) and stops its process group",
-    async (mode) => {
-      const bridge = open({ typescript: fake(mode), timeoutMs: 1000 });
-      expect(await bridge.definitions(call)).toEqual(
-        fallback("timeout", "definitions"),
-      );
-      // Not restarted: later queries use the graph without asking again.
-      expect(await bridge.references(call)).toEqual(
-        fallback("timeout", "references"),
-      );
-      expect(
-        received().filter((line) => line.method === "initialize"),
-      ).toHaveLength(1);
-      expect(
-        received().filter((line) => line.method === "textDocument/references"),
-      ).toEqual([]);
-      // The hang mode's own child process is stopped with it.
-      expect(pids()).toHaveLength(mode === "hang" ? 2 : 1);
-      await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]), {
-        timeout: 5000,
-      });
-    },
-  );
+  it("falls back when the server does not start in time and stops its process group", async () => {
+    const bridge = open({
+      typescript: fake("hang-init"),
+      startupTimeoutMs: 1000,
+    });
+    expect(await bridge.definitions(call)).toEqual(
+      fallback("timeout", "definitions"),
+    );
+    // Not restarted: later queries use the graph without asking again.
+    expect(await bridge.references(call)).toEqual(
+      fallback("timeout", "references"),
+    );
+    expect(
+      received().filter((line) => line.method === "initialize"),
+    ).toHaveLength(1);
+    await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]), {
+      timeout: 5000,
+    });
+  });
+
+  it("cancels a slow request and keeps the server", async () => {
+    const bridge = open({
+      typescript: fake("slow", {
+        references: [{ uri: "ROOT/ts/legacy.cjs", range: range(2, 9, 15) }],
+      }),
+      timeoutMs: 500,
+    });
+    expect(await bridge.definitions(call)).toEqual(
+      fallback("timeout", "definitions"),
+    );
+    expect(await bridge.references(call)).toEqual({
+      source: "lsp",
+      locations: [
+        {
+          file: "ts/legacy.cjs",
+          line: 3,
+          column: 10,
+          endLine: 3,
+          endColumn: 16,
+        },
+      ],
+    });
+    // The cancellation named the slow request, which still got its answer.
+    const messages = received();
+    const definition = messages.find(
+      (line) => line.method === "textDocument/definition",
+    );
+    expect(messages).toContainEqual({
+      jsonrpc: "2.0",
+      method: "$/cancelRequest",
+      params: { id: definition?.id },
+    });
+    // Within another deadline, so the server was not taken for hung.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(pids().filter(alive)).toHaveLength(1);
+    expect(await bridge.definitions(call)).toEqual({
+      source: "lsp",
+      locations: [],
+    });
+  });
+
+  it("stops a server that leaves a cancelled request unanswered, with its process group", async () => {
+    const bridge = open({ typescript: fake("hang"), timeoutMs: 500 });
+    expect(await bridge.definitions(call)).toEqual(
+      fallback("timeout", "definitions"),
+    );
+    expect(received().map((line) => line.method)).toContain("$/cancelRequest");
+    // The hang mode's own child process is stopped with it.
+    expect(pids()).toHaveLength(2);
+    await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]), {
+      timeout: 5000,
+    });
+    // Not restarted: later queries use the graph without asking again.
+    expect(await bridge.references(call)).toEqual(
+      fallback("timeout", "references"),
+    );
+    expect(
+      received().filter((line) => line.method === "textDocument/references"),
+    ).toEqual([]);
+  });
 
   it.each(["crash", "crash-init", "garbage", "huge-header", "huge-length"])(
     "falls back when the server fails (%s) and does not restart it",
@@ -558,6 +677,9 @@ describe("LSP bridge", () => {
     await bridge.close();
     await expect(bridge.definitions(call)).rejects.toThrow("closed");
     expect(() => new LspBridge(graph, { timeoutMs: 0 })).toThrow(RangeError);
+    expect(() => new LspBridge(graph, { startupTimeoutMs: 1.5 })).toThrow(
+      RangeError,
+    );
     expect(() => new LspBridge(graph, { timeoutMs: 2 ** 31 })).toThrow(
       RangeError,
     );
@@ -584,11 +706,46 @@ describe("LSP bridge", () => {
       { encoding: "utf8", timeout: 15_000 },
     );
     expect([child.stdout, child.status]).toEqual(["lsp\n", 0]);
-    // The orphaned server reads end of input and exits by itself.
+    // The orphaned server reads end of input and exits by itself. Without
+    // close(), its temporary directory stays.
     await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]), {
       timeout: 5000,
     });
+    const temporary = received()[0]!.tmpdir as string;
+    expect(existsSync(temporary)).toBe(true);
+    rmSync(temporary, { recursive: true, force: true });
   }, 30_000);
+
+  it("gives each bridge its own temporary directory and removes it on close", async () => {
+    const first = open({ typescript: fake("ok", {}, "first") });
+    const second = open({ typescript: fake("ok", {}, "second") });
+    await Promise.all([first.definitions(call), second.definitions(call)]);
+    const temporary = (name: string) => received(name)[0]!.tmpdir as string;
+    const [one, two] = [temporary("first"), temporary("second")];
+    expect(one).not.toBe(two);
+    for (const name of ["first", "second"]) {
+      expect(dirname(temporary(name))).toBe(tmpdir());
+      // What the server leaves there goes with the directory.
+      expect(readdirSync(temporary(name))).toEqual([`fake-${pids(name)[0]}`]);
+    }
+    await first.close();
+    expect(existsSync(one)).toBe(false);
+    expect(existsSync(two)).toBe(true);
+    await second.close();
+    expect(existsSync(two)).toBe(false);
+  });
+
+  it("reads CORTEX_LSP: servers only when it is on", () => {
+    const off = { typescript: false, python: false };
+    expect(lspOptionsFromEnv({})).toEqual(off);
+    expect(lspOptionsFromEnv({ CORTEX_LSP: "" })).toEqual(off);
+    expect(lspOptionsFromEnv({ CORTEX_LSP: "off" })).toEqual(off);
+    expect(lspOptionsFromEnv({ CORTEX_LSP: "on" })).toEqual({});
+    for (const value of ["ON", "1", "yes", "of"])
+      expect(() => lspOptionsFromEnv({ CORTEX_LSP: value })).toThrow(
+        "CORTEX_LSP must be on or off",
+      );
+  });
 
   it("is exported from the lsp entry point, not the package root", async () => {
     expect((await import("@atelyohq/cortex-graph/lsp")).LspBridge).toBe(

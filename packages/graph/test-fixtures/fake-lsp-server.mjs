@@ -4,13 +4,17 @@
 //   node fake-lsp-server.mjs <mode> <log file> [responses.json]
 //
 // Every message it receives is appended to the log as one JSON line, after a
-// first line recording its pid and PATH. The responses file maps "definition" and
+// first line recording its pid, PATH and temporary directory, where it leaves a
+// file named after its pid. The responses file maps "definition" and
 // "references" to results; "ROOT" in a string becomes the client's rootUri.
 // Modes:
 //   ok          answer from the responses file
-//   hang        answer initialize, then never answer a query; start a child
-//               process that lives until killed and log its pid
+//   hang        answer initialize, then never answer a query, even once it is
+//               cancelled; start a child process that lives until killed and
+//               log its pid
 //   hang-init   never answer initialize
+//   slow        hold the first query until it is cancelled, then answer it
+//               with RequestCancelled; answer later queries from the file
 //   crash       exit when asked a query
 //   crash-init  exit before reading anything
 //   garbage     answer a query with an unparseable body
@@ -21,7 +25,9 @@
 //   utf-8       claim UTF-8 positions in its capabilities
 //   bare        offer neither definitions nor references
 import { spawn } from "node:child_process";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Buffer } from "node:buffer";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
@@ -31,7 +37,8 @@ const responses = responsesFile
   ? JSON.parse(readFileSync(responsesFile, "utf8"))
   : {};
 const record = (value) => appendFileSync(log, JSON.stringify(value) + "\n");
-record({ pid: process.pid, path: process.env.PATH });
+record({ pid: process.pid, path: process.env.PATH, tmpdir: tmpdir() });
+writeFileSync(join(tmpdir(), `fake-${process.pid}`), "");
 
 if (mode === "crash-init") process.exit(2);
 if (mode === "hang") {
@@ -42,6 +49,7 @@ if (mode === "hang") {
 }
 
 let root = "";
+let held; // The id of the query the slow mode holds.
 const substitute = (value) =>
   JSON.parse(JSON.stringify(value ?? null).replaceAll("ROOT", root));
 
@@ -87,8 +95,19 @@ function handle(message) {
     write({ jsonrpc: "2.0", id, result: null });
   } else if (method === "exit") {
     process.exit(0);
+  } else if (method === "$/cancelRequest") {
+    if (mode === "slow" && params.id === held)
+      write({
+        jsonrpc: "2.0",
+        id: held,
+        error: { code: -32800, message: "cancelled" },
+      });
   } else if (method?.startsWith("textDocument/") && id !== undefined) {
     if (mode === "hang") return;
+    if (mode === "slow" && held === undefined) {
+      held = id;
+      return;
+    }
     if (mode === "crash") process.exit(3);
     if (mode === "garbage") {
       send(Buffer.from("Content-Length: 5\r\n\r\n{bad}"));

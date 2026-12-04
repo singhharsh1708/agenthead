@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs, {
   appendFileSync,
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -20,6 +21,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { run } from "./cli.js";
 
 const bin = fileURLToPath(new URL("../bin/cortex.js", import.meta.url));
+const fakeServer = fileURLToPath(
+  new URL("../../graph/test-fixtures/fake-lsp-server.mjs", import.meta.url),
+);
 const awsKey = "AKIA" + "FAKE".repeat(4);
 
 interface Result {
@@ -1598,6 +1602,170 @@ describe("cortex decision and cortex task", () => {
   });
 });
 
+describe("cortex graph, definitions and references", () => {
+  beforeEach(() => {
+    write(
+      "math.ts",
+      "export function double(n: number) {\n  return n * 2;\n}\n",
+    );
+    write(
+      "main.ts",
+      'import { double } from "./math";\nconsole.log(double(2));\n',
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+  // `double` is declared at math.ts 1:17 and called at main.ts 2:13.
+  const usage = "main.ts:2:13";
+  const at = (file: string, line: number, column: number) => ({
+    file,
+    line,
+    column,
+    endLine: line,
+    endColumn: column + 6,
+  });
+  const graphSource =
+    "Source: graph name matches (language servers are off; CORTEX_LSP=on turns them on)";
+
+  it("indexes the code graph without a store and reports what changed", async () => {
+    expect(await json(["graph", "index"])).toMatchObject({
+      totalFiles: 2,
+      parsedFiles: 2,
+      reusedFiles: 0,
+      changes: { added: ["main.ts", "math.ts"], changed: [], removed: [] },
+    });
+    expect(existsSync(join(project, ".cortex/graph.db"))).toBe(true);
+    expect(existsSync(join(project, ".cortex/cortex.db"))).toBe(false);
+    write("broken.py", Buffer.from("# café\n", "latin1"));
+    expect((await cortex(["graph", "index"])).stdout).toBe(
+      "Indexed 3 files: 0 parsed, 2 reused, 0 removed.\n" +
+        "Files with errors: broken.py\n",
+    );
+  });
+
+  it("answers from the graph, updated first, by default", async () => {
+    vi.stubEnv("CORTEX_LSP", "");
+    expect(await json(["definitions", usage])).toEqual({
+      source: "graph",
+      reason: "disabled",
+      locations: [at("math.ts", 1, 17)],
+    });
+    expect(await json(["references", "math.ts:1:17"])).toEqual({
+      source: "graph",
+      reason: "disabled",
+      locations: [at("main.ts", 2, 13)],
+    });
+    write("math.ts", "// moved\n" + readFileSync(join(project, "math.ts")));
+    expect((await cortex(["definitions", usage])).stdout).toBe(
+      `math.ts:2:17\n${graphSource}\n`,
+    );
+    expect((await cortex(["references", "main.ts:1:1"])).stdout).toBe(
+      `No references found.\n${graphSource}\n`,
+    );
+  });
+
+  it("asks a language server on PATH only with CORTEX_LSP=on", async () => {
+    const tools = mkdtempSync(join(tmpdir(), "cortex-cli-tools-"));
+    try {
+      const log = join(tools, "server.log");
+      const responses = join(tools, "responses.json");
+      writeFileSync(
+        responses,
+        JSON.stringify({
+          definition: [
+            {
+              uri: "ROOT/math.ts",
+              range: {
+                start: { line: 0, character: 16 },
+                end: { line: 0, character: 22 },
+              },
+            },
+          ],
+        }),
+      );
+      const script = join(tools, "typescript-language-server");
+      writeFileSync(
+        script,
+        `#!/bin/sh\nexec "${process.execPath}" "${fakeServer}" ok "${log}" "${responses}"\n`,
+      );
+      chmodSync(script, 0o755);
+      const received = () =>
+        readFileSync(log, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as Record<string, unknown>);
+      vi.stubEnv("PATH", tools);
+      // Off by default: the server on PATH is never started.
+      vi.stubEnv("CORTEX_LSP", "");
+      expect(await json(["definitions", usage])).toMatchObject({
+        source: "graph",
+        reason: "disabled",
+      });
+      expect(existsSync(log)).toBe(false);
+      vi.stubEnv("CORTEX_LSP", "on");
+      expect(await json(["definitions", usage])).toEqual({
+        source: "lsp",
+        locations: [at("math.ts", 1, 17)],
+      });
+      expect((await cortex(["definitions", usage])).stdout).toBe(
+        "math.ts:1:17\nSource: language server\n",
+      );
+      // Each run stopped its server, which removed its temporary directory.
+      const starts = received().filter((line) => "pid" in line);
+      expect(starts).toHaveLength(2);
+      for (const { tmpdir: temporary } of starts)
+        expect(existsSync(temporary as string)).toBe(false);
+      vi.stubEnv("CORTEX_LSP", "off");
+      expect(await json(["definitions", usage])).toEqual({
+        source: "graph",
+        reason: "disabled",
+        locations: [at("math.ts", 1, 17)],
+      });
+      expect(received().filter((line) => "pid" in line)).toHaveLength(2);
+      // On, but with no server on PATH.
+      vi.stubEnv("CORTEX_LSP", "on");
+      vi.stubEnv("PATH", "");
+      expect((await cortex(["definitions", usage])).stdout).toBe(
+        "math.ts:1:17\nSource: graph name matches (no language server was available)\n",
+      );
+      vi.stubEnv("CORTEX_LSP", "yes");
+      const refused = await cortex(["definitions", usage]);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain("CORTEX_LSP must be on or off");
+    } finally {
+      rmSync(tools, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects malformed positions and subcommands as usage errors", async () => {
+    for (const args of [
+      ["definitions"],
+      ["definitions", "main.ts"],
+      ["definitions", "main.ts:2"],
+      ["definitions", "main.ts:0:1"],
+      ["references", "main.ts:2:x"],
+      ["references", "main.ts:1:2147483648"],
+      ["references", usage, "math.ts:1:17"],
+      ["graph"],
+      ["graph", "rebuild"],
+      ["graph", "index", "now"],
+    ]) {
+      const result = await cortex(args);
+      expect(result.code, args.join(" ")).toBe(2);
+    }
+    const outside = await cortex(["definitions", "../outside.ts:1:1"]);
+    expect(outside.code).toBe(1);
+    expect(outside.stderr).toContain("outside the project");
+  });
+
+  it("is listed in the help", async () => {
+    const { stdout } = await cortex(["--help"]);
+    for (const usage of ["graph index", "definitions <file>", "CORTEX_LSP=on"])
+      expect(stdout).toContain(usage);
+  });
+});
+
 describe("the command line", () => {
   it("prints help and exits 0", async () => {
     for (const args of [["--help"], ["help"], ["pack", "--help"]]) {
@@ -1674,6 +1842,19 @@ describe("the cortex binary", () => {
     expect((await spawnBin(["init"], undefined)).code).toBe(0);
     const empty = await spawnBin(["ingest", "-"], "");
     expect(empty.code).toBe(1);
+  });
+
+  it("indexes and answers definitions as a child process", async () => {
+    write("math.ts", "export const double = (n: number) => n * 2;\n");
+    expect((await spawnBin(["graph", "index"])).stdout).toBe(
+      "Indexed 1 file: 1 parsed, 0 reused, 0 removed.\n",
+    );
+    // CORTEX_LSP is unset here: no language server starts.
+    const found = await spawnBin(["definitions", "math.ts:1:14"]);
+    expect([found.code, found.stdout]).toEqual([
+      0,
+      "math.ts:1:14\nSource: graph name matches (language servers are off; CORTEX_LSP=on turns them on)\n",
+    ]);
   });
 
   it("records and reads decisions and tasks as a child process", async () => {
