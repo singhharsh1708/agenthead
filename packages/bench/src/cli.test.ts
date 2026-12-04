@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import type { Report } from "./report.js";
+import { roundCost, type Report } from "./report.js";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/cortex-bench.js", import.meta.url));
@@ -82,7 +82,7 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
             attempt.cachedTokens * rates.cached +
             attempt.outputTokens * rates.output) /
           1_000_000;
-        expect(attempt.cost).toBe(cost);
+        expect(attempt.cost).toBe(roundCost(cost));
       }
     }
     const totalCost = report.attempts.reduce(
@@ -93,8 +93,8 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
       attempts: 15,
       successes: 3,
       successRate: 0.2,
-      totalCost,
-      costPerSuccess: totalCost / 3,
+      totalCost: roundCost(totalCost),
+      costPerSuccess: roundCost(totalCost / 3),
       tasks: 5,
       tasksSolved: 1,
     });

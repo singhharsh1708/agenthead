@@ -8,6 +8,8 @@ The JSON report records the run configuration, each attempt, and summaries for t
 
 Each passing repeat counts as one success. Success rate is successes divided by attempts. **Cost per success = total cost of all attempts, including failures, divided by successful attempts.** The JSON field is `costPerSuccess` and the Markdown column is "Cost per success (USD)". Both formats show `n/a` when there are zero successes.
 
+In the JSON, `cost`, `totalCost` and `costPerSuccess` are rounded to 12 significant digits so that float noise (such as `0.30000000000000004`) does not show up in diffs. The Markdown table uses 8 significant digits. Token counts are exact.
+
 Each task row also has `passedAny` (at least one attempt passed) and `passedAll` (every attempt passed). The overall summary adds `tasks` (tasks run) and `tasksSolved` (tasks with `passedAny`). The Markdown shows the same as "Passed any" and "Passed all" columns plus a "Tasks solved at least once" line.
 
 ## Pricing and run settings

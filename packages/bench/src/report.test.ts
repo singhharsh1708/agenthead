@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, renderMarkdown } from "./report.js";
+import { buildReport, renderMarkdown, serializeReport } from "./report.js";
 import type { Attempt, RunConfig } from "./runner.js";
 
 const config: RunConfig = {
@@ -151,5 +151,31 @@ describe("benchmark report", () => {
       "Cost per success = total cost of all attempts / successful attempts.",
     );
     expect(markdown).toContain("Tasks solved at least once: 2 of 3.");
+  });
+});
+
+describe("report JSON", () => {
+  it("rounds cost fields to 12 significant digits and leaves the rest alone", () => {
+    const noisy = [
+      attempt("g", "t", 1, 0.1 + 0.2, true),
+      attempt("g", "t", 2, 1 / 3, false),
+    ];
+    const report = buildReport(config, noisy);
+    expect(report.summary.totalCost).not.toBe(0.633333333333);
+    const json = JSON.parse(serializeReport(report)) as typeof report;
+    expect(json.attempts.map((a) => a.cost)).toEqual([0.3, 0.333333333333]);
+    expect(json.summary.totalCost).toBe(0.633333333333);
+    expect(json.summary.costPerSuccess).toBe(0.633333333333);
+    expect(json.groups[0]?.totalCost).toBe(0.633333333333);
+    expect(json.tasks[0]?.costPerSuccess).toBe(0.633333333333);
+    expect(json.attempts[0]?.inputTokens).toBe(noisy[0]?.inputTokens);
+    expect(json.config).toEqual(config);
+  });
+
+  it("keeps n/a and small costs intact", () => {
+    const report = buildReport(config, [attempt("g", "t", 1, 0.000052, false)]);
+    const json = JSON.parse(serializeReport(report)) as typeof report;
+    expect(json.summary.costPerSuccess).toBe("n/a");
+    expect(json.summary.totalCost).toBe(0.000052);
   });
 });

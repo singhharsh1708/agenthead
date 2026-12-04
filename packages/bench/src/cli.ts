@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { fakeAgent } from "./fake.js";
 import { examplePricing, parsePricingTable } from "./pricing.js";
-import { buildReport, renderMarkdown } from "./report.js";
+import { buildReport, renderMarkdown, serializeReport } from "./report.js";
 import { cleanupActive, runTasks, type RunConfig } from "./runner.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, loadTasks } from "./tasks.js";
 
@@ -114,6 +114,6 @@ export async function runCli(args: string[]): Promise<void> {
   } finally {
     signals.forEach((signal, i) => process.off(signal, handlers[i]!));
   }
-  await writeJsonReport(values.out, JSON.stringify(report, null, 2) + "\n");
+  await writeJsonReport(values.out, serializeReport(report));
   process.stdout.write(renderMarkdown(report));
 }

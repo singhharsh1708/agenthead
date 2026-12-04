@@ -87,6 +87,30 @@ export function buildReport(config: RunConfig, attempts: Attempt[]): Report {
   };
 }
 
+const COST_FIELDS = new Set(["cost", "totalCost", "costPerSuccess"]);
+
+/** Round to 12 significant digits, dropping float noise such as 0.30000000000000004. */
+export function roundCost(value: number): number {
+  return Number(value.toPrecision(12));
+}
+
+/**
+ * The JSON written to disk. Cost fields are rounded to 12 significant digits;
+ * everything else is as recorded.
+ */
+export function serializeReport(report: Report): string {
+  return (
+    JSON.stringify(
+      report,
+      (key, value: unknown) =>
+        COST_FIELDS.has(key) && typeof value === "number"
+          ? roundCost(value)
+          : value,
+      2,
+    ) + "\n"
+  );
+}
+
 const percent = new Intl.NumberFormat("en-US", {
   style: "percent",
   maximumFractionDigits: 2,
