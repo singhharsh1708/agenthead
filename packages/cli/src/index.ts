@@ -1,1 +1,1 @@
-export const packageName = "@cortex/cli";
+export const packageName = "@atelyohq/cortex-cli";

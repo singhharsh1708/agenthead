@@ -1,5 +1,5 @@
 {
-  "name": "@cortex/cli",
+  "name": "@atelyohq/cortex-cli",
   "version": "0.0.0",
   "private": true,
   "type": "module",

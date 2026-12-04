@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { packageName } from "./index.js";
 
-describe("@cortex/mcp", () => {
+describe("@atelyohq/cortex-mcp", () => {
   it("exports its package name", () => {
-    expect(packageName).toBe("@cortex/mcp");
+    expect(packageName).toBe("@atelyohq/cortex-mcp");
   });
 });
