@@ -1,0 +1,7 @@
+{
+  "id": "copy-note",
+  "group": "text",
+  "prompt": "Copy input.txt to answer.txt, preserving every line and the final newline.",
+  "fixture": "fixture",
+  "check": ["node", "{taskDir}/../check-answer.mjs", "{taskDir}/expected.txt"]
+}

@@ -1,0 +1,7 @@
+{
+  "id": "sum-integers",
+  "group": "numbers",
+  "prompt": "Add the integers in input.txt and write their sum to answer.txt, followed by a newline.",
+  "fixture": "fixture",
+  "check": ["node", "{taskDir}/../check-answer.mjs", "{taskDir}/expected.txt"]
+}

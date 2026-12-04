@@ -1,0 +1,7 @@
+{
+  "id": "max-integer",
+  "group": "numbers",
+  "prompt": "Write the largest integer in input.txt to answer.txt, followed by a newline.",
+  "fixture": "fixture",
+  "check": ["node", "{taskDir}/../check-answer.mjs", "{taskDir}/expected.txt"]
+}

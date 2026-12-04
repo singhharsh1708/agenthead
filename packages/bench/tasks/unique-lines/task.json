@@ -1,0 +1,7 @@
+{
+  "id": "unique-lines",
+  "group": "text",
+  "prompt": "Write the distinct lines of input.txt to answer.txt in their original order, with a final newline.",
+  "fixture": "fixture",
+  "check": ["node", "{taskDir}/../check-answer.mjs", "{taskDir}/expected.txt"]
+}
