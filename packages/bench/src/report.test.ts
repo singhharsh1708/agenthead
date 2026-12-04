@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { buildReport, renderMarkdown } from "./report.js";
+import type { Attempt, RunConfig } from "./runner.js";
+
+const config: RunConfig = {
+  agent: "fake",
+  model: "fake",
+  budget: 25,
+  permissions: "workspace-write",
+  repeats: 2,
+  rates: { input: 1, output: 1, cached: 1 },
+};
+
+function attempt(
+  group: string,
+  taskId: string,
+  repeat: number,
+  cost: number,
+  passed: boolean,
+): Attempt {
+  return {
+    group,
+    taskId,
+    repeat,
+    cost,
+    passed,
+    wallTimeMs: 18,
+    inputTokens: cost * 1_000_000,
+    cachedTokens: 0,
+    outputTokens: 0,
+  };
+}
+
+describe("benchmark report", () => {
+  const attempts = [
+    attempt("text", "a", 1, 2, true),
+    attempt("text", "a", 2, 8, false),
+    attempt("text", "b", 1, 7, true),
+    attempt("text", "b", 2, 9, true),
+    attempt("json", "c", 1, 10, false),
+    attempt("json", "c", 2, 12, false),
+  ];
+  const report = buildReport(config, attempts);
+  const noSuccesses = {
+    attempts: 2,
+    successes: 0,
+    successRate: 0,
+    totalCost: 22,
+    costPerSuccess: "n/a",
+  };
+
+  it("retains run settings and detailed attempts in the JSON report", () => {
+    const json = JSON.parse(JSON.stringify(report));
+    expect(json.config).toEqual(config);
+    expect(json.attempts).toEqual(attempts);
+  });
+
+  it("counts each repeat and spends from failed attempts in each summary", () => {
+    expect(report.summary).toEqual({
+      attempts: 6,
+      successes: 3,
+      successRate: 0.5,
+      totalCost: 48,
+      costPerSuccess: 16,
+    });
+    expect(report.groups).toEqual([
+      {
+        group: "text",
+        attempts: 4,
+        successes: 3,
+        successRate: 0.75,
+        totalCost: 26,
+        costPerSuccess: 26 / 3,
+      },
+      { group: "json", ...noSuccesses },
+    ]);
+    expect(report.tasks).toEqual([
+      {
+        group: "text",
+        taskId: "a",
+        attempts: 2,
+        successes: 1,
+        successRate: 0.5,
+        totalCost: 10,
+        costPerSuccess: 10,
+      },
+      {
+        group: "text",
+        taskId: "b",
+        attempts: 2,
+        successes: 2,
+        successRate: 1,
+        totalCost: 16,
+        costPerSuccess: 8,
+      },
+      { group: "json", taskId: "c", ...noSuccesses },
+    ]);
+  });
+
+  it("reports n/a for zero successes across the entire run", () => {
+    expect(buildReport(config, attempts.slice(-2)).summary).toEqual(
+      noSuccesses,
+    );
+    expect(buildReport(config, []).summary).toEqual({
+      attempts: 0,
+      successes: 0,
+      successRate: 0,
+      totalCost: 0,
+      costPerSuccess: "n/a",
+    });
+  });
+
+  it("renders each level in Markdown with percentages and undefined ratios", () => {
+    const markdown = renderMarkdown(report);
+    expect(markdown).toContain("| Overall |  |  | 6 | 3 | 50% | 48 | 16 |");
+    expect(markdown).toContain(
+      "| Group | text |  | 4 | 3 | 75% | 26 | 8.6666667 |",
+    );
+    expect(markdown).toContain("| Task | json | c | 2 | 0 | 0% | 22 | n/a |");
+  });
+});

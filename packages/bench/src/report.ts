@@ -1,0 +1,101 @@
+import type { Attempt, RunConfig } from "./runner.js";
+
+export interface Metrics {
+  attempts: number;
+  successes: number;
+  successRate: number;
+  totalCost: number;
+  costPerSuccess: number | "n/a";
+}
+
+export interface Report {
+  config: RunConfig;
+  summary: Metrics;
+  groups: (Metrics & { group: string })[];
+  tasks: (Metrics & { group: string; taskId: string })[];
+  attempts: Attempt[];
+}
+
+function summarize(attempts: Attempt[]): Metrics {
+  let successes = 0;
+  let totalCost = 0;
+  for (const attempt of attempts) {
+    if (attempt.passed) successes++;
+    totalCost += attempt.cost;
+  }
+  return {
+    attempts: attempts.length,
+    successes,
+    successRate: attempts.length ? successes / attempts.length : 0,
+    totalCost,
+    costPerSuccess: successes ? totalCost / successes : "n/a",
+  };
+}
+
+function groupBy(attempts: Attempt[], key: "group" | "taskId") {
+  const buckets = new Map<string, Attempt[]>();
+  for (const attempt of attempts) {
+    const bucket = buckets.get(attempt[key]);
+    if (bucket) bucket.push(attempt);
+    else buckets.set(attempt[key], [attempt]);
+  }
+  return buckets;
+}
+
+export function buildReport(config: RunConfig, attempts: Attempt[]): Report {
+  const groups: Report["groups"] = [];
+  const tasks: Report["tasks"] = [];
+  for (const [group, groupAttempts] of groupBy(attempts, "group")) {
+    groups.push({ group, ...summarize(groupAttempts) });
+    for (const [taskId, taskAttempts] of groupBy(groupAttempts, "taskId")) {
+      tasks.push({ group, taskId, ...summarize(taskAttempts) });
+    }
+  }
+  return { config, summary: summarize(attempts), groups, tasks, attempts };
+}
+
+const percent = new Intl.NumberFormat("en-US", {
+  style: "percent",
+  maximumFractionDigits: 2,
+});
+const dollars = new Intl.NumberFormat("en-US", {
+  useGrouping: false,
+  maximumSignificantDigits: 8,
+});
+
+function row(
+  scope: string,
+  group: string,
+  task: string,
+  metrics: Metrics,
+): string {
+  const { attempts, successes, successRate, totalCost, costPerSuccess } =
+    metrics;
+  const cells = [
+    scope,
+    group,
+    task,
+    attempts,
+    successes,
+    percent.format(successRate),
+    dollars.format(totalCost),
+    costPerSuccess === "n/a" ? "n/a" : dollars.format(costPerSuccess),
+  ].map((cell) =>
+    String(cell)
+      .replaceAll("\\", "\\\\")
+      .replaceAll("|", "\\|")
+      .replace(/[\r\n]+/g, " "),
+  );
+  return `| ${cells.join(" | ")} |`;
+}
+
+export function renderMarkdown(report: Report): string {
+  return [
+    "| Scope | Group | Task | Attempts | Successes | Success rate | Total cost (USD) | Cost per success (USD) |",
+    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    row("Overall", "", "", report.summary),
+    ...report.groups.map((g) => row("Group", g.group, "", g)),
+    ...report.tasks.map((t) => row("Task", t.group, t.taskId, t)),
+    "",
+  ].join("\n");
+}
