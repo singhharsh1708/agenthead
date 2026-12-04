@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+import { SecretFilter } from "./secret-filter.js";
+
+describe("SecretFilter", () => {
+  it.each([
+    ["aws-access-key", "ASIA" + "FAKE".repeat(4)],
+    ["aws-secret-key", "aws_secret_access_key=" + "Fake/".repeat(8)],
+    ["aws-session-token", "AWS_SESSION_TOKEN=" + "OnlyFake".repeat(8)],
+    ["gcp-api-key", "AIza" + "FakeKey".repeat(5)],
+    ["gcp-access-token", "ya29." + "OnlyFake".repeat(4)],
+    ["azure-storage-key", "AccountKey=" + "Fake".repeat(21) + "AA=="],
+    ["azure-client-secret", "AZURE_CLIENT_SECRET=obviously.fake~secret"],
+    ["azure-client-secret", "FAK8Q~" + "OnlyFake".repeat(4) + "00"],
+    ["azure-sas-token", "&sig=" + "OnlyFake".repeat(4) + "%3D"],
+    ["github-token", "github_pat_" + "FAKE_TEST".repeat(8)],
+    ["slack-token", "xoxb-1234567890-" + "Fake".repeat(6)],
+    ["slack-webhook", "https://hooks.slack.com/services/TFAKE/BFAKE/fake"],
+    ["stripe-key", "rk_test_" + "OnlyFake".repeat(3)],
+    ["anthropic-api-key", "sk-ant-api03-" + "OnlyFake".repeat(5)],
+    ["openai-api-key", "sk-proj-" + "OnlyFake".repeat(5)],
+    ["jwt", "eyJub3QtYS1yZWFsLWtleQ.eyJmYWtlIjp0cnVlfQ.fake"],
+    ["connection-string", "postgresql://fake:fake-pass@invalid.test/fake"],
+    ["connection-string", ";Pwd={fake;password}"],
+    ["high-entropy", "FakeOnly_Xw9R3mc8VL6JjT1soB2pCED7vhN4"],
+  ])("replaces %s wherever it occurs", (type, value) => {
+    const filter = new SecretFilter();
+    expect(filter.redact(`first ${value}\nsecond ${value}\n`)).toBe(
+      `first [REDACTED:${type}]\nsecond [REDACTED:${type}]\n`,
+    );
+  });
+
+  it.each([
+    [
+      "Pwd={fake; pass}}word};Server=localhost",
+      "[REDACTED:connection-string];Server=localhost",
+    ],
+    [
+      `Password="fake;""quoted";Data Source=db`,
+      "[REDACTED:connection-string];Data Source=db",
+    ],
+    [
+      String.raw`host=test user=fake password='f\'ake with spaces'`,
+      "host=test [REDACTED:connection-string]",
+    ],
+    [
+      String.raw`password=fake\ password dbname=test`,
+      "[REDACTED:connection-string] dbname=test",
+    ],
+    ["const password = getConfig();", "const password = getConfig();"],
+  ])("handles keyword-style connection syntax", (input, expected) => {
+    expect(new SecretFilter().redact(input)).toBe(expected);
+  });
+
+  it("redacts an entire multiline PEM and preserves the following lines", () => {
+    const pem = [
+      "-----BEGIN RSA PRIVATE KEY-----",
+      "Fake PEM line 1",
+      "Fake PEM line 2",
+      "-----END RSA PRIVATE KEY-----",
+    ].join("\r\n");
+    expect(new SecretFilter().redact(pem + "\r\ndone")).toBe(
+      "[REDACTED:pem-private-key]\r\ndone",
+    );
+  });
+
+  it("preserves ordinary code, hashes, UUIDs and low-entropy values", () => {
+    const code = [
+      'import { createHash } from "node:crypto";',
+      'const lookupWorkspaceConfiguration = () => "résumé";',
+      "function findQuickBrownFoxWithLazyDogsJumpingOverBoxes() {}",
+      'const source = "/private/var/folders/l2/4j1xv7ht1xj64l5lxp6lrhd40000gn/T/cortex-project-AbC123/source.txt";',
+      'const path = "packages/core/src/01234567-89ab-cdef-0123-456789abcdef/sources";',
+      'const tool = "https://docs.invalid.test/packages/Configuration/Index/FindEntries";',
+      'const digest = "' + "0123456789abcdef".repeat(4) + '";',
+      'const id = "01234567-89AB-CDEF-0123-456789ABCDEF";',
+      'const separator = "' + "-".repeat(50) + '";',
+    ].join("\n");
+    expect(new SecretFilter().redact(code)).toBe(code);
+  });
+
+  it("finds generic tokens embedded in URLs and handles slash-containing Base64", () => {
+    const filter = new SecretFilter();
+    const token = "FakeOnlyXw9R3mc8VL6JjT1soB2pCED7vhN4";
+    expect(
+      filter.redact(`https://docs.invalid.test/lookup/${token}/entry`),
+    ).toBe("https://docs.invalid.test/lookup/[REDACTED:high-entropy]/entry");
+    expect(filter.redact("FakeOnly+Xw9/R3mc8VL6JjT1/soB2pCED7vhN4=")).toBe(
+      "[REDACTED:high-entropy]",
+    );
+  });
+
+  it("always exempts hex digests and UUIDs from the entropy fallback", () => {
+    const references = [
+      "abcdef0123456789".repeat(4),
+      "01234567-89AB-CDEF-0123-456789ABCDEF",
+    ].join(" ");
+    expect(new SecretFilter({ entropyThreshold: 1 }).redact(references)).toBe(
+      references,
+    );
+  });
+
+  it("honors entropy threshold, minimum length and disabled detector names", () => {
+    const value = "FakeTest1234";
+    expect(new SecretFilter().redact(value)).toBe(value);
+    expect(
+      new SecretFilter({ minEntropyLength: 8, entropyThreshold: 2 }).redact(
+        value,
+      ),
+    ).toBe("[REDACTED:high-entropy]");
+    expect(
+      new SecretFilter({ minEntropyLength: 8, entropyThreshold: 5 }).redact(
+        value,
+      ),
+    ).toBe(value);
+    const key = "AKIA" + "FAKE".repeat(4);
+    expect(
+      new SecretFilter({ disabledTypes: ["aws-access-key"] }).redact(key),
+    ).toBe(key);
+  });
+
+  it("adds custom patterns globally, coalesces overlaps, and preserves its own markers", () => {
+    const pattern = /first|custom/iy;
+    pattern.lastIndex = 3;
+    const filter = new SecretFilter({
+      patterns: [
+        { type: "custom", pattern },
+        { type: "extended", pattern: /st-tail/ },
+      ],
+    });
+    const clean = filter.redact("first-tail FIRST");
+    expect(clean).toBe("[REDACTED:custom] [REDACTED:custom]");
+    expect(filter.redact(clean)).toBe(clean);
+    expect(pattern.lastIndex).toBe(3);
+  });
+
+  it("retains unmatched binary bytes, byte offsets and UTF-8 text", () => {
+    const filter = new SecretFilter();
+    const key = "AKIA" + "FAKE".repeat(4);
+    const prefix = Buffer.from([0xff, 0, 0xc0]);
+    const suffix = Buffer.from([0, 0xfe]);
+    const bytes = Buffer.concat([
+      Buffer.from([0]),
+      prefix,
+      Buffer.from(key),
+      suffix,
+    ]).subarray(1);
+    expect(filter.redactBytes(bytes)).toEqual(
+      Buffer.concat([prefix, Buffer.from("[REDACTED:aws-access-key]"), suffix]),
+    );
+    const title = "⚙️  résumé: ";
+    expect(filter.redactBytes(Buffer.from(title + key))).toEqual(
+      Buffer.from(title + "[REDACTED:aws-access-key]"),
+    );
+  });
+});
