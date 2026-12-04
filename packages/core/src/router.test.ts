@@ -150,7 +150,7 @@ describe("classifyTask", () => {
     ["Refactor this", { filesNamed: ["router.test.ts"] }, "refactor"],
     ["Add export", { failingTests: false }, "feature"],
     ["Fix a bug", { securityTerms: ["", "   "] }, "bug_fix"],
-    ["Anything", { filesNamed: ["", "   "] }, "question"],
+    ["Anything", { filesNamed: ["", "   "] }, "feature"],
   ])("applies signal precedence to %s with %j", (text, signals, expected) => {
     const result = classifyTask(text, signals);
     expect(result.class).toBe(expected);
@@ -175,16 +175,45 @@ describe("classifyTask", () => {
     ]);
   });
 
-  it.each(["", "   \n\t", "Proceed", "A featureless reconfiguration"])(
-    "defaults to a low-confidence question for %j",
-    (text) => {
-      expect(classifyTask(text)).toEqual({
-        class: "question",
-        confidence: 0.2,
-        reasons: ["No routing rules matched; defaulting to question."],
-      });
-    },
-  );
+  it.each([
+    "",
+    "   \n\t",
+    "Proceed",
+    "A featureless reconfiguration",
+    "Update the README",
+    "Make the API faster",
+    "更新文档",
+    "Actualiza el archivo de configuración",
+    "Describe the cache",
+    "Would the cache persist",
+  ])("defaults to a feature with light verification for %j", (text) => {
+    expect(classifyTask(text)).toEqual({
+      class: "feature",
+      confidence: text.trim() ? 0.2 : 0,
+      reasons: ["no rule matched"],
+    });
+    expect(policyFor(classifyTask(text).class).verification).toBe("light");
+  });
+
+  it.each([
+    "How does the cache work?",
+    "What does the cache retain",
+    "Why does the cache expire",
+    "Where is the cache stored",
+    "When does the cache expire",
+    "Which cache is used",
+    "Who owns the cache",
+    "Can you summarize the cache",
+    "Could you summarize the cache",
+    "Does the cache persist",
+    "Do cache entries expire",
+    "Is the cache persistent",
+    "Are cache entries persistent",
+    "Explain the cache",
+    "The cache persists?",
+  ])("recognizes question phrasing: %s", (text) => {
+    expect(classifyTask(text).class).toBe("question");
+  });
 
   it("normalizes case, whitespace and polite prefixes", () => {
     expect(classifyTask("  PLEASE\n Could You\tADD export?  ")).toEqual(

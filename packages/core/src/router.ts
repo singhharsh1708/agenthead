@@ -115,12 +115,12 @@ const rules: Record<(typeof precedence)[number], readonly Rule[]> = {
   ],
   question: [
     {
-      pattern: /^(?:what|why|how|where|when|which|who|explain|describe)\b/,
+      pattern: /^(?:what|why|how|where|when|which|who|explain)\b/,
       weight: 6,
       reason: "The task asks for an explanation or information.",
     },
     {
-      pattern: /^(?:can|could|would|is|are|does|do)\b|\?$/,
+      pattern: /^(?:can|could|is|are|does|do)\b|\?$/,
       weight: 2,
       reason: "The text is phrased as a question.",
     },
@@ -172,7 +172,7 @@ export function classifyTask(
 
   const candidates = precedence.map((taskClass) => {
     const matches = rules[taskClass].filter(({ pattern }) =>
-      pattern.test(intent),
+      pattern.test(taskClass === "question" ? normalized : intent),
     );
     const reasons = matches.map(({ reason }) => reason);
     let score = Math.max(0, ...matches.map(({ weight }) => weight));
@@ -190,9 +190,9 @@ export function classifyTask(
   const [best, runnerUp] = candidates;
   if (!best?.score) {
     return {
-      class: "question",
-      confidence: 0.2,
-      reasons: ["No routing rules matched; defaulting to question."],
+      class: "feature",
+      confidence: normalized ? 0.2 : 0,
+      reasons: ["no rule matched"],
     };
   }
   const margin = best.score - (runnerUp?.score ?? 0);
