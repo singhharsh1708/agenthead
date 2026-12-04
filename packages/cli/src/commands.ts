@@ -62,7 +62,7 @@ function statSafe(path: string): boolean {
   }
 }
 
-async function readStdin(ctx: Context): Promise<Buffer> {
+export async function readStdin(ctx: Context): Promise<Buffer> {
   const chunks: Uint8Array[] = [];
   for await (const chunk of ctx.stdin) chunks.push(chunk);
   return Buffer.concat(chunks);
@@ -156,7 +156,7 @@ export async function ingest(args: string[], ctx: Context): Promise<void> {
   }
 }
 
-function statOrUndefined(path: string) {
+export function statOrUndefined(path: string) {
   try {
     return statSync(path);
   } catch {
@@ -164,7 +164,7 @@ function statOrUndefined(path: string) {
   }
 }
 
-function decodeText(bytes: Buffer, name: string): string {
+export function decodeText(bytes: Buffer, name: string): string {
   if (bytes.includes(0) || !isUtf8(bytes)) {
     throw new CommandError(
       `${name} is not UTF-8 text; use --kind tool_output to archive it as raw bytes`,

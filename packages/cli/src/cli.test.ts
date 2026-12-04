@@ -709,6 +709,340 @@ describe("cortex stats", () => {
   });
 });
 
+describe("cortex ledger", () => {
+  beforeEach(async () => {
+    await cortex(["init"]);
+  });
+
+  interface Entry {
+    id: number;
+    kind: string;
+    provenance: string;
+    produced_by: string;
+    check_ids: number[];
+    evidence_handle: string | null;
+    output_hash: string | null;
+    command: string | null;
+    diff: string | null;
+  }
+  interface Status {
+    task_id: string;
+    verified: boolean;
+    reasons: string[];
+    checks: { command: string; exit_code: number; passed: boolean }[];
+    unverified_claims: { id: number; text: string }[];
+  }
+
+  const add = (args: string[], input?: string) =>
+    json<Entry>(["ledger", "add", ...args, "--task", "t"], input);
+  const addCheck = (code: number, output = "out", command = "npm test") =>
+    add(
+      [
+        "check",
+        "--command",
+        command,
+        "--exit-code",
+        String(code),
+        "--output-file",
+        "-",
+      ],
+      output,
+    );
+  const addChange = (diff = "-a\n+b\n") =>
+    add(["change", "--diff-file", "-"], diff);
+  const status = () => json<Status>(["ledger", "status", "--task", "t"]);
+
+  it("records each kind and lists them in order with show", async () => {
+    const fact = await add(["fact", "--text", "uses sqlite"]);
+    await add(["inference", "--text", "so wal is on"]);
+    const change = await addChange();
+    const check = await addCheck(0, "42 passed");
+    await add(["claim", "--text", "done", "--check", String(check.id)]);
+    expect(fact).toMatchObject({
+      kind: "fact",
+      provenance: "observed",
+      produced_by: "cortex-cli",
+    });
+    expect(change).toMatchObject({ kind: "change", diff: "-a\n+b\n" });
+    expect(check).toMatchObject({ kind: "check", provenance: "executed" });
+
+    const shown = await json<Entry[]>(["ledger", "show", "--task", "t"]);
+    expect(shown.map((e) => e.kind)).toEqual([
+      "fact",
+      "inference",
+      "change",
+      "check",
+      "claim",
+    ]);
+    expect(shown[4]!.check_ids).toEqual([check.id]);
+
+    const text = await cortex(["ledger", "show", "--task", "t"]);
+    expect(text.stdout).toContain("#4 check (executed) npm test exited 0");
+    expect(text.stdout).toContain(`#5 claim (inferred) done [checks #4]`);
+  });
+
+  it("archives check output so it can be recovered", async () => {
+    const check = await addCheck(1, "2 failed");
+    const recovered = await cortex(["recover", check.evidence_handle!]);
+    expect(recovered.stdout).toBe("2 failed");
+    const text = await cortex(
+      [
+        "ledger",
+        "add",
+        "check",
+        "--task",
+        "t",
+        "--command",
+        "x",
+        "--exit-code",
+        "0",
+        "--output-file",
+        "-",
+      ],
+      "ok",
+    );
+    expect(text.stdout).toContain("Recover with: cortex recover sha256:");
+  });
+
+  it("reads a diff and output from files inside the project", async () => {
+    write("fix.diff", "-x\n+y\n");
+    write("out.txt", "all green");
+    const change = await add(["change", "--diff-file", "fix.diff"]);
+    const check = await add([
+      "check",
+      "--command",
+      "npm test",
+      "--exit-code",
+      "0",
+      "--output-file",
+      "out.txt",
+    ]);
+    expect(change.diff).toBe("-x\n+y\n");
+    expect(check.output_hash).toMatch(/^[a-f0-9]{64}$/);
+    const outside = await cortex([
+      "ledger",
+      "add",
+      "change",
+      "--task",
+      "t",
+      "--diff-file",
+      "../outside.diff",
+    ]);
+    expect(outside.code).toBe(1);
+    const missing = await cortex([
+      "ledger",
+      "add",
+      "change",
+      "--task",
+      "t",
+      "--diff-file",
+      "nope.diff",
+    ]);
+    expect(missing.stderr).toContain("File not found");
+  });
+
+  it("takes a hash instead of the bytes", async () => {
+    const hash = "c".repeat(64);
+    const handle = `sha256:${hash}:0:9`;
+    const check = await add([
+      "check",
+      "--command",
+      "npm test",
+      "--exit-code",
+      "0",
+      "--output-hash",
+      hash,
+      "--handle",
+      handle,
+    ]);
+    expect(check).toMatchObject({ output_hash: hash, evidence_handle: handle });
+    const change = await add([
+      "change",
+      "--diff-hash",
+      hash,
+      "--handle",
+      handle,
+    ]);
+    expect(change.evidence_handle).toBe(handle);
+  });
+
+  it("reports a 'done' claim with no passing check as unverified", async () => {
+    await addChange();
+    await add(["claim", "--text", "the task is done"]);
+    const result = await status();
+    expect(result.verified).toBe(false);
+    expect(result.unverified_claims.map((c) => c.text)).toEqual([
+      "the task is done",
+    ]);
+    const text = await cortex(["ledger", "status", "--task", "t"]);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain("Task t: NOT VERIFIED");
+    expect(text.stdout).toContain("Unverified claims:");
+    expect(text.stdout).toContain("the task is done");
+  });
+
+  it("verifies after a change and a passing check, and not after a later failure", async () => {
+    await addChange();
+    const passed = await addCheck(0);
+    await add(["claim", "--text", "done", "--check", String(passed.id)]);
+    const ok = await status();
+    expect(ok).toMatchObject({ verified: true, unverified_claims: [] });
+    expect(
+      (await cortex(["ledger", "status", "--task", "t"])).stdout,
+    ).toContain("VERIFIED");
+
+    await addCheck(1);
+    const failed = await status();
+    expect(failed.verified).toBe(false);
+    expect(failed.checks).toMatchObject([{ exit_code: 1, passed: false }]);
+    expect(failed.unverified_claims).toHaveLength(1);
+    const text = await cortex(["ledger", "status", "--task", "t"]);
+    expect(text.stdout).toContain("FAIL");
+  });
+
+  it("redacts secrets before storing", async () => {
+    await add(["fact", "--text", `key ${awsKey}`]);
+    await addCheck(0, `token ${awsKey}`, `deploy ${awsKey}`);
+    const shown = await cortex(["ledger", "show", "--task", "t", "--json"]);
+    expect(shown.stdout).not.toContain(awsKey);
+    expect(shown.stdout).toContain("[REDACTED:aws-access-key]");
+    const db = readFileSync(join(project, ".cortex", "cortex.db"));
+    expect(db.includes(awsKey)).toBe(false);
+  });
+
+  it.each([
+    [["ledger"], /Missing ledger subcommand/],
+    [["ledger", "nope"], /Unknown ledger subcommand/],
+    [["ledger", "add"], /takes one kind/],
+    [["ledger", "add", "wish", "--task", "t"], /Unknown ledger kind/],
+    [["ledger", "add", "fact", "--text", "x"], /--task <id> is required/],
+    [["ledger", "add", "fact", "--task", "t"], /--text is required/],
+    [
+      [
+        "ledger",
+        "add",
+        "fact",
+        "--task",
+        "t",
+        "--text",
+        "x",
+        "--command",
+        "ls",
+      ],
+      /does not apply to a fact/,
+    ],
+    [
+      [
+        "ledger",
+        "add",
+        "fact",
+        "--task",
+        "t",
+        "--text",
+        "x",
+        "--provenance",
+        "guess",
+      ],
+      /Unknown --provenance/,
+    ],
+    [
+      [
+        "ledger",
+        "add",
+        "claim",
+        "--task",
+        "t",
+        "--text",
+        "x",
+        "--check",
+        "abc",
+      ],
+      /ledger entry number/,
+    ],
+    [["ledger", "add", "change", "--task", "t"], /needs --diff-file/],
+    [
+      [
+        "ledger",
+        "add",
+        "change",
+        "--task",
+        "t",
+        "--diff-file",
+        "a",
+        "--diff-hash",
+        "b",
+      ],
+      /not both/,
+    ],
+    [
+      ["ledger", "add", "check", "--task", "t", "--exit-code", "0"],
+      /--command is required/,
+    ],
+    [
+      ["ledger", "add", "check", "--task", "t", "--command", "x"],
+      /--exit-code/,
+    ],
+    [
+      [
+        "ledger",
+        "add",
+        "check",
+        "--task",
+        "t",
+        "--command",
+        "x",
+        "--exit-code",
+        "0",
+      ],
+      /needs --output-file/,
+    ],
+    [["ledger", "show"], /--task <id> is required/],
+    [["ledger", "status", "extra", "--task", "t"], /takes no arguments/],
+  ])("rejects bad usage %#", async (args, message) => {
+    const result = await cortex(args);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(message);
+  });
+
+  it("reports a refused entry as a command error", async () => {
+    const result = await cortex([
+      "ledger",
+      "add",
+      "claim",
+      "--task",
+      "t",
+      "--text",
+      "x",
+      "--check",
+      "99",
+    ]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("not a check");
+  });
+
+  it("needs a store, and shows an empty task", async () => {
+    expect(
+      (await cortex(["ledger", "show", "--task", "none"])).stdout,
+    ).toContain("No ledger entries");
+    const bare = mkdtempSync(join(tmpdir(), "cortex-bare-"));
+    try {
+      const result = await cortex(
+        ["ledger", "status", "--task", "t"],
+        undefined,
+        bare,
+      );
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("cortex init");
+    } finally {
+      rmSync(bare, { recursive: true, force: true });
+    }
+  });
+
+  it("is listed in the help", async () => {
+    expect((await cortex(["--help"])).stdout).toContain("ledger status");
+  });
+});
+
 describe("the command line", () => {
   it("prints help and exits 0", async () => {
     for (const args of [["--help"], ["help"], ["pack", "--help"]]) {

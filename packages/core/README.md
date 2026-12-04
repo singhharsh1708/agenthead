@@ -283,3 +283,35 @@ records require a store. Stored records and their filtered contents are read
 again by ID, so caller edits cannot bypass the store's current secret policy.
 Non-text bytes, duplicate record IDs, invalid budgets and invalid token counts
 are rejected. The builder leaves candidate objects and evidence rows unchanged.
+
+# Verification ledger
+
+The store keeps a per-task ledger in the same database, so "done" can be
+checked against what was actually run. `store.ledgerAdd(entry)` appends an
+entry and returns it; `store.ledgerEntries(taskId)` lists a task's entries
+oldest first.
+
+| Kind        | Records                                                  | Default provenance |
+| ----------- | -------------------------------------------------------- | ------------------ |
+| `fact`      | Something read from source (`text`)                      | `observed`         |
+| `inference` | A conclusion the model drew (`text`)                     | `inferred`         |
+| `change`    | A `diff`, or a `diff_hash` with the `evidence_handle`    | `observed`         |
+| `check`     | `command`, `exit_code`, and `output` or an `output_hash` | `executed`         |
+| `claim`     | A statement not yet proven, with optional `check_ids`    | `inferred`         |
+
+Check output passed as `output` is filtered, archived and hashed, and the entry
+carries a handle for `store.recover`. A claim links to checks of the same task,
+at creation or later with `store.ledgerLink(claimId, checkId)`. Every stored
+text field, the command and the diff go through the secret filter, and entries
+are filtered again on read.
+
+`store.taskStatus(taskId)` returns `verified: true` only when the task has a
+change and every command run since the last change last exited 0 as an
+`executed` check. A later change voids earlier checks; a failure stands until
+the same command passes again. Entries are ordered by id, never by timestamp.
+Otherwise `reasons` says why, and `unverified_claims` lists each claim with no
+linked check that still counts (it ran after the last change, passed, and has
+not been overturned by a later run of the same command).
+
+The ledger records what the caller reports. It does not run anything, so
+`executed` is an attestation by whoever recorded the check.

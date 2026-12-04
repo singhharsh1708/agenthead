@@ -38,6 +38,14 @@ export type {
   RecoveryOptions,
   RecoveryStats,
 } from "./evidence-store.js";
+export type {
+  LedgerEntry,
+  LedgerInput,
+  LedgerKind,
+  LedgerProvenance,
+  TaskCheck,
+  TaskStatus,
+} from "./verification-ledger.js";
 export { WorkspaceBoundary } from "./workspace-boundary.js";
 export type { WorkspaceBoundaryOptions } from "./workspace-boundary.js";
 export { SecretFilter } from "./secret-filter.js";

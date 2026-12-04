@@ -48,6 +48,39 @@ const migrations = [
       CREATE INDEX recovery_log_task ON recovery_log(task_id);
     `,
   },
+  {
+    version: 3,
+    sql: `
+      -- Append-only verification ledger. id is the order of events: status
+      -- compares ids, never timestamps, so a clock change cannot reorder it.
+      CREATE TABLE ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('fact', 'inference', 'change', 'check', 'claim')),
+        provenance TEXT NOT NULL CHECK (provenance IN ('observed', 'inferred', 'executed')),
+        produced_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        text TEXT,
+        command TEXT,
+        exit_code INTEGER,
+        output_hash TEXT,
+        diff TEXT,
+        diff_hash TEXT,
+        evidence_handle TEXT,
+        CHECK (kind IN ('check', 'change') OR text IS NOT NULL),
+        CHECK (kind != 'check' OR (command IS NOT NULL AND exit_code IS NOT NULL AND output_hash IS NOT NULL)),
+        CHECK (kind != 'change' OR (diff_hash IS NOT NULL AND (diff IS NOT NULL OR evidence_handle IS NOT NULL)))
+      ) STRICT;
+
+      CREATE INDEX ledger_task ON ledger(task_id, id);
+
+      CREATE TABLE ledger_claim_checks (
+        claim_id INTEGER NOT NULL REFERENCES ledger(id),
+        check_id INTEGER NOT NULL REFERENCES ledger(id),
+        PRIMARY KEY (claim_id, check_id)
+      ) STRICT;
+    `,
+  },
 ];
 
 export function migrate(db: Database.Database): void {
