@@ -11,7 +11,11 @@
       "default": "./dist/index.js"
     }
   },
+  "bin": {
+    "cortex-bench": "./bin/cortex-bench.js"
+  },
   "files": [
+    "bin",
     "dist",
     "tasks"
   ]
