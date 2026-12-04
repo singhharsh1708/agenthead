@@ -2,15 +2,13 @@ import { statSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
-  classifyTask,
   EvidenceStore,
-  policyFor,
   type EvidenceInput,
   type EvidenceRecord,
 } from "@atelyohq/cortex-core";
 import { z } from "zod";
 import { untrusted } from "./envelope.js";
-import { packerFor } from "./pack-adapter.js";
+import { packContext } from "./pack-adapter.js";
 
 const maxContentChars = 1_000_000;
 const previewChars = 300;
@@ -26,15 +24,20 @@ const evidenceKinds = [
 ] as const;
 
 const source = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("file"),
-    path: z
-      .string()
-      .min(1)
-      .describe("Path inside the project root; the file must exist."),
-    start_line: z.number().int().min(1),
-    end_line: z.number().int().min(1),
-  }),
+  z
+    .object({
+      type: z.literal("file"),
+      path: z
+        .string()
+        .min(1)
+        .describe("Path inside the project root; the file must exist."),
+      start_line: z.number().int().min(1),
+      end_line: z.number().int().min(1),
+    })
+    .refine((range) => range.end_line >= range.start_line, {
+      message: "end_line must not be before start_line",
+      path: ["end_line"],
+    }),
   z.object({
     type: z.literal("command"),
     command: z.string().min(1).max(10_000),
@@ -47,9 +50,17 @@ const text = (value: string): CallToolResult => ({
   content: [{ type: "text", text: value }],
 });
 
+// Node and SQLite errors can quote absolute paths; do not leak the host layout.
+const absolutePath = /(?<![\w.:-])(?:[A-Za-z]:\\|\/)[^\s'"`]*/g;
+
 const fail = (error: unknown): CallToolResult => ({
   isError: true,
-  ...text(error instanceof Error ? error.message : String(error)),
+  ...text(
+    (error instanceof Error ? error.message : String(error)).replace(
+      absolutePath,
+      "<path>",
+    ),
+  ),
 });
 
 /** Run a tool body, turning any thrown error into an MCP tool error. */
@@ -89,7 +100,6 @@ export function createServer(project: string): CortexMcp {
   if (!statSync(project, { throwIfNoEntry: false })?.isDirectory())
     throw new Error("Project root must be an existing directory");
   const store = new EvidenceStore(project);
-  const pack = packerFor(store);
   const server = new McpServer(
     { name: "cortex", version: "0.0.0" },
     {
@@ -219,10 +229,12 @@ export function createServer(project: string): CortexMcp {
           if (!record) throw new Error("Evidence record does not exist");
           return record;
         }) ?? store.searchRaw(anyWordQuery(task)).slice(0, limit);
-      const policy = policyFor(classifyTask(task).class);
-      return text(
-        untrusted("pack", pack({ task, candidates, budget, policy })),
-      );
+      const result = packContext(store, { task, candidates, budget });
+      const warning =
+        result.pinnedOverflow > 0
+          ? `Warning: pinned evidence alone exceeds the budget by ${result.pinnedOverflow} tokens.\n`
+          : "";
+      return text(warning + untrusted("pack", result));
     }),
   );
 

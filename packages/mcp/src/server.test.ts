@@ -319,6 +319,44 @@ describe("cortex-mcp over stdio", () => {
       expect(tiny.usedTokens).toBe(0);
     });
 
+    it("packs a tool_output blob record ingested through MCP", async () => {
+      const id = await ingestLog();
+      const result = await call(client, "pack", {
+        task: "worker retrying connection",
+        budget: 400,
+      });
+      expect(result.isError).toBe(false);
+      const { data } = enveloped(result.text);
+      expect(data.pinnedOverflow).toBe(0);
+      expect(data.items).toHaveLength(1);
+      expect(data.items[0]).toMatchObject({ id, mode: "view" });
+      const recovered = await call(client, "recover", {
+        handle: data.items[0].handle,
+      });
+      expect(enveloped(recovered.text).data.text).toContain(
+        "worker retrying connection to upstream\nworker retrying",
+      );
+    });
+
+    it("reports when pinned evidence alone exceeds the budget", async () => {
+      const { text } = await call(client, "ingest", {
+        kind: "error",
+        content: "Error: " + "database connection refused. ".repeat(100),
+        source: { type: "command", command: "node app.js", exit_code: 1 },
+        provenance: "executed",
+      });
+      const { id } = JSON.parse(text);
+      const result = await call(client, "pack", {
+        task: "fix the error",
+        ids: [id],
+        budget: 10,
+      });
+      expect(result.isError).toBe(false);
+      expect(result.text).toMatch(/^Warning: pinned evidence alone exceeds/);
+      const { data } = enveloped(result.text);
+      expect(data.pinnedOverflow).toBeGreaterThan(0);
+    });
+
     it("rejects an unknown candidate id", async () => {
       const result = await call(client, "pack", {
         task: "anything",
@@ -398,6 +436,13 @@ describe("cortex-mcp over stdio", () => {
           source: { type: "file", path: "a", start_line: 0, end_line: 1 },
         },
       ],
+      [
+        "ingest",
+        {
+          ...doc,
+          source: { type: "file", path: "a", start_line: 5, end_line: 2 },
+        },
+      ],
       ["ingest", { kind: "doc" }],
     ])("rejects %s %j as a tool error", async (name, args) => {
       const result = await call(client, name, args);
@@ -458,6 +503,16 @@ describe("cortex-mcp over stdio", () => {
         const result = await call(client, "ingest", fileSource(path));
         expect(result.isError, path).toBe(true);
       }
+    });
+
+    it("keeps absolute paths out of Node error text", async () => {
+      const result = await call(
+        client,
+        "ingest",
+        fileSource(join(shared.project, "bad\0name.txt")),
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).not.toContain(shared.root);
     });
 
     it("refuses a file source that does not exist", async () => {
