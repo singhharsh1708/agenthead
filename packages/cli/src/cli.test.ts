@@ -335,7 +335,7 @@ describe("cortex pack", () => {
       const sources = [
         {
           id: "a-unrelated",
-          path: "other.ts",
+          path: "ranking.ts",
           content: "// ranking\nexport const other = 1;\n",
         },
         {
@@ -391,6 +391,41 @@ describe("cortex pack", () => {
       expect(pack.omitted).toBe(1);
       expect(pack.usedTokens).toBeLessThanOrEqual(budget);
       expect(existsSync(join(project, ".cortex/graph.db"))).toBe(indexed);
+    },
+  );
+
+  it.each(["text", "directory", "outside symlink"])(
+    "packs without graph scoring when graph.db is %s",
+    async (corruption) => {
+      write("ranking.ts", "export const ranking = 1;\n");
+      write("other.ts", "export const ranking = 2;\n");
+      await cortex(["ingest", "ranking.ts"]);
+      await cortex(["ingest", "other.ts"]);
+      const args = [
+        "pack",
+        "--task",
+        "Refactor entry.ts ranking",
+        "--budget",
+        "8",
+      ];
+      const fallback = await json<PackJson>(args);
+      expect(fallback.noop).toBe(false);
+      expect(fallback.items).toHaveLength(2);
+      const path = join(project, ".cortex/graph.db");
+      const outside = mkdtempSync(join(tmpdir(), "cortex-cli-graph-target-"));
+      const target = join(outside, "graph.db");
+      try {
+        if (corruption === "directory") mkdirSync(path);
+        else if (corruption === "outside symlink") {
+          writeFileSync(target, "unchanged");
+          symlinkSync(target, path);
+        } else writeFileSync(path, "not a SQLite database");
+        expect(await json<PackJson>(args)).toEqual(fallback);
+        if (corruption === "outside symlink")
+          expect(readFileSync(target, "utf8")).toBe("unchanged");
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
     },
   );
 

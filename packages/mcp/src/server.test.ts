@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -299,7 +300,7 @@ describe("cortex-mcp over stdio", () => {
       const sources = [
         {
           id: "a-unrelated",
-          path: "other.ts",
+          path: "ranking.ts",
           content: "// ranking\nexport const other = 1;\n",
         },
         {
@@ -354,6 +355,36 @@ describe("cortex-mcp over stdio", () => {
       expect(data.omitted).toHaveLength(1);
       expect(data.usedTokens).toBeLessThanOrEqual(request.budget);
     });
+
+    it.each(["text", "directory", "outside symlink"])(
+      "packs without graph scoring when graph.db is %s",
+      async (corruption) => {
+        const { text } = await call(client, "ingest", doc);
+        const { id } = JSON.parse(text);
+        const request = {
+          task: "Refactor retry ranking",
+          ids: [id],
+          budget: 1,
+        };
+        const without = await call(client, "pack", request);
+        expect(without.isError).toBe(false);
+        const fallback = enveloped(without.text).data;
+        expect(fallback.noop).toBe(false);
+        expect(fallback.omitted).toHaveLength(1);
+        const path = join(project, ".cortex/graph.db");
+        const target = join(root, "graph.db");
+        if (corruption === "directory") mkdirSync(path);
+        else if (corruption === "outside symlink") {
+          writeFileSync(target, "unchanged");
+          symlinkSync(target, path);
+        } else writeFileSync(path, "not a SQLite database");
+        const result = await call(client, "pack", request);
+        expect(result.isError).toBe(false);
+        expect(enveloped(result.text).data).toEqual(fallback);
+        if (corruption === "outside symlink")
+          expect(readFileSync(target, "utf8")).toBe("unchanged");
+      },
+    );
 
     async function ingestLog(): Promise<string> {
       const log = Array.from(

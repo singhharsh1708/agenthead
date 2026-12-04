@@ -1,20 +1,20 @@
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import {
-  buildPack,
-  StorageSymlinkError,
-  type EvidenceRecord,
-} from "@atelyohq/cortex-core";
+import { buildPack, type EvidenceRecord } from "@atelyohq/cortex-core";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { GraphStore, loadGraphSignals } from "./index.js";
 
@@ -191,6 +191,36 @@ it("ranks a nearer dependency above a farther dependency", async () => {
   expect(pack.items.find((item) => item.mode === "full")?.id).toBe("z-nearer");
 });
 
+it("ranks a named file's dependency above an unrelated shared path word", async () => {
+  writeFileSync(join(project, "entry.ts"), 'import "./near";\n');
+  writeFileSync(join(project, "near.ts"), "export const near = 1;\n");
+  writeFileSync(join(project, "ranking.ts"), "export const other = 1;\n");
+  const graphSignals = await index();
+  const options = {
+    task: "Refactor entry.ts ranking",
+    candidates: [
+      record("a-unrelated", "ranking.ts"),
+      record("z-dependency", "near.ts"),
+    ],
+    budget: 1,
+    tokenCounter: { count: () => 1 },
+  };
+  expect(
+    buildPack(options).items.find((item) => item.mode === "full")?.id,
+  ).toBe("a-unrelated");
+  const pack = buildPack({ ...options, graphSignals });
+  expect(pack.items.find((item) => item.mode === "full")?.id).toBe(
+    "z-dependency",
+  );
+  expect(
+    buildPack({
+      ...options,
+      candidates: [...options.candidates].reverse(),
+      graphSignals,
+    }),
+  ).toEqual(pack);
+});
+
 it("loads only an existing cache and detaches signals before closing it", async () => {
   expect(loadGraphSignals(project)).toBeUndefined();
   expect(existsSync(join(project, ".cortex"))).toBe(false);
@@ -215,6 +245,76 @@ it("rejects a symlinked graph cache", () => {
   store.close();
   rmSync(join(project, ".cortex/graph.db"));
   symlinkSync(target, join(project, ".cortex/graph.db"));
-  expect(() => loadGraphSignals(project)).toThrow(StorageSymlinkError);
+  expect(loadGraphSignals(project)).toBeUndefined();
   expect(readFileSync(target, "utf8")).toBe("unchanged");
 });
+
+it.each([0, 2, 999])(
+  "ignores unsupported schema version %s without changing the database",
+  (version) => {
+    const directory = join(project, ".cortex");
+    mkdirSync(directory);
+    const path = join(directory, "graph.db");
+    const db = new Database(path);
+    try {
+      db.exec(
+        "CREATE TABLE sentinel (value TEXT); INSERT INTO sentinel VALUES ('unchanged')",
+      );
+      db.pragma(`user_version = ${version}`);
+    } finally {
+      db.close();
+    }
+    const before = readFileSync(path);
+    const modified = statSync(path).mtimeMs;
+    expect(loadGraphSignals(project)).toBeUndefined();
+    expect(readFileSync(path)).toEqual(before);
+    expect(statSync(path).mtimeMs).toBe(modified);
+    expect(readdirSync(directory)).toEqual(["graph.db"]);
+  },
+);
+
+it("reads a supported cache without changing its bytes or journal mode", async () => {
+  await index();
+  graph!.close();
+  graph = undefined;
+  const directory = join(project, ".cortex");
+  const path = join(directory, "graph.db");
+  const db = new Database(path);
+  try {
+    db.pragma("journal_mode = DELETE");
+  } finally {
+    db.close();
+  }
+  const before = readFileSync(path);
+  const modified = statSync(path).mtimeMs;
+  expect(
+    loadGraphSignals(project)!.distance(["ts/view.tsx"], "ts/math.ts"),
+  ).toBe(2);
+  expect(readFileSync(path)).toEqual(before);
+  expect(statSync(path).mtimeMs).toBe(modified);
+  expect(readdirSync(directory)).toEqual(["graph.db"]);
+});
+
+it.each(["text", "directory", "missing tables", "invalid JSON"])(
+  "ignores graph open or snapshot read errors: %s",
+  async (corruption) => {
+    const path = join(project, ".cortex/graph.db");
+    if (corruption === "invalid JSON") {
+      await index();
+      graph!.close();
+      graph = undefined;
+    } else mkdirSync(join(project, ".cortex"));
+    if (corruption === "text") writeFileSync(path, "not a SQLite database");
+    else if (corruption === "directory") mkdirSync(path);
+    else {
+      const db = new Database(path);
+      try {
+        if (corruption === "missing tables") db.pragma("user_version = 1");
+        else db.exec("UPDATE graph_entries SET data = 'invalid JSON'");
+      } finally {
+        db.close();
+      }
+    }
+    expect(loadGraphSignals(project)).toBeUndefined();
+  },
+);

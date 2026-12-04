@@ -1,9 +1,11 @@
 import type Database from "better-sqlite3";
 
+export const schemaVersion = 1;
+
 export function migrate(db: Database.Database): void {
   db.transaction(() => {
     const version = db.pragma("user_version", { simple: true }) as number;
-    if (version < 0 || version > 1)
+    if (version < 0 || version > schemaVersion)
       throw new Error(`Unsupported graph database version ${version}`);
     if (version === 0) {
       db.exec(`
@@ -26,7 +28,7 @@ export function migrate(db: Database.Database): void {
         CREATE INDEX graph_entry_file ON graph_entries(file);
         CREATE INDEX graph_import_target ON graph_entries(target) WHERE kind = 'import';
       `);
-      db.pragma("user_version = 1");
+      db.pragma(`user_version = ${schemaVersion}`);
     }
   }).immediate();
 }

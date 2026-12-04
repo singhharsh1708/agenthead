@@ -355,29 +355,119 @@ describe("context pack", () => {
   });
 
   it.each([-1, 0.5, Infinity, NaN])(
-    "rejects invalid graph distance %s",
+    "falls back to no-graph scoring for invalid graph distance %s",
     (distance) => {
-      expect(() =>
+      const options = {
+        task: "Change entry.ts",
+        candidates: [
+          record("a", "text", {
+            source: {
+              type: "file",
+              path: "src/other.ts",
+              start_line: 1,
+              end_line: 1,
+            },
+          }),
+        ],
+        budget: 0,
+      };
+      expect(
         buildPack({
-          task: "Change entry.ts",
-          candidates: [
-            record("a", "text", {
-              source: {
-                type: "file",
-                path: "src/other.ts",
-                start_line: 1,
-                end_line: 1,
-              },
-            }),
-          ],
-          budget: 0,
+          ...options,
           graphSignals: {
             resolveTaskFiles: () => ["entry.ts"],
             distance: () => distance,
             impacted: () => [],
           },
         }),
-      ).toThrow(RangeError);
+      ).toEqual(buildPack(options));
+    },
+  );
+
+  it.each(["resolveTaskFiles", "impacted", "distance", "impact distance"])(
+    "discards all graph scores when %s throws",
+    (failure) => {
+      const candidates = ["a-unrelated", "z-dependency", "last"].map((id) =>
+        record(id, id.padEnd(40, "."), {
+          source: {
+            type: "file",
+            path: `src/${id}.ts`,
+            start_line: 1,
+            end_line: 1,
+          },
+        }),
+      );
+      const options = {
+        task: "Refactor entry.ts",
+        candidates,
+        budget: 40,
+        tokenCounter: chars,
+      };
+      const healthy: GraphSignals = {
+        resolveTaskFiles: () => ["src/entry.ts"],
+        impacted: () => ["src/z-dependency.ts"],
+        distance: (from, to) =>
+          from.includes(to)
+            ? 0
+            : to.endsWith("z-dependency.ts")
+              ? 1
+              : undefined,
+      };
+      expect(
+        included(buildPack({ ...options, graphSignals: healthy }).items).map(
+          (item) => item.id,
+        ),
+      ).toEqual(["z-dependency"]);
+      const fail = () => {
+        throw new Error("Graph provider failed");
+      };
+      const graphSignals: GraphSignals = {
+        resolveTaskFiles:
+          failure === "resolveTaskFiles" ? fail : healthy.resolveTaskFiles,
+        impacted: failure === "impacted" ? fail : healthy.impacted,
+        distance(from, to) {
+          // Fail after a previous candidate has already earned graph points.
+          if (
+            to.endsWith("last.ts") &&
+            ((failure === "distance" && from.includes("src/entry.ts")) ||
+              (failure === "impact distance" &&
+                from.includes("src/z-dependency.ts")))
+          )
+            fail();
+          return healthy.distance(from, to);
+        },
+      };
+      const fallback = buildPack(options);
+      expect(included(fallback.items).map((item) => item.id)).toEqual([
+        "a-unrelated",
+      ]);
+      for (const order of [candidates, [...candidates].reverse()])
+        expect(
+          buildPack({ ...options, candidates: order, graphSignals }),
+        ).toEqual(fallback);
+    },
+  );
+
+  it.each(["src", "lib", "index", "test", "tests", "dist", "log", "logs"])(
+    "does not boost the common path word %s",
+    (word) => {
+      const pack = buildPack({
+        task: `Explain ${word} caching`,
+        candidates: [
+          record("a-body", `${word} caching`),
+          record("z-path", "unrelated", {
+            source: {
+              type: "file",
+              path: `${word}/other.md`,
+              start_line: 1,
+              end_line: 1,
+            },
+          }),
+        ],
+        budget: 1,
+        tokenCounter: { count: () => 1 },
+      });
+      expect(included(pack.items).map((item) => item.id)).toEqual(["a-body"]);
     },
   );
 

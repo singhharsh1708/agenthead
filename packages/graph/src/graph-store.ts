@@ -11,7 +11,7 @@ import {
   type GraphSignals,
   type WorkspaceBoundaryOptions,
 } from "@atelyohq/cortex-core";
-import { migrate } from "./migrations.js";
+import { migrate, schemaVersion } from "./migrations.js";
 import { createGraphSignals } from "./graph-signals.js";
 import { languageFor, parseFile } from "./parser.js";
 import { resolveImport } from "./resolve-import.js";
@@ -44,7 +44,10 @@ export class GraphStore {
   private readonly db: Database.Database;
   private indexing = false;
 
-  constructor(project: string, options: WorkspaceBoundaryOptions = {}) {
+  constructor(
+    project: string,
+    options: WorkspaceBoundaryOptions & { readonly?: boolean } = {},
+  ) {
     this.boundary = new WorkspaceBoundary(project, {
       excludedPaths: [ignored, ...(options.excludedPaths ?? [])],
     });
@@ -52,12 +55,21 @@ export class GraphStore {
     const path = this.boundary.resolveStorage(database);
     for (const suffix of ["-journal", "-wal", "-shm"])
       this.boundary.resolveStorage(database + suffix);
-    mkdirSync(dirname(path), { recursive: true });
-    this.db = new Database(path);
+    if (!options.readonly) mkdirSync(dirname(path), { recursive: true });
+    this.db = new Database(path, {
+      readonly: options.readonly ?? false,
+      fileMustExist: options.readonly ?? false,
+    });
     try {
-      this.db.pragma("foreign_keys = ON");
-      this.db.pragma("journal_mode = WAL");
-      migrate(this.db);
+      if (options.readonly) {
+        const version = this.db.pragma("user_version", { simple: true });
+        if (version !== schemaVersion)
+          throw new Error(`Unsupported graph database version ${version}`);
+      } else {
+        this.db.pragma("foreign_keys = ON");
+        this.db.pragma("journal_mode = WAL");
+        migrate(this.db);
+      }
     } catch (error) {
       this.db.close();
       throw error;
