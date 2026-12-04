@@ -167,7 +167,10 @@ import { LspBridge } from "@atelyohq/cortex-graph/lsp";
 
 const graph = new GraphStore("/path/to/project");
 await graph.index();
-const lsp = new LspBridge(graph, { timeoutMs: 30_000 });
+const lsp = new LspBridge(graph, {
+  startupTimeoutMs: 30_000,
+  timeoutMs: 30_000,
+});
 try {
   // After edits, index again and tell the running servers what changed.
   lsp.filesChanged(await graph.index());
@@ -253,18 +256,24 @@ recorded at the position (`nameAt`), kept to files of the same language
 (TypeScript and JavaScript, or Python), with the name matching described above.
 A position with no recorded name gives no locations.
 
-| `reason`      | When                                                                                                                                          | The server afterwards |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| `unavailable` | No server for the file type, disabled, not found or failed to start; it does not offer the request or UTF-16 positions; the file is not UTF-8 | Not started or kept   |
-| `timeout`     | Starting it, or the request, took longer than `timeoutMs` (default 30,000)                                                                    | Stopped               |
-| `crashed`     | It exited, closed its streams or sent a malformed or oversized message                                                                        | Stopped               |
-| `error`       | It answered the query with an error                                                                                                           | Kept                  |
+| `reason`      | When                                                                                                                                          | The server afterwards                    |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `unavailable` | No server for the file type, disabled, not found or failed to start; it does not offer the request or UTF-16 positions; the file is not UTF-8 | Not started or kept                      |
+| `timeout`     | It did not answer `initialize` within `startupTimeoutMs` (default 30,000)                                                                     | Stopped                                  |
+| `timeout`     | It did not answer the query within `timeoutMs` (default 30,000)                                                                               | Kept; stopped if it has hung (see below) |
+| `crashed`     | It exited, closed its streams or sent a malformed or oversized message                                                                        | Stopped                                  |
+| `error`       | It answered the query with an error                                                                                                           | Kept                                     |
 
-A stopped server is not restarted: later queries for its files use the graph.
-Create a new bridge to try again. Stopping kills the server's process group, so
-helpers such as tsserver stop with it. The first TypeScript request waits until
-tsserver has loaded the project, which can take many seconds on a large one; a
-timeout there stops the server, so raise `timeoutMs` for large projects. An idle
+A query that misses `timeoutMs` is cancelled with `$/cancelRequest` and answered
+from the graph, and the server keeps working. The protocol requires an answer
+even to a cancelled request, so a server that sends none within another
+`timeoutMs` has hung and is stopped. A slow server is never stopped for being
+slow: the first TypeScript request waits until tsserver has loaded the project,
+which can take many seconds on a large one, and later queries get answers once
+it has. A stopped server is not restarted: later queries for its files use the
+graph. Create a new bridge to try again. Stopping kills the server's process
+group, so helpers such as tsserver stop with it. A pending or cancelled request
+keeps Node running until it is answered or its server is stopped. An idle
 bridge does not keep Node running; if Node
 exits without `close()`, the servers read end of input and exit. `close()` sends
 `shutdown` and `exit`, waits within `timeoutMs` for each step, then kills the
@@ -322,8 +331,9 @@ server that speaks the protocol, splits its frames and sends its own requests an
 notifications. It covers answers, the files opened for references, document sync
 across files, change notifications after indexing, one server per language, the
 fallback when no server is available
-or it cannot serve, `PATH` lookup and the server's `PATH`, hangs during start-up
-and requests (including the server's child process), crashes, malformed and
+or it cannot serve, `PATH` lookup and the server's `PATH`, a missed start-up
+deadline, a slow request it cancels while keeping the server, a server that
+leaves a cancelled request unanswered (stopped with its child process), crashes, malformed and
 oversized messages, error answers, dropped locations outside the project, in
 excluded files or malformed, Node exiting with the bridge left open, and the
 entry point. When `typescript-language-server` and `pyright-langserver` are both

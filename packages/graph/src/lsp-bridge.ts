@@ -26,7 +26,9 @@ export interface LspBridgeOptions {
   typescript?: LspServerConfig | false;
   /** Python files. Default: `pyright-langserver --stdio` from PATH. */
   python?: LspServerConfig | false;
-  /** Milliseconds allowed for starting a server and for each request. Default 30,000. */
+  /** Milliseconds allowed for a server to answer `initialize`. Default 30,000. */
+  startupTimeoutMs?: number;
+  /** Milliseconds allowed for each request. Default 30,000. */
   timeoutMs?: number;
 }
 
@@ -172,6 +174,7 @@ function serverEnvironment(): NodeJS.ProcessEnv {
 export class LspBridge {
   private readonly boundary: WorkspaceBoundary;
   private readonly configs: Record<Family, LspServerConfig | false>;
+  private readonly startupTimeoutMs: number;
   private readonly timeoutMs: number;
   private readonly servers = new Map<Family, Promise<Server | LspFailure>>();
   private closed = false;
@@ -181,10 +184,15 @@ export class LspBridge {
     options: LspBridgeOptions = {},
   ) {
     this.boundary = graph.boundary;
+    this.startupTimeoutMs = options.startupTimeoutMs ?? 30_000;
     this.timeoutMs = options.timeoutMs ?? 30_000;
     // setTimeout fires at once for delays above 2^31 - 1.
-    if (!isIndex(this.timeoutMs) || this.timeoutMs === 0)
-      throw new RangeError("timeoutMs must be an integer from 1 to 2^31 - 1");
+    for (const [name, value] of Object.entries({
+      startupTimeoutMs: this.startupTimeoutMs,
+      timeoutMs: this.timeoutMs,
+    }))
+      if (!isIndex(value) || value === 0)
+        throw new RangeError(`${name} must be an integer from 1 to 2^31 - 1`);
     this.configs = {
       typescript: options.typescript ?? defaults.typescript,
       python: options.python ?? defaults.python,
@@ -322,9 +330,10 @@ export class LspBridge {
           return { source: "lsp", locations: this.locations(result) };
         } catch (error) {
           reason = error instanceof LspError ? error.reason : "crashed";
-          // The client stopped a server that hung or exited, and fails every
-          // later request; forget it and the files it had open.
-          if (reason !== "error")
+          // A late request was cancelled and an error answer was an answer:
+          // the server stays. The client stopped one that hung or exited, and
+          // fails every later request; forget it and the files it had open.
+          if (server.client.stopped)
             this.servers.set(family, Promise.resolve(reason));
         }
       }
@@ -404,7 +413,7 @@ export class LspBridge {
           },
           initializationOptions: initializationOptions[family],
         },
-        this.timeoutMs,
+        this.startupTimeoutMs,
       );
       const capabilities =
         isRecord(result) && isRecord(result.capabilities)

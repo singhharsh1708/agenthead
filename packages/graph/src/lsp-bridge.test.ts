@@ -484,30 +484,86 @@ describe("LSP bridge", () => {
     expect(received()[0]).toMatchObject({ path: valid.join(delimiter) });
   });
 
-  it.each(["hang", "hang-init"])(
-    "falls back when the server hangs (%s) and stops its process group",
-    async (mode) => {
-      const bridge = open({ typescript: fake(mode), timeoutMs: 1000 });
-      expect(await bridge.definitions(call)).toEqual(
-        fallback("timeout", "definitions"),
-      );
-      // Not restarted: later queries use the graph without asking again.
-      expect(await bridge.references(call)).toEqual(
-        fallback("timeout", "references"),
-      );
-      expect(
-        received().filter((line) => line.method === "initialize"),
-      ).toHaveLength(1);
-      expect(
-        received().filter((line) => line.method === "textDocument/references"),
-      ).toEqual([]);
-      // The hang mode's own child process is stopped with it.
-      expect(pids()).toHaveLength(mode === "hang" ? 2 : 1);
-      await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]), {
-        timeout: 5000,
-      });
-    },
-  );
+  it("falls back when the server does not start in time and stops its process group", async () => {
+    const bridge = open({
+      typescript: fake("hang-init"),
+      startupTimeoutMs: 1000,
+    });
+    expect(await bridge.definitions(call)).toEqual(
+      fallback("timeout", "definitions"),
+    );
+    // Not restarted: later queries use the graph without asking again.
+    expect(await bridge.references(call)).toEqual(
+      fallback("timeout", "references"),
+    );
+    expect(
+      received().filter((line) => line.method === "initialize"),
+    ).toHaveLength(1);
+    await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]), {
+      timeout: 5000,
+    });
+  });
+
+  it("cancels a slow request and keeps the server", async () => {
+    const bridge = open({
+      typescript: fake("slow", {
+        references: [{ uri: "ROOT/ts/legacy.cjs", range: range(2, 9, 15) }],
+      }),
+      timeoutMs: 500,
+    });
+    expect(await bridge.definitions(call)).toEqual(
+      fallback("timeout", "definitions"),
+    );
+    expect(await bridge.references(call)).toEqual({
+      source: "lsp",
+      locations: [
+        {
+          file: "ts/legacy.cjs",
+          line: 3,
+          column: 10,
+          endLine: 3,
+          endColumn: 16,
+        },
+      ],
+    });
+    // The cancellation named the slow request, which still got its answer.
+    const messages = received();
+    const definition = messages.find(
+      (line) => line.method === "textDocument/definition",
+    );
+    expect(messages).toContainEqual({
+      jsonrpc: "2.0",
+      method: "$/cancelRequest",
+      params: { id: definition?.id },
+    });
+    // Within another deadline, so the server was not taken for hung.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(pids().filter(alive)).toHaveLength(1);
+    expect(await bridge.definitions(call)).toEqual({
+      source: "lsp",
+      locations: [],
+    });
+  });
+
+  it("stops a server that leaves a cancelled request unanswered, with its process group", async () => {
+    const bridge = open({ typescript: fake("hang"), timeoutMs: 500 });
+    expect(await bridge.definitions(call)).toEqual(
+      fallback("timeout", "definitions"),
+    );
+    expect(received().map((line) => line.method)).toContain("$/cancelRequest");
+    // The hang mode's own child process is stopped with it.
+    expect(pids()).toHaveLength(2);
+    await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]), {
+      timeout: 5000,
+    });
+    // Not restarted: later queries use the graph without asking again.
+    expect(await bridge.references(call)).toEqual(
+      fallback("timeout", "references"),
+    );
+    expect(
+      received().filter((line) => line.method === "textDocument/references"),
+    ).toEqual([]);
+  });
 
   it.each(["crash", "crash-init", "garbage", "huge-header", "huge-length"])(
     "falls back when the server fails (%s) and does not restart it",
@@ -613,6 +669,9 @@ describe("LSP bridge", () => {
     await bridge.close();
     await expect(bridge.definitions(call)).rejects.toThrow("closed");
     expect(() => new LspBridge(graph, { timeoutMs: 0 })).toThrow(RangeError);
+    expect(() => new LspBridge(graph, { startupTimeoutMs: 1.5 })).toThrow(
+      RangeError,
+    );
     expect(() => new LspBridge(graph, { timeoutMs: 2 ** 31 })).toThrow(
       RangeError,
     );

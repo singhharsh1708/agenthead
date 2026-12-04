@@ -8,9 +8,12 @@
 // "references" to results; "ROOT" in a string becomes the client's rootUri.
 // Modes:
 //   ok          answer from the responses file
-//   hang        answer initialize, then never answer a query; start a child
-//               process that lives until killed and log its pid
+//   hang        answer initialize, then never answer a query, even once it is
+//               cancelled; start a child process that lives until killed and
+//               log its pid
 //   hang-init   never answer initialize
+//   slow        hold the first query until it is cancelled, then answer it
+//               with RequestCancelled; answer later queries from the file
 //   crash       exit when asked a query
 //   crash-init  exit before reading anything
 //   garbage     answer a query with an unparseable body
@@ -42,6 +45,7 @@ if (mode === "hang") {
 }
 
 let root = "";
+let held; // The id of the query the slow mode holds.
 const substitute = (value) =>
   JSON.parse(JSON.stringify(value ?? null).replaceAll("ROOT", root));
 
@@ -87,8 +91,19 @@ function handle(message) {
     write({ jsonrpc: "2.0", id, result: null });
   } else if (method === "exit") {
     process.exit(0);
+  } else if (method === "$/cancelRequest") {
+    if (mode === "slow" && params.id === held)
+      write({
+        jsonrpc: "2.0",
+        id: held,
+        error: { code: -32800, message: "cancelled" },
+      });
   } else if (method?.startsWith("textDocument/") && id !== undefined) {
     if (mode === "hang") return;
+    if (mode === "slow" && held === undefined) {
+      held = id;
+      return;
+    }
     if (mode === "crash") process.exit(3);
     if (mode === "garbage") {
       send(Buffer.from("Content-Length: 5\r\n\r\n{bad}"));
