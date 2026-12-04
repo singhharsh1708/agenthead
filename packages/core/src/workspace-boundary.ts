@@ -21,7 +21,7 @@ const defaultExclusions = [
   /(?:^|\/)[^/]*\.(?:pem|key|p12|pfx|jks)(?:\/|$)/i,
   /(?:^|\/)id_(?:rsa|dsa|ecdsa|ed25519)[^/]*(?:\/|$)/i,
   /(?:^|\/)(?:\.npmrc|\.netrc|_netrc|\.git-credentials)(?:\/|$)/i,
-  /(?:^|\/)(?:credentials(?:[._-][^/]*)?|application_default_credentials\.json|client_secret[^/]*\.json)(?:\/|$)/i,
+  /(?:^|\/)(?:\.?credentials(?:[._-][^/]*)?|[^/]+[-_.]credentials\.json|service[-_]account(?:[-_][^/]*)?\.json|client_secret[^/]*\.json)(?:\/|$)/i,
 ];
 
 const foldCase = (value: string) =>

@@ -42,7 +42,10 @@ describe("workspace boundary", () => {
     "config/.npmrc",
     ".netrc",
     ".aws/credentials",
+    ".credentials",
     "credentials.json",
+    "secrets/gcp-credentials.json",
+    "service-account.json",
     "application_default_credentials.json",
   ])("excludes %s even before the file exists", (path) => {
     expect(() => boundary.resolveSource(path)).toThrow(ExcludedPathError);
