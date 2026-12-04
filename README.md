@@ -65,6 +65,70 @@ npx cortex-bench run --agent claude --budget-usd 5 --repeats 3 --out claude.json
 
 Baseline attempts start from the task prompt and explore the repository with file tools; Cortex attempts also get the pack and a `recover` tool, unless Cortex decides a pack would not pay, when they send exactly what baseline sends. See [Running Claude](packages/bench/README.md#running-claude) for the tools, prices and budgets.
 
+## Benchmarks
+
+The benchmark asks whether Cortex lowers what a coding agent spends to get a task done. The primary metric is cost per success: the total cost of all attempts divided by the number of successful attempts, worked out separately for the baseline and for Cortex. Failed attempts count towards cost, so a configuration cannot look cheap by failing. Wall time, input and output tokens, and recoveries are reported next to it.
+
+### Setup
+
+- Ten small coding tasks, five in TypeScript and five in Python, each with a hidden offline check that decides success. The agent sees only the pass or fail result through `run_check`.
+- Both configurations get the same system prompt, tools, model (`claude-sonnet-5-5`), limit of 30 model calls per attempt and prompt caching.
+- The baseline explores the repository itself with file tools. Cortex gets a context pack in the first message and a `recover` tool that reads the original of anything the pack shortened or left out.
+- A hard USD cap on the whole run: no model call starts that could take the run past it.
+
+Raw reports, commits and reproduction commands are in [`bench-results/`](bench-results/README.md).
+
+### Results
+
+Both runs solved every attempt in both configurations. Percentages are Cortex against baseline, from the `summary` object of each JSON report.
+
+| Run                                                      | Attempts per side | Success, baseline / Cortex | Cost per success, baseline | Cost per success, Cortex | Change in cost per success | Wall time | Output tokens | Input tokens | Recoveries |
+| -------------------------------------------------------- | ----------------- | -------------------------- | -------------------------- | ------------------------ | -------------------------- | --------- | ------------- | ------------ | ---------- |
+| Pilot, fixed 4,000-token pack, before PR #60, 2026-12-05 | 10                | 10/10 vs 10/10             | $0.0247                    | $0.0377                  | +53%                       | -21%      | -19%          | +99%         | 0          |
+| Adaptive pack, after PR #60, 2026-12-05                  | 30                | 30/30 vs 30/30             | $0.0202                    | $0.0180                  | -11%                       | -21%      | -16%          | +5.5%        | 21         |
+
+Total spend was $0.62 for the pilot and $1.15 for the adaptive run.
+
+Per task in the adaptive run, three attempts per side. Cost per success is in USD; the change is Cortex against baseline, so a negative number means Cortex was cheaper.
+
+| Task                   | Language   | Baseline | Cortex  | Change | Cortex recoveries |
+| ---------------------- | ---------- | -------- | ------- | ------ | ----------------- |
+| csv-quoted-fields      | TypeScript | $0.0165  | $0.0141 | -14.1% | 0                 |
+| flag-rollout           | TypeScript | $0.0115  | $0.0102 | -11.7% | 0                 |
+| invoice-tax            | TypeScript | $0.0276  | $0.0191 | -30.7% | 0                 |
+| order-pagination       | TypeScript | $0.0282  | $0.0272 | -3.8%  | 8                 |
+| retry-backoff          | TypeScript | $0.0185  | $0.0145 | -21.4% | 0                 |
+| inventory-reservations | Python     | $0.0302  | $0.0324 | +7.5%  | 6                 |
+| markdown-toc           | Python     | $0.0267  | $0.0200 | -25.0% | 3                 |
+| rate-limit-refill      | Python     | $0.0144  | $0.0155 | +7.5%  | 0                 |
+| settings-merge         | Python     | $0.0116  | $0.0112 | -3.6%  | 3                 |
+| slug-accents           | Python     | $0.0172  | $0.0156 | -9.2%  | 1                 |
+
+Cortex was cheaper on eight tasks and lost on two, `inventory-reservations` and `rate-limit-refill`, each by 7.5%. In the pilot it lost on all ten.
+
+### What changed between the runs
+
+The pilot sent a fixed 4,000-token pack, with a 64-character recovery handle on every item, on every turn, and the agent never recovered anything. PR #60 changed three things:
+
+- **Adaptive budget.** The pack is sized from the candidates, one token in twenty, between 1,000 and 4,000 tokens.
+- **No handles.** The Claude pack lists omitted files by path and `recover` takes a path, so the first message dropped from about 18 KB to about 5 KB.
+- **Noop.** When a pack would not pay, for example when the task names every file it needs, Cortex sends exactly what the baseline sends. No attempt in the adaptive run was a noop, because every task packs.
+
+Bench numbers from before and after PR #60 are not comparable, because the prompt Cortex sends changed. `--context-budget 4000` reproduces the old setup.
+
+### Limitations
+
+- The tasks are small, 6,000 to 15,000 tokens of repository each, and each side has 30 attempts. A difference of -11% is suggestive, not proven.
+- Runs vary. The baseline cost per success was $0.0247 in the pilot and $0.0202 in the adaptive run for the same configuration, a swing larger than the effect measured. The pilot had one attempt per task and the adaptive run three, so the two are not a like-for-like pair, but the gap is a fair guide to the noise.
+- Input tokens went up by 5.5% in the adaptive run. The saving comes from fewer output tokens and shorter wall time, not from sending less.
+- One model: `claude-sonnet-5-5`. Other models have other prices and may explore differently.
+- The hidden checks are not sandboxed; see [issue #58](https://github.com/singhharsh1708/cortex/issues/58). Each check runs from a private copy of the workspace, but a task set is trusted code.
+- The large-repository test is still to come. These tasks were chosen so context selection matters, but their repositories are small.
+
+### How it is tested
+
+`npm test` runs 1,240 tests (one more is skipped) across the core, CLI, MCP, graph and bench packages, and CI runs lint, format check, typecheck and build as well. The bench tests use mocked API clients, so they spend nothing. The security tests cover the secret filter, the workspace boundary, the untrusted-evidence envelope that wraps MCP results, and the isolation of task checks; the [threat model](docs/threat-model.md) maps each threat to its defence and test.
+
 ## Code graph
 
 [`@atelyohq/cortex-graph`](packages/graph/README.md) indexes TypeScript, JavaScript
