@@ -33,6 +33,21 @@ const migrations = [
       CREATE VIRTUAL TABLE evidence_fts USING fts5(content, content='');
     `,
   },
+  {
+    version: 2,
+    sql: `
+      CREATE TABLE recovery_log (
+        id INTEGER PRIMARY KEY,
+        handle TEXT NOT NULL,
+        compressor TEXT,
+        task_id TEXT,
+        timestamp TEXT NOT NULL
+      ) STRICT;
+
+      CREATE INDEX recovery_log_compressor ON recovery_log(compressor);
+      CREATE INDEX recovery_log_task ON recovery_log(task_id);
+    `,
+  },
 ];
 
 export function migrate(db: Database.Database): void {
