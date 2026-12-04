@@ -1,0 +1,12 @@
+{
+  "service": "checkout-worker",
+  "deployment": "2026-11-18-pool-change",
+  "previousConnectionPoolSize": 8,
+  "connectionPoolSize": 2,
+  "retry": {
+    "maxAttempts": 3,
+    "initialBackoffMs": 100,
+    "multiplier": 2
+  },
+  "gatewayTimeoutMs": 2000
+}

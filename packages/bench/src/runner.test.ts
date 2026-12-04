@@ -11,8 +11,9 @@ import { join } from "node:path";
 import { approximateTokenCounter } from "@atelyohq/cortex-core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { fakeAgent } from "./fake.js";
-import { buildReport } from "./report.js";
+import { buildReport, serializeReport } from "./report.js";
 import { runTasks, type Agent, type RunConfig } from "./runner.js";
+import { StubAgentAdapter } from "./stub.js";
 import type { Task } from "./tasks.js";
 
 const config: RunConfig = {
@@ -120,6 +121,7 @@ it.each([0, 128])(
       ]);
       expect(attempts[3]).toMatchObject({
         reason: "agent_error",
+        error: "spent before error",
         outputTokens: 8,
       });
       expect(attempts[3]!.cost).toBeGreaterThan(0);
@@ -354,6 +356,7 @@ it("records a throwing agent as a failed attempt with its known usage and carrie
       repeat: 1,
       passed: false,
       reason: "agent_error",
+      error: "boom before any usage",
       inputTokens: 0,
       outputTokens: 0,
       cost: 0,
@@ -362,16 +365,53 @@ it("records a throwing agent as a failed attempt with its known usage and carrie
       repeat: 2,
       passed: false,
       reason: "agent_error",
+      error: "boom after spending",
       ...usage,
       cost: 20 / 1_000_000,
     },
     { repeat: 3, passed: true },
   ]);
   expect(attempts[4]).not.toHaveProperty("reason");
+  expect(attempts[4]).not.toHaveProperty("error");
   expect(
     buildReport({ ...config, repeats: 3 }, attempts).summary.baseline,
   ).toMatchObject({ attempts: 3, successes: 1, tasksSolved: 1 });
   for (const directory of workspaces) {
     await expect(access(directory)).rejects.toMatchObject({ code: "ENOENT" });
   }
+});
+
+it("preserves the stub's not configured message in the serialized report", async () => {
+  const stub = new StubAgentAdapter();
+  const settings = { ...config, agent: stub.name };
+  const attempts = await runTasks([task], stub, settings);
+  const report = JSON.parse(serializeReport(buildReport(settings, attempts)));
+  expect(report.attempts).toHaveLength(2);
+  for (const attempt of report.attempts) {
+    expect(attempt).toMatchObject({
+      reason: "agent_error",
+      error:
+        "Coding agent adapter not configured: implement AgentAdapter.run() and pass it to runTasks().",
+      passed: false,
+    });
+  }
+});
+
+it("retains non-Error adapter failures and continues the run", async () => {
+  const agent: Agent = {
+    name: "throw-string",
+    async run() {
+      throw "adapter unavailable";
+    },
+  };
+  const attempts = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+  });
+  expect(attempts).toHaveLength(2);
+  for (const attempt of attempts)
+    expect(attempt).toMatchObject({
+      reason: "agent_error",
+      error: "adapter unavailable",
+    });
 });

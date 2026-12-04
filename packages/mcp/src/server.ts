@@ -1,4 +1,5 @@
-import { statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
@@ -53,24 +54,32 @@ const text = (value: string): CallToolResult => ({
 // Node and SQLite errors can quote absolute paths; do not leak the host layout.
 const absolutePath = /(?<![\w.:-])(?:[A-Za-z]:\\|\/)[^\s'"`]*/g;
 
-const fail = (error: unknown): CallToolResult => ({
+const fail = (error: unknown, roots: readonly string[]): CallToolResult => ({
   isError: true,
   ...text(
-    (error instanceof Error ? error.message : String(error)).replace(
-      absolutePath,
-      "<path>",
-    ),
+    roots
+      .reduce(
+        (message, root) => message.replaceAll(root, "<project>"),
+        error instanceof Error ? error.message : String(error),
+      )
+      .replace(absolutePath, "<path>"),
   ),
 });
 
 /** Run a tool body, turning any thrown error into an MCP tool error. */
-function guard<A>(body: (args: A) => CallToolResult) {
-  return (args: A): CallToolResult => {
-    try {
-      return body(args);
-    } catch (error) {
-      return fail(error);
-    }
+function guardFor(project: string) {
+  // Replace complete roots before the general pattern, which stops at spaces.
+  const roots = [...new Set([resolve(project), realpathSync(project)])].sort(
+    (a, b) => b.length - a.length,
+  );
+  return function guard<A>(body: (args: A) => CallToolResult) {
+    return (args: A): CallToolResult => {
+      try {
+        return body(args);
+      } catch (error) {
+        return fail(error, roots);
+      }
+    };
   };
 }
 
@@ -100,6 +109,7 @@ export function createServer(project: string): CortexMcp {
   if (!statSync(project, { throwIfNoEntry: false })?.isDirectory())
     throw new Error("Project root must be an existing directory");
   const store = new EvidenceStore(project);
+  const guard = guardFor(project);
   const server = new McpServer(
     { name: "cortex", version: "0.0.0" },
     {
@@ -207,7 +217,8 @@ export function createServer(project: string): CortexMcp {
     "pack",
     {
       description:
-        "Build a context pack for a task within a token budget. Candidates are the given evidence ids, or the best search matches for the task.",
+        "Build a context pack for a task within a token budget. Candidates are the given evidence ids, or the best search matches for the task. " +
+        "items is the ordered pack, including omission placeholders; omitted is a recovery inventory of those same placeholders. Do not concatenate the two arrays.",
       inputSchema: {
         task: z.string().min(1).max(10_000),
         budget: z.number().int().min(1).max(10_000_000),
