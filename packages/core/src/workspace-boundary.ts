@@ -4,6 +4,7 @@ import {
   ExcludedPathError,
   OutsideProjectError,
   StorageSymlinkError,
+  StoreSourceError,
 } from "./errors.js";
 
 export interface WorkspaceBoundaryOptions {
@@ -13,7 +14,10 @@ export interface WorkspaceBoundaryOptions {
 
 interface WorkspacePath {
   absolutePath: string;
+  /** The real location below the real project root, with symlinks followed. */
   relativePath: string;
+  /** The normalized name the caller gave, relative to the project root. */
+  requestedPath: string;
 }
 
 const defaultExclusions = [
@@ -29,6 +33,10 @@ const defaultExclusions = [
   /(?:^|\/)config\/secrets\.ya?ml[^/]*(?:\/|$)/i,
   /(?:^|\/)(?:\.?credentials(?:[._-][^/]*)?|[^/]+[-_.]credentials\.json|service[-_]account(?:[-_][^/]*)?\.json|client_secret[^/]*\.json)(?:\/|$)/i,
 ];
+
+// The store's own database and blobs. Compared without case, as the project may
+// sit on a case-insensitive filesystem.
+const storeDirectory = ".cortex";
 
 const foldCase = (value: string) =>
   sep === "\\" ? value.toLowerCase() : value;
@@ -95,19 +103,19 @@ export class WorkspaceBoundary {
 
   private resolvePath(path: string, source: boolean): WorkspacePath {
     const requested = this.fromRoot(path, path);
-    const relativePath = relative(
+    const requestedPath = relative(
       this.realProject,
       resolve(this.realProject, requested),
     );
     if (
-      !relativePath ||
-      relativePath === ".." ||
-      relativePath.startsWith(".." + sep) ||
-      isAbsolute(relativePath) ||
+      !requestedPath ||
+      requestedPath === ".." ||
+      requestedPath.startsWith(".." + sep) ||
+      isAbsolute(requestedPath) ||
       realpathSync(this.realProject) !== this.realProject
     )
       throw new OutsideProjectError(path);
-    if (source) this.checkExclusions(relativePath, path);
+    if (source) this.checkExclusions(requestedPath, path);
 
     let absolutePath = this.realProject;
     let linkCount = 0;
@@ -140,12 +148,21 @@ export class WorkspaceBoundary {
     if (
       linkCount &&
       requested.split(sep).includes("..") &&
-      this.resolvePath(relativePath, source).absolutePath !== absolutePath
+      this.resolvePath(requestedPath, source).absolutePath !== absolutePath
     ) {
       throw new Error(
         "Ambiguous source path traverses a symlink followed by ..",
       );
     }
-    return { absolutePath, relativePath };
+    const relativePath = relative(this.realProject, absolutePath);
+    if (source) {
+      // Both names: a link into .cortex is as much the store as the path itself.
+      for (const name of [requestedPath, relativePath]) {
+        if (name.split(sep)[0]!.toLowerCase() === storeDirectory) {
+          throw new StoreSourceError(path);
+        }
+      }
+    }
+    return { absolutePath, relativePath, requestedPath };
   }
 }
