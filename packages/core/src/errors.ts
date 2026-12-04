@@ -34,6 +34,22 @@ export class OutsideProjectError extends Error {
   }
 }
 
+/** A source path or its symlink target matches a credential-file exclusion. */
+export class ExcludedPathError extends Error {
+  override readonly name = "ExcludedPathError";
+  constructor(readonly path: string) {
+    super(`Source file ${JSON.stringify(path)} is excluded`);
+  }
+}
+
+/** An archive or database path contains a symlink below the project root. */
+export class StorageSymlinkError extends Error {
+  override readonly name = "StorageSymlinkError";
+  constructor(readonly path: string) {
+    super(`Storage path ${JSON.stringify(path)} contains a symbolic link`);
+  }
+}
+
 /** A file source does not exist. */
 export class SourceNotFoundError extends Error {
   override readonly name = "SourceNotFoundError";
