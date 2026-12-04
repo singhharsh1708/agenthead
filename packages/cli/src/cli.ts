@@ -1,6 +1,7 @@
 import process from "node:process";
 import { UsageError, type Context } from "./context.js";
 import { ingest, init, pack, recover, stats } from "./commands.js";
+import { ledger } from "./ledger-command.js";
 
 export const help = `Usage: cortex <command> [options]
 
@@ -16,6 +17,18 @@ export const help = `Usage: cortex <command> [options]
                                           the headers or the omission notes.
   recover <handle>                        Print the original behind a recovery handle
   stats                                   Store size, records by kind, recoveries, tokens saved
+  ledger add <kind> --task <id> ...       Record a fact, inference, change, check or claim for
+                                          a task. Secrets are redacted first.
+      fact | inference | claim   --text <t>   (a claim may take --check <id>, repeatable)
+      change   --diff-file <path|->  or  --diff-hash <h> --handle <handle>
+      check    --command <c> --exit-code <n>
+               --output-file <path|->  or  --output-hash <h> [--handle <handle>]
+      --provenance <observed|inferred|executed>   Default by kind; only an executed
+                                          check can verify a task
+  ledger show --task <id>                 List a task's ledger entries
+  ledger status --task <id>               Verified only if the task has a change and every
+                                          command run since the last change last passed;
+                                          otherwise says why and lists unverified claims
 
 Recoveries count core recovery calls from all clients, including failed attempts.
 
@@ -23,7 +36,7 @@ Every command accepts --json for machine-readable output. Errors exit non-zero
 (2 for a usage error, 1 otherwise) and print to stderr.
 `;
 
-const commands = { init, ingest, pack, recover, stats };
+const commands = { init, ingest, pack, recover, stats, ledger };
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
