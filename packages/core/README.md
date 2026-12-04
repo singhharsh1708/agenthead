@@ -315,3 +315,84 @@ not been overturned by a later run of the same command).
 
 The ledger records what the caller reports. It does not run anything, so
 `executed` is an attestation by whoever recorded the check.
+
+# Project memory
+
+`store.memory` keeps a project's explicit decisions and tasks in the same
+database as its evidence, so every agent on the project reads the same record
+through the API, the CLI (`cortex decision`, `cortex task`) or the MCP server
+(the `decision_*` and `task_*` tools, which return results in the
+untrusted-evidence envelope). Ids count up per project: `D1`, `D2`, ... for
+decisions and `T1`, `T2`, ... for tasks.
+
+```ts
+const decision = store.memory.addDecision({
+  title: "Store memory in SQLite",
+  body: "One database per project keeps memory local and isolated.",
+  links: [evidence.id],
+});
+store.memory.addDecision({ title: "Run SQLite in WAL mode", supersedes: "D1" });
+store.memory.getDecision("D1")?.status; // "superseded"
+
+const task = store.memory.addTask({ title: "Write the migration" });
+store.memory.updateTask(task.id, { status: "done", notes: "Landed in #12." });
+store.memory.listTasks({ status: "done" });
+```
+
+A decision is never edited. To change one, add a decision whose `supersedes`
+names it: the earlier decision then reports `status: "superseded"` and its
+`superseded_by`. A decision can be superseded once. `updateTask` replaces the
+title, status or notes it is given and adds links; it never removes a link.
+Lists are oldest first. Memory tasks are separate from the verification
+ledger's `task_id`: marking a task `done` does not consult the ledger.
+
+## Field policy
+
+| Field                | Holds                                                 | Accepted                                                            |
+| -------------------- | ----------------------------------------------------- | ------------------------------------------------------------------- |
+| `title`              | A one-line summary                                    | Required; 1 to 200 characters after trimming; no control characters |
+| `body` (decisions)   | What was decided and why                              | Up to 20,000 characters; tab, line feed and carriage return only    |
+| `notes` (tasks)      | Where the task stands                                 | As `body`                                                           |
+| `status` (decisions) | `proposed`, `accepted`, `rejected`                    | Default `accepted`; `superseded` is reported, never set             |
+| `status` (tasks)     | `open`, `in_progress`, `blocked`, `done`, `cancelled` | Default `open`                                                      |
+| `supersedes`         | An earlier decision's id                              | Must exist in this project and not already be superseded            |
+| `links`              | Ids of evidence in this project                       | At most 50 per decision or task; each must exist in this store      |
+
+The store sets ids, `superseded_by` and the `created_at` and `updated_at`
+timestamps. Any other field, such as `reasoning` or `password`, is a
+`TypeError`, as are wrong types, unknown statuses and malformed ids. Text over
+its limit and more than 50 links are a `RangeError`.
+`memoryLimits`, `decisionStatuses` and `taskStates` export these limits and
+values.
+
+Memory never stores credentials or model reasoning. A `title`, `body` or
+`notes` value is refused with `ForbiddenContentError`, whose `field`, `reason`
+and `types` say what was found and whose message never repeats the value:
+
+- Credentials (`reason: "credential"`): the store's secret filter, with the
+  project's own options, would change the text. These are the detectors that
+  redact evidence: provider keys, JWTs, private keys, connection-string
+  passwords, key-value credentials and high-entropy tokens. Memory refuses the
+  text instead of redacting it, so the author can correct it. `[REDACTED:...]`
+  markers already in the text are kept, so redacted evidence can be quoted.
+- Model reasoning (`reason: "model-reasoning"`): a reasoning tag, opening,
+  closing or namespaced, such as `<thinking>`, `<think>`, `<reasoning>`,
+  `<scratchpad>`, `<chain_of_thought>` or `<inner_monologue>`
+  (`reasoning-tag`); an API reasoning block, `"type": "thinking"`,
+  `"redacted_thinking"` or `"reasoning"` (`reasoning-block`); a `"thinking"`,
+  `"reasoning"`, `"reasoning_content"`, `"reasoning_text"` or
+  `"chain_of_thought"` field holding a string (`reasoning-field`); or a
+  transcript label starting a line, `Thought:`, `Thinking:`,
+  `Chain of thought:`, `Scratchpad:` or `Inner monologue:`
+  (`reasoning-label`).
+
+A decision's rationale is welcome: `Rationale:` and `Reasoning: SQLite needs no
+server` are accepted, as are settings such as `"thinking": {"type": "enabled"}`.
+Detection is pattern based, so a credential the filter does not recognise, or
+reasoning written as plain prose, is stored.
+
+Reads apply the current secret filter again, so a stricter policy also covers
+rows written under a weaker one. A link to evidence whose id looks like a
+secret is stored as the masked id the evidence store reports, never the
+original. `UnknownRecordError` reports a decision, task or evidence id the
+project does not hold, with the id redacted.

@@ -92,6 +92,36 @@ export class RecoveryNotFoundError extends Error {
   }
 }
 
+/**
+ * Project memory refused a text field that looks like a credential or model
+ * reasoning. The message names the field and the detectors, never the value.
+ */
+export class ForbiddenContentError extends Error {
+  override readonly name = "ForbiddenContentError";
+  constructor(
+    readonly field: string,
+    readonly reason: "credential" | "model-reasoning",
+    readonly types: readonly string[],
+  ) {
+    super(
+      `Refusing to store ${field}: it looks like ${
+        reason === "credential" ? "a credential" : "model reasoning"
+      } (${types.join(", ")}). Project memory never stores credentials or model reasoning.`,
+    );
+  }
+}
+
+/** A decision, task or linked evidence id does not exist in this project. */
+export class UnknownRecordError extends Error {
+  override readonly name = "UnknownRecordError";
+  constructor(
+    readonly kind: "decision" | "task" | "evidence",
+    readonly id: string,
+  ) {
+    super(`No ${kind} ${JSON.stringify(id)} in this project`);
+  }
+}
+
 /** A recovery handle no longer identifies the exact bytes that can be returned. */
 export class RecoveryStaleError extends Error {
   override readonly name = "RecoveryStaleError";

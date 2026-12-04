@@ -21,6 +21,7 @@ import {
   type WorkspaceBoundaryOptions,
 } from "./workspace-boundary.js";
 import { migrate } from "./migrations.js";
+import { ProjectMemory } from "./project-memory.js";
 import {
   VerificationLedger,
   type LedgerEntry,
@@ -126,6 +127,8 @@ export class EvidenceStore {
   private readonly archive: BlobArchive;
   private readonly db: Database.Database;
   private readonly ledger: VerificationLedger;
+  /** Decisions and tasks for this project, kept in the same database. */
+  readonly memory: ProjectMemory;
 
   constructor(project: string, options: EvidenceStoreOptions = {}) {
     this.filter = new SecretFilter(options.secretFilter);
@@ -148,6 +151,10 @@ export class EvidenceStore {
       this.db.pragma("journal_mode = WAL");
       migrate(this.db);
       this.ledger = new VerificationLedger(this.db, this.filter, this.archive);
+      this.memory = new ProjectMemory(this.db, this.filter, {
+        resolve: (id) => this.get(id)?.id,
+        present: (id) => this.filterId(id),
+      });
     } catch (error) {
       this.db.close();
       throw error;
