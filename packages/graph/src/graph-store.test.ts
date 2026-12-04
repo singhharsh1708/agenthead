@@ -131,6 +131,19 @@ describe("project code graph", () => {
     expect(() => store.importers("../outside.py")).toThrow();
   });
 
+  it("finds the definition or reference name at a position", async () => {
+    const store = open();
+    await store.index();
+    // ts/main.ts line 2: `const result = twice(3);`
+    expect(store.nameAt("ts/main.ts", 2, 7)).toBe("result");
+    expect(store.nameAt("ts/main.ts", 2, 16)).toBe("twice");
+    expect(store.nameAt(join(project, "ts/main.ts"), 2, 21)).toBe("twice");
+    expect(store.nameAt("ts/main.ts", 2, 22)).toBeUndefined();
+    expect(store.nameAt("ts/main.ts", 1, 1)).toBeUndefined();
+    expect(store.nameAt("missing.ts", 1, 1)).toBeUndefined();
+    expect(() => store.nameAt("../outside.ts", 1, 1)).toThrow();
+  });
+
   it("persists across reopen and reuses >=95% of unchanged files without rewriting rows", async () => {
     const store = open();
     await store.index();
