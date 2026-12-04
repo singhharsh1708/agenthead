@@ -1,6 +1,7 @@
 import process from "node:process";
 import { UsageError, type Context } from "./context.js";
 import { ingest, init, pack, recover, stats } from "./commands.js";
+import { definitions, graph, references } from "./graph-command.js";
 import { ledger } from "./ledger-command.js";
 import { decision, task } from "./memory-command.js";
 
@@ -45,6 +46,16 @@ export const help = `Usage: cortex <command> [options]
   task update <id>                        Replace --title, --status or --notes; --link adds
                                           Decisions and tasks never store credentials or model
                                           reasoning: text that looks like either is refused.
+  graph index                             Build or update the code graph in .cortex/graph.db,
+                                          which pack also uses for ranking
+  definitions <file>:<line>:<column>      Where the symbol at a position is declared
+  references <file>:<line>:<column>       Uses of the symbol at a position, without its
+                                          declaration. Both update the graph first and answer
+                                          from name matches in it, and say which source
+                                          answered. With CORTEX_LSP=on they first ask an
+                                          installed language server (TypeScript, JavaScript,
+                                          Python). A language server can run code from the
+                                          project, so they are off unless you set it.
 
 Recoveries count core recovery calls from all clients, including failed attempts.
 
@@ -61,6 +72,9 @@ const commands = {
   ledger,
   decision,
   task,
+  graph,
+  definitions,
+  references,
 };
 
 function describe(error: unknown): string {

@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -10,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -24,23 +26,31 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest";
 import { createServer } from "./server.js";
 
 const bin = fileURLToPath(new URL("../dist/bin.js", import.meta.url));
+const fakeServer = fileURLToPath(
+  new URL("../../graph/test-fixtures/fake-lsp-server.mjs", import.meta.url),
+);
 
 interface Reply {
   isError: boolean;
   text: string;
 }
 
-async function connect(project: string): Promise<Client> {
+async function connect(
+  project: string,
+  env?: Record<string, string>,
+): Promise<Client> {
   const client = new Client({ name: "cortex-test", version: "0.0.0" });
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
       args: [bin, project],
       stderr: "pipe",
+      env,
     }),
   );
   return client;
@@ -127,17 +137,19 @@ describe("cortex-mcp over stdio", () => {
 
   describe("tool list", () => {
     use(shared);
-    it("lists the thirteen tools, each with an object input schema", async () => {
+    it("lists the fifteen tools, each with an object input schema", async () => {
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([
         "decision_add",
         "decision_list",
         "decision_show",
+        "definitions",
         "ingest",
         "ledger_record",
         "ledger_status",
         "pack",
         "recover",
+        "references",
         "search",
         "stats",
         "task_add",
@@ -160,6 +172,12 @@ describe("cortex-mcp over stdio", () => {
       const add = tools.find((tool) => tool.name === "decision_add")!;
       expect(add.inputSchema.required).toEqual(["title"]);
       expect(add.description).toContain("model reasoning");
+      for (const name of ["definitions", "references"]) {
+        const tool = tools.find((entry) => entry.name === name)!;
+        expect(tool.inputSchema.required).toEqual(["file", "line", "column"]);
+        expect(tool.inputSchema["additionalProperties"]).toBe(false);
+        expect(tool.annotations?.readOnlyHint).toBe(true);
+      }
     });
   });
 
@@ -926,6 +944,12 @@ describe("cortex-mcp over stdio", () => {
       ["task_update", { id: "T1" }],
       ["task_update", { status: "done" }],
       ["task_list", { status: "superseded" }],
+      ["definitions", {}],
+      ["definitions", { file: "", line: 1, column: 1 }],
+      ["definitions", { file: "a.ts", line: 0, column: 1 }],
+      ["references", { file: "a.ts", line: 1, column: 1.5 }],
+      ["references", { file: "a.ts", line: 1, column: 2 ** 31 }],
+      ["references", { file: "a.ts", line: 1, column: 1, depth: 2 }],
     ])("rejects %s %j as a tool error", async (name, args) => {
       const result = await call(client, name, args);
       expect(result.isError).toBe(true);
@@ -1008,6 +1032,147 @@ describe("cortex-mcp over stdio", () => {
       expect(result.isError).toBe(true);
       expect(result.text).toMatch(/does not exist/);
     });
+  });
+});
+
+describe("cortex-mcp code navigation", () => {
+  let root: string;
+  let project: string;
+  const clients: Client[] = [];
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "cortex-mcp-code-")));
+    project = join(root, "project");
+    mkdirSync(project);
+    writeFileSync(
+      join(project, "math.ts"),
+      "export function double(n: number) {\n  return n * 2;\n}\n",
+    );
+    writeFileSync(
+      join(project, "main.ts"),
+      'import { double } from "./math";\nconsole.log(double(2));\n',
+    );
+  });
+  afterEach(async () => {
+    for (const client of clients.splice(0)) await client.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const open = async (env: Record<string, string>) => {
+    const client = await connect(project, env);
+    clients.push(client);
+    return client;
+  };
+  // `double` is declared at math.ts 1:17 and called at main.ts 2:13.
+  const usage = { file: "main.ts", line: 2, column: 13 };
+  const declaration = { file: "math.ts", line: 1, column: 17 };
+  const at = (file: string, line: number, column: number) => ({
+    file,
+    line,
+    column,
+    endLine: line,
+    endColumn: column + 6,
+  });
+
+  it("answers from the code graph, updated on each call, by default", async () => {
+    const client = await open({ PATH: process.env["PATH"] ?? "" });
+    const definitions = await call(client, "definitions", usage);
+    expect(definitions.isError).toBe(false);
+    expect(definitions.text).toContain("label=definitions");
+    expect(enveloped(definitions.text).data).toEqual({
+      source: "graph",
+      reason: "disabled",
+      locations: [at("math.ts", 1, 17)],
+    });
+    expect(
+      enveloped((await call(client, "references", declaration)).text).data,
+    ).toEqual({
+      source: "graph",
+      reason: "disabled",
+      locations: [at("main.ts", 2, 13)],
+    });
+    // The graph is indexed again before each answer.
+    writeFileSync(
+      join(project, "math.ts"),
+      "// moved\n" + readFileSync(join(project, "math.ts"), "utf8"),
+    );
+    expect(
+      enveloped((await call(client, "definitions", usage)).text).data.locations,
+    ).toEqual([at("math.ts", 2, 17)]);
+    const outside = await call(client, "definitions", {
+      file: join(root, "outside.ts"),
+      line: 1,
+      column: 1,
+    });
+    expect(outside.isError).toBe(true);
+    expect(outside.text).toMatch(/outside the project/);
+    expect(outside.text).not.toContain(root);
+  });
+
+  it("asks a language server on PATH with CORTEX_LSP=on, keeps it and tells it what changed", async () => {
+    const tools = join(root, "bin");
+    mkdirSync(tools);
+    const log = join(root, "server.log");
+    const responses = join(root, "responses.json");
+    writeFileSync(
+      responses,
+      JSON.stringify({
+        definition: [
+          {
+            uri: "ROOT/math.ts",
+            range: {
+              start: { line: 0, character: 16 },
+              end: { line: 0, character: 22 },
+            },
+          },
+        ],
+      }),
+    );
+    const script = join(tools, "typescript-language-server");
+    writeFileSync(
+      script,
+      `#!/bin/sh\nexec "${process.execPath}" "${fakeServer}" ok "${log}" "${responses}"\n`,
+    );
+    chmodSync(script, 0o755);
+    // Without CORTEX_LSP=on the server on PATH is never started.
+    const off = await open({ PATH: tools });
+    expect(
+      enveloped((await call(off, "definitions", usage)).text).data,
+    ).toMatchObject({ source: "graph", reason: "disabled" });
+    expect(existsSync(log)).toBe(false);
+    const client = await open({ PATH: tools, CORTEX_LSP: "on" });
+    const received = () =>
+      readFileSync(log, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(
+      enveloped((await call(client, "definitions", usage)).text).data,
+    ).toEqual({ source: "lsp", locations: [at("math.ts", 1, 17)] });
+    writeFileSync(join(project, "math.ts"), "export const double = 2;\n");
+    expect(
+      enveloped((await call(client, "references", declaration)).text).data,
+    ).toEqual({ source: "lsp", locations: [] });
+    const methods = received().flatMap((line) => line.method ?? []);
+    expect(methods.filter((method) => method === "initialize")).toHaveLength(1);
+    expect(
+      received().find(
+        (line) => line.method === "workspace/didChangeWatchedFiles",
+      )?.params,
+    ).toEqual({
+      changes: [{ uri: pathToFileURL(join(project, "math.ts")).href, type: 2 }],
+    });
+    // Closing the client stops the server and removes its temporary directory.
+    const [{ pid, tmpdir: temporary }] = received() as [
+      { pid: number; tmpdir: string },
+    ];
+    await client.close();
+    clients.pop();
+    await vi.waitFor(
+      () => {
+        expect(() => process.kill(pid, 0)).toThrow();
+        expect(existsSync(temporary)).toBe(false);
+      },
+      { timeout: 5000 },
+    );
   });
 });
 
@@ -1176,6 +1341,12 @@ describe("cortex-mcp startup", () => {
   it("rejects extra arguments and flags", () => {
     expect(run([dir, "other"]).status).toBe(1);
     expect(run(["--help"]).status).toBe(1);
+  });
+
+  it("exits when CORTEX_LSP is neither on nor off", () => {
+    const result = run([dir], { CORTEX_LSP: "maybe" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/CORTEX_LSP must be on or off/);
   });
 
   it("takes the project root from CORTEX_PROJECT", async () => {
