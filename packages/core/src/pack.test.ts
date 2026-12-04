@@ -851,11 +851,18 @@ describe("noop decision and adaptive budget", () => {
     expect(buildPack({ ...options, task: "Fix cache expiry" }).noop).toBe(
       false,
     );
-    // Unpinned command output does not need a pack: nothing insists on it.
-    const output = record("output", "o".repeat(100), { kind: "tool_output" });
-    expect(
-      buildPack({ ...options, candidates: [...candidates, output] }).noopReason,
-    ).toBe("named_files");
+    // Command output reaches the agent only through a pack, so even unpinned
+    // output (here a failing `npm test` log) keeps the pack.
+    const output = record("output", "o".repeat(22_000), {
+      kind: "tool_output",
+      source: { type: "command", command: "npm test", exit_code: 1 },
+    });
+    const withOutput = buildPack({
+      ...options,
+      candidates: [...candidates, output],
+    });
+    expect(withOutput.noop).toBe(false);
+    expect(withOutput.items.some((item) => item.id === output.id)).toBe(true);
     // A pinned error does, and so does a requirement the task does not name.
     const error = record("error", "TypeError: expiry", { kind: "error" });
     expect(

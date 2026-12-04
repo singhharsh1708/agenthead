@@ -256,11 +256,14 @@ function noopReason(
     entries.every((entry) => entry.record.source.type === "file")
   )
     return "small";
-  // Everything the pack would insist on is a file the task already points to.
+  // Everything the pack would insist on is a file the task already points to,
+  // and every candidate is a file the agent can read itself. Command output
+  // and other non-file evidence reach the agent only through a pack.
   const pinned = entries.filter((entry) => entry.pinned);
   if (
     settings.noopNamedFiles &&
     pinned.length > 0 &&
+    entries.every((entry) => entry.record.source.type === "file") &&
     pinned.every(
       ({ record: { source } }) =>
         source.type === "file" && namesFile(source.path, names),
