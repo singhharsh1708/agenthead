@@ -162,13 +162,16 @@ and checks every path with the graph's boundary. It has its own entry point,
 that starts processes.
 
 The CLI's `cortex definitions` and `cortex references` and the MCP server's
-`definitions` and `references` tools use it with the default servers. Each
-indexes the graph first, so the fallback and the files opened for references
-are current. The CLI starts a bridge per command and closes it before exiting;
-the MCP server keeps one for its lifetime, passes it every index report, and
-closes it on shutdown. Setting `CORTEX_LSP=off` in their environment disables
-both servers, so they answer from the graph only; any value other than `on` or
-`off` is an error.
+`definitions` and `references` tools use it. Because a language server can run
+code from the project (see Trust), they start servers only when their
+environment has `CORTEX_LSP=on`; then they use the default servers.
+`lspOptionsFromEnv(env)`, exported here, is that switch: `on` gives `{}`, and
+unset, empty or `off` disables both servers, so the graph answers with reason
+`disabled`. Any other value throws. Each command or tool indexes the graph
+first, so the fallback and the files opened for references are current. The
+CLI starts a bridge per command and closes it before exiting; the MCP server
+keeps one for its lifetime, passes it every index report, and closes it on
+shutdown.
 
 ```ts
 import { GraphStore } from "@atelyohq/cortex-graph";
@@ -270,13 +273,14 @@ recorded at the position (`nameAt`), kept to files of the same language
 (TypeScript and JavaScript, or Python), with the name matching described above.
 A position with no recorded name gives no locations.
 
-| `reason`      | When                                                                                                                                          | The server afterwards                    |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `unavailable` | No server for the file type, disabled, not found or failed to start; it does not offer the request or UTF-16 positions; the file is not UTF-8 | Not started or kept                      |
-| `timeout`     | It did not answer `initialize` within `startupTimeoutMs` (default 30,000)                                                                     | Stopped                                  |
-| `timeout`     | It did not answer the query within `timeoutMs` (default 30,000)                                                                               | Kept; stopped if it has hung (see below) |
-| `crashed`     | It exited, closed its streams or sent a malformed or oversized message                                                                        | Stopped                                  |
-| `error`       | It answered the query with an error                                                                                                           | Kept                                     |
+| `reason`      | When                                                                                                                                | The server afterwards                    |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `disabled`    | The server for the file type is configured `false`                                                                                  | Not started                              |
+| `unavailable` | No server for the file type, not found or failed to start; it does not offer the request or UTF-16 positions; the file is not UTF-8 | Not started or kept                      |
+| `timeout`     | It did not answer `initialize` within `startupTimeoutMs` (default 30,000)                                                           | Stopped                                  |
+| `timeout`     | It did not answer the query within `timeoutMs` (default 30,000)                                                                     | Kept; stopped if it has hung (see below) |
+| `crashed`     | It exited, closed its streams or sent a malformed or oversized message                                                              | Stopped                                  |
+| `error`       | It answered the query with an error                                                                                                 | Kept                                     |
 
 A query that misses `timeoutMs` is cancelled with `$/cancelRequest` and answered
 from the graph, and the server keeps working. The protocol requires an answer

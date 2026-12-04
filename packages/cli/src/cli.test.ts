@@ -75,15 +75,11 @@ async function cortex(
 }
 
 /** Run the built `bin/cortex.js` as a child process, as a user would. */
-function spawnBin(
-  args: string[],
-  input?: string,
-  env: Record<string, string> = {},
-): Promise<Result> {
+function spawnBin(args: string[], input?: string): Promise<Result> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [bin, ...args], {
       cwd: project,
-      env: { PATH: dirname(process.execPath), ...env },
+      env: { PATH: dirname(process.execPath) },
       stdio: ["pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [];
@@ -1574,7 +1570,7 @@ describe("cortex graph, definitions and references", () => {
     endColumn: column + 6,
   });
   const graphSource =
-    "Source: graph name matches (no language server was available)";
+    "Source: graph name matches (language servers are off; CORTEX_LSP=on turns them on)";
 
   it("indexes the code graph without a store and reports what changed", async () => {
     expect(await json(["graph", "index"])).toMatchObject({
@@ -1592,16 +1588,16 @@ describe("cortex graph, definitions and references", () => {
     );
   });
 
-  it("answers from the graph, updated first, when no language server is available", async () => {
-    vi.stubEnv("PATH", "");
+  it("answers from the graph, updated first, by default", async () => {
+    vi.stubEnv("CORTEX_LSP", "");
     expect(await json(["definitions", usage])).toEqual({
       source: "graph",
-      reason: "unavailable",
+      reason: "disabled",
       locations: [at("math.ts", 1, 17)],
     });
     expect(await json(["references", "math.ts:1:17"])).toEqual({
       source: "graph",
-      reason: "unavailable",
+      reason: "disabled",
       locations: [at("main.ts", 2, 13)],
     });
     write("math.ts", "// moved\n" + readFileSync(join(project, "math.ts")));
@@ -1613,7 +1609,7 @@ describe("cortex graph, definitions and references", () => {
     );
   });
 
-  it("asks a language server on PATH unless CORTEX_LSP is off", async () => {
+  it("asks a language server on PATH only with CORTEX_LSP=on", async () => {
     const tools = mkdtempSync(join(tmpdir(), "cortex-cli-tools-"));
     try {
       const log = join(tools, "server.log");
@@ -1644,6 +1640,14 @@ describe("cortex graph, definitions and references", () => {
           .split("\n")
           .map((line) => JSON.parse(line) as Record<string, unknown>);
       vi.stubEnv("PATH", tools);
+      // Off by default: the server on PATH is never started.
+      vi.stubEnv("CORTEX_LSP", "");
+      expect(await json(["definitions", usage])).toMatchObject({
+        source: "graph",
+        reason: "disabled",
+      });
+      expect(existsSync(log)).toBe(false);
+      vi.stubEnv("CORTEX_LSP", "on");
       expect(await json(["definitions", usage])).toEqual({
         source: "lsp",
         locations: [at("math.ts", 1, 17)],
@@ -1659,10 +1663,16 @@ describe("cortex graph, definitions and references", () => {
       vi.stubEnv("CORTEX_LSP", "off");
       expect(await json(["definitions", usage])).toEqual({
         source: "graph",
-        reason: "unavailable",
+        reason: "disabled",
         locations: [at("math.ts", 1, 17)],
       });
       expect(received().filter((line) => "pid" in line)).toHaveLength(2);
+      // On, but with no server on PATH.
+      vi.stubEnv("CORTEX_LSP", "on");
+      vi.stubEnv("PATH", "");
+      expect((await cortex(["definitions", usage])).stdout).toBe(
+        "math.ts:1:17\nSource: graph name matches (no language server was available)\n",
+      );
       vi.stubEnv("CORTEX_LSP", "yes");
       const refused = await cortex(["definitions", usage]);
       expect(refused.code).toBe(1);
@@ -1695,7 +1705,7 @@ describe("cortex graph, definitions and references", () => {
 
   it("is listed in the help", async () => {
     const { stdout } = await cortex(["--help"]);
-    for (const usage of ["graph index", "definitions <file>", "CORTEX_LSP=off"])
+    for (const usage of ["graph index", "definitions <file>", "CORTEX_LSP=on"])
       expect(stdout).toContain(usage);
   });
 });
@@ -1783,12 +1793,11 @@ describe("the cortex binary", () => {
     expect((await spawnBin(["graph", "index"])).stdout).toBe(
       "Indexed 1 file: 1 parsed, 0 reused, 0 removed.\n",
     );
-    const found = await spawnBin(["definitions", "math.ts:1:14"], undefined, {
-      CORTEX_LSP: "off",
-    });
+    // CORTEX_LSP is unset here: no language server starts.
+    const found = await spawnBin(["definitions", "math.ts:1:14"]);
     expect([found.code, found.stdout]).toEqual([
       0,
-      "math.ts:1:14\nSource: graph name matches (no language server was available)\n",
+      "math.ts:1:14\nSource: graph name matches (language servers are off; CORTEX_LSP=on turns them on)\n",
     ]);
   });
 

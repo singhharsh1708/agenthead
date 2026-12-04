@@ -1,36 +1,20 @@
-import process from "node:process";
 import { GraphStore, type IndexReport } from "@atelyohq/cortex-graph";
 import {
   LspBridge,
-  type LspBridgeOptions,
+  lspOptionsFromEnv,
   type LspFailure,
   type LspPosition,
   type LspResult,
 } from "@atelyohq/cortex-graph/lsp";
-import {
-  CommandError,
-  UsageError,
-  emit,
-  parse,
-  type Context,
-} from "./context.js";
+import { UsageError, emit, parse, type Context } from "./context.js";
 
 const reasons: Record<LspFailure, string> = {
+  disabled: "language servers are off; CORTEX_LSP=on turns them on",
   unavailable: "no language server was available",
   timeout: "the language server did not answer in time",
   crashed: "the language server stopped",
   error: "the language server returned an error",
 };
-
-/** CORTEX_LSP=off keeps the bridge from starting any language server. */
-export function lspOptions(): LspBridgeOptions {
-  const setting = process.env.CORTEX_LSP ?? "";
-  if (setting === "off") return { typescript: false, python: false };
-  if (setting === "" || setting === "on") return {};
-  throw new CommandError(
-    `CORTEX_LSP must be on or off, got ${JSON.stringify(setting)}`,
-  );
-}
 
 function describeIndex(report: IndexReport): string {
   const lines = [
@@ -105,7 +89,7 @@ async function navigate(
 ): Promise<void> {
   const { values, positionals } = parse(args, {});
   const at = position(positionals, kind);
-  const options = lspOptions();
+  const options = lspOptionsFromEnv();
   const graph = new GraphStore(ctx.cwd);
   try {
     await graph.index();

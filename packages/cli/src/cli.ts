@@ -50,11 +50,12 @@ export const help = `Usage: cortex <command> [options]
                                           which pack also uses for ranking
   definitions <file>:<line>:<column>      Where the symbol at a position is declared
   references <file>:<line>:<column>       Uses of the symbol at a position, without its
-                                          declaration. Both update the graph first, then ask
-                                          an installed language server (TypeScript, JavaScript,
-                                          Python), or else use name matches in the graph, and
-                                          say which answered. A language server can run code
-                                          from the project: set CORTEX_LSP=off to start none.
+                                          declaration. Both update the graph first and answer
+                                          from name matches in it, and say which source
+                                          answered. With CORTEX_LSP=on they first ask an
+                                          installed language server (TypeScript, JavaScript,
+                                          Python). A language server can run code from the
+                                          project, so they are off unless you set it.
 
 Recoveries count core recovery calls from all clients, including failed attempts.
 

@@ -88,9 +88,9 @@ const position = z.strictObject({
     .describe("One-based column, in UTF-16 code units."),
 });
 const navigation =
-  "Answered by an installed language server for TypeScript, JavaScript and Python files when one is available and healthy, " +
-  "otherwise by name matches in the project's code graph, which is updated first. " +
-  'source is "lsp" or "graph"; for "graph", reason says why the server did not answer.';
+  "Answered by name matches in the project's code graph, which is updated first, unless the server was started with CORTEX_LSP=on: " +
+  "then an installed language server for TypeScript, JavaScript and Python files answers when it is available and healthy. " +
+  'source is "lsp" or "graph"; for "graph", reason says why no server answered ("disabled" when they are off).';
 
 const text = (value: string): CallToolResult => ({
   content: [{ type: "text", text: value }],
@@ -145,7 +145,10 @@ export interface CortexMcp {
 }
 
 export interface CortexMcpOptions {
-  /** Language servers for definitions and references; default: those on PATH. */
+  /**
+   * Language servers for definitions and references. Default: none, so the
+   * graph answers; `{}` uses those on PATH. They can run code from the project.
+   */
   lsp?: LspBridgeOptions;
 }
 
@@ -169,7 +172,13 @@ export function createServer(
     if (!code) {
       const graph = new GraphStore(project);
       try {
-        code = { graph, lsp: new LspBridge(graph, options.lsp) };
+        code = {
+          graph,
+          lsp: new LspBridge(
+            graph,
+            options.lsp ?? { typescript: false, python: false },
+          ),
+        };
       } catch (error) {
         graph.close();
         throw error;

@@ -1072,24 +1072,21 @@ describe("cortex-mcp code navigation", () => {
     endColumn: column + 6,
   });
 
-  it("answers from the code graph, updated on each call, with CORTEX_LSP=off", async () => {
-    const client = await open({
-      PATH: process.env["PATH"] ?? "",
-      CORTEX_LSP: "off",
-    });
+  it("answers from the code graph, updated on each call, by default", async () => {
+    const client = await open({ PATH: process.env["PATH"] ?? "" });
     const definitions = await call(client, "definitions", usage);
     expect(definitions.isError).toBe(false);
     expect(definitions.text).toContain("label=definitions");
     expect(enveloped(definitions.text).data).toEqual({
       source: "graph",
-      reason: "unavailable",
+      reason: "disabled",
       locations: [at("math.ts", 1, 17)],
     });
     expect(
       enveloped((await call(client, "references", declaration)).text).data,
     ).toEqual({
       source: "graph",
-      reason: "unavailable",
+      reason: "disabled",
       locations: [at("main.ts", 2, 13)],
     });
     // The graph is indexed again before each answer.
@@ -1110,7 +1107,7 @@ describe("cortex-mcp code navigation", () => {
     expect(outside.text).not.toContain(root);
   });
 
-  it("asks a language server on PATH, keeps it and tells it what changed", async () => {
+  it("asks a language server on PATH with CORTEX_LSP=on, keeps it and tells it what changed", async () => {
     const tools = join(root, "bin");
     mkdirSync(tools);
     const log = join(root, "server.log");
@@ -1135,7 +1132,13 @@ describe("cortex-mcp code navigation", () => {
       `#!/bin/sh\nexec "${process.execPath}" "${fakeServer}" ok "${log}" "${responses}"\n`,
     );
     chmodSync(script, 0o755);
-    const client = await open({ PATH: tools });
+    // Without CORTEX_LSP=on the server on PATH is never started.
+    const off = await open({ PATH: tools });
+    expect(
+      enveloped((await call(off, "definitions", usage)).text).data,
+    ).toMatchObject({ source: "graph", reason: "disabled" });
+    expect(existsSync(log)).toBe(false);
+    const client = await open({ PATH: tools, CORTEX_LSP: "on" });
     const received = () =>
       readFileSync(log, "utf8")
         .trim()

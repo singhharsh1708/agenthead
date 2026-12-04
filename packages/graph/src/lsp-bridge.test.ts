@@ -20,6 +20,7 @@ import { ExcludedPathError, OutsideProjectError } from "@atelyohq/cortex-core";
 import { GraphStore, type Location } from "./index.js";
 import {
   LspBridge,
+  lspOptionsFromEnv,
   type LspBridgeOptions,
   type LspServerConfig,
 } from "./lsp-bridge.js";
@@ -362,8 +363,14 @@ describe("LSP bridge", () => {
 
   it("falls back to graph name matches when no server is available", async () => {
     vi.stubEnv("PATH", join(directory, "empty"));
+    const disabled = open({ typescript: false });
+    expect(await disabled.definitions(call)).toEqual(
+      fallback("disabled", "definitions"),
+    );
+    expect(await disabled.references(call)).toEqual(
+      fallback("disabled", "references"),
+    );
     for (const options of [
-      { typescript: false as const },
       {}, // typescript-language-server is not on PATH
       { typescript: { command: join(directory, "missing") } },
       { typescript: fake("utf-8") }, // offers no UTF-16 positions
@@ -726,6 +733,18 @@ describe("LSP bridge", () => {
     expect(existsSync(two)).toBe(true);
     await second.close();
     expect(existsSync(two)).toBe(false);
+  });
+
+  it("reads CORTEX_LSP: servers only when it is on", () => {
+    const off = { typescript: false, python: false };
+    expect(lspOptionsFromEnv({})).toEqual(off);
+    expect(lspOptionsFromEnv({ CORTEX_LSP: "" })).toEqual(off);
+    expect(lspOptionsFromEnv({ CORTEX_LSP: "off" })).toEqual(off);
+    expect(lspOptionsFromEnv({ CORTEX_LSP: "on" })).toEqual({});
+    for (const value of ["ON", "1", "yes", "of"])
+      expect(() => lspOptionsFromEnv({ CORTEX_LSP: value })).toThrow(
+        "CORTEX_LSP must be on or off",
+      );
   });
 
   it("is exported from the lsp entry point, not the package root", async () => {

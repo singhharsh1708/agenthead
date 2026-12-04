@@ -13,10 +13,15 @@ import { basename, delimiter, extname, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { WorkspaceBoundary } from "@atelyohq/cortex-core";
 import type { GraphStore } from "./graph-store.js";
-import { LspClient, LspError, type LspFailure } from "./lsp-client.js";
+import {
+  LspClient,
+  LspError,
+  type LspFailure as ClientFailure,
+} from "./lsp-client.js";
 import type { IndexReport, Location } from "./types.js";
 
-export type { LspFailure } from "./lsp-client.js";
+/** Why the graph answered: the server was configured off, or it failed. */
+export type LspFailure = ClientFailure | "disabled";
 
 export interface LspServerConfig {
   /** An absolute path, or a bare name to look up on PATH. */
@@ -170,6 +175,24 @@ function serverEnvironment(temporary: string): NodeJS.ProcessEnv {
     .join(delimiter);
   env.TMPDIR = env.TMP = env.TEMP = temporary;
   return env;
+}
+
+/**
+ * Bridge options from `CORTEX_LSP`, the switch the CLI and the MCP server read.
+ * Language servers can run code from the project, so they are off unless it is
+ * `on`. Unset, empty or `off` turns both off; any other value throws, so a
+ * misspelt setting is noticed rather than read either way.
+ */
+export function lspOptionsFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): LspBridgeOptions {
+  const setting = env.CORTEX_LSP ?? "";
+  if (setting === "on") return {};
+  if (setting === "" || setting === "off")
+    return { typescript: false, python: false };
+  throw new Error(
+    `CORTEX_LSP must be on or off, got ${JSON.stringify(setting)}`,
+  );
 }
 
 /**
@@ -389,7 +412,7 @@ export class LspBridge {
 
   private async start(family: Family): Promise<Server | LspFailure> {
     const config = this.configs[family];
-    if (!config) return "unavailable";
+    if (!config) return "disabled";
     const root = this.boundary.root;
     const command = isAbsolute(config.command)
       ? config.command

@@ -74,4 +74,5 @@ The last two update the graph first and print `Source: language server` or
 `Source: graph name matches (...)`; `--json` gives `source`, and `reason` for
 the graph. The MCP server has the same `definitions` and `references` tools,
 with results in its untrusted-data envelope. A language server can run code
-from the project, so on a project you do not trust set `CORTEX_LSP=off`.
+from the project, so both answer from the graph alone unless their environment
+sets `CORTEX_LSP=on`, which you should do only for projects you trust.

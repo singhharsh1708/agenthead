@@ -2,7 +2,7 @@
 import { realpathSync, statSync } from "node:fs";
 import process from "node:process";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import type { LspBridgeOptions } from "@atelyohq/cortex-graph/lsp";
+import { lspOptionsFromEnv } from "@atelyohq/cortex-graph/lsp";
 import { createServer } from "./server.js";
 
 const usage = "Usage: cortex-mcp <project-root>  (or set CORTEX_PROJECT)";
@@ -19,18 +19,9 @@ function projectRoot(): string {
   return realpathSync(given);
 }
 
-/** CORTEX_LSP=off keeps definitions and references from starting language servers. */
-function lspOptions(): LspBridgeOptions {
-  const setting = process.env["CORTEX_LSP"] ?? "";
-  if (setting === "off") return { typescript: false, python: false };
-  if (setting === "" || setting === "on") return {};
-  throw new Error(
-    `CORTEX_LSP must be on or off, got ${JSON.stringify(setting)}`,
-  );
-}
-
 try {
-  const cortex = createServer(projectRoot(), { lsp: lspOptions() });
+  // Language servers only with CORTEX_LSP=on: they can run project code.
+  const cortex = createServer(projectRoot(), { lsp: lspOptionsFromEnv() });
   // Stop the language servers, so their temporary directory goes too.
   let closing: Promise<void> | undefined;
   const shutdown = () => {
