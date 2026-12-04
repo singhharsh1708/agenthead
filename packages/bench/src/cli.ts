@@ -26,7 +26,8 @@ const help = `Usage: cortex-bench run --tasks <dir> [options]
   --check-timeout <seconds>            Kill a check after this long (default 60; task.json
                                        can set its own checkTimeout)
   --context-budget <tokens>            Cortex evidence token budget (default 4000)
-  --fake-recover                       Recover one view/omission per Cortex attempt
+  --fake-recover                       Let the fake recover files its task names
+                                       when Cortex shows a view or omits them
   --out <file>                         JSON report path (default report.json)
 
 Each task/repeat runs baseline (raw context) and cortex (core buildPack).

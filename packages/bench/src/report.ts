@@ -190,6 +190,19 @@ export function renderMarkdown(report: Report): string {
     "Passed any",
     "Passed all",
   ];
+  const errors = report.attempts.flatMap((attempt) =>
+    attempt.error === undefined
+      ? []
+      : [
+          row([
+            attempt.group,
+            attempt.taskId,
+            attempt.configuration,
+            attempt.repeat,
+            attempt.error,
+          ]),
+        ],
+  );
   return [
     row([
       "Scope",
@@ -229,5 +242,15 @@ export function renderMarkdown(report: Report): string {
     "",
     `Tasks solved at least once: baseline ${report.summary.baseline.tasksSolved} of ${report.summary.baseline.tasks}; cortex ${report.summary.cortex.tasksSolved} of ${report.summary.cortex.tasks}.`,
     "",
+    ...(errors.length === 0
+      ? []
+      : [
+          "Adapter errors:",
+          "",
+          row(["Group", "Task", "Configuration", "Repeat", "Error"]),
+          row(["---", "---", "---", "---:", "---"]),
+          ...errors,
+          "",
+        ]),
   ].join("\n");
 }

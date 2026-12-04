@@ -215,6 +215,21 @@ describe("benchmark report", () => {
     const escaped = buildReport(config, [attempt("a|b", "c\nd", 1, 0, false)]);
     expect(renderMarkdown(escaped)).toContain("| Task | a\\|b | c d |");
   });
+
+  it("lists each adapter error after the summary, and nothing when there are none", () => {
+    expect(renderMarkdown(report)).not.toContain("Adapter errors");
+    const failed = buildReport(config, [
+      attempt("text", "a", 1, 0, true),
+      {
+        ...attempt("text", "a", 2, 0, false, "cortex"),
+        reason: "agent_error",
+        error: "provider said | no\nretry later",
+      },
+    ]);
+    expect(renderMarkdown(failed)).toMatch(
+      /Tasks solved at least once: .*\n\nAdapter errors:\n\n\| Group \| Task \| Configuration \| Repeat \| Error \|\n\| --- \| --- \| --- \| ---: \| --- \|\n\| text \| a \| cortex \| 2 \| provider said \\\| no retry later \|\n$/,
+    );
+  });
 });
 
 describe("report JSON", () => {

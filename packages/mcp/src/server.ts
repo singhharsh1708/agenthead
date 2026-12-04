@@ -11,6 +11,7 @@ import {
 import { z } from "zod";
 import { untrusted } from "./envelope.js";
 import { packContext } from "./pack-adapter.js";
+import { pathScrubber } from "./scrub.js";
 
 const maxContentChars = 1_000_000;
 const previewChars = 300;
@@ -54,33 +55,21 @@ const text = (value: string): CallToolResult => ({
   content: [{ type: "text", text: value }],
 });
 
-// Node and SQLite errors can quote absolute paths; do not leak the host layout.
-const absolutePath = /(?<![\w.:-])(?:[A-Za-z]:\\|\/)[^\s'"`]*/g;
-
-const fail = (error: unknown, roots: readonly string[]): CallToolResult => ({
-  isError: true,
-  ...text(
-    roots
-      .reduce(
-        (message, root) => message.replaceAll(root, "<project>"),
-        error instanceof Error ? error.message : String(error),
-      )
-      .replace(absolutePath, "<path>"),
-  ),
-});
-
 /** Run a tool body, turning any thrown error into an MCP tool error. */
 function guardFor(project: string) {
-  // Replace complete roots before the general pattern, which stops at spaces.
-  const roots = [...new Set([resolve(project), realpathSync(project)])].sort(
-    (a, b) => b.length - a.length,
-  );
+  // Node and SQLite errors can quote absolute paths; do not leak the host layout.
+  const scrub = pathScrubber([resolve(project), realpathSync(project)]);
   return function guard<A>(body: (args: A) => CallToolResult) {
     return (args: A): CallToolResult => {
       try {
         return body(args);
       } catch (error) {
-        return fail(error, roots);
+        return {
+          isError: true,
+          ...text(
+            scrub(error instanceof Error ? error.message : String(error)),
+          ),
+        };
       }
     };
   };

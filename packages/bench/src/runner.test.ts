@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { approximateTokenCounter } from "@atelyohq/cortex-core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { fakeAgent } from "./fake.js";
-import { buildReport, serializeReport } from "./report.js";
+import { buildReport, renderMarkdown, serializeReport } from "./report.js";
 import { runTasks, type Agent, type RunConfig } from "./runner.js";
 import { StubAgentAdapter } from "./stub.js";
 import type { Task } from "./tasks.js";
@@ -386,6 +386,9 @@ it("preserves the stub's not configured message in the serialized report", async
   const settings = { ...config, agent: stub.name };
   const attempts = await runTasks([task], stub, settings);
   const report = JSON.parse(serializeReport(buildReport(settings, attempts)));
+  expect(renderMarkdown(buildReport(settings, attempts))).toContain(
+    "| files | copy | cortex | 1 | Coding agent adapter not configured: implement AgentAdapter.run() and pass it to runTasks(). |",
+  );
   expect(report.attempts).toHaveLength(2);
   for (const attempt of report.attempts) {
     expect(attempt).toMatchObject({

@@ -1,6 +1,14 @@
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { checkWorkspace, loadTasks, type Task } from "./tasks.js";
@@ -23,6 +31,10 @@ it("checks each bundled task from its own working directory", async () => {
       "incident-summary",
       "Incident INC-204: checkout latency rose after the worker pool was reduced to two connections.\nRestore the pool to eight connections and keep exponential retry backoff enabled.\n",
     ],
+    [
+      "incident-trace",
+      "2026-11-18T09:06:57.000Z INFO worker checkout queued request_id=request-0417 pool_active=2 pool_waiting=9 retry_attempt=0 backoff_ms=100\n",
+    ],
     ["max-integer", "-3\n"],
     ["sort-lines", "apple\npear\nplum\n"],
     ["sum-integers", "15\n"],
@@ -37,6 +49,25 @@ it("checks each bundled task from its own working directory", async () => {
     await writeFile(join(workspace, "answer.txt"), solutions.get(task.id)!);
     expect(await checkWorkspace(task, workspace)).toBe("passed");
   }
+});
+
+it("keeps the incident-trace answer only in the worker log", async () => {
+  const trace = (await loadTasks(bundled)).find(
+    (task) => task.id === "incident-trace",
+  )!;
+  const answer = (
+    await readFile(join(bundled, "incident-trace", "expected.txt"), "utf8")
+  ).trimEnd();
+  const holders: string[] = [];
+  for (const entry of await readdir(trace.fixture, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    const path = join(entry.parentPath, entry.name);
+    if (entry.isFile() && (await readFile(path, "utf8")).includes(answer))
+      holders.push(relative(trace.fixture, path));
+  }
+  expect(holders).toEqual([join("logs", "worker.log")]);
 });
 
 it("rejects duplicate task ids before any attempts run", async () => {

@@ -748,6 +748,69 @@ describe("cortex-mcp error scrubbing", () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  // Windows cannot name directories like these; scrub.test.ts simulates its roots.
+  it.skipIf(process.platform === "win32")(
+    "scrubs roots that error text escapes because of quotes or backslashes",
+    async () => {
+      const directory = realpathSync(
+        mkdtempSync(join(tmpdir(), "cortex-mcp-")),
+      );
+      const realProject = join(directory, 'First "Quoted" Last', "Back\\slash");
+      const project = join(directory, "Alias 'Name'");
+      mkdirSync(realProject, { recursive: true });
+      symlinkSync(realProject, project);
+      const { server, store } = createServer(project);
+      const client = new Client({ name: "cortex-test", version: "0.0.0" });
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      const ingest = (path: string) =>
+        call(client, "ingest", {
+          ...doc,
+          source: { type: "file", path, start_line: 1, end_line: 1 },
+        });
+      try {
+        await server.connect(serverTransport);
+        await client.connect(clientTransport);
+        const replies: Reply[] = [];
+        for (const root of [project, realProject]) {
+          // Core quotes the path it was given through JSON.stringify.
+          const missing = await ingest(join(root, "missing.txt"));
+          expect(missing.text).toBe(
+            'Source file "<project>/missing.txt" does not exist',
+          );
+          const excluded = await ingest(join(root, ".env"));
+          expect(excluded.text).toBe(
+            'Source file "<project>/.env" is excluded',
+          );
+          replies.push(missing, excluded);
+        }
+        // Node quotes the real root it resolved through util.inspect.
+        const relative = await ingest("bad\0name.txt");
+        expect(relative.text).toContain("'<project>/bad\\x00name.txt'");
+        replies.push(relative);
+        for (const reply of replies) {
+          expect(reply.isError).toBe(true);
+          for (const fragment of [
+            directory,
+            "First",
+            "Quoted",
+            "Last",
+            "Back",
+            "slash",
+            "Alias",
+            "Name",
+          ])
+            expect(reply.text).not.toContain(fragment);
+        }
+      } finally {
+        await client.close();
+        await server.close();
+        store.close();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("cortex-mcp storage", () => {
