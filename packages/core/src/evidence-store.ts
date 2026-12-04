@@ -3,13 +3,19 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
-import { archiveRaw, readRaw, sha256 } from "./blobs.js";
+import { BlobArchive, sha256 } from "./blobs.js";
 import {
   BlobNotFoundError,
+  ExcludedPathError,
   InvalidQueryError,
+  OutsideProjectError,
   SourceNotFoundError,
 } from "./errors.js";
-import { WorkspaceBoundary } from "./workspace-boundary.js";
+import { SecretFilter, type SecretFilterOptions } from "./secret-filter.js";
+import {
+  WorkspaceBoundary,
+  type WorkspaceBoundaryOptions,
+} from "./workspace-boundary.js";
 import { migrate } from "./migrations.js";
 
 export type EvidenceKind =
@@ -62,25 +68,45 @@ type EvidenceRow = Omit<EvidenceRecord, "source" | "stale"> & {
 const columns = `evidence.id, kind, evidence.content, blob_hash, content_hash,
                  source, extracted_at, stale, provenance, produced_by, task_id`;
 
+const maskedIdPrefix = "[REDACTED:evidence-id]:";
+const maskedId = /^\[REDACTED:evidence-id\]:([a-f0-9]{64})$/;
+
+function sourceNumber(value: number): number {
+  // Evidence can arrive from JavaScript or JSON without TypeScript's field checks.
+  if (!Number.isFinite(value))
+    throw new TypeError("Expected a numeric source field");
+  return value;
+}
+
+function opaqueId(id: string): string {
+  return maskedIdPrefix + sha256(id);
+}
+
+// Older stores used the plain relative path here. A NUL prefix cannot be a file path.
+function sourcePathKey(relativePath: string): string {
+  return "\0" + sha256(relativePath);
+}
+
 function isMissing(error: unknown): boolean {
   const { code } = error as NodeJS.ErrnoException;
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
-function decode(row: EvidenceRow): EvidenceRecord {
-  return { ...row, source: JSON.parse(row.source), stale: Boolean(row.stale) };
+export interface EvidenceStoreOptions extends WorkspaceBoundaryOptions {
+  secretFilter?: SecretFilterOptions;
 }
 
 export class EvidenceStore {
   private readonly boundary: WorkspaceBoundary;
+  private readonly filter: SecretFilter;
+  private readonly archive: BlobArchive;
   private readonly db: Database.Database;
 
-  constructor(
-    project: string,
-    options: { excludedPaths?: readonly RegExp[] } = {},
-  ) {
+  constructor(project: string, options: EvidenceStoreOptions = {}) {
+    this.filter = new SecretFilter(options.secretFilter);
     mkdirSync(project, { recursive: true });
     this.boundary = new WorkspaceBoundary(project, options);
+    this.archive = new BlobArchive(this.boundary, this.filter);
     const dbPath = join(".cortex", "cortex.db");
     const database = this.boundary.resolveStorage(dbPath);
     for (const suffix of ["-journal", "-wal", "-shm"]) {
@@ -89,6 +115,11 @@ export class EvidenceStore {
     mkdirSync(dirname(database), { recursive: true });
     this.db = new Database(database);
     try {
+      this.db.function(
+        "cortex_id_hash",
+        { deterministic: true, directOnly: true },
+        sha256,
+      );
       this.db.pragma("journal_mode = WAL");
       migrate(this.db);
     } catch (error) {
@@ -98,16 +129,16 @@ export class EvidenceStore {
   }
 
   archiveRaw(bytes: Uint8Array): string {
-    return archiveRaw(this.boundary, bytes);
+    return this.archive.put(bytes).hash;
   }
 
   readRaw(hash: string): Buffer {
-    return readRaw(this.boundary, hash);
+    return this.archive.read(hash);
   }
 
   /** Resolve a file source inside the project, following symlinks, and hash its bytes. */
   private readSource(path: string) {
-    const { absolutePath, relativePath } = this.boundary.resolveSource(path);
+    const { absolutePath, relativePath } = this.resolveSource(path);
     try {
       return { relativePath, hash: sha256(readFileSync(absolutePath)) };
     } catch (error) {
@@ -116,19 +147,33 @@ export class EvidenceStore {
     }
   }
 
+  private resolveSource(path: string) {
+    try {
+      return this.boundary.resolveSource(path);
+    } catch (error) {
+      if (error instanceof ExcludedPathError)
+        throw new ExcludedPathError(this.filter.redact(path));
+      if (error instanceof OutsideProjectError)
+        throw new OutsideProjectError(this.filter.redact(path));
+      throw error;
+    }
+  }
+
   private storeContent(input: EvidenceInput) {
     if ("raw" in input || "blob_hash" in input) {
-      const blobHash =
-        "raw" in input ? this.archiveRaw(input.raw) : input.blob_hash;
-      let bytes: Buffer;
+      let snapshot;
       try {
-        bytes = this.readRaw(blobHash);
+        snapshot =
+          "raw" in input
+            ? this.archive.put(input.raw)
+            : this.archive.reference(input.blob_hash);
       } catch (error) {
         if ("blob_hash" in input && isMissing(error)) {
-          throw new BlobNotFoundError(blobHash);
+          throw new BlobNotFoundError(input.blob_hash);
         }
         throw error;
       }
+      const { hash: blobHash, bytes } = snapshot;
       return {
         content: null,
         blob_hash: blobHash,
@@ -137,11 +182,64 @@ export class EvidenceStore {
           !bytes.includes(0) && isUtf8(bytes) ? bytes.toString("utf8") : null,
       };
     }
+    const content = this.filter.redact(input.content);
     return {
-      content: input.content,
+      content,
       blob_hash: null,
-      content_hash: sha256(input.content),
-      searchText: input.content,
+      content_hash: sha256(content),
+      searchText: content,
+    };
+  }
+
+  private filterSource(source: EvidenceSource): EvidenceSource {
+    switch (source.type) {
+      case "file":
+        return {
+          type: "file",
+          path: this.filter.redact(source.path),
+          start_line: sourceNumber(source.start_line),
+          end_line: sourceNumber(source.end_line),
+        };
+      case "command":
+        return {
+          type: "command",
+          command: this.filter.redact(source.command),
+          exit_code: sourceNumber(source.exit_code),
+        };
+      case "url":
+        return { type: "url", url: this.filter.redact(source.url) };
+    }
+  }
+
+  private filterId(id: string): string {
+    // Keep masked IDs stable and distinct even when the policy changes.
+    if (maskedId.test(id) || this.filter.redact(id) === id) return id;
+    return opaqueId(id);
+  }
+
+  private filterMetadata(metadata: EvidenceMetadata) {
+    return {
+      source: this.filterSource(metadata.source),
+      provenance: metadata.provenance,
+      produced_by: this.filter.redact(metadata.produced_by),
+      task_id: this.filter.redact(metadata.task_id),
+    };
+  }
+
+  private decode(row: EvidenceRow): EvidenceRecord {
+    const content =
+      row.content === null ? null : this.filter.redact(row.content);
+    return {
+      ...row,
+      ...this.filterMetadata({ ...row, source: JSON.parse(row.source) }),
+      id: this.filterId(row.id),
+      extracted_at: this.filter.redact(row.extracted_at),
+      content,
+      content_hash:
+        content !== null && content !== row.content
+          ? sha256(content)
+          : row.content_hash,
+      stale: Boolean(row.stale),
     };
   }
 
@@ -151,22 +249,20 @@ export class EvidenceStore {
     const file =
       input.source.type === "file" ? this.readSource(input.source.path) : null;
     if (input.source.type === "file" && file?.hash === null) {
-      throw new SourceNotFoundError(input.source.path);
+      throw new SourceNotFoundError(this.filter.redact(input.source.path));
     }
     const { searchText, ...payload } = this.storeContent(input);
     return this.db
       .transaction(() => {
-        const { source, kind, provenance, produced_by, task_id } = input;
         const record: EvidenceRecord = {
-          id: input.id ?? randomUUID(),
-          kind,
+          id: input.id === undefined ? randomUUID() : this.filterId(input.id),
+          kind: input.kind,
           ...payload,
-          source,
-          extracted_at: input.extracted_at ?? new Date().toISOString(),
+          ...this.filterMetadata(input),
+          extracted_at: this.filter.redact(
+            input.extracted_at ?? new Date().toISOString(),
+          ),
           stale: false,
-          provenance,
-          produced_by,
-          task_id,
         };
         const inserted = this.db
           .prepare(
@@ -181,8 +277,8 @@ export class EvidenceStore {
           )
           .run({
             ...record,
-            source: JSON.stringify(source),
-            source_path: file?.relativePath ?? null,
+            source: JSON.stringify(record.source),
+            source_path: file ? sourcePathKey(file.relativePath) : null,
             source_hash: file?.hash ?? null,
           });
         if (searchText !== null) {
@@ -196,12 +292,22 @@ export class EvidenceStore {
   }
 
   get(id: string): EvidenceRecord | undefined {
-    const row = this.db
-      .prepare<[string], EvidenceRow>(
-        `SELECT ${columns} FROM evidence WHERE id = ?`,
-      )
-      .get(id);
-    return row && decode(row);
+    const byId = this.db.prepare<[string], EvidenceRow>(
+      `SELECT ${columns} FROM evidence WHERE id = ?`,
+    );
+    const row = byId.get(id) ?? byId.get(opaqueId(id));
+    if (!row) {
+      // A read under stricter rules can expose a masked ID for a legacy plain ID.
+      const digest = maskedId.exec(id)?.[1];
+      if (!digest) return undefined;
+      const legacy = this.db
+        .prepare<[string], EvidenceRow>(
+          `SELECT ${columns} FROM evidence WHERE cortex_id_hash(id) = ?`,
+        )
+        .get(digest);
+      return legacy && this.decode(legacy);
+    }
+    return this.decode(row);
   }
 
   /**
@@ -226,7 +332,11 @@ export class EvidenceStore {
         error instanceof Database.SqliteError &&
         error.code === "SQLITE_ERROR"
       ) {
-        throw new InvalidQueryError(fts5Query, error);
+        const message = this.filter.redact(error.message);
+        throw new InvalidQueryError(
+          this.filter.redact(fts5Query),
+          message === error.message ? error : new Error(message),
+        );
       }
       throw error;
     }
@@ -242,7 +352,7 @@ export class EvidenceStore {
           WHERE evidence_fts MATCH ? ORDER BY rank, evidence.rowid`,
       )
       .all(query)
-      .map(decode);
+      .map((row) => this.decode(row));
   }
 
   // Staleness is one-way: evidence is immutable, so reverting a file does not revive its records.
@@ -255,9 +365,9 @@ export class EvidenceStore {
           .prepare(
             `
               UPDATE evidence SET stale = 1
-              WHERE source_path = ? AND stale = 0 AND source_hash IS NOT ?`,
+              WHERE source_path IN (?, ?) AND stale = 0 AND source_hash IS NOT ?`,
           )
-          .run(relativePath, hash).changes;
+          .run(sourcePathKey(relativePath), relativePath, hash).changes;
       })
       .immediate();
   }
