@@ -80,7 +80,7 @@ const rules: Record<(typeof precedence)[number], readonly Rule[]> = {
     },
     {
       pattern:
-        /\b(?:architecture|system design|trade[ -]?offs?|scalability|service boundaries|data model|design)\b/,
+        /\b(?:architecture|system design|trade[ -]?offs?|scalability|boundaries|data model|design|monolith|microservices?|should we split|service decomposition)\b/,
       weight: 4,
       reason: "The text concerns architecture or design tradeoffs.",
     },

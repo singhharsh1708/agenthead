@@ -38,6 +38,7 @@ const examples: Record<TaskClass, readonly string[]> = {
     "Plan the service boundaries for billing.",
     "Evaluate storage tradeoffs for the data model.",
     "We need an architecture for multi-region replication.",
+    "Should we split the monolith into microservices for the billing domain?",
   ],
   security_review: [
     "Perform a security review of the API.",
@@ -82,6 +83,19 @@ describe("classifyTask", () => {
       expect(classifyTask(`The parser needs ${word}`).class).toBe("bug_fix");
     },
   );
+
+  it.each([
+    "monolith",
+    "microservice",
+    "microservices",
+    "should we split",
+    "boundaries",
+    "service decomposition",
+  ])("recognizes architecture vocabulary: %s", (topic) => {
+    expect(classifyTask(`We need to discuss ${topic}`).class).toBe(
+      "architecture",
+    );
+  });
 
   it.each([
     "throw",
