@@ -31,8 +31,16 @@ type Summary = Metrics & {
   tasksSolved: number;
 };
 
+/** Why a run ended before all of its attempts ran. */
+export interface Stopped {
+  plannedAttempts: number;
+  reason: string;
+}
+
 export interface Report {
   config: RunConfig;
+  /** Present when the run stopped before every planned attempt ran. */
+  stopped?: Stopped;
   summary: Comparison<Summary>;
   groups: (Comparison<Metrics> & { group: string })[];
   tasks: (Comparison<TaskMetrics> & { group: string; taskId: string })[];
@@ -87,7 +95,11 @@ function groupBy(attempts: Attempt[], key: "group" | "taskId") {
   return buckets;
 }
 
-export function buildReport(config: RunConfig, attempts: Attempt[]): Report {
+export function buildReport(
+  config: RunConfig,
+  attempts: Attempt[],
+  stopped?: Stopped,
+): Report {
   const groups: Report["groups"] = [];
   const tasks: Report["tasks"] = [];
   const selected = (entries: Attempt[], configuration: Configuration) =>
@@ -117,6 +129,7 @@ export function buildReport(config: RunConfig, attempts: Attempt[]): Report {
   }
   return {
     config,
+    ...(stopped ? { stopped } : {}),
     summary: compare((configuration) => ({
       ...summarize(selected(attempts, configuration)),
       tasks: tasks.filter((task) => task[configuration].attempts > 0).length,
@@ -262,6 +275,18 @@ export function renderMarkdown(report: Report): string {
     "",
     `Tasks solved at least once: baseline ${report.summary.baseline.tasksSolved} of ${report.summary.baseline.tasks}; cortex ${report.summary.cortex.tasksSolved} of ${report.summary.cortex.tasks}.`,
     "",
+    ...(report.config.runBudget === undefined
+      ? []
+      : [
+          `Run budget: spent ${dollars.format(report.summary.baseline.totalCost + report.summary.cortex.totalCost)} of ${dollars.format(report.config.runBudget)} USD.`,
+          "",
+        ]),
+    ...(report.stopped
+      ? [
+          `Stopped early: ${report.attempts.length} of ${report.stopped.plannedAttempts} planned attempts ran. ${report.stopped.reason}`,
+          "",
+        ]
+      : []),
     ...(errors.length === 0
       ? []
       : [

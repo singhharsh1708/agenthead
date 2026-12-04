@@ -54,6 +54,14 @@ npx cortex-bench run --tasks packages/bench/tasks/dry-run --agent fake --fake-re
 
 With these settings, the fake passes 9 of 21 attempts in each configuration (42 attempts total). The large incident fixture exceeds the default context budget, so Cortex omits its logs. One task needs a line from the omitted worker log: the fake recovers that log in each Cortex attempt (3 recoveries total) and still uses fewer input tokens than baseline. Without `--fake-recover`, Cortex fails that task and passes 6 of 21. See the [benchmark package](packages/bench/README.md) for metrics, pricing, task manifests and the `AgentAdapter` interface.
 
+To benchmark a real agent, `--agent claude` runs a Claude model through the Messages API on ten bundled TypeScript and Python coding tasks. It reads the key from `ANTHROPIC_API_KEY`, spends real money, and stops before it could pass the `--budget-usd` cap:
+
+```sh
+npx cortex-bench run --agent claude --budget-usd 5 --repeats 3 --out claude.json
+```
+
+Baseline attempts start from the task prompt and explore the repository with file tools; Cortex attempts also get the pack and a `recover` tool. See [Running Claude](packages/bench/README.md#running-claude) for the tools, prices and budgets.
+
 ## Code graph
 
 [`@atelyohq/cortex-graph`](packages/graph/README.md) indexes TypeScript, JavaScript

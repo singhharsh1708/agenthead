@@ -22,11 +22,75 @@ attempts: 6 successes against baseline's 9, and 2 of 7 tasks solved against 3.
 Its cost per success stays lower because the fake's failed attempts are cheap,
 so read the success columns too. Small tasks still fit whole.
 
+## Running Claude
+
+`--agent claude` drives a Claude model through the Messages API, with `@anthropic-ai/sdk`, on the bundled coding tasks. It spends real money.
+
+```sh
+export ANTHROPIC_API_KEY=...
+npm run bench -- run --agent claude --budget-usd 5 --repeats 3 --out claude.json > claude.md
+```
+
+- `--budget-usd` is required. It is a hard cap on the whole run, priced from the usage each response reports: no attempt starts once it is spent, and the agent stops before any model call that could take the run past it. A run that stops early says so on stderr, in the Markdown and in the JSON (`stopped`).
+- `--budget` (default 1 USD) caps each attempt. An attempt that cannot afford another call ends there, and its check decides it.
+- `--model` picks one of the models in the price table below (default `claude-sonnet-5-5`).
+- `--tasks` defaults to `packages/bench/tasks/coding`; any task set works.
+
+Before each call the agent reserves the most the call could cost: its prompt bounded at one token per byte (the previous prompt's exact count plus everything added since), all billed as cache writes, plus the full output allowance and 10% for US-only inference. On the bundled tasks with `claude-sonnet-5-5`, a first call reserves about $0.19 in baseline and $0.23 to $0.25 in cortex, which also sends the pack, mostly for the output allowance; later calls reserve more as the conversation grows. Leave room for that in both budgets. Dearer models need more: on `claude-fable-5-2` a first call reserves $0.74 to $0.97, so raise `--budget` above its default of 1 USD.
+
+### What the agent gets
+
+Both configurations get the same system prompt, the tools `list_files`, `read_file`, `write_file` and `run_check`, at most 30 model calls per attempt, 16,000 output tokens per call, effort `medium`, the model's default adaptive thinking, and automatic prompt caching with the default 5-minute lifetime. They differ only in the first message and one tool:
+
+- `baseline` sends the task prompt alone, and the agent explores the repository with the file tools.
+- `cortex` sends the prompt followed by the attempt's pack, from core `buildPack` with the attempt's store, showing each file in full, as a view, or as omitted with its recovery handle. It adds a `recover` tool that reads the original behind a handle through core, counted as a recovery.
+
+`run_check` runs the task's hidden check on the workspace and reports only whether it passed, failed or timed out. The file tools are confined to the attempt's workspace with core's `WorkspaceBoundary`: absolute paths, `..` and symbolic links cannot lead outside it, writes refuse symbolic links, `--permissions read-only` refuses writes, and tool output is cut at 100 KB.
+
+An attempt ends when the model replies without tool calls, reaches its output or turn limit, or cannot afford another call. A refusal (`stop_reason: "refusal"`) fails the attempt as an adapter error. Server-side refusal fallbacks are left off: they would finish the turn on another model at that model's prices, so the run would no longer measure the selected model.
+
+### Cost
+
+Cost comes only from the `usage` of each response: uncached `input_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens` and `output_tokens`. They are priced from the list prices built into `claudePricing`, in USD per million tokens, read from <https://platform.claude.com/docs/en/about-claude/pricing> on 2026-12-04:
+
+| Model               | Input | 5-minute cache write | Cache read | Output |
+| ------------------- | ----: | -------------------: | ---------: | -----: |
+| `claude-sonnet-5-5` |     2 |                 2.50 |       0.10 |     10 |
+| `claude-opus-5-5`   |     4 |                    5 |       0.20 |     20 |
+| `claude-fable-5-2`  |     8 |                   10 |       0.20 |     40 |
+| `claude-sonnet-5`   |     2 |                 2.50 |       0.20 |     10 |
+| `claude-opus-5`     |     5 |                 6.25 |       0.50 |     25 |
+
+These are Anthropic API prices for standard, global inference. A response billed any other way (US-only inference from a workspace default, priority tier, fast mode or 1-hour cache writes) stops the run, as the table cannot price it. Update the table when prices change. The cap counts reported usage only: a request that fails in transit, such as on a timeout, may still be billed by Anthropic without reporting usage.
+
+### The API key
+
+The key is read only from `ANTHROPIC_API_KEY`, never from `ANTHROPIC_AUTH_TOKEN` or `ant` login profiles. It is not logged: the SDK client logs at `warn` whatever `ANTHROPIC_LOG` says, errors are rethrown with the key redacted and without the SDK error attached, and checks run without it in their environment. Rejected credentials (401), denied access (403) and an unknown model (404) stop the run at the first attempt. The checks run code the model wrote, so read "Task sets are trusted code" before a run.
+
+## Coding tasks
+
+`tasks/coding` holds ten small repositories, five in TypeScript (`group: typescript`) and five in Python (`group: python`), each with a bug or missing feature described like an issue.
+
+| Task                     | Repository            | What needs to change                           |
+| ------------------------ | --------------------- | ---------------------------------------------- |
+| `invoice-tax`            | invoicing library     | tax discounted lines on their net amount       |
+| `retry-backoff`          | HTTP client           | retry delays that follow the retry policy      |
+| `csv-quoted-fields`      | CSV importer          | RFC 4180 quoting                               |
+| `flag-rollout`           | feature flag SDK      | even rollout buckets that match the other SDKs |
+| `order-pagination`       | orders API            | cursor pagination                              |
+| `inventory-reservations` | warehouse stock       | repeatable release and fulfilment              |
+| `slug-accents`           | static blog           | slugs that keep accented letters               |
+| `settings-merge`         | settings loader       | layers that merge instead of replace           |
+| `rate-limit-refill`      | API gateway           | continuous token refill, capped                |
+| `markdown-toc`           | documentation builder | no code-block headings, unique anchors         |
+
+Each repository also holds docs, other modules, sample data and a changelog that the task does not need, from about 6,000 to 15,000 tokens in all, so the pack has to choose at the default 4,000-token context budget. A hidden `check.mjs` or `check.py` beside each fixture decides success. It is not in the workspace, and the agent learns only its outcome through `run_check`. TypeScript checks transpile the workspace with the repository's own `typescript` package into a temporary directory (`ts-harness.mjs`), and Python checks run `python3 -I -B`, so checks are offline and deterministic, and leave no files behind; they need Node and Python 3. Each task's `solution/` holds a reference fix, which the tests apply to confirm the task fails as shipped and passes once fixed.
+
 ## Context configurations
 
 Every task/repeat runs twice with fresh fixture copies and independent core `EvidenceStore` instances:
 
-- `baseline` sends the prompt and raw fixture text, without packing.
+- `baseline` sends the prompt and raw fixture text, without packing. The Claude agent sends the prompt alone and explores instead (see "Running Claude").
 - `cortex` sends the prompt and the result of core `buildPack`, always passing the attempt's store. Compressed and omitted items carry durable recovery handles.
 
 Both configurations snapshot UTF-8 fixture files without NUL bytes in stable path order, using core's secret filtering and path exclusions. `.git`, `.cortex`, `node_modules`, and binary files are skipped. Expected answers and check scripts outside the fixture are not input context. The store lives outside the agent's workspace and is removed with the attempt.
@@ -45,11 +109,13 @@ In the JSON, `cost`, `totalCost` and `costPerSuccess` are rounded to 12 signific
 
 Each task row also has `passedAny` (at least one attempt passed) and `passedAll` (every attempt passed). The overall summary adds `tasks` (tasks run) and `tasksSolved` (tasks with `passedAny`). The Markdown shows the same as "Passed any" and "Passed all" columns plus a "Tasks solved at least once" line.
 
+With `--budget-usd`, the Markdown adds the amount spent against the cap. When the run stops before all its attempts ran, the JSON has `stopped: { plannedAttempts, reason }` and the Markdown a "Stopped early" line. The comparison then covers fewer attempts in one configuration than the other, so read it with care.
+
 ## Pricing and run settings
 
-The CLI defaults to model `fake`, a budget of 1 USD per attempt, and `workspace-write` permissions. Use `--model`, `--budget` and `--permissions` to select fixed values for a run. The fake writes no answer under `read-only` permissions. If the simulated cost would exceed the budget, it skips the work, records zero usage and checks the starting fixture.
+The CLI defaults to the fake agent with model `fake`, a budget of 1 USD per attempt, and `workspace-write` permissions. Use `--model`, `--budget` and `--permissions` to select fixed values for a run. With `--budget-usd`, no attempt starts once the run has spent that much; the Claude agent also stops mid-attempt before a call that could pass it, and its prices are built in (see "Running Claude"). The fake writes no answer under `read-only` permissions. If the simulated cost would exceed the budget, it skips the work, records zero usage and checks the starting fixture.
 
-Supply a model-keyed JSON file with `--pricing prices.json --model local`. These example rates are synthetic, in USD per million tokens.
+For the fake, supply a model-keyed JSON file with `--pricing prices.json --model local`. These example rates are synthetic, in USD per million tokens.
 
 ```json
 { "local": { "input": 1, "output": 2, "cached": 0.25 } }
@@ -117,7 +183,7 @@ async function measure(tasks: Task[], config: RunConfig) {
 }
 ```
 
-Calling the stub's `run(task, context)` rejects with `Coding agent adapter not configured: implement AgentAdapter.run() and pass it to runTasks().` When invoked through `runTasks`, that message is preserved as the failed attempt's `error`. It selects no provider and requires no credentials. The CLI currently selects only `--agent fake`; real adapters are injected through the library API.
+Calling the stub's `run(task, context)` rejects with `Coding agent adapter not configured: implement AgentAdapter.run() and pass it to runTasks().` When invoked through `runTasks`, that message is preserved as the failed attempt's `error`. It selects no provider and requires no credentials. The CLI selects `--agent fake` or `--agent claude`; other adapters are injected through the library API, and `ClaudeAgentAdapter` (in `src/claude.ts`) is a complete example.
 
 After all agent work, an adapter can instead `return context.finish(usage)` to get a priced, checked result. If `run` throws, the runner records a failed attempt with reason `agent_error`, charges the usage last passed to `context.finish(usage)` (zero if none), and continues. An adapter that has spent tokens before an error should call `finish(usage)` with that cumulative spend before rethrowing. `finish` starts the check only once, so use it after workspace edits are complete. Reported over-budget usage is charged in full; success requires a passing check within the USD budget.
 
