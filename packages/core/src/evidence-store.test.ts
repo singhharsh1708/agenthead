@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import Database from "better-sqlite3";
 import { EvidenceStore } from "./index.js";
 
 const doc = {
@@ -72,6 +73,18 @@ describe("EvidenceStore", () => {
       expect(other.search("durable")).toEqual([]);
     } finally {
       other.close();
+    }
+  });
+
+  it("runs the database in WAL mode", () => {
+    // The journal mode is stored in the database file, so a fresh connection sees it.
+    const probe = new Database(join(project, ".cortex", "cortex.db"), {
+      readonly: true,
+    });
+    try {
+      expect(probe.pragma("journal_mode", { simple: true })).toBe("wal");
+    } finally {
+      probe.close();
     }
   });
 

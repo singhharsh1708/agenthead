@@ -72,6 +72,7 @@ export class EvidenceStore {
     mkdirSync(directory, { recursive: true });
     this.db = new Database(join(directory, "cortex.db"));
     try {
+      this.db.pragma("journal_mode = WAL");
       migrate(this.db);
     } catch (error) {
       this.db.close();
