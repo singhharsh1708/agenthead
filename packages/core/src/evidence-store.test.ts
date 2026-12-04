@@ -12,9 +12,11 @@ import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
 import {
+  BlobNotFoundError,
   EvidenceStore,
   InvalidQueryError,
   OutsideProjectError,
+  SourceNotFoundError,
 } from "./index.js";
 
 const doc = {
@@ -196,7 +198,10 @@ describe("EvidenceStore", () => {
     const missing = "0".repeat(64);
     expect(() =>
       store.put({ ...tool, id: "absent", blob_hash: missing }),
-    ).toThrow();
+    ).toThrow(BlobNotFoundError);
+    expect(() =>
+      store.put({ ...tool, id: "absent", blob_hash: missing }),
+    ).toThrow(`No archived blob with hash ${missing}`);
     expect(store.get("absent")).toBeUndefined();
   });
 
@@ -256,6 +261,27 @@ describe("EvidenceStore", () => {
         expect(store.put(fromFile(path)).source).toMatchObject({ path });
       }
     });
+  });
+
+  it("reports a missing file source with SourceNotFoundError", () => {
+    mkdirSync(join(project, "dir"));
+    writeFileSync(join(project, "file.txt"), "x");
+    for (const path of [
+      "missing.ts",
+      "dir/missing.ts",
+      "file.txt/below-a-file",
+    ]) {
+      const input = {
+        ...doc,
+        kind: "source",
+        source: { type: "file", path, start_line: 1, end_line: 1 },
+      } as const;
+      expect(() => store.put(input)).toThrow(SourceNotFoundError);
+      expect(() => store.put(input)).toThrow(
+        expect.objectContaining({ name: "SourceNotFoundError", path }),
+      );
+    }
+    expect(store.search("durable")).toEqual([]);
   });
 
   it("marks older file snapshots stale once and preserves their evidence and search results", () => {

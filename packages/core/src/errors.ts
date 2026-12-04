@@ -33,3 +33,21 @@ export class OutsideProjectError extends Error {
     super(`Source file ${JSON.stringify(path)} is outside the project`);
   }
 }
+
+/** A file source does not exist. */
+export class SourceNotFoundError extends Error {
+  override readonly name = "SourceNotFoundError";
+  constructor(readonly path: string) {
+    super(`Source file ${JSON.stringify(path)} does not exist`);
+  }
+}
+
+/** Evidence references a blob_hash that has not been archived. */
+export class BlobNotFoundError extends Error {
+  override readonly name = "BlobNotFoundError";
+  constructor(readonly hash: string) {
+    super(
+      `No archived blob with hash ${hash}; call archiveRaw first or put raw bytes`,
+    );
+  }
+}

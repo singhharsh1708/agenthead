@@ -4,7 +4,12 @@ import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import Database from "better-sqlite3";
 import { archiveRaw, readRaw, sha256 } from "./blobs.js";
-import { InvalidQueryError, OutsideProjectError } from "./errors.js";
+import {
+  BlobNotFoundError,
+  InvalidQueryError,
+  OutsideProjectError,
+  SourceNotFoundError,
+} from "./errors.js";
 import { migrate } from "./migrations.js";
 
 export type EvidenceKind =
@@ -67,6 +72,11 @@ function isInside(root: string, path: string): boolean {
   );
 }
 
+function isMissing(error: unknown): boolean {
+  const { code } = error as NodeJS.ErrnoException;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 function decode(row: EvidenceRow): EvidenceRecord {
   return { ...row, source: JSON.parse(row.source), stale: Boolean(row.stale) };
 }
@@ -105,19 +115,34 @@ export class EvidenceStore {
   private readSource(path: string) {
     const file = resolve(this.project, path);
     if (!isInside(this.project, file)) throw new OutsideProjectError(path);
-    const real = realpathSync(file);
-    if (!isInside(this.realProject, real)) throw new OutsideProjectError(path);
-    return {
-      relativePath: relative(this.project, file),
-      hash: sha256(readFileSync(real)),
-    };
+    try {
+      const real = realpathSync(file);
+      if (!isInside(this.realProject, real)) {
+        throw new OutsideProjectError(path);
+      }
+      return {
+        relativePath: relative(this.project, file),
+        hash: sha256(readFileSync(real)),
+      };
+    } catch (error) {
+      if (isMissing(error)) throw new SourceNotFoundError(path);
+      throw error;
+    }
   }
 
   private storeContent(input: EvidenceInput) {
     if ("raw" in input || "blob_hash" in input) {
       const blobHash =
         "raw" in input ? this.archiveRaw(input.raw) : input.blob_hash;
-      const bytes = this.readRaw(blobHash);
+      let bytes: Buffer;
+      try {
+        bytes = this.readRaw(blobHash);
+      } catch (error) {
+        if ("blob_hash" in input && isMissing(error)) {
+          throw new BlobNotFoundError(blobHash);
+        }
+        throw error;
+      }
       return {
         content: null,
         blob_hash: blobHash,
@@ -240,8 +265,7 @@ export class EvidenceStore {
         try {
           hash = sha256(readFileSync(file));
         } catch (error) {
-          const { code } = error as NodeJS.ErrnoException;
-          if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+          if (!isMissing(error)) throw error;
         }
         return this.db
           .prepare(
