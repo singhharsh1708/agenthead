@@ -403,6 +403,55 @@ describe("policyFor", () => {
     );
   });
 
+  it.each(Object.keys(examples) as TaskClass[])(
+    "treats undefined overrides as absent for %s",
+    (taskClass) => {
+      const defaults = policyFor(taskClass);
+      expect(policyFor(taskClass, { [taskClass]: undefined })).toEqual(
+        defaults,
+      );
+      expect(
+        policyFor(taskClass, {
+          [taskClass]: {
+            retention: undefined,
+            verification: undefined,
+            outputStyle: undefined,
+          },
+        }),
+      ).toEqual(defaults);
+      expect(
+        policyFor(taskClass, {
+          [taskClass]: {
+            retention: Object.fromEntries(
+              Object.keys(retentionOrder).map((kind) => [kind, undefined]),
+            ),
+          },
+        }),
+      ).toEqual(defaults);
+    },
+  );
+
+  it("merges defined overrides while ignoring undefined entries", () => {
+    const config: PolicyOverrides = {
+      question: undefined,
+      feature: {
+        retention: { source: undefined, doc: 1 },
+        verification: "strict",
+        outputStyle: undefined,
+      },
+      security_review: { retention: { source: undefined } },
+    };
+    expect(policyFor("feature", config)).toEqual({
+      ...policyFor("feature"),
+      retention: { ...policyFor("feature").retention, doc: 1 },
+      verification: "strict",
+    });
+    expect(config.feature?.retention).toEqual({ source: undefined, doc: 1 });
+    expect(policyFor("security_review", config)).toEqual(
+      policyFor("security_review"),
+    );
+  });
+
   it("accepts JSON config and objects with a null prototype", () => {
     const config = JSON.parse(
       '{"learning":{"retention":{"doc":1},"verification":"light"}}',
@@ -477,21 +526,14 @@ describe("policyFor", () => {
     [{ feature: null }, "overrides.feature must be a plain object"],
     [{ feature: [] }, "overrides.feature must be a plain object"],
     [{ feature: false }, "overrides.feature must be a plain object"],
-    [{ feature: undefined }, "overrides.feature must be a plain object"],
     [{ feature: { verbosity: "detailed" } }, "overrides.feature.verbosity"],
     [{ feature: { verification: "deep" } }, "overrides.feature.verification"],
     [{ feature: { verification: null } }, "overrides.feature.verification"],
-    [
-      { feature: { verification: undefined } },
-      "overrides.feature.verification",
-    ],
     [{ feature: { outputStyle: "verbose" } }, "overrides.feature.outputStyle"],
     [{ feature: { outputStyle: false } }, "overrides.feature.outputStyle"],
-    [{ feature: { outputStyle: undefined } }, "overrides.feature.outputStyle"],
     [{ feature: { retention: null } }, "overrides.feature.retention"],
     [{ feature: { retention: [] } }, "overrides.feature.retention"],
     [{ feature: { retention: 1 } }, "overrides.feature.retention"],
-    [{ feature: { retention: undefined } }, "overrides.feature.retention"],
     [{ feature: { retention: { docs: 1 } } }, "unknown evidence kind"],
     [{ feature: { retention: { toString: 1 } } }, "unknown evidence kind"],
     [{ feature: { retention: { source: -0.1 } } }, "between 0 and 1"],
@@ -502,7 +544,6 @@ describe("policyFor", () => {
     [{ feature: { retention: { source: "0.5" } } }, "finite number"],
     [{ feature: { retention: { source: null } } }, "finite number"],
     [{ feature: { retention: { source: true } } }, "finite number"],
-    [{ feature: { retention: { source: undefined } } }, "finite number"],
   ])("rejects invalid configuration %j", (config, message) => {
     const run = () => policyFor("question", config as PolicyOverrides);
     expect(run).toThrow(TypeError);

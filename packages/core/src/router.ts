@@ -365,17 +365,26 @@ function validateOverrides(overrides: PolicyOverrides): void {
   for (const [taskClass, value] of Object.entries(
     configRecord(overrides, "overrides"),
   )) {
+    if (value === undefined) {
+      continue;
+    }
     const path = `overrides.${taskClass}`;
     if (!Object.hasOwn(defaultPolicies, taskClass)) {
       throw new TypeError(`${path}: unknown task class`);
     }
     const defaults = defaultPolicies[taskClass as TaskClass];
     for (const [field, setting] of Object.entries(configRecord(value, path))) {
+      if (setting === undefined) {
+        continue;
+      }
       const fieldPath = `${path}.${field}`;
       if (field === "retention") {
         for (const [kind, level] of Object.entries(
           configRecord(setting, fieldPath),
         )) {
+          if (level === undefined) {
+            continue;
+          }
           const kindPath = `${fieldPath}.${kind}`;
           if (!Object.hasOwn(defaults.retention, kind)) {
             throw new TypeError(`${kindPath}: unknown evidence kind`);
@@ -441,8 +450,14 @@ export function policyFor(
   const override = Object.hasOwn(overrides, taskClass)
     ? overrides[taskClass]
     : undefined;
+  const retention = { ...defaults.retention };
+  for (const [kind, level] of Object.entries(override?.retention ?? {})) {
+    if (level !== undefined) {
+      retention[kind as EvidenceKind] = level;
+    }
+  }
   return {
-    retention: { ...defaults.retention, ...override?.retention },
+    retention,
     verification: override?.verification ?? defaults.verification,
     outputStyle: override?.outputStyle ?? defaults.outputStyle,
   };
