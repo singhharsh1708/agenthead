@@ -16,7 +16,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "pretest": "tsc -b packages/bench",
+    "pretest": "tsc -b packages/bench packages/mcp",
     "test": "vitest run"
   },
   "devDependencies": {
