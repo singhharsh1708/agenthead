@@ -24,19 +24,22 @@ export function resolveImport(
     const dots = /^\.+/.exec(source)?.[0].length ?? 0;
     let base = dots ? posix.dirname(file) : ".";
     for (let i = 1; i < dots; i++) base = posix.join(base, "..");
-    const roots = new Set([base]);
+    const roots = new Set<string>();
     if (!dots) {
-      // Each parent reached through a package chain can be an import root.
+      // The file's own import root is the parent of its outermost package,
+      // as on sys.path. Try it before the project root so a same-named
+      // top-level module cannot shadow the file's sibling.
       let directory = posix.dirname(file);
       while (
         directory !== "." &&
         files.has(posix.join(directory, "__init__.py"))
       ) {
         directory = posix.dirname(directory);
-        roots.add(directory);
       }
-      roots.add("src");
+      roots.add(directory);
     }
+    roots.add(base);
+    if (!dots) roots.add("src");
     for (const root of roots) {
       const module = posix.join(root, source.slice(dots).replaceAll(".", "/"));
       const candidates = [module + ".py", posix.join(module, "__init__.py")];

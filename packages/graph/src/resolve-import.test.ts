@@ -118,15 +118,27 @@ describe("source import resolution", () => {
     },
   );
 
-  it("prefers the project root and does not climb a broken package chain", () => {
+  it("prefers the file's own package root and does not climb a broken package chain", () => {
     const files = new Set([
+      "pkg/__init__.py",
       "pkg/helpers.py",
       "src/pkg/helpers.py",
       "src/pkg/__init__.py",
     ]);
     expect(
       resolveImport("src/pkg/app.py", "python", entry("pkg.helpers"), files),
+    ).toBe("src/pkg/helpers.py");
+    expect(
+      resolveImport("pkg/app.py", "python", entry("pkg.helpers"), files),
     ).toBe("pkg/helpers.py");
+    expect(
+      resolveImport(
+        "backend/app/x.py",
+        "python",
+        entry("app.y"),
+        new Set(["backend/app/__init__.py", "backend/app/y.py", "app/y.py"]),
+      ),
+    ).toBe("backend/app/y.py");
     expect(
       resolveImport(
         "python/pkg/sub/app.py",
