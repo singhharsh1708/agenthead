@@ -1,3 +1,73 @@
+# Task routing
+
+`classifyTask(text, signals?)` returns `{ class, confidence, reasons }` using
+deterministic rules. Classes are `question`, `bug_fix`, `feature`, `architecture`,
+`security_review`, `learning` and `refactor`. Confidence is a heuristic between
+0 and 1, rather than a calibrated probability.
+
+Security review requests, vulnerability terms (such as SQL injection or credential
+leaks), and nonblank entries in `securityTerms` take precedence over other intent.
+`failingTests: true` then takes precedence over textual rules. Otherwise explicit
+opening instructions outweigh incidental keywords; equal scores favor `bug_fix`,
+`refactor`, `architecture`, `feature`, `learning`, then `question`. `filesNamed`
+provides a weak implementation signal when no stronger rules match; naming a test
+file does not imply it is failing. Unmatched text defaults to a question with low
+confidence. Signal arrays ignore blank entries. Inputs are never mutated.
+
+`policyFor(class, overrides?)` returns a fresh policy with `retention` (a fraction
+from 0 to 1 per store evidence kind), `verification` (`none`, `light` or `strict`),
+and `outputStyle` (`concise` or `detailed`). It describes how much evidence to keep
+and verification to request; the router itself does not execute verification or
+discard evidence.
+
+| Class             | Verification | Output   |
+| ----------------- | ------------ | -------- |
+| `question`        | none         | concise  |
+| `bug_fix`         | strict       | concise  |
+| `feature`         | light        | concise  |
+| `architecture`    | light        | detailed |
+| `security_review` | strict       | detailed |
+| `learning`        | none         | detailed |
+| `refactor`        | strict       | concise  |
+
+Configuration is an object keyed by class. Overrides merge per field and per
+evidence kind, preserving unspecified defaults:
+
+```ts
+import {
+  classifyTask,
+  policyFor,
+  type PolicyOverrides,
+} from "@atelyohq/cortex-core";
+
+const config: PolicyOverrides = {
+  feature: {
+    retention: { source: 1, tool_output: 0.75 },
+    verification: "strict",
+    outputStyle: "detailed",
+  },
+};
+const task = classifyTask("Implement CSV export", {
+  failingTests: false,
+  filesNamed: ["src/export.ts"],
+  securityTerms: [],
+});
+const policy = policyFor(task.class, config);
+```
+
+Every policy covers exactly `source`, `tool_output`, `test_result`, `doc`,
+`decision`, `error` and `inference`, matching `EvidenceKind`. Bug fixes and
+refactors retain all test results; architecture favors decisions and documentation;
+learning favors documentation. A security review retains all seven kinds in full,
+uses strict verification and detailed output. Overrides that weaken these security
+guarantees are rejected.
+
+The entire override object is validated on each call, including classes other
+than the one requested. Unknown classes, fields or evidence kinds, non-object
+sections, invalid enum values and retention levels outside the finite range
+`[0, 1]` throw `TypeError` with the configuration path. Explicit `null` or
+`undefined` settings are invalid; omit a field to keep its default.
+
 # Evidence storage
 
 `EvidenceStore` filters text and source metadata before writing evidence to
