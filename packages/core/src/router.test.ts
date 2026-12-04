@@ -22,6 +22,8 @@ const examples: Record<TaskClass, readonly string[]> = {
     "Repair the incorrect total in the invoice.",
     "The latest release has a regression in pagination.",
     "Resolve the failing checkout tests.",
+    "The token validation function throws on expired tokens, fix it",
+    "Users report the checkout total is wrong after applying a coupon",
   ],
   feature: [
     "Add pagination to the results page.",
@@ -73,6 +75,33 @@ describe("classifyTask", () => {
       });
     });
   }
+
+  it.each(["fix", "fixes", "fixed", "fixing"])(
+    "recognizes %s away from the start of the text",
+    (word) => {
+      expect(classifyTask(`The parser needs ${word}`).class).toBe("bug_fix");
+    },
+  );
+
+  it.each([
+    "throw",
+    "throws",
+    "throwing",
+    "wrong",
+    "incorrect",
+    "hang",
+    "hangs",
+    "hanging",
+    "freeze",
+    "freezes",
+    "doesn't work",
+    "doesn’t work",
+    "not working",
+    "broken",
+    "regression",
+  ])("recognizes failure vocabulary: %s", (failure) => {
+    expect(classifyTask(`The cache: ${failure}`).class).toBe("bug_fix");
+  });
 
   it.each<[string, TaskClass]>([
     ["How do I add a new feature?", "question"],

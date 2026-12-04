@@ -47,8 +47,13 @@ const rules: Record<(typeof precedence)[number], readonly Rule[]> = {
       reason: "The task requests a fix or diagnosis.",
     },
     {
+      pattern: /\bfix(?:es|ed|ing)?\b/,
+      weight: 4,
+      reason: "The text requests or describes a fix.",
+    },
+    {
       pattern:
-        /\b(?:bugs?|bug[ -]fix|regressions?|crash(?:es|ing)?|broken|fails?|failing|exceptions?|incorrect|errors?)\b/,
+        /\b(?:bugs?|bug[ -]fix|regressions?|crash(?:es|ing)?|broken|fails?|failing|exceptions?|incorrect|errors?|throw(?:s|ing)?|wrong|hang(?:s|ing)?|freezes?|doesn['’]t work|not working)\b/,
       weight: 4,
       reason: "The text describes a failure or incorrect behavior.",
     },
