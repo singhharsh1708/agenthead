@@ -158,8 +158,17 @@ references to, the symbol at a position. When no server is available or healthy,
 it answers from the graph instead. It is optional: nothing starts until a query
 needs a server. It lives in this package because it answers from `GraphStore`
 and checks every path with the graph's boundary. It has its own entry point,
-`@atelyohq/cortex-graph/lsp`, so importing the graph, as the CLI and MCP server
-do for ranking, never loads the code that starts processes.
+`@atelyohq/cortex-graph/lsp`, so importing the package root never loads the code
+that starts processes.
+
+The CLI's `cortex definitions` and `cortex references` and the MCP server's
+`definitions` and `references` tools use it with the default servers. Each
+indexes the graph first, so the fallback and the files opened for references
+are current. The CLI starts a bridge per command and closes it before exiting;
+the MCP server keeps one for its lifetime, passes it every index report, and
+closes it on shutdown. Setting `CORTEX_LSP=off` in their environment disables
+both servers, so they answer from the graph only; any value other than `on` or
+`off` is an error.
 
 ```ts
 import { GraphStore } from "@atelyohq/cortex-graph";

@@ -13,7 +13,12 @@ import {
   type LedgerInput,
 } from "@atelyohq/cortex-core";
 import { z } from "zod";
-import { loadGraphSignals } from "@atelyohq/cortex-graph";
+import { GraphStore, loadGraphSignals } from "@atelyohq/cortex-graph";
+import {
+  LspBridge,
+  type LspBridgeOptions,
+  type LspPosition,
+} from "@atelyohq/cortex-graph/lsp";
 import { untrusted } from "./envelope.js";
 import { packContext } from "./pack-adapter.js";
 import { pathScrubber } from "./scrub.js";
@@ -67,6 +72,26 @@ const source = z.discriminatedUnion("type", [
   z.object({ type: z.literal("url"), url: z.string().min(1).max(10_000) }),
 ]);
 
+const position = z.strictObject({
+  file: z.string().min(1).max(4096).describe("Path inside the project root."),
+  line: z
+    .number()
+    .int()
+    .min(1)
+    .max(2 ** 31 - 1)
+    .describe("One-based line."),
+  column: z
+    .number()
+    .int()
+    .min(1)
+    .max(2 ** 31 - 1)
+    .describe("One-based column, in UTF-16 code units."),
+});
+const navigation =
+  "Answered by an installed language server for TypeScript, JavaScript and Python files when one is available and healthy, " +
+  "otherwise by name matches in the project's code graph, which is updated first. " +
+  'source is "lsp" or "graph"; for "graph", reason says why the server did not answer.';
+
 const text = (value: string): CallToolResult => ({
   content: [{ type: "text", text: value }],
 });
@@ -75,10 +100,12 @@ const text = (value: string): CallToolResult => ({
 function guardFor(project: string) {
   // Node and SQLite errors can quote absolute paths; do not leak the host layout.
   const scrub = pathScrubber([resolve(project), realpathSync(project)]);
-  return function guard<A>(body: (args: A) => CallToolResult) {
-    return (args: A): CallToolResult => {
+  return function guard<A>(
+    body: (args: A) => CallToolResult | Promise<CallToolResult>,
+  ) {
+    return async (args: A): Promise<CallToolResult> => {
       try {
-        return body(args);
+        return await body(args);
       } catch (error) {
         return {
           isError: true,
@@ -110,14 +137,50 @@ function summarize(record: EvidenceRecord) {
 export interface CortexMcp {
   server: McpServer;
   store: EvidenceStore;
+  /**
+   * Stop the language servers, remove their temporary directory and close the
+   * code graph and the store.
+   */
+  close(): Promise<void>;
+}
+
+export interface CortexMcpOptions {
+  /** Language servers for definitions and references; default: those on PATH. */
+  lsp?: LspBridgeOptions;
 }
 
 /** One server serves one project root. Every read and write goes through its EvidenceStore. */
-export function createServer(project: string): CortexMcp {
+export function createServer(
+  project: string,
+  options: CortexMcpOptions = {},
+): CortexMcp {
   if (!statSync(project, { throwIfNoEntry: false })?.isDirectory())
     throw new Error("Project root must be an existing directory");
   const store = new EvidenceStore(project);
   const guard = guardFor(project);
+  // Made on first use and kept, so language servers stay warm between calls.
+  let code: { graph: GraphStore; lsp: LspBridge } | undefined;
+  // GraphStore.index refuses to overlap itself; calls take turns.
+  let indexed: Promise<unknown> = Promise.resolve();
+  const navigate = async (
+    kind: "definitions" | "references",
+    at: LspPosition,
+  ) => {
+    if (!code) {
+      const graph = new GraphStore(project);
+      try {
+        code = { graph, lsp: new LspBridge(graph, options.lsp) };
+      } catch (error) {
+        graph.close();
+        throw error;
+      }
+    }
+    const { graph, lsp } = code;
+    const report = indexed.then(() => graph.index());
+    indexed = report.catch(() => undefined);
+    lsp.filesChanged(await report);
+    return text(untrusted(kind, await lsp[kind](at)));
+  };
   const server = new McpServer(
     { name: "cortex", version: "0.0.0" },
     {
@@ -409,7 +472,38 @@ export function createServer(project: string): CortexMcp {
     ),
   );
 
-  return { server, store };
+  server.registerTool(
+    "definitions",
+    {
+      description:
+        "Where the symbol at a position in a project file is declared. " +
+        navigation,
+      inputSchema: position,
+      annotations: { readOnlyHint: true },
+    },
+    guard((at) => navigate("definitions", at)),
+  );
+
+  server.registerTool(
+    "references",
+    {
+      description:
+        "Uses of the symbol at a position in a project file, without its declaration. " +
+        navigation,
+      inputSchema: position,
+      annotations: { readOnlyHint: true },
+    },
+    guard((at) => navigate("references", at)),
+  );
+
+  const close = async () => {
+    if (code) await code.lsp.close();
+    // GraphStore.close refuses to run during an index.
+    await indexed;
+    code?.graph.close();
+    store.close();
+  };
+  return { server, store, close };
 }
 
 /** Search is all-words; a task sentence needs any-word, ranked by relevance. */
