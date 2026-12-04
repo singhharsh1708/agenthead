@@ -11,8 +11,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+export function sha256(content: string | Uint8Array): string {
+  return createHash("sha256").update(content).digest("hex");
+}
+
 export function archiveRaw(blobsDir: string, bytes: Uint8Array): string {
-  const hash = createHash("sha256").update(bytes).digest("hex");
+  const hash = sha256(bytes);
   const directory = join(blobsDir, hash.slice(0, 2));
   const destination = join(directory, hash);
   if (existsSync(destination)) return hash;
