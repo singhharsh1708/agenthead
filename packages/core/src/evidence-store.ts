@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { BlobArchive, sha256 } from "./blobs.js";
 import {
-  BlobNotFoundError,
   ExcludedPathError,
   InvalidQueryError,
   OutsideProjectError,
@@ -161,18 +160,10 @@ export class EvidenceStore {
 
   private storeContent(input: EvidenceInput) {
     if ("raw" in input || "blob_hash" in input) {
-      let snapshot;
-      try {
-        snapshot =
-          "raw" in input
-            ? this.archive.put(input.raw)
-            : this.archive.reference(input.blob_hash);
-      } catch (error) {
-        if ("blob_hash" in input && isMissing(error)) {
-          throw new BlobNotFoundError(input.blob_hash);
-        }
-        throw error;
-      }
+      const snapshot =
+        "raw" in input
+          ? this.archive.put(input.raw)
+          : this.archive.reference(input.blob_hash);
       const { hash: blobHash, bytes } = snapshot;
       return {
         content: null,

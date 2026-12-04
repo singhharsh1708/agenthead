@@ -13,7 +13,7 @@ import {
 import { dirname, join } from "node:path";
 import { SecretFilter } from "./secret-filter.js";
 import type { WorkspaceBoundary } from "./workspace-boundary.js";
-import { BlobCorruptedError } from "./errors.js";
+import { BlobCorruptedError, BlobNotFoundError } from "./errors.js";
 
 export function sha256(content: string | Uint8Array): string {
   return createHash("sha256").update(content).digest("hex");
@@ -75,7 +75,16 @@ function blobPath(hash: string): string {
 
 function readBlob(boundary: WorkspaceBoundary, hash: string): Buffer {
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid SHA-256 digest");
-  const bytes = readFileSync(boundary.resolveStorage(blobPath(hash)));
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(boundary.resolveStorage(blobPath(hash)));
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      throw new BlobNotFoundError(hash);
+    }
+    throw error;
+  }
   if (sha256(bytes) !== hash) throw new BlobCorruptedError(hash);
   return bytes;
 }

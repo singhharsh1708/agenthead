@@ -214,6 +214,14 @@ describe("EvidenceStore", () => {
     expect(store.get("absent")).toBeUndefined();
   });
 
+  it("readRaw reports a missing blob with BlobNotFoundError", () => {
+    const missing = "0".repeat(64);
+    expect(() => store.readRaw(missing)).toThrow(BlobNotFoundError);
+    expect(() => store.readRaw(missing)).toThrow(
+      expect.objectContaining({ hash: missing }),
+    );
+  });
+
   describe("file sources outside the project", () => {
     let outside: string;
     beforeEach(() => {

@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BlobArchive } from "./blobs.js";
 import { SecretFilter } from "./secret-filter.js";
 import { WorkspaceBoundary } from "./workspace-boundary.js";
-import { BlobCorruptedError } from "./errors.js";
+import { BlobCorruptedError, BlobNotFoundError } from "./errors.js";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -74,9 +74,7 @@ describe("raw evidence archive", () => {
     for (const hash of ["../cortex.db", "A".repeat(64), "0".repeat(63)]) {
       expect(() => archive.read(hash)).toThrow("Invalid SHA-256 digest");
     }
-    expect(() => archive.read("0".repeat(64))).toThrow(
-      expect.objectContaining({ code: "ENOENT" }),
-    );
+    expect(() => archive.read("0".repeat(64))).toThrow(BlobNotFoundError);
   });
 
   it("fsyncs the temporary file before linking it into place", () => {
