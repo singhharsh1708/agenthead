@@ -249,8 +249,11 @@ it("times out a hanging check from --check-timeout and still writes the report",
       expect(attempt).toMatchObject({ passed: false, reason: "timeout" });
     }
     expect(stdout).toContain("| Overall |  |  | 1 | 0 | 0% |");
+    // Neither workspaces nor the checks' private copies are left behind.
     expect(
-      (await readdir(cwd)).filter((name) => name.startsWith("cortex-bench-")),
+      (await readdir(cwd)).filter((name) =>
+        /^cortex-(bench|check)-/.test(name),
+      ),
     ).toEqual([]);
   } finally {
     await rm(cwd, { recursive: true, force: true });
@@ -280,9 +283,15 @@ it("removes its workspace and stops the check when it receives SIGTERM", async (
         names.filter((name) => name.startsWith("cortex-bench-")),
       );
     expect(await workspaces()).toHaveLength(1);
+    const copies = () =>
+      readdir(cwd).then((names) =>
+        names.filter((name) => name.startsWith("cortex-check-")),
+      );
+    expect(await copies()).toHaveLength(1);
     child.kill("SIGTERM");
     expect(await closed).toBe(143);
     expect(await workspaces()).toEqual([]);
+    expect(await copies()).toEqual([]);
     expect(() => process.kill(pid, 0)).toThrow(
       expect.objectContaining({ code: "ESRCH" }),
     );

@@ -1,4 +1,6 @@
+import { realpathSync } from "node:fs";
 import {
+  access,
   cp,
   mkdir,
   mkdtemp,
@@ -8,12 +10,12 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { delimiter, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EvidenceStore } from "@atelyohq/cortex-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prepareContext } from "./context.js";
-import { checkWorkspace, loadTasks, type Task } from "./tasks.js";
+import { checkWorkspace, digestTree, loadTasks, type Task } from "./tasks.js";
 
 const bundled = fileURLToPath(new URL("../tasks/dry-run/", import.meta.url));
 let scratch: string;
@@ -223,5 +225,138 @@ describe("coding tasks", () => {
         store.close();
       }
     }
+  });
+});
+
+describe("check isolation", () => {
+  // Stands in for agent code that a check runs: it reports what it can see
+  // and overwrites the script it was started from.
+  const probe = `
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { argv, cwd, env } from "node:process";
+const script = argv[1];
+writeFileSync("probe.json", JSON.stringify({
+  argv,
+  env,
+  cwd: cwd(),
+  shared: readFileSync(argv[2], "utf8"),
+  taskFiles: readdirSync(dirname(script)).sort(),
+  setFiles: readdirSync(dirname(dirname(script))).sort(),
+}));
+writeFileSync(script, "// overwritten by agent code\\n");
+`;
+
+  async function probeSet() {
+    const repo = join(scratch, "repo");
+    const set = join(repo, "tasks");
+    const task = join(set, "probe");
+    await mkdir(join(repo, ".git"), { recursive: true });
+    await mkdir(join(task, "fixture"), { recursive: true });
+    await mkdir(join(task, "solution"), { recursive: true });
+    await writeFile(join(task, "fixture", "input.txt"), "hello\n");
+    await writeFile(join(task, "solution", "answer.txt"), "secret fix\n");
+    await writeFile(join(task, "check.mjs"), probe);
+    await writeFile(join(set, "shared.mjs"), "export const shared = 1;\n");
+    await writeFile(
+      join(task, "task.json"),
+      JSON.stringify({
+        id: "probe",
+        group: "isolation",
+        prompt: "Probe",
+        fixture: "fixture",
+        check: ["node", "{taskDir}/check.mjs", "{taskDir}/../shared.mjs"],
+      }),
+    );
+    return { repo, set, task };
+  }
+
+  it("runs each check from a private copy that names neither the task set nor its repository", async () => {
+    const { repo, set, task } = await probeSet();
+    const [loaded] = await loadTasks(set);
+    const workspace = join(scratch, "workspace");
+    await cp(join(task, "fixture"), workspace, { recursive: true });
+    const before = await digestTree(set);
+    const saved = { ...process.env };
+    Object.assign(process.env, {
+      PWD: repo,
+      OLDPWD: repo,
+      INIT_CWD: repo,
+      npm_package_json: join(repo, "package.json"),
+      npm_config_local_prefix: repo,
+      PATH: [join(repo, "node_modules", ".bin"), process.env.PATH].join(
+        delimiter,
+      ),
+      CORTEX_TASKS: set,
+      ANTHROPIC_API_KEY: "sk-ant-test-not-for-checks",
+      KEEP_ME: "kept",
+    });
+    let outcome;
+    try {
+      outcome = await checkWorkspace(loaded!, workspace);
+    } finally {
+      for (const name of Object.keys(process.env))
+        if (!(name in saved)) delete process.env[name];
+      Object.assign(process.env, saved);
+    }
+    expect(outcome).toBe("passed");
+    const seen = JSON.parse(
+      await readFile(join(workspace, "probe.json"), "utf8"),
+    );
+    // Nothing the check could read names the repository or the task set.
+    for (const path of [repo, realpathSync(repo)])
+      expect(JSON.stringify(seen)).not.toContain(path);
+    expect(seen.env).not.toHaveProperty("ANTHROPIC_API_KEY");
+    expect(seen.env).not.toHaveProperty("PWD");
+    expect(seen.env).not.toHaveProperty("INIT_CWD");
+    expect(seen.env).not.toHaveProperty("npm_package_json");
+    expect(seen.env).not.toHaveProperty("CORTEX_TASKS");
+    expect(seen.env.KEEP_ME).toBe("kept");
+    expect(seen.env.PATH.split(delimiter)).toEqual(
+      String(saved.PATH)
+        .split(delimiter)
+        .filter((entry) => !entry.includes(repo)),
+    );
+    // The copy holds the top-level files only: no fixture, no reference fix.
+    expect(seen.taskFiles).toEqual(["check.mjs", "task.json"]);
+    expect(seen.setFiles).toEqual(["probe", "shared.mjs"]);
+    expect(seen.shared).toBe("export const shared = 1;\n");
+    // The overwrite hit the copy, which is gone; the task set is untouched.
+    await expect(access(seen.argv[1])).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(await readFile(join(task, "check.mjs"), "utf8")).toBe(probe);
+    expect(await digestTree(set)).toBe(before);
+  });
+
+  it("copies the packages a check declares, and refuses one it cannot find", async () => {
+    const set = join(scratch, "modules");
+    await mkdir(join(set, "uses", "fixture"), { recursive: true });
+    await writeFile(
+      join(set, "uses", "task.json"),
+      JSON.stringify({
+        id: "uses",
+        group: "isolation",
+        prompt: "Uses a module",
+        fixture: "fixture",
+        check: ["node", "-e", ""],
+        checkModules: ["surely-not-installed-package"],
+      }),
+    );
+    await expect(loadTasks(set)).rejects.toThrow(
+      "cannot find check module surely-not-installed-package",
+    );
+    await writeFile(
+      join(set, "uses", "task.json"),
+      JSON.stringify({
+        id: "uses",
+        group: "isolation",
+        prompt: "Uses a module",
+        fixture: "fixture",
+        check: ["node", "-e", ""],
+        checkModules: ["../escape"],
+      }),
+    );
+    await expect(loadTasks(set)).rejects.toThrow("checkModules");
   });
 });

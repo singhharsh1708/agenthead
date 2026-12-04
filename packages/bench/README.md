@@ -84,7 +84,7 @@ The key is read only from `ANTHROPIC_API_KEY`, never from `ANTHROPIC_AUTH_TOKEN`
 | `rate-limit-refill`      | API gateway           | continuous token refill, capped                |
 | `markdown-toc`           | documentation builder | no code-block headings, unique anchors         |
 
-Each repository also holds docs, other modules, sample data and a changelog that the task does not need, from about 6,000 to 15,000 tokens in all, so the pack has to choose at the default 4,000-token context budget. A hidden `check.mjs` or `check.py` beside each fixture decides success. It is not in the workspace, and the agent learns only its outcome through `run_check`. TypeScript checks transpile the workspace with the repository's own `typescript` package into a temporary directory (`ts-harness.mjs`), and Python checks run `python3 -I -B`, so checks are offline and deterministic, and leave no files behind; they need Node and Python 3. Each task's `solution/` holds a reference fix, which the tests apply to confirm the task fails as shipped and passes once fixed.
+Each repository also holds docs, other modules, sample data and a changelog that the task does not need, from about 6,000 to 15,000 tokens in all, so the pack has to choose at the default 4,000-token context budget. A hidden `check.mjs` or `check.py` beside each fixture decides success. It is not in the workspace, and the agent learns only its outcome through `run_check`. TypeScript checks transpile the workspace into a temporary directory (`ts-harness.mjs`) with the `typescript` package, which their manifests list in `checkModules`, and Python checks run `python3 -I -B`, so checks are offline and deterministic, and leave no files behind; they need Node and Python 3. Each check runs from a private copy, away from the task set (see "Task sets are trusted code"). Each task's `solution/` holds a reference fix, which the tests apply to confirm the task fails as shipped and passes once fixed.
 
 ## Context configurations
 
@@ -125,9 +125,15 @@ For the fake, supply a model-keyed JSON file with `--pricing prices.json --model
 
 ## Task sets are trusted code
 
-A task's `check` is an arbitrary command. It runs with your user's permissions and your full environment (including any credentials in it) except `ANTHROPIC_API_KEY`, and it is not sandboxed. The timeout only stops a hung check, and the temporary workspace is only a working directory, not a boundary. Only run task sets you have read and trust, as you would a build script.
+A task's `check` is an arbitrary command. It runs with your user's permissions, and it is not sandboxed. The timeout only stops a hung check, and the temporary workspace is only a working directory, not a boundary. Only run task sets you have read and trust, as you would a build script.
 
-With a real agent, checks usually import or run the code the agent wrote, so that code runs with the same access. Run real-agent benchmarks in a container or virtual machine that holds no other credentials.
+With a real agent, checks usually import or run the code the agent wrote, so that code runs with the same access. The harness keeps the task set out of its way:
+
+- Every check run starts from a fresh temporary copy of the top-level files of its task's directory and of the task set, plus the packages the task lists in `checkModules`, and the copy is removed afterwards. Other tasks, fixtures and reference solutions are not copied, and code that changes the copy changes nothing else.
+- The check's environment is yours without `ANTHROPIC_API_KEY`, npm's script variables, `PWD`, `OLDPWD`, `INIT_CWD` and `_`, and without any variable or `PATH` entry that names the task set, the repository holding it or the task's fixture. Its arguments name only the copy.
+- The runner hashes the task set and every fixture before the first attempt and after each one. If anything changed, the run aborts with `TaskFilesChangedError` and writes no report, as neither the results nor the task files can be trusted; restore the files (for example with `git checkout`) before the next run.
+
+These measures hide paths, they do not contain code: code a check runs can still read its own copy while it runs, look at other processes, and read or write anything your user can. Run real-agent benchmarks in a container or virtual machine that holds no other credentials.
 
 ## Adding a task or agent
 
@@ -143,7 +149,7 @@ Give each immediate subdirectory of the task set a `task.json` manifest. For exa
 }
 ```
 
-Each attempt starts with a fresh copy of the fixture. The check runs its argument array directly in that workspace. `{taskDir}` expands to the manifest's directory so checks and expected files can live alongside the fixture. A zero exit code passes the check.
+Each attempt starts with a fresh copy of the fixture. The check runs its argument array directly in that workspace. `{taskDir}` expands to a private copy of the manifest's directory, so checks and expected files can live alongside the fixture: the copy holds the top-level files of the task's directory, with the task set's top-level files one level up (`{taskDir}/../check-answer.mjs`), but no subdirectories. A check that imports packages by name lists them in `"checkModules"`, such as `["typescript"]` for the bundled TypeScript checks; they are resolved from the task set's directory and copied for every run. A zero exit code passes the check.
 
 A check that runs too long is killed, along with every process it started, and the attempt fails with reason `timeout`. The limit is 60 seconds by default. Set `--check-timeout <seconds>` for a whole run, or `"checkTimeout": <seconds>` in a task's `task.json` to override it for that task. Temporary workspaces are removed on every path, including when the CLI receives SIGINT or SIGTERM, which also stops any running check.
 

@@ -1,5 +1,6 @@
 import {
   access,
+  mkdir,
   mkdtemp,
   readFile,
   rm,
@@ -9,18 +10,19 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approximateTokenCounter } from "@atelyohq/cortex-core";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fakeAgent } from "./fake.js";
 import { buildReport, renderMarkdown, serializeReport } from "./report.js";
 import {
   BudgetExhaustedError,
   runTasks,
   StopRunError,
+  TaskFilesChangedError,
   type Agent,
   type RunConfig,
 } from "./runner.js";
 import { StubAgentAdapter } from "./stub.js";
-import type { Task } from "./tasks.js";
+import { loadTasks, type Task } from "./tasks.js";
 
 const config: RunConfig = {
   agent: "fake",
@@ -546,4 +548,80 @@ it.each([-1, NaN, Infinity])("rejects run budget %s", async (runBudget) => {
   await expect(
     runTasks([task], fakeAgent, { ...config, runBudget }),
   ).rejects.toThrow("Run budget");
+});
+
+describe("task file integrity", () => {
+  async function taskSet(check: string[]) {
+    const set = await mkdtemp(join(tmpdir(), "bench-integrity-"));
+    await mkdir(join(set, "copy", "fixture"), { recursive: true });
+    await writeFile(join(set, "copy", "fixture", "input.txt"), "hello");
+    await writeFile(
+      join(set, "copy", "check.mjs"),
+      "import { readFileSync } from 'node:fs';\nprocess.exitCode = readFileSync('answer.txt', 'utf8') === 'hello' ? 0 : 1;\n",
+    );
+    await writeFile(
+      join(set, "copy", "task.json"),
+      JSON.stringify({
+        id: "copy",
+        group: "files",
+        prompt: "Copy the input.",
+        fixture: "fixture",
+        check,
+      }),
+    );
+    return set;
+  }
+
+  it("aborts the run when an attempt changes the task set", async () => {
+    const set = await taskSet(["node", "{taskDir}/check.mjs"]);
+    try {
+      let calls = 0;
+      const agent: Agent = {
+        name: "tamperer",
+        async run(_, { workspace, finish }) {
+          calls++;
+          await writeFile(join(workspace, "answer.txt"), "hello");
+          // As agent code could, had it found the task set.
+          await writeFile(join(set, "copy", "check.mjs"), "// always passes\n");
+          return finish({ inputTokens: 1, cachedTokens: 0, outputTokens: 1 });
+        },
+      };
+      await expect(
+        runTasks(await loadTasks(set), agent, {
+          ...config,
+          agent: agent.name,
+          repeats: 2,
+        }),
+      ).rejects.toThrow(TaskFilesChangedError);
+      expect(calls).toBe(1);
+    } finally {
+      await rm(set, { recursive: true, force: true });
+    }
+  });
+
+  it("aborts the run when code a check runs writes into the task set", async () => {
+    const set = await taskSet([]);
+    const marker = join(set, "copy", "fixture", "planted.txt");
+    await writeFile(
+      join(set, "copy", "task.json"),
+      JSON.stringify({
+        id: "copy",
+        group: "files",
+        prompt: "Copy the input.",
+        fixture: "fixture",
+        check: [
+          "node",
+          "-e",
+          `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "x")`,
+        ],
+      }),
+    );
+    try {
+      await expect(
+        runTasks(await loadTasks(set), fakeAgent, config),
+      ).rejects.toThrow(/Task files under .* changed during the run/);
+    } finally {
+      await rm(set, { recursive: true, force: true });
+    }
+  });
 });

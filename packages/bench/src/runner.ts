@@ -11,7 +11,9 @@ import { prepareContext } from "./context.js";
 import { calculateCost, type Rates, type Usage } from "./pricing.js";
 import {
   checkWorkspace,
+  digestTree,
   killActiveChecks,
+  taskRoots,
   type CheckOutcome,
   type Task,
 } from "./tasks.js";
@@ -105,6 +107,15 @@ export class BudgetExhaustedError extends Error {
 /** An adapter throws this for a failure every later attempt would repeat; the run stops. */
 export class StopRunError extends Error {
   override readonly name = "StopRunError";
+}
+
+/**
+ * The task set or a fixture changed while the run was going, for example
+ * because code that a check ran wrote to it. The run aborts: its results,
+ * and the task files themselves, can no longer be trusted.
+ */
+export class TaskFilesChangedError extends Error {
+  override readonly name = "TaskFilesChangedError";
 }
 
 const activeWorkspaces = new Set<string>();
@@ -276,6 +287,16 @@ export async function runTasks(
   const attempts: Attempt[] = [];
   const runBudget = fixed.runBudget ?? Infinity;
   let spent = 0;
+  const roots = taskRoots(tasks);
+  const digests = await Promise.all(roots.map(digestTree));
+  async function verifyTaskFiles(): Promise<void> {
+    for (const [index, root] of roots.entries()) {
+      if ((await digestTree(root)) !== digests[index])
+        throw new TaskFilesChangedError(
+          `Task files under ${root} changed during the run; restore them before running again`,
+        );
+    }
+  }
   run: for (const task of tasks) {
     for (let repeat = 1; repeat <= fixed.repeats; repeat++) {
       for (const configuration of configurations) {
@@ -288,6 +309,7 @@ export async function runTasks(
           agent,
           runBudget - spent,
         );
+        await verifyTaskFiles();
         if (attempt) {
           attempts.push(attempt);
           spent += attempt.cost;

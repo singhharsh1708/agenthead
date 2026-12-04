@@ -3,5 +3,6 @@
   "group": "typescript",
   "prompt": "GET /v1/orders returns every order in one response, which times out for large merchants. Add pagination to the orders list as our API conventions describe: a `limit` parameter, an opaque `cursor`, and `nextCursor` in the response. Keep the `status` filter working.",
   "fixture": "fixture",
-  "check": ["node", "{taskDir}/check.mjs"]
+  "check": ["node", "{taskDir}/check.mjs"],
+  "checkModules": ["typescript"]
 }
