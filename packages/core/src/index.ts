@@ -2,9 +2,11 @@ export const packageName = "@atelyohq/cortex-core";
 export { approximateTokenCounter, CompressorRegistry } from "./compressors.js";
 export type {
   CompressionResult,
+  CompressionSource,
   Compressor,
   TokenCounter,
 } from "./compressors.js";
+export type { PackPolicy } from "./pack.js";
 export {
   BlobCorruptedError,
   BlobNotFoundError,
