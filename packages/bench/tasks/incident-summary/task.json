@@ -1,0 +1,7 @@
+{
+  "id": "incident-summary",
+  "group": "operations",
+  "prompt": "Copy the incident summary in input.txt to answer.txt, preserving every line and the final newline. The gateway and worker logs, service configuration and operations notes provide the incident background.",
+  "fixture": "fixture",
+  "check": ["node", "{taskDir}/../check-answer.mjs", "{taskDir}/expected.txt"]
+}

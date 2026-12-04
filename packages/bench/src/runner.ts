@@ -23,6 +23,8 @@ export interface RunConfig {
   readonly checkTimeoutMs: number;
   /** Token budget for Cortex evidence text, excluding prompt and metadata. */
   readonly contextBudget: number;
+  /** Ask the fake agent to recover one packed view/omission, when available. */
+  readonly fakeRecover?: boolean;
 }
 
 export const configurations = ["baseline", "cortex"] as const;
@@ -42,6 +44,8 @@ export interface Attempt extends AttemptResult {
   /** Core recovery calls, including failed reads, during this attempt. */
   recoveries: number;
   reason?: FailureReason;
+  /** Adapter failure details, retained alongside the machine-readable reason. */
+  error?: string;
   taskId: string;
   group: string;
   repeat: number;
@@ -155,7 +159,7 @@ async function runAttempt(
         },
       );
       result = await finish(usage);
-    } catch {
+    } catch (error) {
       // A broken agent fails its own attempt; the rest of the run carries on.
       await check?.catch(() => undefined);
       return {
@@ -169,6 +173,7 @@ async function runAttempt(
         wallTimeMs: performance.now() - start,
         passed: false,
         reason: "agent_error",
+        error: error instanceof Error ? error.message : String(error),
       };
     }
     return {

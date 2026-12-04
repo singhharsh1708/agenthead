@@ -35,6 +35,7 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         tasks,
         "--agent",
         "fake",
+        "--fake-recover",
         "--repeats",
         "3",
         "--model",
@@ -67,10 +68,11 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
       rates,
       checkTimeoutMs: 60_000,
       contextBudget: 4000,
+      fakeRecover: true,
     });
-    expect(report.attempts).toHaveLength(30);
-    expect(report.tasks).toHaveLength(5);
-    expect(report.groups).toHaveLength(2);
+    expect(report.attempts).toHaveLength(36);
+    expect(report.tasks).toHaveLength(6);
+    expect(report.groups).toHaveLength(3);
     for (const configuration of ["baseline", "cortex"] as const) {
       const attempts = report.attempts.filter(
         (a) => a.configuration === configuration,
@@ -80,7 +82,11 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         expect(repeats.map((a) => a.repeat)).toEqual([1, 2, 3]);
         for (const attempt of repeats) {
           expect(attempt.wallTimeMs).toBeGreaterThanOrEqual(0);
-          expect(attempt.recoveries).toBe(0);
+          expect(attempt.recoveries).toBe(
+            configuration === "cortex" && task.taskId === "incident-summary"
+              ? 1
+              : 0,
+          );
           expect(attempt.inputTokens).toBeGreaterThan(attempt.cachedTokens);
           expect(attempt.outputTokens).toBe(8);
           const cost =
@@ -96,17 +102,17 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         0,
       );
       expect(report.summary[configuration]).toEqual({
-        attempts: 15,
-        successes: 3,
-        successRate: 0.2,
+        attempts: 18,
+        successes: 6,
+        successRate: 1 / 3,
         totalCost: roundCost(totalCost),
-        costPerSuccess: roundCost(totalCost / 3),
+        costPerSuccess: roundCost(totalCost / 6),
         inputTokens: attempts.reduce((sum, a) => sum + a.inputTokens, 0),
-        outputTokens: 120,
-        cachedTokens: 240,
-        recoveries: 0,
-        tasks: 5,
-        tasksSolved: 1,
+        outputTokens: 144,
+        cachedTokens: 288,
+        recoveries: configuration === "cortex" ? 3 : 0,
+        tasks: 6,
+        tasksSolved: 2,
       });
       expect(
         report.tasks
@@ -118,18 +124,33 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
           .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
       ).toEqual([
         ["copy-note", true, true],
+        ["incident-summary", true, true],
         ["max-integer", false, false],
         ["sort-lines", false, false],
         ["sum-integers", false, false],
         ["unique-lines", false, false],
       ]);
     }
+    const large = report.tasks.find(
+      (task) => task.taskId === "incident-summary",
+    )!;
+    expect(large.baseline.inputTokens).toBeGreaterThan(4000 * 3);
+    // Savings include the original text fetched by the fake's one recovery.
+    expect(large.cortex.inputTokens).toBeLessThan(
+      large.baseline.inputTokens * 0.85,
+    );
+    expect(large.cortex.totalCost).toBeLessThan(large.baseline.totalCost);
+    expect(large.cortex.recoveries).toBe(3);
+    expect(report.summary.cortex.inputTokens).toBeLessThan(
+      report.summary.baseline.inputTokens,
+    );
     expect(stdout).toContain("baseline Cost per success (USD)");
     expect(stdout).toContain("cortex Cost per success (USD)");
     expect(stdout).toContain("baseline Input tokens");
     expect(stdout).toContain("cortex Output tokens");
     expect(stdout).toContain("cortex Recoveries");
-    expect(stdout).toContain("| Overall |  |  | 15 | 3 | 20% |");
+    expect(stdout).toContain("| Overall |  |  | 18 | 6 | 33.33% |");
+    expect(stdout).toContain("| Task | operations | incident-summary |");
     expect(stdout).toContain("| Group | numbers |  | 6 | 0 | 0% |");
     expect(stdout).toContain("n/a");
   } finally {

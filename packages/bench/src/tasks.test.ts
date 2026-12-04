@@ -19,6 +19,10 @@ afterEach(async () => {
 it("checks each bundled task from its own working directory", async () => {
   const solutions = new Map([
     ["copy-note", "Meet at the old station.\nBring the blue notebook.\n"],
+    [
+      "incident-summary",
+      "Incident INC-204: checkout latency rose after the worker pool was reduced to two connections.\nRestore the pool to eight connections and keep exponential retry backoff enabled.\n",
+    ],
     ["max-integer", "-3\n"],
     ["sort-lines", "apple\npear\nplum\n"],
     ["sum-integers", "15\n"],

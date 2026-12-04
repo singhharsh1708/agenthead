@@ -1,0 +1,2 @@
+Incident INC-204: checkout latency rose after the worker pool was reduced to two connections.
+Restore the pool to eight connections and keep exponential retry backoff enabled.
