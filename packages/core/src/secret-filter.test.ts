@@ -211,6 +211,156 @@ describe("SecretFilter", () => {
     });
   });
 
+  describe("key-value secrets", () => {
+    const filter = new SecretFilter();
+
+    it("redacts only the value in printenv-style output", () => {
+      const env = [
+        "HOME=/home/dev",
+        "PATH=/usr/local/bin:/usr/bin",
+        "PWD=/home/dev/project",
+        "SORT_KEY=name",
+        "PUBLIC_KEY=ssh-rsa-FakePublicMaterial",
+        "DB_PASSWORD=Fake-Pass-1234",
+        "export APP_SECRET=fakesecret99",
+        "GITHUB_TOKEN=FakeToken_abc123",
+        "STRIPE_API_KEY=FakeKey42",
+        "SERVICE_PASSWORD=changeme",
+        "OLD_TOKEN=",
+        "EMPTY_SECRET=''",
+      ].join("\n");
+      expect(filter.redact(env)).toBe(
+        [
+          "HOME=/home/dev",
+          "PATH=/usr/local/bin:/usr/bin",
+          "PWD=/home/dev/project",
+          "SORT_KEY=name",
+          "PUBLIC_KEY=ssh-rsa-FakePublicMaterial",
+          "DB_PASSWORD=[REDACTED:credential]",
+          "export APP_SECRET=[REDACTED:credential]",
+          "GITHUB_TOKEN=[REDACTED:credential]",
+          "STRIPE_API_KEY=[REDACTED:credential]",
+          "SERVICE_PASSWORD=changeme",
+          "OLD_TOKEN=",
+          "EMPTY_SECRET=''",
+        ].join("\n"),
+      );
+    });
+
+    it("handles JSON, YAML and colon forms", () => {
+      expect(
+        filter.redact(
+          '{"password":"FakePass1","api_key": "Fake Key 2","token":null,"secret":"","passwd":"<your password>","access_token":"${TOKEN}"}',
+        ),
+      ).toBe(
+        '{"password":"[REDACTED:credential]","api_key": "[REDACTED:credential]","token":null,"secret":"","passwd":"<your password>","access_token":"${TOKEN}"}',
+      );
+      const yaml = [
+        "db:",
+        "  password: FakePass1",
+        '  token: "FakeTok2"',
+        "  apikey: 'FakeKey3'",
+        "  secret: xxxxxxxx",
+        "  api_key: ${API_KEY}",
+        "  passphrase: ***",
+      ].join("\n");
+      expect(filter.redact(yaml)).toBe(
+        [
+          "db:",
+          "  password: [REDACTED:credential]",
+          '  token: "[REDACTED:credential]"',
+          "  apikey: '[REDACTED:credential]'",
+          "  secret: xxxxxxxx",
+          "  api_key: ${API_KEY}",
+          "  passphrase: ***",
+        ].join("\n"),
+      );
+      expect(filter.redact("auth.password = FakePass9; next")).toBe(
+        "auth.password = [REDACTED:credential]; next",
+      );
+    });
+
+    it("redacts the credential in Authorization headers", () => {
+      const header = "Authorization: Bearer FakeToken123abc";
+      expect(filter.redact(`curl -H "${header}" https://x.test`)).toBe(
+        'curl -H "Authorization: Bearer [REDACTED:authorization]" https://x.test',
+      );
+      expect(filter.redact("authorization: Basic RmFrZTpGYWtl")).toBe(
+        "authorization: Basic [REDACTED:authorization]",
+      );
+      expect(filter.redact('{"Authorization":"Bearer FakeToken123abc"}')).toBe(
+        '{"Authorization":"Bearer [REDACTED:authorization]"}',
+      );
+      for (const safe of [
+        "Authorization: Bearer ${token}",
+        "Authorization: Bearer <token>",
+        "Authorization: Bearer YOUR_TOKEN",
+        "Authorization: Bearer token",
+        'headers["Authorization"] = "Bearer " + token;',
+        "Authorization: Negotiate",
+      ]) {
+        expect(filter.redact(safe)).toBe(safe);
+      }
+    });
+
+    it("does not touch ordinary code and prose", () => {
+      const code = [
+        "const password = getConfig();",
+        "const token = process.env.TOKEN;",
+        "let apiKey = config.apiKey;",
+        "password: string;",
+        "token: Optional[str] = None",
+        'secret_key = os.environ["SECRET_KEY"]',
+        'password = input("Password: ")',
+        'if (password == "hunter2") {}',
+        "if password != confirm_password:",
+        "max_tokens: 1000",
+        "token_count = 5",
+        "password_hash = hash(value)",
+        "const { password, token } = req.body;",
+        "password: z.string().min(8),",
+        "primary_key = true",
+        "the secret is out, and so is the token.",
+        "tokens: 5",
+        "foreign_key: user_id",
+        "SECRET_KEY = settings.SECRET_KEY",
+        "secrets: write-all",
+        '// e.g. password=..., "api_key": "..." in docs',
+        "const pgPassword = /\\bpassword\\s*=\\s*/.source + pgValue;",
+        "function entropy(token: string): number {",
+        '"path-key": "^3.1.0",',
+        '"jsonwebtoken": "^9.0.0",',
+        '"@types/jsonwebtoken": "~9.0.10"',
+        "const csrf_token = request.cookies.get(name) ?? null;",
+      ].join("\n");
+      expect(filter.redact(code)).toBe(code);
+    });
+
+    it("is idempotent and can be disabled by label", () => {
+      const once = filter.redact("password=FakePass1 token: FakeTok2");
+      expect(filter.redact(once)).toBe(once);
+      expect(
+        new SecretFilter({ disabledTypes: ["credential"] }).redact(
+          "password=FakePass1",
+        ),
+      ).toBe("password=FakePass1");
+      expect(
+        new SecretFilter({ disabledTypes: ["authorization"] }).redact(
+          "Authorization: Bearer FakeToken123abc",
+        ),
+      ).toBe("Authorization: Bearer FakeToken123abc");
+    });
+
+    it("lets specific detectors name a credential they already cover", () => {
+      expect(filter.redact("AWS_SESSION_TOKEN=" + "OnlyFake".repeat(8))).toBe(
+        "[REDACTED:aws-session-token]",
+      );
+      expect(filter.redact("Server=db;Password=Fake1;Database=app")).toBe(
+        "Server=db[REDACTED:connection-string];Database=app",
+      );
+    });
+  });
+
   describe("escaped forms", () => {
     const filter = new SecretFilter();
     const key = "AKIA" + "FAKE".repeat(4);
@@ -375,6 +525,14 @@ describe("SecretFilter", () => {
       "\\x41",
       "AK%49A",
       "https:\\/\\/hooks.slack.com\\/services\\/",
+      "token=",
+      "api_key: ",
+      "DB_PASSWORD=",
+      'secret: "',
+      "Authorization: Bearer ",
+      "authorization=basic ",
+      "a-key=",
+      "_key=",
       "data:a/b,",
       "data:;a",
       "sha512-",

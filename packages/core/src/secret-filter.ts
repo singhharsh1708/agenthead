@@ -221,6 +221,50 @@ function unescapeView(text: string): UnescapedView | undefined {
   return { text: out.join(""), starts, ends };
 }
 
+// Generic assignments: password=..., "api_key": "...", DB_PASSWORD: ..., and
+// Authorization headers. Only the value is redacted. The key list is closed and
+// the key must end the name, so tokens, token_count and password_hash are not
+// keys. Every loop is delimited by whitespace or a quote, so a failed start
+// cannot rescan the input. An unquoted value ends at a ";" that starts the next
+// "name=" pair, so connection strings keep their other fields.
+const assignment = new RegExp(
+  String.raw`(?<![\w-])(?<q>["']?)(?<key>[\w-]*(?:password|passwd|passphrase|secret|token|api[_-]?key|secret[_-]?key|private[_-]?key)|[\w-]*_key)\k<q>[ \t]*(?<sep>=>|:=|[:=])(?!=)(?<pre>[ \t]*)(?:"(?<dq>(?:[^"\\\r\n]|\\.)*)|'(?<sq>(?:[^'\\\r\n]|\\.)*)|(?<uv>(?:[^\s"'\x60;]|;(?![ \t]*[\w. -]{1,32}=))+))`,
+  "gid",
+);
+const authorization =
+  /(?<!\w)authorization["']?[ \t]*[:=][ \t]*["']?(?:bearer|basic)[ \t]+(?<value>[\w.~+/=-]+)/dgi;
+// Names that end in _key but hold identifiers or public material.
+const publicKey =
+  /(?:public|primary|foreign|sort|partition|hash|range|cache|routing|lookup|search|group|order|unique|idempotency|object|storage[_-]?class)[_-]?key$/i;
+const placeholderValue =
+  /^(?:<|\$[{(A-Za-z_]|\{\{|%[(sd]|\[REDACTED|\*+$|x{3,}$|\.{3,}$|[-_•]+$|(?:change|replace)[-_ ]?me$|your[-_ ]|(?:null|nil|none|undefined|true|false|redacted|secret|password|passwd|token|example|dummy|todo|tbd|n\/a)$)/i;
+
+const version = /^[\^~<>=v]*\d+(?:\.[\dx*]+)*(?:[-+][\w.-]+)?$/;
+
+// Without quotes, "password = getConfig()" and "token: string" are code. A
+// value written like an environment variable, "KEY=value", is data.
+function isCredential(
+  key: string,
+  value: string,
+  quoted: boolean,
+  envStyle: boolean,
+): boolean {
+  if (
+    value.length < 4 ||
+    placeholderValue.test(value) ||
+    placeholderValue.test(value.replace(/[,;)\]}]+$/, ""))
+  )
+    return false;
+  if (publicKey.test(key) || version.test(value)) return false;
+  if (quoted) return true;
+  if (/^[\w$.]+\(/.test(value)) return false;
+  if (/^\d+$/.test(value) && !/pass|secret/i.test(key)) return false;
+  if (envStyle) return true;
+  // Plain words, member chains, calls, types and regex literals are code.
+  if (/[()[\]{}<>|\\]/.test(value) || value.startsWith("/")) return false;
+  return /\d/.test(value) || !/^[A-Za-z_$][\w$.-]*$/.test(value);
+}
+
 interface Span {
   start: number;
   end: number;
@@ -233,9 +277,11 @@ export class SecretFilter {
   private readonly minLength: number;
   private readonly threshold: number;
   private readonly labels: Set<string>;
+  private readonly disabled: Set<string>;
 
   constructor(options: SecretFilterOptions = {}) {
     const disabled = new Set(options.disabledTypes);
+    this.disabled = disabled;
     const minLength = options.minEntropyLength ?? 32;
     this.minLength = minLength;
     this.threshold = options.entropyThreshold ?? 4.5;
@@ -260,7 +306,32 @@ export class SecretFilter {
       return { type, pattern: new RegExp(pattern.source, flags) };
     });
     this.labels = new Set(this.patterns.map(({ type }) => type));
-    this.labels.add("high-entropy");
+    for (const label of ["high-entropy", "credential", "authorization"]) {
+      this.labels.add(label);
+    }
+  }
+
+  private scanAssignments(text: string, spans: Span[]): void {
+    for (const match of text.matchAll(assignment)) {
+      const groups = match.groups!;
+      const quoted = groups.uv === undefined;
+      const value = groups.dq ?? groups.sq ?? groups.uv!;
+      const indices = match.indices!.groups!;
+      const [start] = (indices.dq ?? indices.sq ?? indices.uv)!;
+      const keyEnd = indices.key![1]! + groups.q!.length;
+      const envStyle =
+        groups.sep === "=" && indices.sep![0] === keyEnd && !groups.pre;
+      // Delimiters that end a code statement are not part of the value.
+      const trimmed =
+        quoted || envStyle ? value : value.replace(/[,;)\]}]+$/, "");
+      if (isCredential(groups.key!, trimmed, quoted, envStyle)) {
+        spans.push({
+          start: start!,
+          end: start! + trimmed.length,
+          type: "credential",
+        });
+      }
+    }
   }
 
   private scan(text: string): Span[] {
@@ -273,6 +344,20 @@ export class SecretFilter {
             end: match.index + match[0].length,
             type,
           });
+        }
+      }
+    }
+    if (!this.disabled.has("credential")) this.scanAssignments(text, spans);
+    if (!this.disabled.has("authorization")) {
+      for (const match of text.matchAll(authorization)) {
+        const [start, end] = match.indices!.groups!.value!;
+        const value = match.groups!.value!;
+        if (
+          !placeholderValue.test(value) &&
+          // Single-case words are placeholders; real tokens and base64 mix cases.
+          !/^(?:[a-z_]+|[A-Z_]+)$/.test(value)
+        ) {
+          spans.push({ start: start!, end: end!, type: "authorization" });
         }
       }
     }
