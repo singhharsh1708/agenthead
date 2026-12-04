@@ -315,6 +315,8 @@ interface PackJson {
   savedTokens: number;
   omitted: number;
   noop: boolean;
+  noopReason?: string;
+  candidateTokens: number;
   pinnedOverflow: number;
   skippedStale: number;
   items: {
@@ -453,6 +455,80 @@ describe("cortex pack", () => {
     expect(result.stdout).toContain("login failed: bad token");
     expect(result.stdout).not.toContain("invoice");
     expect(result.stdout).toMatch(/Used \d+ of 500 tokens; task class bug_fix/);
+  });
+
+  it("prints no pack without --budget when the matching files are small", async () => {
+    write("auth.ts", "export function login() { return token; }\n");
+    await cortex(["ingest", "auth.ts"]);
+    const task = "fix the login bug";
+    const result = await cortex(["pack", "--task", task]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toMatch(
+      /^No pack: the matching files hold \d+ tokens, under the 6000-token threshold, so read them directly, or pass --budget to pack them anyway\.\nTask class bug_fix\.\n$/,
+    );
+    const pack = await json<PackJson>(["pack", "--task", task]);
+    expect(pack).toMatchObject({
+      noop: true,
+      noopReason: "small",
+      budget: 1000,
+      usedTokens: 0,
+      omitted: 0,
+      items: [],
+    });
+    expect(pack.candidateTokens).toBeGreaterThan(0);
+    const forced = await json<PackJson>([
+      "pack",
+      "--task",
+      task,
+      "--budget",
+      "500",
+    ]);
+    expect(forced).toMatchObject({ noop: false, budget: 500 });
+    expect(forced).not.toHaveProperty("noopReason");
+    expect(forced.items).toHaveLength(1);
+  });
+
+  it("packs small evidence without --budget when some of it is not a file", async () => {
+    write("auth.ts", "export function login() { return token; }\n");
+    await cortex(["ingest", "auth.ts"]);
+    await cortex(["ingest", "-"], "login failed: bad token\n");
+    const task = "fix the login bug";
+    const pack = await json<PackJson>(["pack", "--task", task]);
+    expect(pack).toMatchObject({ noop: false, budget: 1000, omitted: 0 });
+    expect(pack.items.map((item) => item.kind).sort()).toEqual([
+      "source",
+      "tool_output",
+    ]);
+    expect((await cortex(["pack", "--task", task])).stdout).toMatch(
+      /Used \d+ of 1000 tokens; task class bug_fix/,
+    );
+  });
+
+  it("prints no pack without --budget when the task names the files it would keep", async () => {
+    write("auth.ts", "export function login() { return token; }\n");
+    write("notes.md", "Notes on the login flow and its history.\n".repeat(700));
+    await cortex(["ingest", "auth.ts"]);
+    await cortex(["ingest", "notes.md"]);
+    const pack = await json<PackJson>([
+      "pack",
+      "--task",
+      "fix login in auth.ts",
+    ]);
+    expect(pack).toMatchObject({
+      noop: true,
+      noopReason: "named_files",
+      items: [],
+    });
+    expect(pack.candidateTokens).toBeGreaterThanOrEqual(6000);
+    expect(
+      (await cortex(["pack", "--task", "fix login in auth.ts"])).stdout,
+    ).toContain(
+      "No pack: all Cortex would keep in full is files the task names",
+    );
+    // Without the file name, the same evidence is packed within 1,000 tokens.
+    const packed = await json<PackJson>(["pack", "--task", "fix login"]);
+    expect(packed).toMatchObject({ noop: false, budget: 1000 });
+    expect(packed.usedTokens).toBeLessThanOrEqual(1000);
   });
 
   it("gives machine-readable output with --json", async () => {
@@ -637,7 +713,6 @@ describe("cortex pack", () => {
     const cases: [string[], string][] = [
       [["pack", "--budget", "10"], "--task"],
       [["pack", "--task", "  ", "--budget", "10"], "--task"],
-      [["pack", "--task", "x"], "--budget"],
       [["pack", "--task", "x", "--budget", "0"], "positive whole number"],
       [["pack", "--task", "x", "--budget", "1.5"], "positive whole number"],
       [["pack", "--task", "x", "--budget=-5"], "positive whole number"],

@@ -18,8 +18,11 @@ instructions.
 
 ## When to call which tool
 
-- **Starting a task**: \`pack\` with the task text and a token budget returns
-  the most relevant evidence. \`search\` finds a name or an error string.
+- **Starting a task**: \`pack\` with the task text returns the most relevant
+  evidence, in a budget Cortex sizes from it. \`noop: true\` means a pack would
+  not pay (little evidence, or the task names the files that matter): read the
+  files yourself. Give a budget only to force a pack of that size. \`search\`
+  finds a name or an error string.
 - **A packed item was compressed or omitted**: \`recover\` it by handle or id
   rather than re-running the command or re-reading the file.
 - **Finding code**: \`definitions\` and \`references\` take a project file and a

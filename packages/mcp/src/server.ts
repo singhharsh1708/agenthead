@@ -301,10 +301,13 @@ export function createServer(
     {
       description:
         "Build a context pack for a task within a token budget. Candidates are the given evidence ids, or the best search matches for the task. " +
-        "items is the ordered pack, including omission placeholders; omitted is a recovery inventory of those same placeholders. Do not concatenate the two arrays.",
+        "items is the ordered pack, including omission placeholders; omitted is a recovery inventory of those same placeholders. Do not concatenate the two arrays. " +
+        "Without a budget, Cortex sizes the pack from the evidence (1,000 to 4,000 tokens) and returns noop: true with no items when a pack would not pay: " +
+        "the candidates are all files under 6,000 tokens in total, or all it would keep in full is files the task names. " +
+        "Then read the files directly, or pass a budget to pack them anyway.",
       inputSchema: {
         task: z.string().min(1).max(10_000),
-        budget: z.number().int().min(1).max(10_000_000),
+        budget: z.number().int().min(1).max(10_000_000).optional(),
         ids: z.array(z.string().min(1).max(500)).max(200).optional(),
         limit: z
           .number()

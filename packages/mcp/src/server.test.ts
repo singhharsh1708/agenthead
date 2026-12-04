@@ -437,6 +437,50 @@ describe("cortex-mcp over stdio", () => {
       expect(data.noop).toBe(false);
     });
 
+    it("sends no pack without a budget for small files, and packs other evidence", async () => {
+      const content = "export const retries = 3;\n";
+      writeFileSync(join(project, "retry.ts"), content);
+      const file = JSON.parse(
+        (
+          await call(client, "ingest", {
+            kind: "source",
+            content,
+            source: {
+              type: "file",
+              path: "retry.ts",
+              start_line: 1,
+              end_line: 1,
+            },
+            provenance: "observed",
+          })
+        ).text,
+      ).id;
+      const task = "why three retries";
+      const pack = async (request: Record<string, unknown>) => {
+        const result = await call(client, "pack", { task, ...request });
+        expect(result.isError).toBe(false);
+        return enveloped(result.text).data;
+      };
+      const noop = await pack({ ids: [file] });
+      expect(noop).toMatchObject({
+        noop: true,
+        noopReason: "small",
+        items: [],
+        omitted: [],
+        usedTokens: 0,
+        budget: 1000,
+      });
+      expect(noop.candidateTokens).toBeGreaterThan(0);
+      // The doc comes from a URL, which the agent cannot open itself.
+      const url = JSON.parse((await call(client, "ingest", doc)).text).id;
+      const packed = await pack({ ids: [file, url] });
+      expect(packed).toMatchObject({ noop: false, budget: 1000 });
+      expect(packed.items).toHaveLength(2);
+      const forced = await pack({ ids: [file], budget: 100 });
+      expect(forced).toMatchObject({ noop: false, budget: 100 });
+      expect(forced.items).toHaveLength(1);
+    });
+
     it("compresses to a view with a recovery handle, and omits what cannot fit", async () => {
       const id = await ingestLog();
       const { data } = enveloped(

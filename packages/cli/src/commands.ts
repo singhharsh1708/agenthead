@@ -2,6 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { isUtf8 } from "node:buffer";
 import { join } from "node:path";
 import {
+  DEFAULT_NOOP_BELOW_TOKENS,
   EvidenceStore,
   WorkspaceBoundary,
   type EvidenceKind,
@@ -200,13 +201,12 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
   });
   noExtraArguments(positionals, "pack");
   if (!values.task?.trim()) throw new UsageError('--task "<text>" is required');
-  if (values.budget === undefined) {
-    throw new UsageError("--budget <tokens> is required");
-  }
-  if (!/^[1-9]\d*$/.test(values.budget)) {
+  if (values.budget !== undefined && !/^[1-9]\d*$/.test(values.budget)) {
     throw new UsageError("--budget must be a positive whole number of tokens");
   }
-  const budget = Number(values.budget);
+  // Without --budget, core sizes the pack and may decide to send none.
+  const budget =
+    values.budget === undefined ? undefined : Number(values.budget);
   const store = openStore(ctx);
   try {
     const query = taskQuery(values.task);
@@ -258,9 +258,20 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
           : "full";
       lines.push(`## ${item.id} [${item.kind}, ${how}]`, item.text, "");
     }
-    if (packed.items.length === 0) lines.push("No evidence matched the task.");
+    const matched = fresh.length - packed.skippedBinary;
+    if (packed.noop && matched > 0) {
+      lines.push(
+        packed.noopReason === "named_files"
+          ? "No pack: all Cortex would keep in full is files the task names, so read those directly, or pass --budget to pack the evidence anyway."
+          : `No pack: the matching files hold ${packed.candidateTokens} tokens, under the ${DEFAULT_NOOP_BELOW_TOKENS}-token threshold, so read them directly, or pass --budget to pack them anyway.`,
+      );
+    } else if (packed.items.length === 0) {
+      lines.push("No evidence matched the task.");
+    }
     lines.push(
-      `Used ${packed.usedTokens} of ${budget} tokens; task class ${packed.taskClass}.`,
+      packed.noop
+        ? `Task class ${packed.taskClass}.`
+        : `Used ${packed.usedTokens} of ${packed.budget} tokens; task class ${packed.taskClass}.`,
     );
     if (packed.pinnedOverflow > 0) {
       ctx.stderr.write(
@@ -272,11 +283,13 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
       values.json,
       {
         taskClass: packed.taskClass,
-        budget,
+        budget: packed.budget,
         usedTokens: packed.usedTokens,
         savedTokens: packed.savedTokens,
         omitted: packed.omitted.length,
         noop: packed.noop,
+        noopReason: packed.noopReason,
+        candidateTokens: packed.candidateTokens,
         pinnedOverflow: packed.pinnedOverflow,
         skippedStale,
         skippedBinary: packed.skippedBinary,
