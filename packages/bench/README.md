@@ -22,6 +22,10 @@ Supply a model-keyed JSON file with `--pricing prices.json --model local`. These
 
 `inputTokens` includes `cachedTokens`. Cost is `((inputTokens - cachedTokens) × input + cachedTokens × cached + outputTokens × output) / 1,000,000`.
 
+## Task sets are trusted code
+
+A task's `check` is an arbitrary command. It runs with your user's permissions and your full environment (including any credentials in it), and it is not sandboxed. The timeout only stops a hung check, and the temporary workspace is only a working directory, not a boundary. Only run task sets you have read and trust, as you would a build script.
+
 ## Adding a task or agent
 
 Give each immediate subdirectory of the task set a `task.json` manifest. For example, the bundled copy task uses this shape.
