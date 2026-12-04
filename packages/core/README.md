@@ -231,7 +231,10 @@ The result contains `items`, `usedTokens`, `omitted`, `noop`, and
 `pinnedOverflow`. Every candidate appears once in `items`, as `full`, `view`
 or `omitted`. Full items carry their original text; views carry compressor
 text and a recovery handle. Omitted items have a handle and zero text tokens,
-and also appear in the `omitted` inventory. `usedTokens` is the sum of item
+and also appear in the `omitted` inventory. This overlap is intentional, including
+MCP packs built from search matches: `items` preserves pack order and `omitted`
+provides a recovery inventory. Iterate either array for omissions; concatenating
+them would count the same record twice. `usedTokens` is the sum of item
 text tokens; the task, IDs, handles and other metadata are outside this budget.
 Callers must reserve space for that metadata when choosing a model budget.
 

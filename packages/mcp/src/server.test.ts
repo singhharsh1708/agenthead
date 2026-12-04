@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   afterAll,
   afterEach,
@@ -21,6 +22,7 @@ import {
   expect,
   it,
 } from "vitest";
+import { createServer } from "./server.js";
 
 const bin = fileURLToPath(new URL("../dist/bin.js", import.meta.url));
 
@@ -338,6 +340,21 @@ describe("cortex-mcp over stdio", () => {
       );
     });
 
+    it("lists search omissions once in pack order and again in the recovery inventory", async () => {
+      const id = await ingestLog();
+      const result = await call(client, "pack", { task: "worker", budget: 1 });
+      expect(result.isError).toBe(false);
+      const { data } = enveloped(result.text);
+      expect(data.items).toHaveLength(1);
+      expect(data.items[0]).toMatchObject({ id, mode: "omitted", tokens: 0 });
+      expect(data.omitted).toEqual(data.items);
+      const recovered = await call(client, "recover", {
+        handle: data.omitted[0].handle,
+      });
+      expect(recovered.isError).toBe(false);
+      expect(enveloped(recovered.text).data.text).toContain("worker retrying");
+    });
+
     it("reports when pinned evidence alone exceeds the budget", async () => {
       const { text } = await call(client, "ingest", {
         kind: "error",
@@ -520,6 +537,63 @@ describe("cortex-mcp over stdio", () => {
       expect(result.isError).toBe(true);
       expect(result.text).toMatch(/does not exist/);
     });
+  });
+});
+
+describe("cortex-mcp error scrubbing", () => {
+  it("scrubs both project roots containing spaces before general absolute paths", async () => {
+    const directory = realpathSync(mkdtempSync(join(tmpdir(), "cortex-mcp-")));
+    const realProject = join(directory, "First Last", "Work", "x");
+    const project = join(directory, "Alias Name");
+    mkdirSync(realProject, { recursive: true });
+    symlinkSync(realProject, project);
+    const { server, store } = createServer(project);
+    const client = new Client({ name: "cortex-test", version: "0.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      for (const root of [project, realProject]) {
+        const result = await call(client, "ingest", {
+          ...doc,
+          source: {
+            type: "file",
+            path: join(root, "bad\0name.txt"),
+            start_line: 1,
+            end_line: 1,
+          },
+        });
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain("<project>");
+        for (const fragment of [
+          directory,
+          "First",
+          "Last",
+          "Work",
+          "Alias",
+          "Name",
+        ])
+          expect(result.text).not.toContain(fragment);
+      }
+      const outside = await call(client, "ingest", {
+        ...doc,
+        source: {
+          type: "file",
+          path: "/outside/file",
+          start_line: 1,
+          end_line: 1,
+        },
+      });
+      expect(outside.isError).toBe(true);
+      expect(outside.text).toContain("<path>");
+      expect(outside.text).not.toContain("/outside/file");
+    } finally {
+      await client.close();
+      await server.close();
+      store.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 
