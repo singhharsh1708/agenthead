@@ -1398,6 +1398,12 @@ describe("cortex decision and cortex task", () => {
     [["task", "update", "--status", "done"], /Give one task id/],
     [["task", "update", "D1", "--status", "done"], /Invalid task id "D1"/],
     [["task", "list", "--status", "superseded"], /Unknown --status/],
+    [["decision", "show", "D1234567890123456"], /Invalid decision id/],
+    [["decision", "add", "x", "--supersedes", "D1234567890123456"], /Invalid/],
+    [
+      ["task", "update", "T1234567890123456", "--status", "done"],
+      /Invalid task/,
+    ],
   ])("rejects bad usage %#", async (args, message) => {
     const result = await cortex(args);
     expect(result.code).toBe(2);

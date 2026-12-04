@@ -23,6 +23,15 @@ ledger is served as the MCP tools `ledger_record` and `ledger_status`. The
 ledger records what the caller reports and runs nothing itself. See the
 [core package](packages/core/README.md#verification-ledger).
 
+## Project memory
+
+Decisions (`D1`, `D2`, ...) and tasks (`T1`, ...) live in the same database, so
+every agent on the project reads one record through `cortex decision` and
+`cortex task`, or the MCP `decision_*` and `task_*` tools. Memory refuses
+credentials and text that looks like model reasoning. The reasoning check is an
+accident guard, not a defence, and it has known false positives; see the
+[field policy](packages/core/README.md#field-policy).
+
 ## Build and test
 
 Requires Node 22 (see `.nvmrc`).

@@ -43,7 +43,8 @@ function oneId(positionals: string[], kind: "decision" | "task"): string {
 
 function checkId(value: string, kind: "decision" | "task"): void {
   const prefix = kind === "decision" ? "D" : "T";
-  if (!new RegExp(`^${prefix}[1-9]\\d*$`, "i").test(value)) {
+  // At most 15 digits, as in core, so a longer id is a usage error here.
+  if (!new RegExp(`^${prefix}[1-9]\\d{0,14}$`, "i").test(value)) {
     throw new UsageError(
       `Invalid ${kind} id ${JSON.stringify(value)}; expected an id such as ${prefix}1`,
     );
