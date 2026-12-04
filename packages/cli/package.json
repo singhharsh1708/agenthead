@@ -11,7 +11,18 @@
       "default": "./dist/index.js"
     }
   },
+  "bin": {
+    "cortex": "./bin/cortex.js"
+  },
   "files": [
+    "bin",
     "dist"
-  ]
+  ],
+  "dependencies": {
+    "@atelyohq/cortex-core": "0.0.0",
+    "better-sqlite3": "^13.2.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0"
+  }
 }
