@@ -2,9 +2,17 @@ import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
-import { AuthenticationError } from "@anthropic-ai/sdk";
+import {
+  APIConnectionError,
+  APIConnectionTimeoutError,
+  AuthenticationError,
+  BadRequestError,
+  OverloadedError,
+  RateLimitError,
+} from "@anthropic-ai/sdk";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  CLAUDE_MAX_RETRIES,
   CLAUDE_MAX_TOKENS,
   CLAUDE_MAX_TURNS,
   ClaudeAgentAdapter,
@@ -228,9 +236,9 @@ describe("tool loop", () => {
         max_tokens: CLAUDE_MAX_TOKENS,
         cache_control: { type: "ephemeral" },
         output_config: { effort: "medium" },
+        inference_geo: "global",
       });
       expect(request).not.toHaveProperty("thinking");
-      expect(request).not.toHaveProperty("inference_geo");
     }
     expect(cortex.system).toBe(baseline.system);
     const names = (request: Params) =>
@@ -448,6 +456,184 @@ describe("budget", () => {
     ]);
     for (const attempt of attempts)
       expect(attempt.cost).toBeLessThanOrEqual(0.25);
+  });
+});
+
+describe("retries", () => {
+  const overloaded = () =>
+    new OverloadedError(
+      529,
+      {
+        type: "error",
+        error: { type: "overloaded_error", message: "Overloaded" },
+      },
+      undefined,
+      new Headers(),
+    );
+  /** The adapter's bound on a first prompt: bytes plus 1,000 tokens of framing. */
+  const firstBound = (params: Params) =>
+    Buffer.byteLength(params.system as string) +
+    Buffer.byteLength(JSON.stringify(params.tools)) +
+    Buffer.byteLength(params.messages[0]!.content as string) +
+    1_000;
+
+  async function runRetrying(
+    calls: (number: number, params: Params) => Anthropic.Message,
+    overrides: Partial<RunConfig> = {},
+  ) {
+    const waits: number[] = [];
+    const requests: Params[] = [];
+    let number = 0;
+    const client: MessagesClient = {
+      messages: {
+        async create(params) {
+          requests.push(structuredClone(params));
+          return calls(number++, params);
+        },
+      },
+    };
+    const adapter = new ClaudeAgentAdapter({
+      client,
+      env: {},
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const attempts = await runTasks([task], adapter, {
+      ...config,
+      ...overrides,
+    });
+    return { attempts, requests, waits };
+  }
+
+  it("tries again after an overloaded or rate-limited call, without charging it", async () => {
+    const limited = (after: string) =>
+      new RateLimitError(
+        429,
+        {
+          type: "error",
+          error: { type: "rate_limit_error", message: "Slow down" },
+        },
+        undefined,
+        new Headers({ "retry-after": after }),
+      );
+    const { attempts, waits } = await runRetrying((number) => {
+      if (number === 0) throw overloaded();
+      if (number === 1) throw limited("3");
+      // The cortex attempt: a wait longer than a minute is cut to a minute.
+      if (number === 3) throw limited("120");
+      return reply([text("Done.")], "end_turn");
+    });
+    expect(waits).toEqual([500, 3000, 60_000]);
+    for (const attempt of attempts)
+      expect(attempt).toMatchObject({ unreportedCost: 0, inputTokens: 100 });
+  });
+
+  it("gives up after two retries and never retries a rejected request", async () => {
+    const busy = await runRetrying(() => {
+      throw overloaded();
+    });
+    expect(busy.requests).toHaveLength(2 * (1 + CLAUDE_MAX_RETRIES));
+    expect(busy.waits).toEqual([500, 1000, 500, 1000]);
+    expect(busy.attempts.every((a) => a.reason === "agent_error")).toBe(true);
+    const rejected = await runRetrying(() => {
+      throw new BadRequestError(
+        400,
+        {
+          type: "error",
+          error: { type: "invalid_request_error", message: "Bad" },
+        },
+        undefined,
+        new Headers(),
+      );
+    });
+    expect(rejected.requests).toHaveLength(2);
+    expect(rejected.waits).toEqual([]);
+  });
+
+  it("charges the whole reservation of a call that timed out or lost its connection", async () => {
+    const { attempts, requests } = await runRetrying((number) => {
+      if (number === 0) throw new APIConnectionTimeoutError();
+      if (number === 1)
+        throw new APIConnectionError({ message: "Connection error." });
+      return reply([text("Done.")], "end_turn");
+    });
+    const reserve = worstCaseCallCost(firstBound(requests[0]!), rates);
+    const [baseline] = attempts;
+    expect(baseline!.unreportedCost).toBeCloseTo(2 * reserve, 12);
+    expect(baseline!.cost).toBeCloseTo(
+      calculateCost(
+        { inputTokens: 100, cachedTokens: 0, outputTokens: 20 },
+        rates,
+      ) +
+        2 * reserve,
+      12,
+    );
+    const report = buildReport(config, attempts);
+    expect(report.summary.baseline.unreportedCost).toBeCloseTo(2 * reserve, 12);
+  });
+
+  it("reserves every retry, stopping the run when a charged failure leaves too little", async () => {
+    // Room for one reserved call, not two.
+    const { attempts, requests } = await runRetrying(
+      () => {
+        throw new APIConnectionTimeoutError();
+      },
+      { runBudget: 0.3 },
+    );
+    expect(requests).toHaveLength(1);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ reason: "budget", inputTokens: 0 });
+    expect(attempts[0]!.cost).toBe(attempts[0]!.unreportedCost);
+    expect(attempts[0]!.cost).toBeGreaterThan(0.18);
+    expect(attempts[0]!.cost).toBeLessThanOrEqual(0.3);
+  });
+
+  it("makes exactly one HTTP request per try, as the SDK client retries nothing", async () => {
+    const bodies: string[] = [];
+    const fetchMock = async (url: unknown, init?: RequestInit) => {
+      expect(String(url)).toMatch(/\/v1\/messages$/);
+      bodies.push(String(init?.body));
+      return new Response(
+        JSON.stringify({
+          type: "error",
+          error: { type: "overloaded_error", message: "Overloaded" },
+        }),
+        { status: 529, headers: { "content-type": "application/json" } },
+      );
+    };
+    const waits: number[] = [];
+    const adapter = new ClaudeAgentAdapter({
+      env: { ANTHROPIC_API_KEY: KEY },
+      fetch: fetchMock as typeof fetch,
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const attempts = await runTasks([task], adapter, config);
+    // Three tries per attempt; the SDK's default would have sent nine.
+    expect(bodies).toHaveLength(2 * (1 + CLAUDE_MAX_RETRIES));
+    expect(waits).toHaveLength(2 * CLAUDE_MAX_RETRIES);
+    for (const body of bodies)
+      expect(JSON.parse(body).inference_geo).toBe("global");
+    expect(attempts.every((a) => a.unreportedCost === 0)).toBe(true);
+
+    // A dropped connection through the real client is charged at each try.
+    let sent = 0;
+    const dropping = new ClaudeAgentAdapter({
+      env: { ANTHROPIC_API_KEY: KEY },
+      fetch: (async () => {
+        sent++;
+        throw new TypeError("fetch failed");
+      }) as typeof fetch,
+      sleep: async () => {},
+    });
+    const [dropped] = await runTasks([task], dropping, config);
+    expect(sent).toBe(2 * (1 + CLAUDE_MAX_RETRIES));
+    expect(dropped!.unreportedCost).toBeGreaterThan(
+      3 * worstCaseCallCost(1_000, rates),
+    );
+    expect(dropped).toMatchObject({ reason: "agent_error", inputTokens: 0 });
   });
 });
 

@@ -61,7 +61,9 @@ Cost comes only from the `usage` of each response: uncached `input_tokens`, `cac
 | `claude-sonnet-5`   |     2 |                 2.50 |       0.20 |     10 |
 | `claude-opus-5`     |     5 |                 6.25 |       0.50 |     25 |
 
-These are Anthropic API prices for standard, global inference. A response billed any other way (US-only inference from a workspace default, priority tier, fast mode or 1-hour cache writes) stops the run, as the table cannot price it. Update the table when prices change. The cap counts reported usage only: a request that fails in transit, such as on a timeout, may still be billed by Anthropic without reporting usage.
+These are Anthropic API prices for standard, global inference, and every request asks for global inference (`inference_geo: "global"`), so a workspace whose default is US-only inference is still billed at these prices; a workspace that does not allow global inference rejects the requests. A response billed any other way (another inference geography, priority tier, fast mode or 1-hour cache writes) stops the run, as the table cannot price it. Update the table when prices change.
+
+The SDK client makes no retries of its own, so every request is one that the budget saw. The agent retries a call itself, at most twice, after a dropped connection, a timeout, or a 408, 409, 429 or 5xx response, waiting as long as the response asks (up to a minute) or 0.5 s, then 1 s; every retry is reserved like a first try. A call that timed out or lost its connection may still have been billed without reporting usage, so it is charged its whole reservation, recorded as `unreportedCost` and counted against both budgets.
 
 ### The API key
 
@@ -99,7 +101,7 @@ Use `--context-budget <tokens>` to set the Cortex evidence-text budget (default 
 
 ## Reading the report
 
-The JSON report records the run settings as `config`, every attempt as `attempts`, and summaries for the run (`summary`), each group (`groups`) and each task (`tasks`). Each summary has adjacent `baseline` and `cortex` objects containing `attempts`, `successes`, `successRate`, `totalCost`, `costPerSuccess`, `inputTokens`, `outputTokens`, `cachedTokens`, `cacheWriteTokens`, `recoveries` and `wallTimeMs`. Token, recovery and wall time totals include failed attempts. The Markdown table places baseline and Cortex metrics side by side at each level, with wall time in seconds.
+The JSON report records the run settings as `config`, every attempt as `attempts`, and summaries for the run (`summary`), each group (`groups`) and each task (`tasks`). Each summary has adjacent `baseline` and `cortex` objects containing `attempts`, `successes`, `successRate`, `totalCost`, `costPerSuccess`, `inputTokens`, `outputTokens`, `cachedTokens`, `cacheWriteTokens`, `unreportedCost`, `recoveries` and `wallTimeMs`. `unreportedCost` is the part of the cost charged for calls that reported no usage (see "Cost"). Token, recovery and wall time totals include failed attempts. The Markdown table places baseline and Cortex metrics side by side at each level, with wall time in seconds.
 
 Each attempt records `configuration` (`baseline` or `cortex`), task ID, group, repeat number (starting at 1), input/output/cache-read/cache-write tokens, `recoveries`, cost in USD, elapsed milliseconds and the check outcome. An adapter failure or budget stop also retains its message in `error`, alongside `reason: "agent_error"` or `reason: "budget"`, in the JSON report, and the Markdown lists each such attempt with its message under "Adapter errors" after the summary lines. Elapsed time covers the agent and its check. Recoveries are counted from core `recoveryStats()` for that attempt's store; adapters call `context.recover(handle)`, which delegates to core `recover`. Successful reads and failed recovery calls both count, including when the agent later fails. Packing or creating a handle does not count as a recovery.
 

@@ -21,6 +21,11 @@ export const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
 export const CLAUDE_MAX_TURNS = 30;
 /** Output tokens per call, thinking included. */
 export const CLAUDE_MAX_TOKENS = 16_000;
+/**
+ * Retries of a failed call, after its first try. The SDK client retries
+ * nothing itself, so every try is reserved and charged here.
+ */
+export const CLAUDE_MAX_RETRIES = 2;
 /** Tool results longer than this are cut, with a note saying so. */
 const MAX_TOOL_RESULT_BYTES = 100_000;
 const MAX_LISTED_FILES = 2_000;
@@ -89,6 +94,10 @@ export interface ClaudeAgentOptions {
   client?: MessagesClient;
   /** Where ANTHROPIC_API_KEY is read; defaults to process.env. */
   env?: Readonly<Record<string, string | undefined>>;
+  /** The default client's HTTP layer; tests pass a mock to stay offline. */
+  fetch?: typeof fetch;
+  /** Waits between retries; tests pass one that returns at once. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const system = `You are a software engineer resolving an issue in a small repository. The repository is your workspace. Explore it with list_files and read_file, and change it with write_file; paths are relative to the workspace root. run_check runs the task's hidden acceptance check on the workspace and reports only whether it passed. Run it after your change and keep working until it passes. When it passes, or when you cannot make progress, reply with a one-line summary and no tool calls.`;
@@ -213,6 +222,34 @@ export function worstCaseCallCost(inputTokens: number, rates: Rates): number {
 /** Token framing beyond the bytes counted, such as the tool-use system prompt. */
 const FRAMING_TOKENS = 1_000;
 
+/** Whether a failed call is worth another try, as the SDK itself would judge it. */
+function retryable(error: unknown): boolean {
+  if (error instanceof Anthropic.APIConnectionError) return true;
+  if (!(error instanceof Anthropic.APIError) || error.status === undefined)
+    return false;
+  const verdict = error.headers?.get("x-should-retry");
+  if (verdict === "true") return true;
+  if (verdict === "false") return false;
+  return [408, 409, 429].includes(error.status) || error.status >= 500;
+}
+
+/** The wait the server asks for, at most a minute, or 0.5 s doubling to 8 s. */
+function retryDelay(error: unknown, retry: number): number {
+  const headers =
+    error instanceof Anthropic.APIError ? error.headers : undefined;
+  const millis = headers?.get("retry-after-ms");
+  const after = headers?.get("retry-after");
+  let wait = millis ? Number(millis) : NaN;
+  if (!(wait > 0) && after)
+    wait = /^\d+(\.\d+)?$/.test(after)
+      ? Number(after) * 1000
+      : Date.parse(after) - Date.now();
+  return wait > 0 ? Math.min(wait, 60_000) : Math.min(8_000, 500 * 2 ** retry);
+}
+
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /** A billing mode the price table does not cover, if the call used one. */
 function unpricedBilling(usage: Anthropic.Usage): string | undefined {
   if (usage.inference_geo != null && usage.inference_geo !== "global")
@@ -322,15 +359,28 @@ export class ClaudeAgentAdapter implements AgentAdapter {
   readonly name = "claude";
   readonly #client: MessagesClient;
   readonly #apiKey: string | undefined;
+  readonly #sleep: (ms: number) => Promise<void>;
 
-  constructor({ client, env = process.env }: ClaudeAgentOptions = {}) {
+  constructor({
+    client,
+    env = process.env,
+    fetch,
+    sleep = pause,
+  }: ClaudeAgentOptions = {}) {
     this.#apiKey = env.ANTHROPIC_API_KEY?.trim() || undefined;
+    this.#sleep = sleep;
     if (client) {
       this.#client = client;
     } else if (this.#apiKey) {
-      // A key passed in code is the client's only credential, and an explicit
-      // log level keeps request logging off whatever ANTHROPIC_LOG says.
-      this.#client = new Anthropic({ apiKey: this.#apiKey, logLevel: "warn" });
+      // A key passed in code is the client's only credential; an explicit log
+      // level keeps request logging off whatever ANTHROPIC_LOG says; and with
+      // no retries in the SDK, no call happens that the budget did not see.
+      this.#client = new Anthropic({
+        apiKey: this.#apiKey,
+        logLevel: "warn",
+        maxRetries: 0,
+        ...(fetch ? { fetch } : {}),
+      });
     } else {
       throw new Error("Set ANTHROPIC_API_KEY to run the Claude agent");
     }
@@ -345,12 +395,17 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       cachedTokens: 0,
       cacheWriteTokens: 0,
       outputTokens: 0,
+      unreportedCost: 0,
     };
     try {
       await this.#loop(task.prompt, context, usage);
     } catch (error) {
       // Charge what was spent before the failure, then report it without the key.
-      if (usage.inputTokens > 0 || usage.outputTokens > 0)
+      if (
+        usage.inputTokens > 0 ||
+        usage.outputTokens > 0 ||
+        usage.unreportedCost > 0
+      )
         await context.finish(usage);
       throw this.#safe(error);
     }
@@ -394,26 +449,41 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       FRAMING_TOKENS;
 
     for (let turn = 1; turn <= CLAUDE_MAX_TURNS; turn++) {
-      const spent = calculateCost(usage, rates);
-      const reserve = worstCaseCallCost(nextInput, rates);
-      if (spent + reserve > context.remainingRunBudget) {
-        throw new BudgetExhaustedError(
-          `The next model call could cost up to ${usd(reserve)}, more than the ${usd(context.remainingRunBudget - spent)} left of the run budget`,
-        );
+      let response: Anthropic.Message | undefined;
+      for (let retry = 0; !response; retry++) {
+        // Every try, retries included, must fit in what is left.
+        const spent = calculateCost(usage, rates);
+        const reserve = worstCaseCallCost(nextInput, rates);
+        if (spent + reserve > context.remainingRunBudget) {
+          throw new BudgetExhaustedError(
+            `The next model call could cost up to ${usd(reserve)}, more than the ${usd(context.remainingRunBudget - spent)} left of the run budget`,
+          );
+        }
+        // The attempt's own budget ends the attempt; its check still decides it.
+        if (spent + reserve > config.budget) return;
+        try {
+          response = await this.#client.messages.create({
+            model: config.model,
+            max_tokens: CLAUDE_MAX_TOKENS,
+            system,
+            tools,
+            messages,
+            output_config: { effort: "medium" },
+            // Global routing is billed at the list prices, whatever the
+            // workspace's default inference geography is.
+            inference_geo: "global",
+            // Automatic caching moves one 5-minute breakpoint to the end of each request.
+            cache_control: { type: "ephemeral" },
+          });
+        } catch (error) {
+          // A timeout or a dropped connection may still have been billed in
+          // full, without usage to show for it: charge the whole reservation.
+          if (error instanceof Anthropic.APIConnectionError)
+            usage.unreportedCost += reserve;
+          if (retry >= CLAUDE_MAX_RETRIES || !retryable(error)) throw error;
+          await this.#sleep(retryDelay(error, retry));
+        }
       }
-      // The attempt's own budget ends the attempt; its check still decides it.
-      if (spent + reserve > config.budget) return;
-
-      const response = await this.#client.messages.create({
-        model: config.model,
-        max_tokens: CLAUDE_MAX_TOKENS,
-        system,
-        tools,
-        messages,
-        output_config: { effort: "medium" },
-        // Automatic caching moves one 5-minute breakpoint to the end of each request.
-        cache_control: { type: "ephemeral" },
-      });
       const reported = response.usage;
       const cacheRead = reported.cache_read_input_tokens ?? 0;
       const cacheWrite = reported.cache_creation_input_tokens ?? 0;

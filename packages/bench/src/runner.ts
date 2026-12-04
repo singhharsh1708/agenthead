@@ -170,12 +170,20 @@ async function runAttempt(
       cachedTokens: 0,
       cacheWriteTokens: 0,
       outputTokens: 0,
+      unreportedCost: 0,
     };
     async function finish(usage: Usage): Promise<AttemptResult> {
       const { inputTokens, cachedTokens, outputTokens } = usage;
       const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
+      const unreportedCost = usage.unreportedCost ?? 0;
       const cost = calculateCost(usage, config.rates);
-      known = { inputTokens, cachedTokens, cacheWriteTokens, outputTokens };
+      known = {
+        inputTokens,
+        cachedTokens,
+        cacheWriteTokens,
+        outputTokens,
+        unreportedCost,
+      };
       reported = true;
       check ??= checkWorkspace(task, workspace, checkTimeoutMs);
       const outcome = await check;
@@ -185,6 +193,7 @@ async function runAttempt(
         cachedTokens,
         cacheWriteTokens,
         outputTokens,
+        unreportedCost,
         cost,
         wallTimeMs: performance.now() - start,
         passed: outcome === "passed" && cost <= config.budget,

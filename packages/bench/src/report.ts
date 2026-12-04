@@ -8,6 +8,8 @@ export interface Metrics {
   outputTokens: number;
   cachedTokens: number;
   cacheWriteTokens: number;
+  /** USD charged at worst case for calls that reported no usage; part of totalCost. */
+  unreportedCost: number;
   recoveries: number;
   /** Elapsed time of all attempts, each covering its agent and check. */
   wallTimeMs: number;
@@ -54,6 +56,7 @@ function summarize(attempts: readonly Attempt[]): Metrics {
   let outputTokens = 0;
   let cachedTokens = 0;
   let cacheWriteTokens = 0;
+  let unreportedCost = 0;
   let recoveries = 0;
   let wallTimeMs = 0;
   for (const attempt of attempts) {
@@ -63,6 +66,7 @@ function summarize(attempts: readonly Attempt[]): Metrics {
     outputTokens += attempt.outputTokens;
     cachedTokens += attempt.cachedTokens;
     cacheWriteTokens += attempt.cacheWriteTokens;
+    unreportedCost += attempt.unreportedCost;
     recoveries += attempt.recoveries;
     wallTimeMs += attempt.wallTimeMs;
   }
@@ -74,6 +78,7 @@ function summarize(attempts: readonly Attempt[]): Metrics {
     outputTokens,
     cachedTokens,
     cacheWriteTokens,
+    unreportedCost,
     recoveries,
     wallTimeMs,
     totalCost,
@@ -141,7 +146,12 @@ export function buildReport(
   };
 }
 
-const COST_FIELDS = new Set(["cost", "totalCost", "costPerSuccess"]);
+const COST_FIELDS = new Set([
+  "cost",
+  "totalCost",
+  "costPerSuccess",
+  "unreportedCost",
+]);
 
 /** Round to 12 significant digits, dropping float noise such as 0.30000000000000004. */
 export function roundCost(value: number): number {

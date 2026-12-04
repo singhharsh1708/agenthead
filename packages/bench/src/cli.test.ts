@@ -117,6 +117,7 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         outputTokens: 168,
         cachedTokens: 336,
         cacheWriteTokens: 0,
+        unreportedCost: 0,
         recoveries: configuration === "cortex" ? 3 : 0,
         wallTimeMs: attempts.reduce((sum, a) => sum + a.wallTimeMs, 0),
         tasks: 7,

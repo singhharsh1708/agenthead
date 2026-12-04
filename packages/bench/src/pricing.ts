@@ -6,6 +6,11 @@ export interface Usage {
   cachedTokens: number;
   /** Input written to a prompt cache; zero when absent. */
   cacheWriteTokens?: number;
+  /**
+   * USD charged, at their worst case, for calls that failed without
+   * reporting usage but may still have been billed, such as timeouts.
+   */
+  unreportedCost?: number;
 }
 
 /** USD per million tokens in each billing category. */
@@ -83,6 +88,10 @@ export function calculateCost(usage: Usage, rates: Rates): number {
   if (cachedTokens + cacheWriteTokens > inputTokens) {
     throw new Error("Cached and cache-write tokens exceed total input tokens");
   }
+  const unreportedCost = usage.unreportedCost ?? 0;
+  if (!Number.isFinite(unreportedCost) || unreportedCost < 0) {
+    throw new Error("Unreported cost must be a finite non-negative USD amount");
+  }
   const { input, output, cached, cacheWrite = input } = parseRates(rates);
   const uncachedTokens = inputTokens - cachedTokens - cacheWriteTokens;
   const cost =
@@ -90,7 +99,8 @@ export function calculateCost(usage: Usage, rates: Rates): number {
       outputTokens * output +
       cachedTokens * cached +
       cacheWriteTokens * cacheWrite) /
-    1_000_000;
+      1_000_000 +
+    unreportedCost;
   if (!Number.isFinite(cost)) throw new Error("Cost exceeds numeric range");
   return cost;
 }
