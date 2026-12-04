@@ -1,0 +1,150 @@
+order_id,customer_id,total,placed_on,note
+5001,66,474.57,2026-02-21,Fragile
+5002,59,229.26,2026-02-26,
+5003,2,129.00,2026-07-27,"Gift wrap, ""Happy birthday"" card"
+5004,12,297.14,2026-03-23,"Call on arrival
+Gate code 4711"
+5005,101,882.07,2026-02-25,Fragile
+5006,22,809.17,2026-06-28,Leave at the door
+5007,117,543.23,2026-07-23,"Call on arrival
+Gate code 4711"
+5008,62,499.36,2026-07-25,"Call on arrival
+Gate code 4711"
+5009,84,299.98,2026-04-26,"Call on arrival
+Gate code 4711"
+5010,46,664.56,2026-08-24,Fragile
+5011,50,26.91,2026-08-21,Leave at the door
+5012,12,23.84,2026-01-20,"Call on arrival
+Gate code 4711"
+5013,7,239.16,2026-01-23,Fragile
+5014,7,541.68,2026-05-27,Fragile
+5015,102,645.87,2026-07-26,Leave at the door
+5016,27,124.64,2026-02-22,"Call on arrival
+Gate code 4711"
+5017,76,319.43,2026-08-24,"Call on arrival
+Gate code 4711"
+5018,100,196.37,2026-07-20,Leave at the door
+5019,61,387.41,2026-06-21,Leave at the door
+5020,52,300.48,2026-04-20,Leave at the door
+5021,57,369.14,2026-09-22,Leave at the door
+5022,39,49.44,2026-02-26,"Call on arrival
+Gate code 4711"
+5023,83,40.16,2026-02-28,
+5024,24,115.05,2026-05-25,"Call on arrival
+Gate code 4711"
+5025,72,193.05,2026-01-28,Fragile
+5026,104,865.71,2026-02-21,"Gift wrap, ""Happy birthday"" card"
+5027,8,309.20,2026-06-23,"Call on arrival
+Gate code 4711"
+5028,15,431.21,2026-09-28,Fragile
+5029,98,175.31,2026-07-20,"Call on arrival
+Gate code 4711"
+5030,90,155.88,2026-02-28,Leave at the door
+5031,68,767.58,2026-07-26,Fragile
+5032,85,509.69,2026-07-27,"Gift wrap, ""Happy birthday"" card"
+5033,6,237.28,2026-09-20,
+5034,55,190.63,2026-08-27,"Gift wrap, ""Happy birthday"" card"
+5035,89,787.32,2026-09-21,"Call on arrival
+Gate code 4711"
+5036,21,186.96,2026-08-24,"Gift wrap, ""Happy birthday"" card"
+5037,88,229.80,2026-07-26,
+5038,91,571.15,2026-07-21,Fragile
+5039,79,545.34,2026-06-25,"Call on arrival
+Gate code 4711"
+5040,74,539.24,2026-08-24,Fragile
+5041,95,741.04,2026-08-21,Leave at the door
+5042,86,405.27,2026-04-25,"Call on arrival
+Gate code 4711"
+5043,46,322.30,2026-05-20,"Call on arrival
+Gate code 4711"
+5044,51,90.38,2026-05-26,"Call on arrival
+Gate code 4711"
+5045,27,586.54,2026-09-22,"Call on arrival
+Gate code 4711"
+5046,83,291.54,2026-08-22,"Gift wrap, ""Happy birthday"" card"
+5047,33,314.05,2026-07-22,"Gift wrap, ""Happy birthday"" card"
+5048,4,187.54,2026-03-21,Leave at the door
+5049,39,786.51,2026-04-27,Leave at the door
+5050,59,223.33,2026-03-25,"Gift wrap, ""Happy birthday"" card"
+5051,42,176.86,2026-09-20,Leave at the door
+5052,53,390.21,2026-08-24,"Call on arrival
+Gate code 4711"
+5053,88,586.83,2026-02-20,"Call on arrival
+Gate code 4711"
+5054,30,647.97,2026-04-21,Leave at the door
+5055,96,449.69,2026-02-21,Leave at the door
+5056,66,483.29,2026-01-22,
+5057,80,86.11,2026-05-20,"Gift wrap, ""Happy birthday"" card"
+5058,100,123.98,2026-03-22,Fragile
+5059,82,248.46,2026-02-23,"Call on arrival
+Gate code 4711"
+5060,27,123.96,2026-02-22,Leave at the door
+5061,81,727.48,2026-03-27,Leave at the door
+5062,28,273.63,2026-08-20,"Call on arrival
+Gate code 4711"
+5063,119,260.64,2026-09-24,"Call on arrival
+Gate code 4711"
+5064,69,627.89,2026-02-26,
+5065,50,381.14,2026-08-24,
+5066,81,316.41,2026-09-22,
+5067,23,748.33,2026-08-21,Leave at the door
+5068,7,9.78,2026-05-26,"Call on arrival
+Gate code 4711"
+5069,109,142.94,2026-01-24,
+5070,113,417.64,2026-03-24,
+5071,106,278.43,2026-09-24,Leave at the door
+5072,109,767.83,2026-07-27,Fragile
+5073,6,526.68,2026-04-24,"Call on arrival
+Gate code 4711"
+5074,111,215.44,2026-05-27,
+5075,16,543.66,2026-06-20,Leave at the door
+5076,68,124.26,2026-07-26,Fragile
+5077,30,898.85,2026-03-28,
+5078,87,466.36,2026-09-20,Fragile
+5079,77,528.85,2026-05-20,Leave at the door
+5080,112,395.94,2026-03-24,"Gift wrap, ""Happy birthday"" card"
+5081,47,504.97,2026-01-26,"Gift wrap, ""Happy birthday"" card"
+5082,106,237.30,2026-08-21,
+5083,66,310.17,2026-05-20,
+5084,35,801.08,2026-06-20,Fragile
+5085,112,368.97,2026-07-23,
+5086,20,182.83,2026-06-25,"Gift wrap, ""Happy birthday"" card"
+5087,57,466.68,2026-04-27,Fragile
+5088,64,192.45,2026-08-23,Fragile
+5089,70,86.38,2026-06-21,Fragile
+5090,60,73.76,2026-01-23,
+5091,52,489.56,2026-01-20,
+5092,24,326.18,2026-07-26,Fragile
+5093,28,397.38,2026-06-24,Fragile
+5094,33,379.46,2026-04-28,Leave at the door
+5095,3,331.93,2026-04-28,"Call on arrival
+Gate code 4711"
+5096,98,837.85,2026-06-28,Leave at the door
+5097,13,228.78,2026-06-20,"Gift wrap, ""Happy birthday"" card"
+5098,28,472.67,2026-04-27,Leave at the door
+5099,41,543.47,2026-03-25,"Gift wrap, ""Happy birthday"" card"
+5100,48,301.52,2026-04-28,Fragile
+5101,1,24.93,2026-09-24,Fragile
+5102,80,423.51,2026-08-21,"Call on arrival
+Gate code 4711"
+5103,56,790.19,2026-08-27,Fragile
+5104,86,869.04,2026-08-20,
+5105,25,234.43,2026-05-21,
+5106,106,761.01,2026-05-24,Leave at the door
+5107,91,48.16,2026-02-23,"Call on arrival
+Gate code 4711"
+5108,30,126.36,2026-04-21,"Gift wrap, ""Happy birthday"" card"
+5109,5,151.74,2026-02-25,"Call on arrival
+Gate code 4711"
+5110,99,854.63,2026-02-25,"Gift wrap, ""Happy birthday"" card"
+5111,3,184.17,2026-06-23,"Gift wrap, ""Happy birthday"" card"
+5112,61,317.28,2026-04-22,Leave at the door
+5113,97,672.78,2026-07-28,Fragile
+5114,83,34.33,2026-08-25,Fragile
+5115,29,539.70,2026-01-23,"Gift wrap, ""Happy birthday"" card"
+5116,91,428.76,2026-07-22,
+5117,62,64.81,2026-01-24,"Call on arrival
+Gate code 4711"
+5118,118,747.53,2026-08-25,
+5119,108,448.66,2026-08-28,Leave at the door
+5120,107,585.13,2026-05-25,Leave at the door

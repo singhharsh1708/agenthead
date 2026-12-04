@@ -1,0 +1,42 @@
+[
+  {
+    "prefix": "/v1/orders",
+    "upstream": "http://orders.internal:8080",
+    "group": "default"
+  },
+  {
+    "prefix": "/v1/customers",
+    "upstream": "http://customers.internal:8080",
+    "group": "default"
+  },
+  {
+    "prefix": "/v1/search",
+    "upstream": "http://search.internal:8080",
+    "group": "search"
+  },
+  {
+    "prefix": "/v1/exports",
+    "upstream": "http://exports.internal:8080",
+    "group": "bulk"
+  },
+  {
+    "prefix": "/v1/webhooks",
+    "upstream": "http://webhooks.internal:8080",
+    "group": "webhooks"
+  },
+  {
+    "prefix": "/v1/refunds",
+    "upstream": "http://refunds.internal:8080",
+    "group": "default"
+  },
+  {
+    "prefix": "/v1/reports",
+    "upstream": "http://reports.internal:8080",
+    "group": "bulk"
+  },
+  {
+    "prefix": "/v1/catalog",
+    "upstream": "http://catalog.internal:8080",
+    "group": "default"
+  }
+]

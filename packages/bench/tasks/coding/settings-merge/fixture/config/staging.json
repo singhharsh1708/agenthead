@@ -1,0 +1,9 @@
+{
+  "database": {
+    "host": "db.staging.internal",
+    "name": "app_staging"
+  },
+  "features": {
+    "beta_reports": true
+  }
+}

@@ -7,7 +7,12 @@ export interface Metrics {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  cacheWriteTokens: number;
+  /** USD charged at worst case for calls that reported no usage; part of totalCost. */
+  unreportedCost: number;
   recoveries: number;
+  /** Elapsed time of all attempts, each covering its agent and check. */
+  wallTimeMs: number;
   /** Cost of all attempts, failures included, in USD. */
   totalCost: number;
   /** Cost per success = totalCost / successes; "n/a" with no successes. */
@@ -28,8 +33,16 @@ type Summary = Metrics & {
   tasksSolved: number;
 };
 
+/** Why a run ended before all of its attempts ran. */
+export interface Stopped {
+  plannedAttempts: number;
+  reason: string;
+}
+
 export interface Report {
   config: RunConfig;
+  /** Present when the run stopped before every planned attempt ran. */
+  stopped?: Stopped;
   summary: Comparison<Summary>;
   groups: (Comparison<Metrics> & { group: string })[];
   tasks: (Comparison<TaskMetrics> & { group: string; taskId: string })[];
@@ -42,14 +55,20 @@ function summarize(attempts: readonly Attempt[]): Metrics {
   let inputTokens = 0;
   let outputTokens = 0;
   let cachedTokens = 0;
+  let cacheWriteTokens = 0;
+  let unreportedCost = 0;
   let recoveries = 0;
+  let wallTimeMs = 0;
   for (const attempt of attempts) {
     if (attempt.passed) successes++;
     totalCost += attempt.cost;
     inputTokens += attempt.inputTokens;
     outputTokens += attempt.outputTokens;
     cachedTokens += attempt.cachedTokens;
+    cacheWriteTokens += attempt.cacheWriteTokens;
+    unreportedCost += attempt.unreportedCost;
     recoveries += attempt.recoveries;
+    wallTimeMs += attempt.wallTimeMs;
   }
   return {
     attempts: attempts.length,
@@ -58,7 +77,10 @@ function summarize(attempts: readonly Attempt[]): Metrics {
     inputTokens,
     outputTokens,
     cachedTokens,
+    cacheWriteTokens,
+    unreportedCost,
     recoveries,
+    wallTimeMs,
     totalCost,
     costPerSuccess: successes ? totalCost / successes : "n/a",
   };
@@ -78,7 +100,11 @@ function groupBy(attempts: Attempt[], key: "group" | "taskId") {
   return buckets;
 }
 
-export function buildReport(config: RunConfig, attempts: Attempt[]): Report {
+export function buildReport(
+  config: RunConfig,
+  attempts: Attempt[],
+  stopped?: Stopped,
+): Report {
   const groups: Report["groups"] = [];
   const tasks: Report["tasks"] = [];
   const selected = (entries: Attempt[], configuration: Configuration) =>
@@ -108,6 +134,7 @@ export function buildReport(config: RunConfig, attempts: Attempt[]): Report {
   }
   return {
     config,
+    ...(stopped ? { stopped } : {}),
     summary: compare((configuration) => ({
       ...summarize(selected(attempts, configuration)),
       tasks: tasks.filter((task) => task[configuration].attempts > 0).length,
@@ -119,7 +146,12 @@ export function buildReport(config: RunConfig, attempts: Attempt[]): Report {
   };
 }
 
-const COST_FIELDS = new Set(["cost", "totalCost", "costPerSuccess"]);
+const COST_FIELDS = new Set([
+  "cost",
+  "totalCost",
+  "costPerSuccess",
+  "unreportedCost",
+]);
 
 /** Round to 12 significant digits, dropping float noise such as 0.30000000000000004. */
 export function roundCost(value: number): number {
@@ -148,6 +180,10 @@ const dollars = new Intl.NumberFormat("en-US", {
   useGrouping: false,
   maximumSignificantDigits: 8,
 });
+const seconds = new Intl.NumberFormat("en-US", {
+  useGrouping: false,
+  maximumFractionDigits: 1,
+});
 
 function cells(metrics: Metrics | TaskMetrics): (string | number)[] {
   return [
@@ -161,6 +197,7 @@ function cells(metrics: Metrics | TaskMetrics): (string | number)[] {
     metrics.inputTokens,
     metrics.outputTokens,
     metrics.recoveries,
+    seconds.format(metrics.wallTimeMs / 1000),
     ...("passedAny" in metrics
       ? [metrics.passedAny ? "yes" : "no", metrics.passedAll ? "yes" : "no"]
       : ["", ""]),
@@ -187,6 +224,7 @@ export function renderMarkdown(report: Report): string {
     "Input tokens",
     "Output tokens",
     "Recoveries",
+    "Wall time (s)",
     "Passed any",
     "Passed all",
   ];
@@ -211,7 +249,12 @@ export function renderMarkdown(report: Report): string {
       ...headings.map((heading) => `baseline ${heading}`),
       ...headings.map((heading) => `cortex ${heading}`),
     ]),
-    row(["---", "---", "---", ...Array<string>(20).fill("---:")]),
+    row([
+      "---",
+      "---",
+      "---",
+      ...Array<string>(headings.length * 2).fill("---:"),
+    ]),
     row([
       "Overall",
       "",
@@ -242,6 +285,18 @@ export function renderMarkdown(report: Report): string {
     "",
     `Tasks solved at least once: baseline ${report.summary.baseline.tasksSolved} of ${report.summary.baseline.tasks}; cortex ${report.summary.cortex.tasksSolved} of ${report.summary.cortex.tasks}.`,
     "",
+    ...(report.config.runBudget === undefined
+      ? []
+      : [
+          `Run budget: spent ${dollars.format(report.summary.baseline.totalCost + report.summary.cortex.totalCost)} of ${dollars.format(report.config.runBudget)} USD.`,
+          "",
+        ]),
+    ...(report.stopped
+      ? [
+          `Stopped early: ${report.attempts.length} of ${report.stopped.plannedAttempts} planned attempts ran. ${report.stopped.reason}`,
+          "",
+        ]
+      : []),
     ...(errors.length === 0
       ? []
       : [

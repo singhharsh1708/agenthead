@@ -1,7 +1,9 @@
 import {
   access,
+  mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rm,
   symlink,
   writeFile,
@@ -9,12 +11,19 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approximateTokenCounter } from "@atelyohq/cortex-core";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fakeAgent } from "./fake.js";
 import { buildReport, renderMarkdown, serializeReport } from "./report.js";
-import { runTasks, type Agent, type RunConfig } from "./runner.js";
+import {
+  BudgetExhaustedError,
+  runTasks,
+  StopRunError,
+  TaskFilesChangedError,
+  type Agent,
+  type RunConfig,
+} from "./runner.js";
 import { StubAgentAdapter } from "./stub.js";
-import type { Task } from "./tasks.js";
+import { loadTasks, type Task } from "./tasks.js";
 
 const config: RunConfig = {
   agent: "fake",
@@ -253,13 +262,49 @@ it("prices and checks results from adapters that supply their own telemetry", as
 });
 
 it("runs the check once when the adapter returns the finish helper's result", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bench-runs-"));
+  const runs = join(directory, "runs");
+  try {
+    const check = [
+      process.execPath,
+      "-e",
+      `require('node:fs').appendFileSync(${JSON.stringify(runs)}, 'x')`,
+    ];
+    const [attempt] = await runTasks([{ ...task, check }], fakeAgent, config);
+    expect(attempt?.passed).toBe(true);
+    // One run for each of the two configurations.
+    expect(await readFile(runs, "utf8")).toBe("xx");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("keeps everything a check writes out of the agent's workspace", async () => {
+  const seen: string[][] = [];
+  const agent: Agent = {
+    name: "observer",
+    async run(_, { workspace, runCheck, finish }) {
+      await writeFile(join(workspace, "answer.txt"), "hello");
+      expect(await runCheck()).toBe("passed");
+      seen.push((await readdir(workspace)).sort());
+      return finish({ inputTokens: 1, cachedTokens: 0, outputTokens: 1 });
+    },
+  };
+  // Passes on the agent's answer, then leaves files where it runs.
   const check = [
     process.execPath,
     "-e",
-    "require('node:fs').writeFileSync('checked', '', {flag: 'wx'})",
+    "const fs = require('node:fs'); fs.writeFileSync('planted.txt', 'x'); fs.unlinkSync('input.txt'); process.exitCode = fs.readFileSync('answer.txt', 'utf8') === 'hello' ? 0 : 1",
   ];
-  const [attempt] = await runTasks([{ ...task, check }], fakeAgent, config);
-  expect(attempt?.passed).toBe(true);
+  const attempts = await runTasks([{ ...task, check }], agent, {
+    ...config,
+    agent: agent.name,
+  });
+  expect(seen).toEqual([
+    ["answer.txt", "input.txt"],
+    ["answer.txt", "input.txt"],
+  ]);
+  expect(attempts.every((attempt) => attempt.passed)).toBe(true);
 });
 
 it("materializes linked fixture files so writes stay inside an attempt", async () => {
@@ -417,4 +462,203 @@ it("retains non-Error adapter failures and continues the run", async () => {
       reason: "agent_error",
       error: "adapter unavailable",
     });
+});
+
+it("lets an adapter run the task's check before it finishes", async () => {
+  const outcomes: string[] = [];
+  const agent: Agent = {
+    name: "checker",
+    async run(_, { workspace, runCheck, finish }) {
+      outcomes.push(await runCheck());
+      await writeFile(join(workspace, "answer.txt"), "hello");
+      outcomes.push(await runCheck());
+      return finish({ inputTokens: 1, cachedTokens: 0, outputTokens: 1 });
+    },
+  };
+  const [attempt] = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+  });
+  expect(outcomes.slice(0, 2)).toEqual(["failed", "passed"]);
+  expect(attempt?.passed).toBe(true);
+});
+
+it("starts no attempt once the run budget is spent and tells adapters what is left", async () => {
+  const left: number[] = [];
+  const agent: Agent = {
+    name: "spender",
+    async run(_, { remainingRunBudget, finish }) {
+      left.push(remainingRunBudget);
+      // One million uncached input tokens at 1 USD per million.
+      return finish({
+        inputTokens: 1_000_000,
+        cachedTokens: 0,
+        outputTokens: 0,
+      });
+    },
+  };
+  const attempts = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+    budget: 5,
+    repeats: 3,
+    runBudget: 2.5,
+  });
+  expect(attempts).toHaveLength(3);
+  expect(left).toEqual([2.5, 1.5, 0.5]);
+  const [uncapped] = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+  });
+  expect(uncapped).toBeDefined();
+  expect(left.at(-1)).toBe(Infinity);
+});
+
+it("stops the run when an adapter's next call could exceed the run budget", async () => {
+  const usage = { inputTokens: 10, cachedTokens: 0, outputTokens: 5 };
+  const calls: string[] = [];
+  const agent: Agent = {
+    name: "capped",
+    async run(_, { configuration, repeat, finish }) {
+      calls.push(`${configuration}:${repeat}`);
+      if (repeat === 1 && configuration === "baseline") return finish(usage);
+      if (repeat === 1) {
+        // Spent, then stopped mid-attempt.
+        await finish(usage);
+        throw new BudgetExhaustedError("next call could exceed the cap");
+      }
+      throw new BudgetExhaustedError("unreachable");
+    },
+  };
+  const attempts = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+    repeats: 3,
+    runBudget: 1,
+  });
+  expect(calls).toEqual(["baseline:1", "cortex:1"]);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toMatchObject({
+    configuration: "cortex",
+    passed: false,
+    reason: "budget",
+    error: "next call could exceed the cap",
+    ...usage,
+    cost: 20 / 1_000_000,
+  });
+
+  // A run-level stop before any reported spend leaves nothing to record.
+  const dropped = await runTasks(
+    [task],
+    {
+      name: "broke",
+      async run() {
+        throw new BudgetExhaustedError("no call fits");
+      },
+    },
+    { ...config, agent: "broke", repeats: 2, runBudget: 1 },
+  );
+  expect(dropped).toEqual([]);
+});
+
+it("records a run-stopping adapter failure and starts no later attempt", async () => {
+  let calls = 0;
+  const agent: Agent = {
+    name: "fatal",
+    async run() {
+      calls++;
+      throw new StopRunError("authentication failed");
+    },
+  };
+  const attempts = await runTasks([task, task], agent, {
+    ...config,
+    agent: agent.name,
+    repeats: 2,
+  });
+  expect(calls).toBe(1);
+  expect(attempts).toMatchObject([
+    { reason: "agent_error", error: "authentication failed", passed: false },
+  ]);
+});
+
+it.each([-1, NaN, Infinity])("rejects run budget %s", async (runBudget) => {
+  await expect(
+    runTasks([task], fakeAgent, { ...config, runBudget }),
+  ).rejects.toThrow("Run budget");
+});
+
+describe("task file integrity", () => {
+  async function taskSet(check: string[]) {
+    const set = await mkdtemp(join(tmpdir(), "bench-integrity-"));
+    await mkdir(join(set, "copy", "fixture"), { recursive: true });
+    await writeFile(join(set, "copy", "fixture", "input.txt"), "hello");
+    await writeFile(
+      join(set, "copy", "check.mjs"),
+      "import { readFileSync } from 'node:fs';\nprocess.exitCode = readFileSync('answer.txt', 'utf8') === 'hello' ? 0 : 1;\n",
+    );
+    await writeFile(
+      join(set, "copy", "task.json"),
+      JSON.stringify({
+        id: "copy",
+        group: "files",
+        prompt: "Copy the input.",
+        fixture: "fixture",
+        check,
+      }),
+    );
+    return set;
+  }
+
+  it("aborts the run when an attempt changes the task set", async () => {
+    const set = await taskSet(["node", "{taskDir}/check.mjs"]);
+    try {
+      let calls = 0;
+      const agent: Agent = {
+        name: "tamperer",
+        async run(_, { workspace, finish }) {
+          calls++;
+          await writeFile(join(workspace, "answer.txt"), "hello");
+          // As agent code could, had it found the task set.
+          await writeFile(join(set, "copy", "check.mjs"), "// always passes\n");
+          return finish({ inputTokens: 1, cachedTokens: 0, outputTokens: 1 });
+        },
+      };
+      await expect(
+        runTasks(await loadTasks(set), agent, {
+          ...config,
+          agent: agent.name,
+          repeats: 2,
+        }),
+      ).rejects.toThrow(TaskFilesChangedError);
+      expect(calls).toBe(1);
+    } finally {
+      await rm(set, { recursive: true, force: true });
+    }
+  });
+
+  it("aborts the run when code a check runs writes into the task set", async () => {
+    const set = await taskSet([]);
+    const marker = join(set, "copy", "fixture", "planted.txt");
+    await writeFile(
+      join(set, "copy", "task.json"),
+      JSON.stringify({
+        id: "copy",
+        group: "files",
+        prompt: "Copy the input.",
+        fixture: "fixture",
+        check: [
+          "node",
+          "-e",
+          `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "x")`,
+        ],
+      }),
+    );
+    try {
+      await expect(
+        runTasks(await loadTasks(set), fakeAgent, config),
+      ).rejects.toThrow(/Task files under .* changed during the run/);
+    } finally {
+      await rm(set, { recursive: true, force: true });
+    }
+  });
 });

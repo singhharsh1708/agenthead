@@ -9,13 +9,25 @@ import {
 } from "@atelyohq/cortex-core";
 import { prepareContext } from "./context.js";
 import { calculateCost, type Rates, type Usage } from "./pricing.js";
-import { checkWorkspace, killActiveChecks, type Task } from "./tasks.js";
+import {
+  checkWorkspace,
+  digestTree,
+  killActiveChecks,
+  taskRoots,
+  type CheckOutcome,
+  type Task,
+} from "./tasks.js";
 
 export interface RunConfig {
   readonly agent: string;
   readonly model: string;
   /** Maximum USD a trusted adapter may spend on one attempt. */
   readonly budget: number;
+  /**
+   * Hard USD cap for the whole run. No attempt starts once it is spent, and
+   * adapters stop before a model call that could exceed what is left.
+   */
+  readonly runBudget?: number;
   readonly permissions: "read-only" | "workspace-write";
   readonly repeats: number;
   readonly rates: Readonly<Rates>;
@@ -30,21 +42,21 @@ export interface RunConfig {
 export const configurations = ["baseline", "cortex"] as const;
 export type Configuration = (typeof configurations)[number];
 
-export type AttemptResult = Usage & {
+export type AttemptResult = Required<Usage> & {
   cost: number;
   wallTimeMs: number;
   passed: boolean;
 };
 
 /** Why an attempt failed, when the cause is not simply a failing check. */
-export type FailureReason = "timeout" | "agent_error";
+export type FailureReason = "timeout" | "agent_error" | "budget";
 
 export interface Attempt extends AttemptResult {
   configuration: Configuration;
   /** Core recovery calls, including failed reads, during this attempt. */
   recoveries: number;
   reason?: FailureReason;
-  /** Adapter failure details, retained alongside the machine-readable reason. */
+  /** Adapter failure or budget stop details, alongside the machine-readable reason. */
   error?: string;
   taskId: string;
   group: string;
@@ -60,8 +72,12 @@ export interface AttemptContext {
   readonly input: string;
   /** Present for Cortex; view and omitted items expose recoverable handles. */
   readonly pack?: ContextPack;
+  /** USD left under the run's cap when this attempt started; Infinity without one. */
+  readonly remainingRunBudget: number;
   /** Read archived context through core and log the recovery for this attempt. */
   recover(handle: RecoveryHandle): Buffer;
+  /** Run the task's check on a copy of the workspace as it is now, without finishing. */
+  runCheck(): Promise<CheckOutcome>;
   /** Return this after all agent work to obtain checked, priced telemetry. */
   finish(usage: Usage): Promise<AttemptResult>;
 }
@@ -77,6 +93,30 @@ export interface AgentAdapter {
 
 /** Backwards-compatible name for adapters using context.finish(). */
 export type Agent = AgentAdapter;
+
+/**
+ * An adapter throws this when its next model call could exceed what is left
+ * of the run's USD cap. No later attempt starts. The attempt fails with reason
+ * "budget", or is left out of the results if it reported no usage through
+ * finish(), as nothing ran.
+ */
+export class BudgetExhaustedError extends Error {
+  override readonly name = "BudgetExhaustedError";
+}
+
+/** An adapter throws this for a failure every later attempt would repeat; the run stops. */
+export class StopRunError extends Error {
+  override readonly name = "StopRunError";
+}
+
+/**
+ * The task set or a fixture changed while the run was going, for example
+ * because code that a check ran wrote to it. The run aborts: its results,
+ * and the task files themselves, can no longer be trusted.
+ */
+export class TaskFilesChangedError extends Error {
+  override readonly name = "TaskFilesChangedError";
+}
 
 const activeWorkspaces = new Set<string>();
 
@@ -98,7 +138,8 @@ async function runAttempt(
   configuration: Configuration,
   config: RunConfig,
   agent: AgentAdapter,
-): Promise<Attempt> {
+  remainingRunBudget: number,
+): Promise<{ attempt?: Attempt; stopRun: boolean }> {
   const directory = await mkdtemp(join(tmpdir(), "cortex-bench-"));
   const workspace = join(directory, "workspace");
   activeWorkspaces.add(directory);
@@ -119,25 +160,40 @@ async function runAttempt(
         .recoveryStats()
         .byTask.reduce((sum, row) => sum + row.count, 0);
     const start = performance.now();
+    const checkTimeoutMs = task.checkTimeoutMs ?? config.checkTimeoutMs;
     let timedOut = false;
+    let reported = false;
     let check: ReturnType<typeof checkWorkspace> | undefined;
     // The usage most recently reported to finish(), kept in case the agent throws.
-    let known: Usage = { inputTokens: 0, cachedTokens: 0, outputTokens: 0 };
+    let known: Required<Usage> = {
+      inputTokens: 0,
+      cachedTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+      unreportedCost: 0,
+    };
     async function finish(usage: Usage): Promise<AttemptResult> {
       const { inputTokens, cachedTokens, outputTokens } = usage;
+      const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
+      const unreportedCost = usage.unreportedCost ?? 0;
       const cost = calculateCost(usage, config.rates);
-      known = { inputTokens, cachedTokens, outputTokens };
-      check ??= checkWorkspace(
-        task,
-        workspace,
-        task.checkTimeoutMs ?? config.checkTimeoutMs,
-      );
+      known = {
+        inputTokens,
+        cachedTokens,
+        cacheWriteTokens,
+        outputTokens,
+        unreportedCost,
+      };
+      reported = true;
+      check ??= checkWorkspace(task, workspace, checkTimeoutMs);
       const outcome = await check;
       timedOut = outcome === "timeout";
       return {
         inputTokens,
         cachedTokens,
+        cacheWriteTokens,
         outputTokens,
+        unreportedCost,
         cost,
         wallTimeMs: performance.now() - start,
         passed: outcome === "passed" && cost <= config.budget,
@@ -154,36 +210,48 @@ async function runAttempt(
           config,
           configuration,
           ...prepared,
+          remainingRunBudget,
           recover: (handle) => evidenceStore.recover(handle, { taskId: id }),
+          runCheck: () => checkWorkspace(task, workspace, checkTimeoutMs),
           finish,
         },
       );
       result = await finish(usage);
     } catch (error) {
-      // A broken agent fails its own attempt; the rest of the run carries on.
+      // A broken agent fails its own attempt; the rest of the run carries on
+      // unless the adapter says every later attempt would fail the same way.
       await check?.catch(() => undefined);
+      const budget = error instanceof BudgetExhaustedError;
+      const stopRun = budget || error instanceof StopRunError;
+      if (budget && !reported) return { stopRun };
       return {
+        stopRun,
+        attempt: {
+          taskId: id,
+          group,
+          repeat,
+          configuration,
+          recoveries: recoveries(),
+          ...known,
+          cost: calculateCost(known, config.rates),
+          wallTimeMs: performance.now() - start,
+          passed: false,
+          reason: budget ? "budget" : "agent_error",
+          error: error instanceof Error ? error.message : String(error),
+        },
+      };
+    }
+    return {
+      stopRun: false,
+      attempt: {
         taskId: id,
         group,
         repeat,
         configuration,
         recoveries: recoveries(),
-        ...known,
-        cost: calculateCost(known, config.rates),
-        wallTimeMs: performance.now() - start,
-        passed: false,
-        reason: "agent_error",
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
-    return {
-      taskId: id,
-      group,
-      repeat,
-      configuration,
-      recoveries: recoveries(),
-      ...result,
-      ...(timedOut ? { reason: "timeout" as const } : {}),
+        ...result,
+        ...(timedOut ? { reason: "timeout" as const } : {}),
+      },
     };
   } finally {
     store?.close();
@@ -206,6 +274,12 @@ export async function runTasks(
   if (!Number.isFinite(config.budget) || config.budget < 0) {
     throw new Error("Budget must be a finite non-negative USD amount");
   }
+  if (
+    config.runBudget !== undefined &&
+    (!Number.isFinite(config.runBudget) || config.runBudget < 0)
+  ) {
+    throw new Error("Run budget must be a finite non-negative USD amount");
+  }
   if (!["read-only", "workspace-write"].includes(config.permissions)) {
     throw new Error("Permissions must be read-only or workspace-write");
   }
@@ -220,12 +294,36 @@ export async function runTasks(
     rates: Object.freeze({ ...config.rates }),
   });
   const attempts: Attempt[] = [];
-  for (const task of tasks) {
+  const runBudget = fixed.runBudget ?? Infinity;
+  let spent = 0;
+  const roots = taskRoots(tasks);
+  const digests = await Promise.all(roots.map(digestTree));
+  async function verifyTaskFiles(): Promise<void> {
+    for (const [index, root] of roots.entries()) {
+      if ((await digestTree(root)) !== digests[index])
+        throw new TaskFilesChangedError(
+          `Task files under ${root} changed during the run; restore them before running again`,
+        );
+    }
+  }
+  run: for (const task of tasks) {
     for (let repeat = 1; repeat <= fixed.repeats; repeat++) {
       for (const configuration of configurations) {
-        attempts.push(
-          await runAttempt(task, repeat, configuration, fixed, agent),
+        if (spent >= runBudget) break run;
+        const { attempt, stopRun } = await runAttempt(
+          task,
+          repeat,
+          configuration,
+          fixed,
+          agent,
+          runBudget - spent,
         );
+        await verifyTaskFiles();
+        if (attempt) {
+          attempts.push(attempt);
+          spent += attempt.cost;
+        }
+        if (stopRun) break run;
       }
     }
   }

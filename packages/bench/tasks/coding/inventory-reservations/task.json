@@ -1,0 +1,7 @@
+{
+  "id": "inventory-reservations",
+  "group": "python",
+  "prompt": "When the payment webhook retries an order cancellation, the SKU ends up showing more stock available than we have on hand, and later orders oversell it. Make releasing and fulfilling reservations safe to repeat, and make sure the reservation rules we document always hold.",
+  "fixture": "fixture",
+  "check": ["python3", "-I", "-B", "{taskDir}/check.py"]
+}

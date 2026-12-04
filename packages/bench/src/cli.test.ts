@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import {
+  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -11,12 +12,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { expect, it } from "vitest";
+import type Anthropic from "@anthropic-ai/sdk";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { claudePricing, type MessagesClient } from "./claude.js";
+import { runCli } from "./cli.js";
+import { calculateCost } from "./pricing.js";
 import { roundCost, type Report } from "./report.js";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/cortex-bench.js", import.meta.url));
-const tasks = fileURLToPath(new URL("../tasks/", import.meta.url));
+const tasks = fileURLToPath(new URL("../tasks/dry-run/", import.meta.url));
 
 // 42 attempts with real checks; the default 5 s is too tight on a loaded machine.
 it("runs the CLI with no credentials and reports every attempt at the selected prices", async () => {
@@ -111,7 +116,10 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         inputTokens: attempts.reduce((sum, a) => sum + a.inputTokens, 0),
         outputTokens: 168,
         cachedTokens: 336,
+        cacheWriteTokens: 0,
+        unreportedCost: 0,
         recoveries: configuration === "cortex" ? 3 : 0,
+        wallTimeMs: attempts.reduce((sum, a) => sum + a.wallTimeMs, 0),
         tasks: 7,
         tasksSolved: 3,
       });
@@ -242,8 +250,11 @@ it("times out a hanging check from --check-timeout and still writes the report",
       expect(attempt).toMatchObject({ passed: false, reason: "timeout" });
     }
     expect(stdout).toContain("| Overall |  |  | 1 | 0 | 0% |");
+    // Neither workspaces nor the checks' private copies are left behind.
     expect(
-      (await readdir(cwd)).filter((name) => name.startsWith("cortex-bench-")),
+      (await readdir(cwd)).filter((name) =>
+        /^cortex-(bench|check)-/.test(name),
+      ),
     ).toEqual([]);
   } finally {
     await rm(cwd, { recursive: true, force: true });
@@ -273,9 +284,15 @@ it("removes its workspace and stops the check when it receives SIGTERM", async (
         names.filter((name) => name.startsWith("cortex-bench-")),
       );
     expect(await workspaces()).toHaveLength(1);
+    const copies = () =>
+      readdir(cwd).then((names) =>
+        names.filter((name) => name.startsWith("cortex-check-")),
+      );
+    expect(await copies()).toHaveLength(1);
     child.kill("SIGTERM");
     expect(await closed).toBe(143);
     expect(await workspaces()).toEqual([]);
+    expect(await copies()).toEqual([]);
     expect(() => process.kill(pid, 0)).toThrow(
       expect.objectContaining({ code: "ESRCH" }),
     );
@@ -315,3 +332,282 @@ it.each([
     }
   },
 );
+
+// Environments for Claude runs that fail validation: a fake key, and a base URL
+// nothing listens on, so even a bug could not reach the API.
+function claudeEnv(cwd: string, key = true) {
+  return {
+    ...cliEnv(cwd),
+    ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
+    ...(key ? { ANTHROPIC_API_KEY: "sk-ant-test-not-a-real-key" } : {}),
+  };
+}
+
+it.each([
+  [[], false, "Set ANTHROPIC_API_KEY to run the Claude agent"],
+  [
+    ["--budget-usd", "-1"],
+    true,
+    "Run budget must be a finite non-negative USD amount",
+  ],
+  [
+    ["--model", "claude-haiku-4-5"],
+    true,
+    "Unsupported Claude model 'claude-haiku-4-5'",
+  ],
+  [
+    ["--pricing", "prices.json"],
+    true,
+    "--pricing applies only to --agent fake",
+  ],
+  [["--fake-recover"], true, "--fake-recover applies only to --agent fake"],
+])(
+  "rejects a Claude run with %j before any request",
+  async (extra, key, message) => {
+    const cwd = await mkdtemp(join(tmpdir(), "bench-cli-"));
+    try {
+      const args = [
+        cli,
+        "run",
+        "--agent",
+        "claude",
+        "--budget-usd",
+        "1",
+        ...extra,
+      ];
+      const failure = await exec(process.execPath, args, {
+        cwd,
+        env: claudeEnv(cwd, key),
+      }).catch((error: { code: number; stderr: string }) => error);
+      expect(failure).toMatchObject({ code: 1 });
+      expect((failure as { stderr: string }).stderr).toContain(message);
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+);
+
+it("requires --budget-usd for a Claude run", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "bench-cli-"));
+  try {
+    const failure = await exec(
+      process.execPath,
+      [cli, "run", "--agent", "claude"],
+      { cwd, env: claudeEnv(cwd) },
+    ).catch((error: { code: number; stderr: string }) => error);
+    expect(failure).toMatchObject({ code: 1 });
+    expect((failure as { stderr: string }).stderr).toContain(
+      "--budget-usd is required with --agent claude",
+    );
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+describe("cortex-bench run --agent claude, with a mocked client", () => {
+  const coding = fileURLToPath(new URL("../tasks/coding/", import.meta.url));
+  let cwd: string;
+  let set: string;
+  let fix: string;
+
+  beforeEach(async () => {
+    cwd = await mkdtemp(join(tmpdir(), "bench-cli-claude-"));
+    // One Python task: its check needs only python3.
+    set = join(cwd, "set");
+    await cp(
+      join(coding, "inventory-reservations"),
+      join(set, "inventory-reservations"),
+      { recursive: true },
+    );
+    fix = await readFile(
+      join(set, "inventory-reservations/solution/stockroom/inventory.py"),
+      "utf8",
+    );
+  });
+  afterEach(() => rm(cwd, { recursive: true, force: true }));
+
+  function reply(
+    content: unknown[],
+    stop: string,
+    usage: Record<string, number> = {},
+  ) {
+    return {
+      id: "msg_1",
+      type: "message",
+      role: "assistant",
+      model: "claude-sonnet-5-5",
+      container: null,
+      diagnostics: null,
+      stop_details: null,
+      stop_sequence: null,
+      content,
+      stop_reason: stop,
+      usage: {
+        input_tokens: 1_000,
+        output_tokens: 200,
+        cache_creation_input_tokens: 500,
+        cache_read_input_tokens: 2_000,
+        cache_creation: null,
+        inference_geo: "global",
+        output_tokens_details: null,
+        server_tool_use: null,
+        service_tier: "standard",
+        speed: "standard",
+        ...usage,
+      },
+    } as unknown as Anthropic.Message;
+  }
+
+  const use = (name: string, input: object) => ({
+    type: "tool_use",
+    id: `toolu_${name}`,
+    name,
+    input,
+    caller: { type: "direct" },
+  });
+
+  async function runWith(
+    args: string[],
+    turn: (index: number) => Anthropic.Message,
+  ) {
+    const requests: Anthropic.MessageCreateParamsNonStreaming[] = [];
+    const claudeClient: MessagesClient = {
+      messages: {
+        async create(params) {
+          requests.push(structuredClone(params));
+          return turn((params.messages.length - 1) / 2);
+        },
+      },
+    };
+    const output: string[] = [];
+    const capture = (chunk: unknown) => {
+      output.push(String(chunk));
+      return true;
+    };
+    const stdout = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation(capture);
+    const stderr = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(capture);
+    try {
+      await runCli(
+        [
+          "run",
+          "--agent",
+          "claude",
+          "--out",
+          join(cwd, "report.json"),
+          ...args,
+        ],
+        { claudeClient },
+      );
+    } finally {
+      stdout.mockRestore();
+      stderr.mockRestore();
+    }
+    const report: Report = JSON.parse(
+      await readFile(join(cwd, "report.json"), "utf8"),
+    );
+    return { report, requests, output: output.join("") };
+  }
+
+  it("completes a side-by-side run and reports both configurations", async () => {
+    const { report, requests, output } = await runWith(
+      ["--budget-usd", "2", "--repeats", "2", "--tasks", set],
+      (turn) =>
+        [
+          () =>
+            reply(
+              [
+                use("write_file", {
+                  path: "stockroom/inventory.py",
+                  content: fix,
+                }),
+              ],
+              "tool_use",
+            ),
+          () => reply([use("run_check", {})], "tool_use"),
+          () =>
+            reply(
+              [{ type: "text", text: "Fixed.", citations: null }],
+              "end_turn",
+            ),
+        ][turn]!(),
+    );
+    expect(report.config).toEqual({
+      agent: "claude",
+      model: "claude-sonnet-5-5",
+      budget: 1,
+      runBudget: 2,
+      permissions: "workspace-write",
+      repeats: 2,
+      rates: claudePricing["claude-sonnet-5-5"],
+      checkTimeoutMs: 60_000,
+      contextBudget: 4000,
+    });
+    expect(report).not.toHaveProperty("stopped");
+    // Three calls per attempt, each 3,500 input tokens (2,000 read, 500 written).
+    const cost = calculateCost(
+      {
+        inputTokens: 10_500,
+        cachedTokens: 6_000,
+        cacheWriteTokens: 1_500,
+        outputTokens: 600,
+      },
+      claudePricing["claude-sonnet-5-5"]!,
+    );
+    for (const configuration of ["baseline", "cortex"] as const) {
+      expect(report.summary[configuration]).toMatchObject({
+        attempts: 2,
+        successes: 2,
+        inputTokens: 21_000,
+        cachedTokens: 12_000,
+        cacheWriteTokens: 3_000,
+        outputTokens: 1_200,
+      });
+      expect(report.summary[configuration].totalCost).toBe(roundCost(2 * cost));
+    }
+    expect(requests).toHaveLength(12);
+    const baselineFirst = requests[0]!.messages[0]!.content as string;
+    const cortexFirst = requests[3]!.messages[0]!.content as string;
+    expect(cortexFirst.startsWith(`${baselineFirst}\n\nCortex selected`)).toBe(
+      true,
+    );
+    expect(output).toContain("| Overall |  |  | 2 | 2 | 100% |");
+    expect(output).toContain("Run budget: spent");
+  });
+
+  it("stops at the cap and says so", async () => {
+    const { report, requests, output } = await runWith(
+      ["--budget-usd", "0.4", "--tasks", set],
+      () =>
+        reply([use("list_files", {})], "tool_use", { output_tokens: 15_000 }),
+    );
+    expect(requests).toHaveLength(1);
+    expect(report.stopped).toEqual({
+      plannedAttempts: 2,
+      reason: expect.stringContaining("left of the run budget"),
+    });
+    expect(report.attempts).toMatchObject([
+      { configuration: "baseline", reason: "budget" },
+    ]);
+    expect(report.summary.baseline.totalCost).toBeLessThanOrEqual(0.4);
+    expect(output).toContain("cortex-bench: stopped after 1 of 2 attempts:");
+    expect(output).toContain("Stopped early: 1 of 2 planned attempts ran.");
+  });
+
+  it("runs the bundled coding tasks by default, and starts none the cap cannot cover", async () => {
+    const { report, requests } = await runWith(["--budget-usd", "0.01"], () => {
+      throw new Error("no call should be made");
+    });
+    expect(requests).toEqual([]);
+    expect(report.attempts).toEqual([]);
+    expect(report.stopped?.plannedAttempts).toBe(
+      2 *
+        (await readdir(coding, { withFileTypes: true })).filter((entry) =>
+          entry.isDirectory(),
+        ).length,
+    );
+  });
+});

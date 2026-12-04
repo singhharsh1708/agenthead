@@ -1,0 +1,91 @@
+[
+  {
+    "key": "onboarding-v2-0",
+    "enabled": false,
+    "rollout": 100,
+    "allowUsers": ["u_qa_1", "u_qa_1"]
+  },
+  {
+    "key": "inbox-redesign-1",
+    "enabled": true,
+    "rollout": 100,
+    "allowUsers": ["u_qa_6"]
+  },
+  {
+    "key": "billing-limits-2",
+    "enabled": false,
+    "rollout": 100,
+    "allowUsers": ["u_qa_6"],
+    "rules": [
+      {
+        "attribute": "plan",
+        "op": "in",
+        "values": ["pro", "US"],
+        "serve": true
+      }
+    ]
+  },
+  {
+    "key": "sso-v2-3",
+    "enabled": true,
+    "rollout": 100
+  },
+  {
+    "key": "ai-summary-limits-4",
+    "enabled": true,
+    "rollout": 100
+  },
+  {
+    "key": "checkout-v2-5",
+    "enabled": true,
+    "rollout": 100,
+    "rules": [
+      {
+        "attribute": "app",
+        "op": "in",
+        "values": ["enterprise", "US"],
+        "serve": true
+      }
+    ]
+  },
+  {
+    "key": "ai-summary-beta-6",
+    "enabled": false,
+    "rollout": 100
+  },
+  {
+    "key": "pricing-limits-7",
+    "enabled": true,
+    "rollout": 100
+  },
+  {
+    "key": "dark-mode-pilot-8",
+    "enabled": true,
+    "rollout": 100,
+    "rules": [
+      {
+        "attribute": "app",
+        "op": "in",
+        "values": ["enterprise", "pro"],
+        "serve": true
+      }
+    ]
+  },
+  {
+    "key": "pricing-beta-9",
+    "enabled": true,
+    "rollout": 100,
+    "allowUsers": ["u_qa_6"]
+  },
+  {
+    "key": "export-pilot-10",
+    "enabled": true,
+    "rollout": 100,
+    "allowUsers": ["u_qa_8", "u_qa_2", "u_qa_4"]
+  },
+  {
+    "key": "checkout-redesign-11",
+    "enabled": true,
+    "rollout": 100
+  }
+]

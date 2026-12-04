@@ -18,7 +18,9 @@ it("gives a clear not configured error until a real coding agent is implemented"
       checkTimeoutMs: 60_000,
       contextBudget: 4000,
     },
+    remainingRunBudget: Infinity,
     recover: vi.fn(),
+    runCheck: vi.fn(),
     finish: vi.fn(),
   };
   await expect(

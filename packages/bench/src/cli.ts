@@ -8,20 +8,46 @@ import {
 } from "node:fs/promises";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import {
+  ClaudeAgentAdapter,
+  claudePricing,
+  claudeRates,
+  DEFAULT_CLAUDE_MODEL,
+  type MessagesClient,
+} from "./claude.js";
 import { fakeAgent } from "./fake.js";
-import { examplePricing, parsePricingTable } from "./pricing.js";
-import { buildReport, renderMarkdown, serializeReport } from "./report.js";
-import { cleanupActive, runTasks, type RunConfig } from "./runner.js";
+import { examplePricing, parsePricingTable, type Rates } from "./pricing.js";
+import {
+  buildReport,
+  renderMarkdown,
+  serializeReport,
+  type Stopped,
+} from "./report.js";
+import {
+  BudgetExhaustedError,
+  cleanupActive,
+  configurations,
+  runTasks,
+  StopRunError,
+  type AgentAdapter,
+  type RunConfig,
+} from "./runner.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, loadTasks } from "./tasks.js";
 
-const help = `Usage: cortex-bench run --tasks <dir> [options]
+const help = `Usage: cortex-bench run [--tasks <dir>] [options]
 
-  --agent fake                         Run the local dry-run agent (default)
+  --agent fake|claude                  The local dry-run agent (default), or Claude
+                                       through the Messages API (needs ANTHROPIC_API_KEY)
+  --tasks <dir>                        Task set (default: the bundled dry-run tasks for
+                                       fake, the bundled coding tasks for claude)
   --repeats <count>                    Attempts per task (default 1)
-  --model <name>                       Model key in the pricing table (default fake)
-  --pricing <file>                     JSON rates in USD per million tokens
+  --model <name>                       Model (default fake, or claude-sonnet-5-5 for claude)
+  --pricing <file>                     JSON rates in USD per million tokens (fake only;
+                                       Claude prices are built in)
   --budget <usd>                       Maximum spend per attempt (default 1)
+  --budget-usd <usd>                   Hard cap on the whole run's spend (required for claude)
   --permissions read-only|workspace-write   Agent access (default workspace-write)
   --check-timeout <seconds>            Kill a check after this long (default 60; task.json
                                        can set its own checkTimeout)
@@ -30,9 +56,18 @@ const help = `Usage: cortex-bench run --tasks <dir> [options]
                                        when Cortex shows a view or omits them
   --out <file>                         JSON report path (default report.json)
 
-Each task/repeat runs baseline (raw context) and cortex (core buildPack).
+Each task/repeat runs baseline and cortex (core buildPack). The fake gets raw
+context in baseline; Claude starts from the prompt alone and explores.
 The side-by-side Markdown table is written to stdout.
 `;
+
+export interface CliOptions {
+  /** Replaces the Anthropic client, so tests never reach the network. */
+  claudeClient?: MessagesClient;
+}
+
+const bundledTasks = (set: string) =>
+  fileURLToPath(new URL(`../tasks/${set}/`, import.meta.url));
 
 async function writeJsonReport(path: string, json: string): Promise<void> {
   const directory = dirname(path);
@@ -49,6 +84,7 @@ async function writeJsonReport(path: string, json: string): Promise<void> {
 
 const numericFlags = new Set([
   "--budget",
+  "--budget-usd",
   "--repeats",
   "--check-timeout",
   "--context-budget",
@@ -73,7 +109,10 @@ function joinNegativeNumbers(args: string[]): string[] {
   return joined;
 }
 
-export async function runCli(args: string[]): Promise<void> {
+export async function runCli(
+  args: string[],
+  options: CliOptions = {},
+): Promise<void> {
   const { values, positionals } = parseArgs({
     args: joinNegativeNumbers(args),
     allowPositionals: true,
@@ -82,9 +121,10 @@ export async function runCli(args: string[]): Promise<void> {
       tasks: { type: "string" },
       agent: { type: "string", default: "fake" },
       repeats: { type: "string", default: "1" },
-      model: { type: "string", default: "fake" },
+      model: { type: "string" },
       pricing: { type: "string" },
       budget: { type: "string", default: "1" },
+      "budget-usd": { type: "string" },
       permissions: { type: "string", default: "workspace-write" },
       "check-timeout": { type: "string" },
       "context-budget": { type: "string", default: "4000" },
@@ -96,11 +136,14 @@ export async function runCli(args: string[]): Promise<void> {
     process.stdout.write(help);
     return;
   }
-  if (positionals.length !== 1 || positionals[0] !== "run" || !values.tasks) {
-    throw new Error("Expected 'run --tasks <dir>'. See --help for options.");
+  if (positionals.length !== 1 || positionals[0] !== "run") {
+    throw new Error("Expected 'run'. See --help for options.");
   }
-  if (values.agent !== "fake") {
-    throw new Error(`Unknown agent '${values.agent}'. Available agent: fake.`);
+  const { agent } = values;
+  if (agent !== "fake" && agent !== "claude") {
+    throw new Error(
+      `Unknown agent '${agent}'. Available agents: fake, claude.`,
+    );
   }
   if (
     values.permissions !== "read-only" &&
@@ -108,13 +151,33 @@ export async function runCli(args: string[]): Promise<void> {
   ) {
     throw new Error("--permissions must be read-only or workspace-write");
   }
-  const pricing =
-    values.pricing === undefined
-      ? examplePricing
-      : parsePricingTable(JSON.parse(await readFile(values.pricing, "utf8")));
-  const rates = pricing[values.model];
-  if (!rates) {
-    throw new Error(`Missing pricing for model '${values.model}'`);
+  const model =
+    values.model ?? (agent === "claude" ? DEFAULT_CLAUDE_MODEL : "fake");
+  let rates: Rates | undefined;
+  if (agent === "claude") {
+    if (values.pricing !== undefined)
+      throw new Error(
+        "--pricing applies only to --agent fake; Claude prices are built in",
+      );
+    if (values["fake-recover"])
+      throw new Error("--fake-recover applies only to --agent fake");
+    if (values["budget-usd"] === undefined)
+      throw new Error("--budget-usd is required with --agent claude");
+    rates = claudeRates(model);
+    if (!rates) {
+      throw new Error(
+        `Unsupported Claude model '${model}'. Supported: ${Object.keys(claudePricing).join(", ")}.`,
+      );
+    }
+  } else {
+    const pricing =
+      values.pricing === undefined
+        ? examplePricing
+        : parsePricingTable(JSON.parse(await readFile(values.pricing, "utf8")));
+    rates = pricing[model];
+    if (!rates) {
+      throw new Error(`Missing pricing for model '${model}'`);
+    }
   }
 
   const checkTimeoutSeconds =
@@ -128,23 +191,50 @@ export async function runCli(args: string[]): Promise<void> {
     throw new Error("Check timeout must be a positive number of seconds");
   }
 
+  const runBudget = values["budget-usd"];
   const config: RunConfig = {
-    agent: values.agent,
-    model: values.model,
+    agent,
+    model,
     budget: values.budget.trim() ? Number(values.budget) : NaN,
+    ...(runBudget === undefined
+      ? {}
+      : { runBudget: runBudget.trim() ? Number(runBudget) : NaN }),
     permissions: values.permissions,
     repeats: Number(values.repeats),
     rates,
     contextBudget: values["context-budget"].trim()
       ? Number(values["context-budget"])
       : NaN,
-    fakeRecover: values["fake-recover"],
+    ...(agent === "fake" ? { fakeRecover: values["fake-recover"] } : {}),
     checkTimeoutMs:
       checkTimeoutSeconds === undefined
         ? DEFAULT_CHECK_TIMEOUT_MS
         : checkTimeoutSeconds * 1000,
   };
-  const tasks = await loadTasks(values.tasks);
+  const tasks = await loadTasks(
+    values.tasks ?? bundledTasks(agent === "claude" ? "coding" : "dry-run"),
+  );
+  // The key is read, and checked, before any task runs.
+  const adapter: AgentAdapter =
+    agent === "claude"
+      ? new ClaudeAgentAdapter({ client: options.claudeClient })
+      : fakeAgent;
+  let stopReason: string | undefined;
+  const observed: AgentAdapter = {
+    name: adapter.name,
+    async run(task, context) {
+      try {
+        return await adapter.run(task, context);
+      } catch (error) {
+        if (
+          error instanceof BudgetExhaustedError ||
+          error instanceof StopRunError
+        )
+          stopReason = error.message;
+        throw error;
+      }
+    },
+  };
   // Ctrl-C or a kill must not leave temp workspaces or check processes behind.
   const signals = ["SIGINT", "SIGTERM"] as const;
   const handlers = signals.map((signal) => {
@@ -157,7 +247,22 @@ export async function runCli(args: string[]): Promise<void> {
   });
   let report;
   try {
-    report = buildReport(config, await runTasks(tasks, fakeAgent, config));
+    const attempts = await runTasks(tasks, observed, config);
+    const plannedAttempts =
+      tasks.length * config.repeats * configurations.length;
+    const stopped: Stopped | undefined =
+      attempts.length < plannedAttempts
+        ? {
+            plannedAttempts,
+            reason: stopReason ?? "The run budget was spent.",
+          }
+        : undefined;
+    if (stopped) {
+      process.stderr.write(
+        `cortex-bench: stopped after ${attempts.length} of ${plannedAttempts} attempts: ${stopped.reason}\n`,
+      );
+    }
+    report = buildReport(config, attempts, stopped);
   } finally {
     signals.forEach((signal, i) => process.off(signal, handlers[i]!));
   }

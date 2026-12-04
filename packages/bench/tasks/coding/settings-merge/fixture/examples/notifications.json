@@ -1,0 +1,24 @@
+{
+  "service": {
+    "name": "notifications",
+    "port": 9100,
+    "workers": 2
+  },
+  "features": {
+    "notifications_v2": false,
+    "notifications_audit": false,
+    "notifications_export": false,
+    "notifications_limits": true,
+    "notifications_beta": true
+  },
+  "logging": {
+    "level": "info",
+    "redact": ["iban", "email", "token"]
+  },
+  "database": {
+    "pool": {
+      "max": 40,
+      "timeout_seconds": 15
+    }
+  }
+}

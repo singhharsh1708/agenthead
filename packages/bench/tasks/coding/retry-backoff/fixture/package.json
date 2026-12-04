@@ -1,0 +1,12 @@
+{
+  "name": "fetchkit",
+  "version": "3.2.0",
+  "description": "A small HTTP client with retries, caching and token refresh",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "node --test test/"
+  },
+  "license": "Apache-2.0"
+}

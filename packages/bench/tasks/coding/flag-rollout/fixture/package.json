@@ -1,0 +1,12 @@
+{
+  "name": "@flagpole/node",
+  "version": "1.12.0",
+  "description": "Server-side feature flag evaluation for Node.js",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "node --test test/"
+  },
+  "license": "MIT"
+}

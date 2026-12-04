@@ -1,0 +1,7 @@
+{
+  "id": "markdown-toc",
+  "group": "python",
+  "prompt": "Tables of contents on our docs site are wrong in two ways. Comment lines such as `# install deps` inside fenced code blocks show up as headings, and when a page has two sections with the same title, such as \"Examples\", both TOC entries link to the first one. Fix the table of contents so it follows our TOC rules.",
+  "fixture": "fixture",
+  "check": ["python3", "-I", "-B", "{taskDir}/check.py"]
+}

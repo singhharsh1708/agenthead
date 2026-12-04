@@ -1,0 +1,8 @@
+{
+  "id": "csv-quoted-fields",
+  "group": "typescript",
+  "prompt": "Imports break on CSV files with quoted fields. When a quoted field holds a comma, an escaped quote (\"\") or a line break, the row is split into extra columns or extra rows. For example, the record `1,\"Smith, Jane \"\"JJ\"\"\"` should have two fields, `1` and `Smith, Jane \"JJ\"`. Make CSV parsing follow the format we document.",
+  "fixture": "fixture",
+  "check": ["node", "{taskDir}/check.mjs"],
+  "checkModules": ["typescript"]
+}

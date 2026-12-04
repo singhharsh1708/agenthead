@@ -25,10 +25,24 @@ describe("cost accounting", () => {
     ).toBe(0);
   });
 
+  it("charges cache writes at their own rate, or the input rate without one", () => {
+    const usage = {
+      inputTokens: 1_000_000,
+      cachedTokens: 250_000,
+      cacheWriteTokens: 500_000,
+      outputTokens: 0,
+    };
+    // 250k uncached at 2, 250k read at 0.5 and 500k written at 2.5.
+    expect(calculateCost(usage, { ...rates, cacheWrite: 2.5 })).toBe(1.875);
+    expect(calculateCost(usage, rates)).toBe(1.625);
+  });
+
   it.each([
     { inputTokens: 2, cachedTokens: 3, outputTokens: 0 },
     { inputTokens: 2, cachedTokens: 0, outputTokens: -1 },
     { inputTokens: 0.1, cachedTokens: 0, outputTokens: 1 },
+    { inputTokens: 2, cachedTokens: 1, cacheWriteTokens: 2, outputTokens: 0 },
+    { inputTokens: 2, cachedTokens: 0, cacheWriteTokens: -1, outputTokens: 0 },
   ])("rejects inconsistent usage %j", (usage) => {
     expect(() => calculateCost(usage, rates)).toThrow();
   });
@@ -37,9 +51,11 @@ describe("cost accounting", () => {
     const table = parsePricingTable({
       modelA: rates,
       modelB: { input: 0, cached: 0, output: 0 },
+      modelC: { ...rates, cacheWrite: 2.5 },
     });
     expect(table.modelA).toEqual(rates);
     expect(table.modelB?.output).toBe(0);
+    expect(table.modelC?.cacheWrite).toBe(2.5);
   });
 
   it.each([
@@ -50,6 +66,7 @@ describe("cost accounting", () => {
     { model: { ...rates, input: -1 } },
     { model: { ...rates, output: "8" } },
     { model: { ...rates, cached: Infinity } },
+    { model: { ...rates, cacheWrite: -2 } },
   ])("rejects invalid pricing %j", (invalid) => {
     expect(() => parsePricingTable(invalid)).toThrow();
   });

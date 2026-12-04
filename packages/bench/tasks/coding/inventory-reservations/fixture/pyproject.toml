@@ -1,0 +1,8 @@
+[project]
+name = "stockroom"
+version = "1.7.2"
+description = "Stock levels, reservations and reports for small warehouses"
+requires-python = ">=3.9"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

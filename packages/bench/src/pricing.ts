@@ -1,15 +1,26 @@
 export interface Usage {
-  /** Total input, including the cached subset. */
+  /** Total input, including the cached and cache-write subsets. */
   inputTokens: number;
   outputTokens: number;
+  /** Input read from a prompt cache. */
   cachedTokens: number;
+  /** Input written to a prompt cache; zero when absent. */
+  cacheWriteTokens?: number;
+  /**
+   * USD charged, at their worst case, for calls that failed without
+   * reporting usage but may still have been billed, such as timeouts.
+   */
+  unreportedCost?: number;
 }
 
 /** USD per million tokens in each billing category. */
 export interface Rates {
   input: number;
   output: number;
+  /** Cache reads. */
   cached: number;
+  /** Cache writes; the input rate when absent. */
+  cacheWrite?: number;
 }
 
 export type PricingTable = Record<string, Rates>;
@@ -27,13 +38,20 @@ function parseRates(value: unknown): Rates {
     !isRecord(value) ||
     !isRate(value.input) ||
     !isRate(value.output) ||
-    !isRate(value.cached)
+    !isRate(value.cached) ||
+    (value.cacheWrite !== undefined && !isRate(value.cacheWrite))
   ) {
     throw new Error(
-      "Expected nonnegative, finite input, output and cached rates",
+      "Expected nonnegative, finite input, output and cached rates, and an optional cacheWrite rate",
     );
   }
-  return { input: value.input, output: value.output, cached: value.cached };
+  const { input, output, cached, cacheWrite } = value;
+  return {
+    input,
+    output,
+    cached,
+    ...(cacheWrite === undefined ? {} : { cacheWrite }),
+  };
 }
 
 export function parsePricingTable(value: unknown): PricingTable {
@@ -56,19 +74,33 @@ export const examplePricing = parsePricingTable({
 
 export function calculateCost(usage: Usage, rates: Rates): number {
   const { inputTokens, outputTokens, cachedTokens } = usage;
-  for (const count of [inputTokens, outputTokens, cachedTokens]) {
+  const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
+  for (const count of [
+    inputTokens,
+    outputTokens,
+    cachedTokens,
+    cacheWriteTokens,
+  ]) {
     if (!Number.isSafeInteger(count) || count < 0) {
       throw new Error("Token counts must be nonnegative safe integers");
     }
   }
-  if (cachedTokens > inputTokens) {
-    throw new Error("Cached tokens exceed total input tokens");
+  if (cachedTokens + cacheWriteTokens > inputTokens) {
+    throw new Error("Cached and cache-write tokens exceed total input tokens");
   }
-  const { input, output, cached } = parseRates(rates);
-  const uncachedTokens = inputTokens - cachedTokens;
+  const unreportedCost = usage.unreportedCost ?? 0;
+  if (!Number.isFinite(unreportedCost) || unreportedCost < 0) {
+    throw new Error("Unreported cost must be a finite non-negative USD amount");
+  }
+  const { input, output, cached, cacheWrite = input } = parseRates(rates);
+  const uncachedTokens = inputTokens - cachedTokens - cacheWriteTokens;
   const cost =
-    (uncachedTokens * input + outputTokens * output + cachedTokens * cached) /
-    1_000_000;
+    (uncachedTokens * input +
+      outputTokens * output +
+      cachedTokens * cached +
+      cacheWriteTokens * cacheWrite) /
+      1_000_000 +
+    unreportedCost;
   if (!Number.isFinite(cost)) throw new Error("Cost exceeds numeric range");
   return cost;
 }

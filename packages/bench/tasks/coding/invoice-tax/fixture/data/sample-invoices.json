@@ -1,0 +1,1210 @@
+[
+  {
+    "number": "INV-000001",
+    "customer": {
+      "id": "cus_544",
+      "region": "US-OR"
+    },
+    "issuedOn": "2026-02-17",
+    "lines": [
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 4
+      },
+      {
+        "sku": "TEE-M",
+        "description": "T-shirt, medium",
+        "unitPrice": 1999,
+        "quantity": 5,
+        "discount": {
+          "kind": "percent",
+          "percent": 25
+        }
+      },
+      {
+        "sku": "MUG-01",
+        "description": "Stoneware mug",
+        "unitPrice": 1250,
+        "quantity": 5,
+        "discount": {
+          "kind": "percent",
+          "percent": 5
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000002",
+    "customer": {
+      "id": "cus_226",
+      "region": "US-CA-SF"
+    },
+    "issuedOn": "2026-01-28",
+    "lines": [
+      {
+        "sku": "BOOK-3",
+        "description": "Field notes",
+        "unitPrice": 999,
+        "quantity": 1
+      }
+    ]
+  },
+  {
+    "number": "INV-000003",
+    "customer": {
+      "id": "cus_754",
+      "region": "US-CA-SF"
+    },
+    "issuedOn": "2026-06-13",
+    "lines": [
+      {
+        "sku": "MUG-01",
+        "description": "Stoneware mug",
+        "unitPrice": 1250,
+        "quantity": 2,
+        "discount": {
+          "kind": "percent",
+          "percent": 10
+        }
+      },
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 4,
+        "discount": {
+          "kind": "percent",
+          "percent": 5
+        }
+      },
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 5
+      },
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 1
+      }
+    ]
+  },
+  {
+    "number": "INV-000004",
+    "customer": {
+      "id": "cus_537",
+      "region": "IE"
+    },
+    "issuedOn": "2026-06-24",
+    "lines": [
+      {
+        "sku": "MUG-01",
+        "description": "Stoneware mug",
+        "unitPrice": 1250,
+        "quantity": 5,
+        "discount": {
+          "kind": "percent",
+          "percent": 25
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000005",
+    "customer": {
+      "id": "cus_220",
+      "region": "GB"
+    },
+    "issuedOn": "2026-07-15",
+    "lines": [
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 3,
+        "discount": {
+          "kind": "percent",
+          "percent": 10
+        },
+        "taxExempt": true
+      },
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 1
+      },
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 3
+      },
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 5
+      }
+    ]
+  },
+  {
+    "number": "INV-000006",
+    "customer": {
+      "id": "cus_708",
+      "region": "US-OR"
+    },
+    "issuedOn": "2026-08-12",
+    "lines": [
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 4
+      },
+      {
+        "sku": "TEE-M",
+        "description": "T-shirt, medium",
+        "unitPrice": 1999,
+        "quantity": 5
+      },
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 3,
+        "taxExempt": true
+      }
+    ]
+  },
+  {
+    "number": "INV-000007",
+    "customer": {
+      "id": "cus_166",
+      "region": "US-TX-AUSTIN"
+    },
+    "issuedOn": "2026-05-28",
+    "lines": [
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 4
+      }
+    ]
+  },
+  {
+    "number": "INV-000008",
+    "customer": {
+      "id": "cus_232",
+      "region": "DE"
+    },
+    "issuedOn": "2026-04-22",
+    "lines": [
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 6,
+        "discount": {
+          "kind": "fixed",
+          "amount": 500
+        }
+      },
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 1,
+        "taxExempt": true
+      },
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 2,
+        "taxExempt": true
+      },
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 1,
+        "discount": {
+          "kind": "percent",
+          "percent": 15
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000009",
+    "customer": {
+      "id": "cus_336",
+      "region": "US-CA-SF"
+    },
+    "issuedOn": "2026-02-15",
+    "lines": [
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 1,
+        "discount": {
+          "kind": "percent",
+          "percent": 20
+        }
+      },
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 2
+      },
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 6
+      },
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 6,
+        "taxExempt": true
+      }
+    ]
+  },
+  {
+    "number": "INV-000010",
+    "customer": {
+      "id": "cus_529",
+      "region": "GB"
+    },
+    "issuedOn": "2026-06-28",
+    "lines": [
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 6,
+        "discount": {
+          "kind": "percent",
+          "percent": 20
+        }
+      },
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 3,
+        "discount": {
+          "kind": "percent",
+          "percent": 10
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000011",
+    "customer": {
+      "id": "cus_593",
+      "region": "DE"
+    },
+    "issuedOn": "2026-07-11",
+    "lines": [
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 6
+      },
+      {
+        "sku": "MUG-01",
+        "description": "Stoneware mug",
+        "unitPrice": 1250,
+        "quantity": 4
+      },
+      {
+        "sku": "BOOK-3",
+        "description": "Field notes",
+        "unitPrice": 999,
+        "quantity": 4,
+        "discount": {
+          "kind": "fixed",
+          "amount": 100
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000012",
+    "customer": {
+      "id": "cus_204",
+      "region": "US-TX-AUSTIN"
+    },
+    "issuedOn": "2026-03-27",
+    "lines": [
+      {
+        "sku": "TEE-M",
+        "description": "T-shirt, medium",
+        "unitPrice": 1999,
+        "quantity": 2
+      },
+      {
+        "sku": "TEE-M",
+        "description": "T-shirt, medium",
+        "unitPrice": 1999,
+        "quantity": 3
+      }
+    ]
+  },
+  {
+    "number": "INV-000013",
+    "customer": {
+      "id": "cus_728",
+      "region": "US-OR"
+    },
+    "issuedOn": "2026-03-18",
+    "lines": [
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 5,
+        "discount": {
+          "kind": "percent",
+          "percent": 10
+        },
+        "taxExempt": true
+      }
+    ]
+  },
+  {
+    "number": "INV-000014",
+    "customer": {
+      "id": "cus_858",
+      "region": "US-NY-NYC"
+    },
+    "issuedOn": "2026-08-15",
+    "lines": [
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 4,
+        "discount": {
+          "kind": "percent",
+          "percent": 20
+        },
+        "taxExempt": true
+      },
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 4
+      },
+      {
+        "sku": "TEE-M",
+        "description": "T-shirt, medium",
+        "unitPrice": 1999,
+        "quantity": 2,
+        "discount": {
+          "kind": "percent",
+          "percent": 15
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000015",
+    "customer": {
+      "id": "cus_656",
+      "region": "US-TX-AUSTIN"
+    },
+    "issuedOn": "2026-09-19",
+    "lines": [
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 5,
+        "discount": {
+          "kind": "fixed",
+          "amount": 500
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000016",
+    "customer": {
+      "id": "cus_464",
+      "region": "IE"
+    },
+    "issuedOn": "2026-04-27",
+    "lines": [
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 5,
+        "discount": {
+          "kind": "fixed",
+          "amount": 100
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000017",
+    "customer": {
+      "id": "cus_464",
+      "region": "DE"
+    },
+    "issuedOn": "2026-01-10",
+    "lines": [
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 5
+      },
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 2
+      },
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 2
+      }
+    ]
+  },
+  {
+    "number": "INV-000018",
+    "customer": {
+      "id": "cus_332",
+      "region": "US-OR"
+    },
+    "issuedOn": "2026-04-20",
+    "lines": [
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 3,
+        "discount": {
+          "kind": "percent",
+          "percent": 25
+        }
+      },
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 4,
+        "taxExempt": true
+      },
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 3,
+        "discount": {
+          "kind": "percent",
+          "percent": 5
+        },
+        "taxExempt": true
+      }
+    ]
+  },
+  {
+    "number": "INV-000019",
+    "customer": {
+      "id": "cus_452",
+      "region": "IE"
+    },
+    "issuedOn": "2026-02-13",
+    "lines": [
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 5
+      },
+      {
+        "sku": "MUG-01",
+        "description": "Stoneware mug",
+        "unitPrice": 1250,
+        "quantity": 4
+      }
+    ]
+  },
+  {
+    "number": "INV-000020",
+    "customer": {
+      "id": "cus_128",
+      "region": "US-CA-SF"
+    },
+    "issuedOn": "2026-08-14",
+    "lines": [
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 4
+      },
+      {
+        "sku": "BOOK-3",
+        "description": "Field notes",
+        "unitPrice": 999,
+        "quantity": 6,
+        "discount": {
+          "kind": "fixed",
+          "amount": 500
+        }
+      },
+      {
+        "sku": "BOOK-3",
+        "description": "Field notes",
+        "unitPrice": 999,
+        "quantity": 4
+      },
+      {
+        "sku": "TEE-M",
+        "description": "T-shirt, medium",
+        "unitPrice": 1999,
+        "quantity": 6,
+        "discount": {
+          "kind": "percent",
+          "percent": 10
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000021",
+    "customer": {
+      "id": "cus_399",
+      "region": "GB"
+    },
+    "issuedOn": "2026-04-28",
+    "lines": [
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 2,
+        "taxExempt": true
+      },
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 1,
+        "discount": {
+          "kind": "percent",
+          "percent": 5
+        }
+      },
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 4
+      },
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 2,
+        "discount": {
+          "kind": "percent",
+          "percent": 10
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000022",
+    "customer": {
+      "id": "cus_934",
+      "region": "GB"
+    },
+    "issuedOn": "2026-07-26",
+    "lines": [
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 5
+      },
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 1
+      },
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 4,
+        "taxExempt": true
+      }
+    ]
+  },
+  {
+    "number": "INV-000023",
+    "customer": {
+      "id": "cus_894",
+      "region": "IE"
+    },
+    "issuedOn": "2026-03-15",
+    "lines": [
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 5
+      },
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 2
+      }
+    ]
+  },
+  {
+    "number": "INV-000024",
+    "customer": {
+      "id": "cus_643",
+      "region": "GB"
+    },
+    "issuedOn": "2026-08-13",
+    "lines": [
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 5
+      },
+      {
+        "sku": "MUG-01",
+        "description": "Stoneware mug",
+        "unitPrice": 1250,
+        "quantity": 3
+      }
+    ]
+  },
+  {
+    "number": "INV-000025",
+    "customer": {
+      "id": "cus_619",
+      "region": "US-OR"
+    },
+    "issuedOn": "2026-09-10",
+    "lines": [
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 2,
+        "discount": {
+          "kind": "percent",
+          "percent": 5
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000026",
+    "customer": {
+      "id": "cus_617",
+      "region": "GB"
+    },
+    "issuedOn": "2026-09-16",
+    "lines": [
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 3
+      }
+    ]
+  },
+  {
+    "number": "INV-000027",
+    "customer": {
+      "id": "cus_307",
+      "region": "IE"
+    },
+    "issuedOn": "2026-08-14",
+    "lines": [
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 5
+      },
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 5
+      },
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 5
+      }
+    ]
+  },
+  {
+    "number": "INV-000028",
+    "customer": {
+      "id": "cus_474",
+      "region": "US-CA-SF"
+    },
+    "issuedOn": "2026-05-14",
+    "lines": [
+      {
+        "sku": "TEE-M",
+        "description": "T-shirt, medium",
+        "unitPrice": 1999,
+        "quantity": 4
+      },
+      {
+        "sku": "TEE-M",
+        "description": "T-shirt, medium",
+        "unitPrice": 1999,
+        "quantity": 6,
+        "discount": {
+          "kind": "percent",
+          "percent": 5
+        }
+      },
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 6,
+        "discount": {
+          "kind": "fixed",
+          "amount": 100
+        }
+      },
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 6
+      }
+    ]
+  },
+  {
+    "number": "INV-000029",
+    "customer": {
+      "id": "cus_465",
+      "region": "US-NY-NYC"
+    },
+    "issuedOn": "2026-02-21",
+    "lines": [
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 6
+      },
+      {
+        "sku": "BOOK-3",
+        "description": "Field notes",
+        "unitPrice": 999,
+        "quantity": 4,
+        "discount": {
+          "kind": "percent",
+          "percent": 10
+        }
+      },
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 6
+      },
+      {
+        "sku": "BOOK-3",
+        "description": "Field notes",
+        "unitPrice": 999,
+        "quantity": 3
+      }
+    ]
+  },
+  {
+    "number": "INV-000030",
+    "customer": {
+      "id": "cus_820",
+      "region": "US-TX-AUSTIN"
+    },
+    "issuedOn": "2026-07-20",
+    "lines": [
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 5,
+        "taxExempt": true
+      }
+    ]
+  },
+  {
+    "number": "INV-000031",
+    "customer": {
+      "id": "cus_939",
+      "region": "US-OR"
+    },
+    "issuedOn": "2026-05-22",
+    "lines": [
+      {
+        "sku": "TEE-M",
+        "description": "T-shirt, medium",
+        "unitPrice": 1999,
+        "quantity": 1
+      },
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 1,
+        "discount": {
+          "kind": "percent",
+          "percent": 15
+        }
+      },
+      {
+        "sku": "MUG-01",
+        "description": "Stoneware mug",
+        "unitPrice": 1250,
+        "quantity": 2,
+        "discount": {
+          "kind": "percent",
+          "percent": 10
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000032",
+    "customer": {
+      "id": "cus_375",
+      "region": "US-TX-AUSTIN"
+    },
+    "issuedOn": "2026-02-18",
+    "lines": [
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 6,
+        "discount": {
+          "kind": "fixed",
+          "amount": 250
+        }
+      },
+      {
+        "sku": "MUG-01",
+        "description": "Stoneware mug",
+        "unitPrice": 1250,
+        "quantity": 6,
+        "discount": {
+          "kind": "percent",
+          "percent": 5
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000033",
+    "customer": {
+      "id": "cus_564",
+      "region": "US-TX-AUSTIN"
+    },
+    "issuedOn": "2026-06-27",
+    "lines": [
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 1,
+        "discount": {
+          "kind": "percent",
+          "percent": 5
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000034",
+    "customer": {
+      "id": "cus_396",
+      "region": "US-OR"
+    },
+    "issuedOn": "2026-09-15",
+    "lines": [
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 5,
+        "discount": {
+          "kind": "percent",
+          "percent": 25
+        }
+      },
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 1
+      },
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 1,
+        "discount": {
+          "kind": "percent",
+          "percent": 15
+        }
+      },
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 5
+      }
+    ]
+  },
+  {
+    "number": "INV-000035",
+    "customer": {
+      "id": "cus_557",
+      "region": "US-TX-AUSTIN"
+    },
+    "issuedOn": "2026-07-25",
+    "lines": [
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 1,
+        "taxExempt": true
+      },
+      {
+        "sku": "MUG-01",
+        "description": "Stoneware mug",
+        "unitPrice": 1250,
+        "quantity": 1,
+        "discount": {
+          "kind": "percent",
+          "percent": 25
+        }
+      },
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 5
+      }
+    ]
+  },
+  {
+    "number": "INV-000036",
+    "customer": {
+      "id": "cus_541",
+      "region": "US-CA-SF"
+    },
+    "issuedOn": "2026-01-12",
+    "lines": [
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 6,
+        "discount": {
+          "kind": "percent",
+          "percent": 10
+        }
+      },
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 2,
+        "taxExempt": true
+      },
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 4
+      },
+      {
+        "sku": "MUG-01",
+        "description": "Stoneware mug",
+        "unitPrice": 1250,
+        "quantity": 2,
+        "discount": {
+          "kind": "percent",
+          "percent": 15
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000037",
+    "customer": {
+      "id": "cus_323",
+      "region": "US-NY-NYC"
+    },
+    "issuedOn": "2026-03-10",
+    "lines": [
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 5,
+        "discount": {
+          "kind": "percent",
+          "percent": 15
+        }
+      },
+      {
+        "sku": "MUG-01",
+        "description": "Stoneware mug",
+        "unitPrice": 1250,
+        "quantity": 4,
+        "discount": {
+          "kind": "percent",
+          "percent": 15
+        }
+      },
+      {
+        "sku": "POS-4",
+        "description": "Art print",
+        "unitPrice": 3500,
+        "quantity": 1,
+        "discount": {
+          "kind": "percent",
+          "percent": 15
+        }
+      },
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 2,
+        "discount": {
+          "kind": "percent",
+          "percent": 15
+        },
+        "taxExempt": true
+      }
+    ]
+  },
+  {
+    "number": "INV-000038",
+    "customer": {
+      "id": "cus_247",
+      "region": "US-OR"
+    },
+    "issuedOn": "2026-01-22",
+    "lines": [
+      {
+        "sku": "BOOK-3",
+        "description": "Field notes",
+        "unitPrice": 999,
+        "quantity": 1
+      },
+      {
+        "sku": "BAG-07",
+        "description": "Tote bag",
+        "unitPrice": 1575,
+        "quantity": 2
+      },
+      {
+        "sku": "MUG-01",
+        "description": "Stoneware mug",
+        "unitPrice": 1250,
+        "quantity": 1,
+        "discount": {
+          "kind": "percent",
+          "percent": 5
+        }
+      }
+    ]
+  },
+  {
+    "number": "INV-000039",
+    "customer": {
+      "id": "cus_186",
+      "region": "GB"
+    },
+    "issuedOn": "2026-09-14",
+    "lines": [
+      {
+        "sku": "PIN-11",
+        "description": "Enamel pin",
+        "unitPrice": 650,
+        "quantity": 3
+      }
+    ]
+  },
+  {
+    "number": "INV-000040",
+    "customer": {
+      "id": "cus_617",
+      "region": "US-CA-SF"
+    },
+    "issuedOn": "2026-09-26",
+    "lines": [
+      {
+        "sku": "SHIP",
+        "description": "Shipping",
+        "unitPrice": 799,
+        "quantity": 6,
+        "taxExempt": true
+      },
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 3
+      },
+      {
+        "sku": "CAP-02",
+        "description": "Canvas cap",
+        "unitPrice": 2400,
+        "quantity": 1
+      },
+      {
+        "sku": "BOOK-3",
+        "description": "Field notes",
+        "unitPrice": 999,
+        "quantity": 6
+      }
+    ]
+  }
+]

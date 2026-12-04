@@ -1,0 +1,12 @@
+{
+  "name": "orderdesk-api",
+  "version": "0.18.0",
+  "private": true,
+  "description": "Back-office API for orders, customers and refunds",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "node dist/server.js",
+    "test": "node --test test/"
+  }
+}

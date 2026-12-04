@@ -32,7 +32,9 @@ function attempt(
     wallTimeMs: 18,
     inputTokens: cost * 1_000_000,
     cachedTokens: repeat,
+    cacheWriteTokens: repeat * 2,
     outputTokens: repeat * 10,
+    unreportedCost: 0,
   };
 }
 
@@ -92,7 +94,10 @@ describe("benchmark report", () => {
         inputTokens: 48_000_000,
         outputTokens: 90,
         cachedTokens: 9,
+        cacheWriteTokens: 18,
+        unreportedCost: 0,
         recoveries: 0,
+        wallTimeMs: 108,
         tasks: 3,
         tasksSolved: 2,
       },
@@ -105,7 +110,10 @@ describe("benchmark report", () => {
         inputTokens: 10_000_000,
         outputTokens: 90,
         cachedTokens: 9,
+        cacheWriteTokens: 18,
+        unreportedCost: 0,
         recoveries: 9,
+        wallTimeMs: 108,
         tasks: 3,
         tasksSolved: 1,
       },
@@ -121,7 +129,10 @@ describe("benchmark report", () => {
         inputTokens: 26_000_000,
         outputTokens: 60,
         cachedTokens: 6,
+        cacheWriteTokens: 12,
+        unreportedCost: 0,
         recoveries: 0,
+        wallTimeMs: 72,
       },
       cortex: {
         attempts: 4,
@@ -132,7 +143,10 @@ describe("benchmark report", () => {
         inputTokens: 5_000_000,
         outputTokens: 60,
         cachedTokens: 6,
+        cacheWriteTokens: 12,
+        unreportedCost: 0,
         recoveries: 6,
+        wallTimeMs: 72,
       },
     });
     expect(report.tasks[0]).toEqual({
@@ -147,7 +161,10 @@ describe("benchmark report", () => {
         inputTokens: 10_000_000,
         outputTokens: 30,
         cachedTokens: 3,
+        cacheWriteTokens: 6,
+        unreportedCost: 0,
         recoveries: 0,
+        wallTimeMs: 36,
         passedAny: true,
         passedAll: false,
       },
@@ -160,7 +177,10 @@ describe("benchmark report", () => {
         inputTokens: 2_000_000,
         outputTokens: 30,
         cachedTokens: 3,
+        cacheWriteTokens: 6,
+        unreportedCost: 0,
         recoveries: 3,
+        wallTimeMs: 36,
         passedAny: true,
         passedAll: false,
       },
@@ -186,7 +206,10 @@ describe("benchmark report", () => {
         inputTokens: 0,
         outputTokens: 0,
         cachedTokens: 0,
+        cacheWriteTokens: 0,
+        unreportedCost: 0,
         recoveries: 0,
+        wallTimeMs: 0,
         tasks: 0,
         tasksSolved: 0,
       });
@@ -202,10 +225,10 @@ describe("benchmark report", () => {
     const markdown = renderMarkdown(report);
     expect(markdown).toContain("baseline Cost per success (USD)");
     expect(markdown).toContain(
-      "cortex Input tokens | cortex Output tokens | cortex Recoveries",
+      "cortex Input tokens | cortex Output tokens | cortex Recoveries | cortex Wall time (s)",
     );
     expect(markdown).toContain(
-      "| Overall |  |  | 6 | 3 | 50% | 48 | 16 | 48000000 | 90 | 0 |  |  | 6 | 1 | 16.67% | 10 | 10 | 10000000 | 90 | 9 |  |  |",
+      "| Overall |  |  | 6 | 3 | 50% | 48 | 16 | 48000000 | 90 | 0 | 0.1 |  |  | 6 | 1 | 16.67% | 10 | 10 | 10000000 | 90 | 9 | 0.1 |  |  |",
     );
     expect(markdown).toContain(
       "| Group | text |  | 4 | 3 | 75% | 26 | 8.6666667 |",

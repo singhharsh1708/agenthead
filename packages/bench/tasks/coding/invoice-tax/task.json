@@ -1,0 +1,8 @@
+{
+  "id": "invoice-tax",
+  "group": "typescript",
+  "prompt": "Invoices overcharge tax on discounted lines. Our rounding policy says tax is charged on each line's amount after its discount, rounded half-up to the cent, but discounted lines are taxed on their full price. For example, 3 x $19.99 with a 15% discount for a customer in US-TX-AUSTIN (8.25%) should be taxed $4.21 on $50.97, not $4.95. Fix invoice pricing so it follows the policy.",
+  "fixture": "fixture",
+  "check": ["node", "{taskDir}/check.mjs"],
+  "checkModules": ["typescript"]
+}

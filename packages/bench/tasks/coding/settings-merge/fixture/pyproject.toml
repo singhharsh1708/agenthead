@@ -1,0 +1,5 @@
+[project]
+name = "settler"
+version = "2.1.0"
+description = "Layered application settings from JSON files and environment variables"
+requires-python = ">=3.9"

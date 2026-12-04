@@ -1,0 +1,24 @@
+{
+  "service": {
+    "name": "search",
+    "port": 8080,
+    "workers": 2
+  },
+  "features": {
+    "search_v2": true,
+    "search_audit": false,
+    "search_export": true,
+    "search_limits": true,
+    "search_beta": true
+  },
+  "logging": {
+    "level": "info",
+    "redact": ["iban", "card", "password"]
+  },
+  "database": {
+    "pool": {
+      "max": 40,
+      "timeout_seconds": 15
+    }
+  }
+}

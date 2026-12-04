@@ -1,0 +1,14 @@
+{
+  "name": "tabula",
+  "version": "0.9.3",
+  "description": "Import spreadsheets and CSV exports into typed records",
+  "type": "module",
+  "bin": {
+    "tabula": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "node --test test/"
+  },
+  "license": "MIT"
+}
