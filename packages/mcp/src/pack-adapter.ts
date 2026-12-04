@@ -22,7 +22,8 @@ export function packContext(
   request: {
     task: string;
     candidates: readonly EvidenceRecord[];
-    budget: number;
+    /** Leave it out for an adaptive budget and the noop decision. */
+    budget?: number;
   },
   graphSignals?: GraphSignals,
 ): ContextPack {

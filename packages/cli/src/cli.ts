@@ -16,9 +16,14 @@ export const help = `Usage: cortex <command> [options]
                                           Binary evidence is not searchable or packed;
                                           recover it by the returned handle.
       --kind <kind>                       Override the evidence kind
-  pack --task "<text>" --budget <tokens>  Print the evidence for a task within a token budget.
+  pack --task "<text>" [--budget <tokens>]
+                                          Print the evidence for a task within a token budget.
                                           The budget counts evidence text only, not the task,
-                                          the headers or the omission notes.
+                                          the headers or the omission notes. Without --budget,
+                                          Cortex sizes it from the evidence (1,000 to 4,000
+                                          tokens), and prints no pack when the matches are
+                                          all files under 6,000 tokens in total, or when all
+                                          it would keep in full is files the task names.
   recover <handle>                        Print the original behind a recovery handle
   stats                                   Store size, records by kind, recoveries, tokens saved
   ledger add <kind> --task <id> ...       Record a fact, inference, change, check or claim for

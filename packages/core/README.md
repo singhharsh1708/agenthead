@@ -258,8 +258,9 @@ for (const item of pack.omitted) {
 }
 ```
 
-The result contains `items`, `usedTokens`, `omitted`, `noop`, and
-`pinnedOverflow`. Every candidate appears once in `items`, as `full`, `view`
+The result contains `items`, `usedTokens`, `omitted`, `noop`, `budget`,
+`candidateTokens` (the text tokens of all candidates) and `pinnedOverflow`.
+Unless the pack is a noop, every candidate appears once in `items`, as `full`, `view`
 or `omitted`. Full items carry their original text; views carry compressor
 text and a recovery handle. Omitted items have a handle and zero text tokens,
 and also appear in the `omitted` inventory. This overlap is intentional, including
@@ -308,14 +309,39 @@ distances. Graph signals rank the supplied candidates; they do not ingest files.
 and `loadGraphSignals(project)`. CLI and MCP pack commands automatically use the
 last indexed `.cortex/graph.db` when present. They do not create or refresh an index.
 
-When all full text fits, `noop` is true and input order and text are preserved;
-compressors are not called. Otherwise, a view must save at least 16 tokens and
+Leave `budget` out to let Cortex size it and decide whether a pack is worth
+sending at all. An agent loop re-sends a pack on every turn, so a pack that
+holds little the agent would not read anyway costs more than it saves. The
+adaptive budget is `adaptiveBudget(candidateTokens)`: one token in twenty of
+the candidates' total, at least 1,000 and at most 4,000, so it grows slowly
+with the evidence and never passes the earlier fixed default. The pack is a
+noop (`noop: true`, with `noopReason`, empty `items` and `omitted`, and
+`usedTokens` 0) when either:
+
+- `small`: every candidate is a file, and together they hold fewer than
+  `DEFAULT_NOOP_BELOW_TOKENS` (6,000) tokens, about what the agent would read
+  anyway; or
+- `named_files`: everything the pack would pin is a file the task names, so
+  the task already points the agent at the evidence the pack would insist on.
+
+The agent can open files itself, while command output, errors, failing test
+output and other evidence that is not a file reach it only through a pack. So
+any such candidate stops the size rule, and a pinned one, such as an error,
+stops the named-files rule. On a noop the caller sends nothing in place of a
+pack. An explicit `budget` is used as given, and no
+noop rule applies unless the policy asks for one, so callers that pass a budget
+get the earlier behaviour.
+
+When all full text fits the budget, every candidate is sent in full and in input
+order, and compressors are not called; this is a pack, not a noop (earlier
+versions set `noop` here). Otherwise, a view must save at least 16 tokens and
 10% of the original by default. Smaller savings retain full text if it fits;
 an item that cannot fit is omitted to enforce the budget. A supplied `policy`
-can override `kindWeights`, `minSavingsTokens` and `minSavingsRatio`, defined
+can override `kindWeights`, `minSavingsTokens`, `minSavingsRatio`,
+`noopBelowTokens` (0 turns the size rule off) and `noopNamedFiles`, defined
 by the pack module's exported `PackPolicy`. Default kind weights come from
 `policyFor(classifyTask(task).class).retention` in the task router; savings
-thresholds belong to the pack module.
+and noop thresholds belong to the pack module.
 
 The `store` argument is optional for inline records. Without it, handles identify
 the SHA-256 digest and UTF-8 byte range of the original candidate text, which
@@ -323,7 +349,7 @@ the caller must retain for recovery. With a store, snapshots are archived and
 handles work with `store.recover`, including after reopening. Blob-backed
 records require a store. Stored records and their filtered contents are read
 again by ID, so caller edits cannot bypass the store's current secret policy.
-Non-text bytes, duplicate record IDs, invalid budgets and invalid token counts
+Non-text bytes, duplicate record IDs, invalid budgets, policies and token counts
 are rejected. The builder leaves candidate objects and evidence rows unchanged.
 
 # Verification ledger

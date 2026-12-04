@@ -55,7 +55,7 @@ After building, run the seven bundled tasks from the repository root in both `ba
 npx cortex-bench run --tasks packages/bench/tasks/dry-run --agent fake --fake-recover --repeats 3 --out report.json
 ```
 
-With these settings, the fake passes 9 of 21 attempts in each configuration (42 attempts total). The large incident fixture exceeds the default context budget, so Cortex omits its logs. One task needs a line from the omitted worker log: the fake recovers that log in each Cortex attempt (3 recoveries total) and still uses fewer input tokens than baseline. Without `--fake-recover`, Cortex fails that task and passes 6 of 21. See the [benchmark package](packages/bench/README.md) for metrics, pricing, task manifests and the `AgentAdapter` interface.
+With these settings, the fake passes 9 of 21 attempts in each configuration (42 attempts total). Cortex sends no pack in 18 of its 21 attempts, and the report counts them: five tasks are tiny, and `incident-summary` names the one file it needs, so those attempts get baseline's input. `incident-trace` uses the same large incident fixture without naming a file, so Cortex packs it and omits its logs. That task needs a line from the omitted worker log: the fake recovers that log in each Cortex attempt (3 recoveries total) and still uses about half of baseline's input tokens. Without `--fake-recover`, Cortex fails that task and passes 6 of 21. See the [benchmark package](packages/bench/README.md) for metrics, pricing, task manifests and the `AgentAdapter` interface.
 
 To benchmark a real agent, `--agent claude` runs a Claude model through the Messages API on ten bundled TypeScript and Python coding tasks. It reads the key from `ANTHROPIC_API_KEY`, spends real money, and stops before it could pass the `--budget-usd` cap:
 
@@ -63,7 +63,7 @@ To benchmark a real agent, `--agent claude` runs a Claude model through the Mess
 npx cortex-bench run --agent claude --budget-usd 5 --repeats 3 --out claude.json
 ```
 
-Baseline attempts start from the task prompt and explore the repository with file tools; Cortex attempts also get the pack and a `recover` tool. See [Running Claude](packages/bench/README.md#running-claude) for the tools, prices and budgets.
+Baseline attempts start from the task prompt and explore the repository with file tools; Cortex attempts also get the pack and a `recover` tool, unless Cortex decides a pack would not pay, when they send exactly what baseline sends. See [Running Claude](packages/bench/README.md#running-claude) for the tools, prices and budgets.
 
 ## Code graph
 

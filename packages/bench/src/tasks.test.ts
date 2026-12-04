@@ -234,27 +234,33 @@ describe("coding tasks", () => {
     });
   });
 
-  it("gives Cortex more context than its default budget, so the pack must select", async () => {
-    for (const task of await loadTasks(coding)) {
-      const project = join(scratch, `${task.id}-pack`);
-      const workspace = join(project, "workspace");
-      await cp(task.fixture, workspace, { recursive: true });
-      const store = new EvidenceStore(project);
-      try {
-        const { pack } = await prepareContext(
-          store,
-          workspace,
-          task,
-          "cortex",
-          4000,
-        );
-        expect(pack?.noop, task.id).toBe(false);
-        expect(pack?.omitted.length, task.id).toBeGreaterThan(0);
-      } finally {
-        store.close();
+  it.each(["adaptive", 4000] as const)(
+    "gives Cortex more context than a %s budget, so the pack must select",
+    async (budget) => {
+      for (const task of await loadTasks(coding)) {
+        const project = join(scratch, `${task.id}-pack-${budget}`);
+        const workspace = join(project, "workspace");
+        await cp(task.fixture, workspace, { recursive: true });
+        const store = new EvidenceStore(project);
+        try {
+          const { pack } = await prepareContext(
+            store,
+            workspace,
+            task,
+            "cortex",
+            budget,
+          );
+          // Every repository holds over 6,000 tokens, and no task names a file.
+          expect(pack?.noop, task.id).toBe(false);
+          expect(pack?.budget, task.id).toBe(budget === 4000 ? 4000 : 1000);
+          expect(pack?.candidateTokens, task.id).toBeGreaterThanOrEqual(6000);
+          expect(pack?.omitted.length, task.id).toBeGreaterThan(0);
+        } finally {
+          store.close();
+        }
       }
-    }
-  });
+    },
+  );
 });
 
 describe("check isolation", () => {

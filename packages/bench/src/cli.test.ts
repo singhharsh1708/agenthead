@@ -73,7 +73,7 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
       budget: 1,
       rates,
       checkTimeoutMs: 60_000,
-      contextBudget: 4000,
+      contextBudget: "adaptive",
       fakeRecover: true,
     });
     expect(report.attempts).toHaveLength(42);
@@ -119,6 +119,8 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         cacheWriteTokens: 0,
         unreportedCost: 0,
         recoveries: configuration === "cortex" ? 3 : 0,
+        // Every task but incident-trace is a noop for Cortex.
+        noopAttempts: configuration === "cortex" ? 18 : 0,
         wallTimeMs: attempts.reduce((sum, a) => sum + a.wallTimeMs, 0),
         tasks: 7,
         tasksSolved: 3,
@@ -145,11 +147,11 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
       (task) => task.taskId === "incident-summary",
     )!;
     expect(large.baseline.inputTokens).toBeGreaterThan(4000 * 3);
-    expect(large.cortex.inputTokens).toBeLessThan(
-      large.baseline.inputTokens * 0.85,
-    );
-    expect(large.cortex.totalCost).toBeLessThan(large.baseline.totalCost);
-    // The summary is in input.txt, so nothing needs recovering.
+    // The task names input.txt, the one file Cortex would keep in full, so it
+    // sends no pack and the fake reads baseline's input.
+    expect(large.cortex.noopAttempts).toBe(3);
+    expect(large.cortex.inputTokens).toBe(large.baseline.inputTokens);
+    expect(large.cortex.totalCost).toBe(large.baseline.totalCost);
     expect(large.cortex.recoveries).toBe(0);
     const trace = report.tasks.find(
       (task) => task.taskId === "incident-trace",
@@ -168,6 +170,10 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
     expect(stdout).toContain("baseline Input tokens");
     expect(stdout).toContain("cortex Output tokens");
     expect(stdout).toContain("cortex Recoveries");
+    expect(stdout).toContain("cortex Noop attempts");
+    expect(stdout).toContain(
+      "Cortex sent no pack (noop) in 18 of 21 attempts; those attempts got baseline's input.",
+    );
     expect(stdout).toContain("| Overall |  |  | 21 | 9 | 42.86% |");
     expect(stdout).toContain("| Task | operations | incident-summary |");
     expect(stdout).toContain("| Group | numbers |  | 6 | 0 | 0% |");
@@ -307,7 +313,12 @@ it.each([
   [
     "--context-budget",
     "-1",
-    "Context budget must be a nonnegative safe integer",
+    'Context budget must be a nonnegative safe integer or "adaptive"',
+  ],
+  [
+    "--context-budget",
+    "lots",
+    'Context budget must be a nonnegative safe integer or "adaptive"',
   ],
   [
     "--check-timeout",
@@ -544,7 +555,7 @@ describe("cortex-bench run --agent claude, with a mocked client", () => {
       repeats: 2,
       rates: claudePricing["claude-sonnet-5-5"],
       checkTimeoutMs: 60_000,
-      contextBudget: 4000,
+      contextBudget: "adaptive",
     });
     expect(report).not.toHaveProperty("stopped");
     // Three calls per attempt, each 3,500 input tokens (2,000 read, 500 written).
@@ -574,8 +585,25 @@ describe("cortex-bench run --agent claude, with a mocked client", () => {
     expect(cortexFirst.startsWith(`${baselineFirst}\n\nCortex selected`)).toBe(
       true,
     );
+    // About 10,600 tokens of files, so Cortex packs about 1,000 of them.
+    expect(report.summary.cortex.noopAttempts).toBe(0);
+    expect(Buffer.byteLength(cortexFirst)).toBeLessThan(6_000);
+    expect(cortexFirst).not.toContain("sha256");
     expect(output).toContain("| Overall |  |  | 2 | 2 | 100% |");
     expect(output).toContain("Run budget: spent");
+  });
+
+  it("packs to --context-budget when one is given", async () => {
+    const { report, requests } = await runWith(
+      ["--budget-usd", "2", "--context-budget", "4000", "--tasks", set],
+      () =>
+        reply([{ type: "text", text: "Done.", citations: null }], "end_turn"),
+    );
+    expect(report.config.contextBudget).toBe(4000);
+    expect(requests).toHaveLength(2);
+    const cortexFirst = requests[1]!.messages[0]!.content as string;
+    expect(Buffer.byteLength(cortexFirst)).toBeGreaterThan(12_000);
+    expect(report.summary.cortex.noopAttempts).toBe(0);
   });
 
   it("stops at the cap and says so", async () => {

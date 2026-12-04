@@ -15,12 +15,41 @@ import type {
 } from "./evidence-store.js";
 import { classifyTask, policyFor } from "./router.js";
 
-/** Pack ranking and compression settings, independent of task routing. */
+/** Pack ranking, compression and noop settings, independent of task routing. */
 export interface PackPolicy {
   /** Defaults to the task router's retention levels. */
   kindWeights: Partial<Record<EvidenceKind, number>>;
   minSavingsTokens: number;
   minSavingsRatio: number;
+  /**
+   * Send no pack when the candidates hold fewer tokens than this. Defaults to
+   * DEFAULT_NOOP_BELOW_TOKENS with an adaptive budget, and 0 (never) with an
+   * explicit one.
+   */
+  noopBelowTokens: number;
+  /**
+   * Send no pack when every pinned candidate is a file the task names. On by
+   * default with an adaptive budget, off with an explicit one.
+   */
+  noopNamedFiles: boolean;
+}
+
+/** Candidate tokens below which an adaptive pack is a noop by default. */
+export const DEFAULT_NOOP_BELOW_TOKENS = 6_000;
+const ADAPTIVE_BUDGET_MIN = 1_000;
+const ADAPTIVE_BUDGET_MAX = 4_000;
+
+/**
+ * The evidence budget when the caller gives none: one token in twenty of the
+ * candidates' total, at least 1,000 and at most 4,000.
+ */
+export function adaptiveBudget(candidateTokens: number): number {
+  if (!Number.isSafeInteger(candidateTokens) || candidateTokens < 0)
+    throw new RangeError("Candidate tokens must be a nonnegative safe integer");
+  return Math.min(
+    ADAPTIVE_BUDGET_MAX,
+    Math.max(ADAPTIVE_BUDGET_MIN, Math.ceil(candidateTokens / 20)),
+  );
 }
 
 /** Optional graph knowledge; core has no dependency on a graph implementation. */
@@ -36,7 +65,8 @@ export interface GraphSignals {
 export interface BuildPackOptions {
   task: string;
   candidates: readonly EvidenceRecord[];
-  budget: number;
+  /** Evidence text tokens; leave it out for adaptiveBudget(candidate tokens). */
+  budget?: number;
   policy?: Partial<PackPolicy>;
   tokenCounter?: TokenCounter;
   /** Resolve blob records and archive durable recovery snapshots. */
@@ -64,11 +94,24 @@ export type PackItem =
     }
   | OmittedPackItem;
 
+/** Why a pack would not pay: the candidates are small, or the task names its files. */
+export type NoopReason = "small" | "named_files";
+
 export interface ContextPack {
   items: PackItem[];
   usedTokens: number;
   omitted: OmittedPackItem[];
+  /**
+   * A pack would not pay for itself: items and omitted are empty, and the
+   * caller sends nothing in place of a pack.
+   */
   noop: boolean;
+  /** Present when noop is true. */
+  noopReason?: NoopReason;
+  /** The caller's budget, or the adaptive one. */
+  budget: number;
+  /** Text tokens of all candidates. */
+  candidateTokens: number;
   /** Tokens by which pinned evidence alone exceeds the budget. */
   pinnedOverflow: number;
 }
@@ -188,33 +231,75 @@ function validatePolicy(policy: PackPolicy): void {
     !Number.isFinite(policy.minSavingsRatio) ||
     policy.minSavingsRatio < 0 ||
     policy.minSavingsRatio > 1 ||
+    !Number.isSafeInteger(policy.noopBelowTokens) ||
+    policy.noopBelowTokens < 0 ||
+    typeof policy.noopNamedFiles !== "boolean" ||
     Object.values(policy.kindWeights).some((weight) => !Number.isFinite(weight))
   )
     throw new RangeError("Invalid pack policy");
 }
 
 /**
+ * Why a pack would not pay for itself, if it would not. The agent can open
+ * files itself; command output, errors and other evidence that is not a file
+ * reach it only through a pack.
+ */
+function noopReason(
+  entries: readonly Candidate[],
+  total: number,
+  names: Set<string>,
+  settings: PackPolicy,
+): NoopReason | undefined {
+  // The agent can read every candidate, about as much as it would read anyway.
+  if (
+    total < settings.noopBelowTokens &&
+    entries.every((entry) => entry.record.source.type === "file")
+  )
+    return "small";
+  // Everything the pack would insist on is a file the task already points to,
+  // and every candidate is a file the agent can read itself. Command output
+  // and other non-file evidence reach the agent only through a pack.
+  const pinned = entries.filter((entry) => entry.pinned);
+  if (
+    settings.noopNamedFiles &&
+    pinned.length > 0 &&
+    entries.every((entry) => entry.record.source.type === "file") &&
+    pinned.every(
+      ({ record: { source } }) =>
+        source.type === "file" && namesFile(source.path, names),
+    )
+  )
+    return "named_files";
+  return undefined;
+}
+
+/**
  * Budget counts item text, excluding the task and metadata/omission inventory.
+ * Without a budget, it is adaptiveBudget(candidate tokens), and the pack is a
+ * noop when the candidates are small or the task names its files.
  * Inline-only handles address the original candidate bytes. Supply a store for
  * durable handles resolvable by EvidenceStore.recover, including blob records.
  */
 export function buildPack({
   task,
   candidates,
-  budget,
+  budget: requested,
   policy,
   tokenCounter = approximateTokenCounter,
   store,
   graphSignals,
   changedFiles,
 }: BuildPackOptions): ContextPack {
-  if (!Number.isSafeInteger(budget) || budget < 0)
+  const adaptive = requested === undefined;
+  if (!adaptive && (!Number.isSafeInteger(requested) || requested < 0))
     throw new RangeError("Budget must be a nonnegative safe integer");
   const taskClass = classifyTask(task).class;
   const { retention } = policyFor(taskClass);
   const settings: PackPolicy = {
     minSavingsTokens: 16,
     minSavingsRatio: 0.1,
+    noopBelowTokens: adaptive ? DEFAULT_NOOP_BELOW_TOKENS : 0,
+    noopNamedFiles: adaptive,
     ...policy,
     kindWeights: { ...retention, ...policy?.kindWeights },
   };
@@ -273,12 +358,29 @@ export function buildPack({
   const total = entries.reduce((sum, entry) => sum + entry.tokens, 0);
   if (!Number.isSafeInteger(total))
     throw new RangeError("Token total is too large");
+  const budget = requested ?? adaptiveBudget(total);
+  const reason = noopReason(entries, total, names, settings);
+  if (reason) {
+    return {
+      items: [],
+      usedTokens: 0,
+      omitted: [],
+      noop: true,
+      noopReason: reason,
+      budget,
+      candidateTokens: total,
+      pinnedOverflow: 0,
+    };
+  }
+  // Everything fits: a pack of every candidate in full, in input order.
   if (total <= budget) {
     return {
       items: entries.map(full),
       usedTokens: total,
       omitted: [],
-      noop: true,
+      noop: false,
+      budget,
+      candidateTokens: total,
       pinnedOverflow: 0,
     };
   }
@@ -422,6 +524,8 @@ export function buildPack({
     usedTokens,
     omitted,
     noop: false,
+    budget,
+    candidateTokens: total,
     pinnedOverflow: Math.max(0, pinnedTokens - budget),
   };
 }

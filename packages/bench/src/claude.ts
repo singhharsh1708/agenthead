@@ -3,11 +3,7 @@ import { constants } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, sep } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import {
-  WorkspaceBoundary,
-  type ContextPack,
-  type RecoveryHandle,
-} from "@atelyohq/cortex-core";
+import { WorkspaceBoundary, type ContextPack } from "@atelyohq/cortex-core";
 import { calculateCost, type Rates, type Usage } from "./pricing.js";
 import {
   BudgetExhaustedError,
@@ -169,39 +165,52 @@ const workspaceTools: Anthropic.Tool[] = [
 const recoverTool: Anthropic.Tool = {
   name: "recover",
   description:
-    "Read the original text behind a handle from the context pack. Call this when a file shown as a view or omitted may matter to the task.",
+    "Read the original text of a file that the context pack shows as a view or lists as omitted. Call this when such a file may matter to the task.",
   input_schema: {
     type: "object",
     properties: {
-      handle: {
+      path: {
         type: "string",
-        description:
-          "A handle from the context pack, in the form sha256:<hash>:<start>:<end>.",
+        description: "The file's path, as the context pack shows it.",
       },
     },
-    required: ["handle"],
+    required: ["path"],
     additionalProperties: false,
   },
 };
 
-/** The Cortex pack as the first message shows it, in pack order. */
+/**
+ * The Cortex pack as the first message shows it, in pack order. Recovery is by
+ * path, so no handle is shown: each would add dozens of tokens to every turn.
+ */
 export function renderPack(pack: ContextPack): string {
-  const attribute = (value: string) => JSON.stringify(value);
+  const omitted = pack.items
+    .filter((item) => item.mode === "omitted")
+    .map((item) => item.id);
   const parts = [
-    "Cortex selected this context from the repository. A file shown as a view is compressed, and an omitted file has no text here: call recover with its handle to read the original.",
+    "Cortex selected this context from the repository. A view is compressed, and omitted files have no text here: call recover with a path to read the original.",
   ];
   for (const item of pack.items) {
-    const path = `path=${attribute(item.id)} mode="${item.mode}"`;
     if (item.mode === "omitted") {
-      parts.push(`<file ${path} handle=${attribute(item.handle)} />`);
+      // Omissions sit together in the middle of the pack; list them once there.
+      if (item.id === omitted[0])
+        parts.push(`Omitted: ${JSON.stringify(omitted)}`);
       continue;
     }
-    const handle =
-      item.mode === "view" ? ` handle=${attribute(item.handle)}` : "";
     const text = item.text.endsWith("\n") ? item.text : `${item.text}\n`;
-    parts.push(`<file ${path}${handle}>\n${text}</file>`);
+    parts.push(
+      `<file path=${JSON.stringify(item.id)} mode="${item.mode}">\n${text}</file>`,
+    );
   }
   return parts.join("\n\n");
+}
+
+/** The pack an attempt sends: none for baseline, nor for a Cortex noop. */
+function sentPack({
+  configuration,
+  pack,
+}: AttemptContext): ContextPack | undefined {
+  return configuration === "cortex" && pack && !pack.noop ? pack : undefined;
 }
 
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
@@ -352,7 +361,8 @@ const checkReports = {
 /**
  * Drives a Claude model through the Messages API with a small tool loop.
  * Baseline attempts start from the task prompt alone and explore with the
- * file tools; Cortex attempts also get the attempt's pack and a recover tool.
+ * file tools; Cortex attempts also get the attempt's pack and a recover tool,
+ * unless the pack is a noop: then they send exactly what baseline sends.
  * Everything else (system prompt, tools, limits, caching) is the same.
  */
 export class ClaudeAgentAdapter implements AgentAdapter {
@@ -417,7 +427,8 @@ export class ClaudeAgentAdapter implements AgentAdapter {
     context: AttemptContext,
     usage: Required<Usage>,
   ): Promise<void> {
-    const { config, configuration, pack } = context;
+    const { config } = context;
+    const pack = sentPack(context);
     if (!claudeRates(config.model))
       throw new StopRunError(
         `Unsupported Claude model ${JSON.stringify(config.model)}`,
@@ -429,14 +440,8 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       context.workspace,
       config.permissions === "workspace-write",
     );
-    const tools =
-      configuration === "cortex"
-        ? [...workspaceTools, recoverTool]
-        : workspaceTools;
-    const first =
-      configuration === "cortex" && pack
-        ? `${prompt}\n\n${renderPack(pack)}`
-        : prompt;
+    const tools = pack ? [...workspaceTools, recoverTool] : workspaceTools;
+    const first = pack ? `${prompt}\n\n${renderPack(pack)}` : prompt;
     const messages: Anthropic.MessageParam[] = [
       { role: "user", content: first },
     ];
@@ -531,6 +536,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       content,
       ...(isError ? { is_error: true } : {}),
     });
+    const pack = sentPack(context);
     try {
       const { input } = block;
       switch (block.name) {
@@ -548,19 +554,25 @@ export class ClaudeAgentAdapter implements AgentAdapter {
         case "run_check":
           return result(checkReports[await context.runCheck()]);
         case "recover":
-          if (context.configuration === "cortex") {
-            const handle = required(input, "handle") as RecoveryHandle;
-            return result(clip(context.recover(handle).toString("utf8")));
+          if (pack) {
+            const path = required(input, "path");
+            const item = pack.items.find((entry) => entry.id === path);
+            if (!item)
+              throw new ToolError(
+                `The context pack has no file ${JSON.stringify(path)}`,
+              );
+            if (item.mode === "full")
+              throw new ToolError(
+                `The context pack shows ${JSON.stringify(path)} in full`,
+              );
+            return result(clip(context.recover(item.handle).toString("utf8")));
           }
       }
-      const names = [...workspaceTools, recoverTool]
-        .filter(
-          (tool) =>
-            tool.name !== "recover" || context.configuration === "cortex",
-        )
-        .map((tool) => tool.name);
+      const names = (pack ? [...workspaceTools, recoverTool] : workspaceTools)
+        .map((tool) => tool.name)
+        .join(", ");
       return result(
-        `Unknown tool ${JSON.stringify(block.name)}. Tools: ${names.join(", ")}`,
+        `Unknown tool ${JSON.stringify(block.name)}. Tools: ${names}`,
         true,
       );
     } catch (error) {

@@ -6,11 +6,16 @@ export type {
   Compressor,
   TokenCounter,
 } from "./compressors.js";
-export { buildPack } from "./pack.js";
+export {
+  adaptiveBudget,
+  buildPack,
+  DEFAULT_NOOP_BELOW_TOKENS,
+} from "./pack.js";
 export type {
   BuildPackOptions,
   ContextPack,
   GraphSignals,
+  NoopReason,
   OmittedPackItem,
   PackItem,
   PackPolicy,

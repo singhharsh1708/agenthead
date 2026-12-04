@@ -265,33 +265,43 @@ describe("tool loop", () => {
     expect(first).toContain(
       '<file path="input.txt" mode="full">\nhello\n</file>',
     );
+    // At a 64-token budget, the notes are too large to send whole.
     expect(first).toMatch(
-      /<file path="notes.txt" mode="(view|omitted)" handle="sha256:/,
+      /<file path="notes.txt" mode="view">|Omitted: \["notes.txt"\]/,
     );
+    expect(first).not.toContain("sha256");
   });
 
-  it("recovers packed context through core, counted for the attempt", async () => {
-    let handle = "";
-    const { attempts, requests } = await run((turn, params) => {
-      const opening = params.messages[0]!.content as string;
-      handle = /handle="(sha256:[^"]+)"/.exec(opening)?.[1] ?? "";
+  it("recovers packed context by path through core, counted for the attempt", async () => {
+    const { attempts, requests } = await run((turn) => {
       if (turn === 0)
         return reply(
-          [tool("recover", { handle }), tool("recover", { handle: "bad" })],
+          [
+            tool("recover", { path: "notes.txt" }),
+            tool("recover", { path: "input.txt" }),
+            tool("recover", { path: "missing.txt" }),
+            tool("recover", {}),
+          ],
           "tool_use",
         );
       return reply([text("Done.")], "end_turn");
     });
     const cortex = attempts.find((a) => a.configuration === "cortex")!;
-    expect(cortex.recoveries).toBe(2);
-    const [recovered, invalid] = results(requests.at(-1));
+    // Only the packed file reaches core; the others are refused first.
+    expect(cortex.recoveries).toBe(1);
+    const [recovered, full, missing, empty] = results(requests.at(-1));
     expect(recovered).toMatchObject({
       content: "Background evidence about the project.\n".repeat(200),
     });
-    expect(invalid).toMatchObject({
-      is_error: true,
-      content: "Invalid recovery handle",
-    });
+    expect(recovered).not.toHaveProperty("is_error");
+    expect([full, missing, empty]).toMatchObject([
+      {
+        is_error: true,
+        content: 'The context pack shows "input.txt" in full',
+      },
+      { is_error: true, content: 'The context pack has no file "missing.txt"' },
+      { is_error: true, content: "Missing path" },
+    ]);
     // Baseline has no recover tool, so the call is an error and nothing is read.
     const baseline = attempts.find((a) => a.configuration === "baseline")!;
     expect(baseline.recoveries).toBe(0);
@@ -325,6 +335,91 @@ describe("tool loop", () => {
         inputTokens: 100,
       });
     }
+  });
+});
+
+describe("adaptive pack", () => {
+  const adaptive = { contextBudget: "adaptive" } as const;
+  // Message and tool-use ids differ between the two attempts' replies.
+  const normalized = (requests: Params[]) =>
+    JSON.parse(
+      JSON.stringify(requests).replace(/"(msg|toolu)_\d+"/g, '"id"'),
+    ) as unknown;
+
+  it("sends exactly the baseline requests when the pack is a noop", async () => {
+    // The fixture is about 2,000 tokens of files, under the noop threshold.
+    const { attempts, requests, settings } = await run(solve, adaptive);
+    expect(attempts.map((a) => [a.configuration, a.noop, a.passed])).toEqual([
+      ["baseline", false, true],
+      ["cortex", true, true],
+    ]);
+    expect(requests).toHaveLength(8);
+    expect(requests[4]).toEqual(requests[0]);
+    expect(normalized(requests.slice(4))).toEqual(
+      normalized(requests.slice(0, 4)),
+    );
+    const report = buildReport(settings, attempts);
+    expect(report.summary.baseline.noopAttempts).toBe(0);
+    expect(report.summary.cortex.noopAttempts).toBe(1);
+    expect(renderMarkdown(report)).toContain(
+      "Cortex sent no pack (noop) in 1 of 1 attempts",
+    );
+    expect(JSON.parse(serializeReport(report)).config.contextBudget).toBe(
+      "adaptive",
+    );
+  });
+
+  it("offers no recover tool on a noop, as in baseline", async () => {
+    const { attempts, requests } = await run(
+      (turn) =>
+        turn === 0
+          ? reply([tool("recover", { path: "notes.txt" })], "tool_use")
+          : reply([text("Done.")], "end_turn"),
+      adaptive,
+    );
+    const unknown = {
+      is_error: true,
+      content:
+        'Unknown tool "recover". Tools: list_files, read_file, write_file, run_check',
+    };
+    expect(results(requests[1])).toMatchObject([unknown]);
+    expect(results(requests[3])).toMatchObject([unknown]);
+    expect(attempts.map((a) => a.recoveries)).toEqual([0, 0]);
+  });
+
+  it("sends a compact pack within the adaptive budget for a larger repository", async () => {
+    const fixture = await mkdtemp(join(root, "large-"));
+    await writeFile(join(fixture, "input.txt"), "hello\n");
+    // Distinct lines do not compress, so these cannot fit 1,000 tokens.
+    for (const name of ["changelog.md", "history.md", "roadmap.md"])
+      await writeFile(
+        join(fixture, name),
+        Array.from({ length: 500 }, (_, n) => `${name} entry ${n}\n`).join(""),
+      );
+    let opening = "";
+    const { attempts, requests } = await run(
+      (turn, params) => {
+        opening = params.messages[0]!.content as string;
+        return turn === 0
+          ? reply([tool("recover", { path: "history.md" })], "tool_use")
+          : reply([text("Done.")], "end_turn");
+      },
+      adaptive,
+      // Naming input.txt would make the pack a noop: the task names its file.
+      { fixture, prompt: "Copy the input to the answer file." },
+    );
+    const cortex = attempts.find((a) => a.configuration === "cortex")!;
+    expect(cortex).toMatchObject({ noop: false, recoveries: 1 });
+    expect(opening).toContain(
+      'Omitted: ["changelog.md","history.md","roadmap.md"]',
+    );
+    expect(opening).toContain('<file path="input.txt" mode="full">\nhello\n');
+    expect(opening).not.toContain("sha256");
+    // The fixture holds about 7,900 tokens of text; the opening sends a few dozen.
+    expect(Buffer.byteLength(opening)).toBeLessThan(600);
+    expect(results(requests.at(-1))[0]!.content).toContain(
+      "history.md entry 499",
+    );
   });
 });
 
@@ -881,19 +976,32 @@ describe("API key", () => {
   });
 });
 
-it("renders omitted items without text and keeps a full item's text whole", () => {
-  expect(
-    renderPack({
-      items: [
-        { id: "a.ts", mode: "full", text: "x", tokens: 1 },
-        { id: "b.log", mode: "omitted", handle: "sha256:ab:0:1", tokens: 0 },
-      ],
-      usedTokens: 1,
-      omitted: [],
-      noop: false,
-      pinnedOverflow: 0,
-    }),
-  ).toContain(
-    '<file path="a.ts" mode="full">\nx\n</file>\n\n<file path="b.log" mode="omitted" handle="sha256:ab:0:1" />',
+it("renders files whole, views without handles, and omissions once as a list of paths", () => {
+  const omitted = (id: string) =>
+    ({ id, mode: "omitted", handle: `sha256:${id}:0:1`, tokens: 0 }) as const;
+  const rendered = renderPack({
+    items: [
+      { id: "a.ts", mode: "full", text: "x", tokens: 1 },
+      omitted("b.log"),
+      omitted('c "quoted".md'),
+      {
+        id: "d.log",
+        mode: "view",
+        text: "y\n",
+        handle: "sha256:d:0:1",
+        tokens: 1,
+      },
+    ],
+    usedTokens: 2,
+    omitted: [omitted("b.log"), omitted('c "quoted".md')],
+    noop: false,
+    budget: 2,
+    candidateTokens: 4,
+    pinnedOverflow: 0,
+  });
+  expect(rendered).toMatch(/^Cortex selected this context/);
+  expect(rendered).toContain(
+    '\n\n<file path="a.ts" mode="full">\nx\n</file>\n\nOmitted: ["b.log","c \\"quoted\\".md"]\n\n<file path="d.log" mode="view">\ny\n</file>',
   );
+  expect(rendered).not.toContain("sha256");
 });

@@ -31,12 +31,12 @@ function isText(store: EvidenceStore, record: EvidenceRecord): boolean {
   return !bytes.includes(0) && isUtf8(bytes);
 }
 
-/** Pack the given evidence for a task within a token budget. */
+/** Pack the given evidence for a task within a token budget, adaptive if undefined. */
 export function packEvidence(
   store: EvidenceStore,
   records: EvidenceRecord[],
   task: string,
-  budget: number,
+  budget: number | undefined,
   graphSignals?: GraphSignals,
 ): PackedEvidence {
   const candidates = records.filter((record) => isText(store, record));

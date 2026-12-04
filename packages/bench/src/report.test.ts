@@ -29,6 +29,8 @@ function attempt(
     passed,
     configuration,
     recoveries: configuration === "cortex" ? repeat : 0,
+    // Cortex sends no pack in each first repeat.
+    noop: configuration === "cortex" && repeat === 1,
     wallTimeMs: 18,
     inputTokens: cost * 1_000_000,
     cachedTokens: repeat,
@@ -97,6 +99,7 @@ describe("benchmark report", () => {
         cacheWriteTokens: 18,
         unreportedCost: 0,
         recoveries: 0,
+        noopAttempts: 0,
         wallTimeMs: 108,
         tasks: 3,
         tasksSolved: 2,
@@ -113,6 +116,7 @@ describe("benchmark report", () => {
         cacheWriteTokens: 18,
         unreportedCost: 0,
         recoveries: 9,
+        noopAttempts: 3,
         wallTimeMs: 108,
         tasks: 3,
         tasksSolved: 1,
@@ -132,6 +136,7 @@ describe("benchmark report", () => {
         cacheWriteTokens: 12,
         unreportedCost: 0,
         recoveries: 0,
+        noopAttempts: 0,
         wallTimeMs: 72,
       },
       cortex: {
@@ -146,6 +151,7 @@ describe("benchmark report", () => {
         cacheWriteTokens: 12,
         unreportedCost: 0,
         recoveries: 6,
+        noopAttempts: 2,
         wallTimeMs: 72,
       },
     });
@@ -164,6 +170,7 @@ describe("benchmark report", () => {
         cacheWriteTokens: 6,
         unreportedCost: 0,
         recoveries: 0,
+        noopAttempts: 0,
         wallTimeMs: 36,
         passedAny: true,
         passedAll: false,
@@ -180,6 +187,7 @@ describe("benchmark report", () => {
         cacheWriteTokens: 6,
         unreportedCost: 0,
         recoveries: 3,
+        noopAttempts: 1,
         wallTimeMs: 36,
         passedAny: true,
         passedAll: false,
@@ -209,6 +217,7 @@ describe("benchmark report", () => {
         cacheWriteTokens: 0,
         unreportedCost: 0,
         recoveries: 0,
+        noopAttempts: 0,
         wallTimeMs: 0,
         tasks: 0,
         tasksSolved: 0,
@@ -225,10 +234,13 @@ describe("benchmark report", () => {
     const markdown = renderMarkdown(report);
     expect(markdown).toContain("baseline Cost per success (USD)");
     expect(markdown).toContain(
-      "cortex Input tokens | cortex Output tokens | cortex Recoveries | cortex Wall time (s)",
+      "cortex Input tokens | cortex Output tokens | cortex Recoveries | cortex Noop attempts | cortex Wall time (s)",
     );
     expect(markdown).toContain(
-      "| Overall |  |  | 6 | 3 | 50% | 48 | 16 | 48000000 | 90 | 0 | 0.1 |  |  | 6 | 1 | 16.67% | 10 | 10 | 10000000 | 90 | 9 | 0.1 |  |  |",
+      "| Overall |  |  | 6 | 3 | 50% | 48 | 16 | 48000000 | 90 | 0 | 0 | 0.1 |  |  | 6 | 1 | 16.67% | 10 | 10 | 10000000 | 90 | 9 | 3 | 0.1 |  |  |",
+    );
+    expect(markdown).toContain(
+      "Cortex sent no pack (noop) in 3 of 6 attempts; those attempts got baseline's input.",
     );
     expect(markdown).toContain(
       "| Group | text |  | 4 | 3 | 75% | 26 | 8.6666667 |",
