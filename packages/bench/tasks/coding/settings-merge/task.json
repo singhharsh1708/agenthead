@@ -1,0 +1,7 @@
+{
+  "id": "settings-merge",
+  "group": "python",
+  "prompt": "Overriding one nested setting wipes out its siblings: with APP__DATABASE__PORT=6543 in production, the loaded settings lose database.host and database.name, and after that even loads without the variable come back wrong. Overrides should change only what they set, as our layering rules describe. Fix settings loading.",
+  "fixture": "fixture",
+  "check": ["python3", "-I", "-B", "{taskDir}/check.py"]
+}

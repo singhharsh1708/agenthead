@@ -1,0 +1,7 @@
+{
+  "id": "slug-accents",
+  "group": "python",
+  "prompt": "Post URLs mangle accented titles: \"Crème brûlée at Café Zoë\" gets the slug \"crme-brle-at-caf-zo\". Accented letters should keep their letter and drop only the accent, giving \"creme-brulee-at-cafe-zoe\", as our URL rules say. Fix slug generation.",
+  "fixture": "fixture",
+  "check": ["python3", "-I", "-B", "{taskDir}/check.py"]
+}

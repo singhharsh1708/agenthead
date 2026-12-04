@@ -1,0 +1,7 @@
+{
+  "id": "rate-limit-refill",
+  "group": "python",
+  "prompt": "Rate limits behave badly in both directions. A client that sends a request every 150 ms against a limit of 5 requests per second is cut off completely after its first few requests instead of getting about 5 a second, and a client that has been idle for a few minutes can then send hundreds of requests in a burst. Make the token buckets behave as our rate limit docs describe.",
+  "fixture": "fixture",
+  "check": ["python3", "-I", "-B", "{taskDir}/check.py"]
+}

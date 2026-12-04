@@ -1,0 +1,8 @@
+[project]
+name = "quill"
+version = "0.14.0"
+description = "A small static blog generator"
+requires-python = ">=3.9"
+
+[project.scripts]
+quill = "quill.cli:main"

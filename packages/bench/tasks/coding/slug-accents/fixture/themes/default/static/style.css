@@ -1,0 +1,19 @@
+body {
+  max-width: 42rem;
+  margin: 2rem auto;
+  font:
+    18px/1.6 Georgia,
+    serif;
+  color: #222;
+}
+
+.meta {
+  color: #777;
+  font-size: 0.85rem;
+}
+
+pre {
+  overflow-x: auto;
+  background: #f6f6f6;
+  padding: 1rem;
+}

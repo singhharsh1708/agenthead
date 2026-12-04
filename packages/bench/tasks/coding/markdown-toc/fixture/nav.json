@@ -1,0 +1,27 @@
+[
+  {
+    "title": "Guides",
+    "pages": [
+      "guides/installation.md",
+      "guides/authentication.md",
+      "guides/rate-limits.md",
+      "guides/errors.md",
+      "guides/migrating-to-v3.md",
+      "guides/billing.md",
+      "guides/search.md",
+      "guides/audit-logs.md"
+    ]
+  },
+  {
+    "title": "Reference",
+    "pages": [
+      "reference/configuration.md",
+      "reference/webhooks.md",
+      "reference/pagination.md",
+      "reference/sdks.md",
+      "reference/security.md",
+      "reference/exports.md",
+      "reference/teams.md"
+    ]
+  }
+]

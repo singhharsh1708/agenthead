@@ -1,0 +1,24 @@
+{
+  "service": {
+    "name": "exports",
+    "port": 9000,
+    "workers": 2
+  },
+  "features": {
+    "exports_v2": false,
+    "exports_audit": false,
+    "exports_export": false,
+    "exports_limits": true,
+    "exports_beta": true
+  },
+  "logging": {
+    "level": "info",
+    "redact": ["email", "password", "token"]
+  },
+  "database": {
+    "pool": {
+      "max": 20,
+      "timeout_seconds": 15
+    }
+  }
+}

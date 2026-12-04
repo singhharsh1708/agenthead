@@ -1,0 +1,27 @@
+{
+  "service": {
+    "workers": 16
+  },
+  "database": {
+    "host": "db.prod.internal",
+    "name": "app_prod",
+    "pool": {
+      "max": 50
+    }
+  },
+  "cache": {
+    "backend": "redis",
+    "namespaces": ["pages", "sessions", "rates"]
+  },
+  "logging": {
+    "level": "warning"
+  },
+  "email": {
+    "provider": "ses",
+    "smtp": {
+      "host": "email-smtp.eu-west-1.amazonaws.com",
+      "port": 587,
+      "tls": true
+    }
+  }
+}

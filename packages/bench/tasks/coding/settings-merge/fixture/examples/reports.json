@@ -1,0 +1,24 @@
+{
+  "service": {
+    "name": "reports",
+    "port": 8081,
+    "workers": 8
+  },
+  "features": {
+    "reports_v2": false,
+    "reports_audit": false,
+    "reports_export": false,
+    "reports_limits": false,
+    "reports_beta": true
+  },
+  "logging": {
+    "level": "warning",
+    "redact": ["token", "iban", "email"]
+  },
+  "database": {
+    "pool": {
+      "max": 40,
+      "timeout_seconds": 15
+    }
+  }
+}

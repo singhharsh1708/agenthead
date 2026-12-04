@@ -1,0 +1,271 @@
+[
+  {
+    "key": "onboarding-v2-0",
+    "enabled": false,
+    "rollout": 10,
+    "allowUsers": ["u_qa_1", "u_qa_1"]
+  },
+  {
+    "key": "inbox-redesign-1",
+    "enabled": true,
+    "rollout": 25,
+    "allowUsers": ["u_qa_6"]
+  },
+  {
+    "key": "billing-limits-2",
+    "enabled": false,
+    "rollout": 0,
+    "allowUsers": ["u_qa_6"],
+    "rules": [
+      {
+        "attribute": "plan",
+        "op": "in",
+        "values": ["pro", "US"],
+        "serve": true
+      }
+    ]
+  },
+  {
+    "key": "sso-v2-3",
+    "enabled": true,
+    "rollout": 0
+  },
+  {
+    "key": "ai-summary-limits-4",
+    "enabled": true,
+    "rollout": 5
+  },
+  {
+    "key": "checkout-v2-5",
+    "enabled": true,
+    "rollout": 25,
+    "rules": [
+      {
+        "attribute": "app",
+        "op": "in",
+        "values": ["enterprise", "US"],
+        "serve": true
+      }
+    ]
+  },
+  {
+    "key": "ai-summary-beta-6",
+    "enabled": false,
+    "rollout": 0
+  },
+  {
+    "key": "pricing-limits-7",
+    "enabled": true,
+    "rollout": 5
+  },
+  {
+    "key": "dark-mode-pilot-8",
+    "enabled": true,
+    "rollout": 1,
+    "rules": [
+      {
+        "attribute": "app",
+        "op": "in",
+        "values": ["enterprise", "pro"],
+        "serve": true
+      }
+    ]
+  },
+  {
+    "key": "pricing-beta-9",
+    "enabled": true,
+    "rollout": 25,
+    "allowUsers": ["u_qa_6"]
+  },
+  {
+    "key": "export-pilot-10",
+    "enabled": true,
+    "rollout": 50,
+    "allowUsers": ["u_qa_8", "u_qa_2", "u_qa_4"]
+  },
+  {
+    "key": "checkout-redesign-11",
+    "enabled": true,
+    "rollout": 5
+  },
+  {
+    "key": "reports-pilot-12",
+    "enabled": true,
+    "rollout": 50,
+    "allowUsers": ["u_qa_2", "u_qa_5"],
+    "rules": [
+      {
+        "attribute": "app",
+        "op": "in",
+        "values": ["free", "enterprise"],
+        "serve": true
+      }
+    ]
+  },
+  {
+    "key": "webhooks-beta-13",
+    "enabled": true,
+    "rollout": 25,
+    "allowUsers": ["u_qa_6"],
+    "rules": [
+      {
+        "attribute": "country",
+        "op": "in",
+        "values": ["free", "pro"],
+        "serve": true
+      }
+    ]
+  },
+  {
+    "key": "export-v2-14",
+    "enabled": true,
+    "rollout": 25,
+    "allowUsers": ["u_qa_5", "u_qa_7", "u_qa_6"],
+    "rules": [
+      {
+        "attribute": "app",
+        "op": "in",
+        "values": ["DE", "US"],
+        "serve": false
+      }
+    ]
+  },
+  {
+    "key": "audit-beta-15",
+    "enabled": true,
+    "rollout": 0,
+    "allowUsers": ["u_qa_5"]
+  },
+  {
+    "key": "billing-beta-16",
+    "enabled": true,
+    "rollout": 0
+  },
+  {
+    "key": "sso-limits-17",
+    "enabled": true,
+    "rollout": 25,
+    "rules": [
+      {
+        "attribute": "plan",
+        "op": "in",
+        "values": ["pro", "US"],
+        "serve": true
+      }
+    ]
+  },
+  {
+    "key": "ai-summary-v2-18",
+    "enabled": true,
+    "rollout": 1,
+    "allowUsers": ["u_qa_8", "u_qa_1", "u_qa_8"],
+    "rules": [
+      {
+        "attribute": "plan",
+        "op": "in",
+        "values": ["free", "pro"],
+        "serve": true
+      }
+    ]
+  },
+  {
+    "key": "billing-beta-19",
+    "enabled": true,
+    "rollout": 25,
+    "rules": [
+      {
+        "attribute": "plan",
+        "op": "in",
+        "values": ["BR", "US"],
+        "serve": true
+      }
+    ]
+  },
+  {
+    "key": "sso-limits-20",
+    "enabled": true,
+    "rollout": 100,
+    "allowUsers": ["u_qa_1", "u_qa_8"],
+    "rules": [
+      {
+        "attribute": "country",
+        "op": "in",
+        "values": ["DE", "free"],
+        "serve": false
+      }
+    ]
+  },
+  {
+    "key": "onboarding-redesign-21",
+    "enabled": true,
+    "rollout": 10,
+    "rules": [
+      {
+        "attribute": "app",
+        "op": "in",
+        "values": ["enterprise", "pro"],
+        "serve": true
+      }
+    ]
+  },
+  {
+    "key": "mobile-redesign-22",
+    "enabled": true,
+    "rollout": 0,
+    "allowUsers": ["u_qa_5", "u_qa_4"],
+    "rules": [
+      {
+        "attribute": "country",
+        "op": "in",
+        "values": ["enterprise", "free"],
+        "serve": false
+      }
+    ]
+  },
+  {
+    "key": "audit-v2-23",
+    "enabled": true,
+    "rollout": 50,
+    "allowUsers": ["u_qa_6", "u_qa_4", "u_qa_9"],
+    "rules": [
+      {
+        "attribute": "app",
+        "op": "in",
+        "values": ["pro", "enterprise"],
+        "serve": false
+      }
+    ]
+  },
+  {
+    "key": "checkout-pilot-24",
+    "enabled": true,
+    "rollout": 1
+  },
+  {
+    "key": "inbox-limits-25",
+    "enabled": true,
+    "rollout": 50,
+    "allowUsers": ["u_qa_9"]
+  },
+  {
+    "key": "reports-redesign-26",
+    "enabled": true,
+    "rollout": 10
+  },
+  {
+    "key": "webhooks-redesign-27",
+    "enabled": true,
+    "rollout": 0
+  },
+  {
+    "key": "reports-limits-28",
+    "enabled": true,
+    "rollout": 1,
+    "allowUsers": ["u_qa_4", "u_qa_5"]
+  },
+  {
+    "key": "checkout-v2-29",
+    "enabled": true,
+    "rollout": 1
+  }
+]

@@ -10,7 +10,9 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { EvidenceStore } from "@atelyohq/cortex-core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { prepareContext } from "./context.js";
 import { checkWorkspace, loadTasks, type Task } from "./tasks.js";
 
 const bundled = fileURLToPath(new URL("../tasks/dry-run/", import.meta.url));
@@ -164,4 +166,62 @@ it("runs checks without the Anthropic API key in their environment", async () =>
     if (saved === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = saved;
   }
+});
+
+describe("coding tasks", () => {
+  const coding = fileURLToPath(new URL("../tasks/coding/", import.meta.url));
+
+  async function files(directory: string): Promise<string[]> {
+    return (await readdir(directory, { recursive: true, withFileTypes: true }))
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(directory, join(entry.parentPath, entry.name)))
+      .sort();
+  }
+
+  it("bundles 8 to 12 TypeScript and Python repositories", async () => {
+    const tasks = await loadTasks(coding);
+    expect(tasks.length).toBeGreaterThanOrEqual(8);
+    expect(tasks.length).toBeLessThanOrEqual(12);
+    expect(new Set(tasks.map((task) => task.group))).toEqual(
+      new Set(["typescript", "python"]),
+    );
+  });
+
+  // Every check runs real code: TypeScript through the repository's compiler, Python 3.
+  it("fails each task as shipped, passes its reference solution and leaves no files", async () => {
+    for (const task of await loadTasks(coding)) {
+      const workspace = join(scratch, task.id);
+      await cp(task.fixture, workspace, { recursive: true });
+      const shipped = await files(workspace);
+      expect(await checkWorkspace(task, workspace), task.id).toBe("failed");
+      expect(await files(workspace), task.id).toEqual(shipped);
+      await cp(join(task.fixture, "..", "solution"), workspace, {
+        recursive: true,
+      });
+      expect(await checkWorkspace(task, workspace), task.id).toBe("passed");
+      expect(await files(workspace), task.id).toEqual(shipped);
+    }
+  }, 120_000);
+
+  it("gives Cortex more context than its default budget, so the pack must select", async () => {
+    for (const task of await loadTasks(coding)) {
+      const project = join(scratch, `${task.id}-pack`);
+      const workspace = join(project, "workspace");
+      await cp(task.fixture, workspace, { recursive: true });
+      const store = new EvidenceStore(project);
+      try {
+        const { pack } = await prepareContext(
+          store,
+          workspace,
+          task,
+          "cortex",
+          4000,
+        );
+        expect(pack?.noop, task.id).toBe(false);
+        expect(pack?.omitted.length, task.id).toBeGreaterThan(0);
+      } finally {
+        store.close();
+      }
+    }
+  });
 });

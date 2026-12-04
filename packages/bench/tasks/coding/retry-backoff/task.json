@@ -1,0 +1,7 @@
+{
+  "id": "retry-backoff",
+  "group": "typescript",
+  "prompt": "Our HTTP client backs off far too slowly. With the default retry policy (200 ms base, factor 2, 5,000 ms cap) the first retry waits 400 ms instead of 200 ms, later retries keep growing past the 5,000 ms cap, and a server's Retry-After header can make a request wait well beyond the cap too. Make the retry delays follow the documented retry policy.",
+  "fixture": "fixture",
+  "check": ["node", "{taskDir}/check.mjs"]
+}
