@@ -40,7 +40,8 @@ interface FileRow {
 
 /** One durable, rebuildable syntactic graph per project. */
 export class GraphStore {
-  private readonly boundary: WorkspaceBoundary;
+  /** The project root and exclusions every query applies, including generated directories. */
+  readonly boundary: WorkspaceBoundary;
   private readonly db: Database.Database;
   private indexing = false;
 
@@ -255,6 +256,22 @@ export class GraphStore {
 
   calls(name?: string, file?: string): Call[] {
     return this.entries("call", name, file);
+  }
+
+  /** The name of the definition or reference whose range holds a one-based position, end included. */
+  nameAt(file: string, line: number, column: number): string | undefined {
+    return this.db
+      .prepare<[string], { data: string }>(
+        "SELECT data FROM graph_entries WHERE file = ? AND kind IN ('symbol', 'reference') ORDER BY id",
+      )
+      .all(this.normalize(file))
+      .map((row) => JSON.parse(row.data) as SymbolDefinition | Reference)
+      .find(
+        (entry) =>
+          entry.line === line &&
+          entry.column <= column &&
+          column <= entry.endColumn,
+      )?.name;
   }
 
   imports(file?: string): Import[] {

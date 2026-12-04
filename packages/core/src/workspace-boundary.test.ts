@@ -178,6 +178,7 @@ describe("workspace boundary", () => {
     const pinned = new WorkspaceBoundary(alias);
     rmSync(alias);
     symlinkSync(outside, alias);
+    expect(pinned.root).toBe(realpathSync(project));
     expect(pinned.resolveSource(join(alias, "file"))).toEqual({
       absolutePath: join(realpathSync(project), "file"),
       relativePath: "file",

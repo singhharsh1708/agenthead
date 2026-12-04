@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./lsp": {
+      "types": "./dist/lsp-bridge.d.ts",
+      "default": "./dist/lsp-bridge.js"
     }
   },
   "files": [

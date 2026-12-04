@@ -2,7 +2,7 @@
 
 This document describes what Cortex protects, where the trust boundaries are, and, for each threat, the defence in the code and the test that covers it. A threat marked **Planned** has no implementation yet. Every code and test reference below was checked against the repository.
 
-`packages/core` holds the evidence store, the secret filter, the workspace boundary, the verification ledger and project memory. `packages/cli` (the `cortex` command) and `packages/mcp` (the `cortex-mcp` stdio server) call into it and add no evidence storage of their own; the CLI also appends pack counts to `.cortex/cli-events.jsonl`. `packages/graph` (the code graph) and `packages/bench` (the benchmark harness) are not covered by this model.
+`packages/core` holds the evidence store, the secret filter, the workspace boundary, the verification ledger and project memory. `packages/cli` (the `cortex` command) and `packages/mcp` (the `cortex-mcp` stdio server) call into it and add no evidence storage of their own; the CLI also appends pack counts to `.cortex/cli-events.jsonl`. `packages/graph` (the code graph) and `packages/bench` (the benchmark harness) are not covered by this model, except the code graph's optional LSP bridge (`@atelyohq/cortex-graph/lsp`), which starts language server processes and appears under threats 3, 4, 5 and 8.
 
 ## Scope and assets
 
@@ -26,6 +26,7 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 | Cortex <-> filesystem            | File sources, the database, blobs                 | `WorkspaceBoundary`: project root, credential exclusions, symlink checks                           |
 | Stored content <-> model context | Records and archived bytes returned to the agent  | Filter re-applied on every read; MCP results in an untrusted-data envelope; CLI output is unmarked |
 | Project <-> project              | Evidence and files of other workspaces            | One database and archive per project root; paths outside the root refused                          |
+| Cortex <-> language server       | Queried file text; the locations it returns       | Opt-in; executable not looked up in the project; returned paths checked by the boundary; deadlines |
 
 ## Threats
 
@@ -96,6 +97,7 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 - `EvidenceStore.put` and `markStale` both go through the boundary (`readSource`), before anything is archived.
 - `WorkspaceBoundary.resolveStorage` refuses symlinks anywhere below the root for the database, its journal files and the blob archive, throwing `StorageSymlinkError`.
 - `readBlob` accepts only a 64-character lowercase hex digest, so a hash cannot carry a path.
+- `LspBridge` (`packages/graph/src/lsp-bridge.ts`) resolves a queried position through the code graph's boundary and sends a language server only text read with `readSource`. It keeps a location the server returns only if it is a `file:` URI whose path passes `resolveSource`, so locations outside the project, in excluded files or in `.cortex` are dropped.
 
 **Tests.**
 
@@ -103,16 +105,21 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 - `packages/core/src/evidence-store.test.ts`, "file sources outside the project": "rejects %s"; "accepts paths and symlinks that stay inside the project".
 - `packages/core/src/evidence-security.test.ts`: "rejects excluded file sources and their aliases before archiving"; "enforces the same workspace boundary when checking staleness after a file is replaced"; "refuses an archive directory redirected outside the project".
 - `packages/core/src/blobs.test.ts`: "rejects malformed digests and reports a missing blob".
+- `packages/graph/src/lsp-bridge.test.ts`: "drops results outside the project, in excluded files or malformed"; "refuses positions outside the project, invalid options and use after close".
 
-**Limits.** The checks assume other processes do not swap directory entries between validation and I/O (`packages/core/README.md`). A hard link cannot be detected: a file inside the project that is a hard link to a file outside it, or to an excluded file under another name, looks like any regular file, so neither the exclusions nor the project boundary apply to it (`packages/core/README.md`; no test). Do not index directories that other users or untrusted tools can write hard links into. Cortex reads a file only to hash it for staleness; evidence content comes from the caller. The boundary governs which file a record may name and be checked against.
+**Limits.** The checks assume other processes do not swap directory entries between validation and I/O (`packages/core/README.md`). A hard link cannot be detected: a file inside the project that is a hard link to a file outside it, or to an excluded file under another name, looks like any regular file, so neither the exclusions nor the project boundary apply to it (`packages/core/README.md`; no test). Do not index directories that other users or untrusted tools can write hard links into. Cortex reads a file only to hash it for staleness; evidence content comes from the caller. The boundary governs which file a record may name and be checked against. A language server reads the project itself: the boundary limits what Cortex reads and returns, not what the server reads (threat 4).
 
 ### 4. Malicious plugins or backends
 
 **What could go wrong.** A third-party plugin or storage backend runs with Cortex's access, reads or exfiltrates evidence, or writes unfiltered data.
 
-**Defence today.** There is no plugin or backend interface, so this cannot occur yet. Filtering and boundary checks live inside `EvidenceStore`, not in its callers, so any code that writes through the store gets the same treatment as the callers above.
+**Defence today.** There is no plugin interface. Filtering and boundary checks live inside `EvidenceStore`, not in its callers, so any code that writes through the store gets the same treatment as the callers above.
 
-**Tests.** None specific. The input-side guarantees are covered by the credential-leakage and file-access tests above.
+The one external backend is a language server started by the optional LSP bridge (`LspBridge` in `packages/graph/src/lsp-bridge.ts`, `LspClient` in `packages/graph/src/lsp-client.ts`). Nothing starts unless a caller creates a bridge and queries a TypeScript, JavaScript or Python file. The server is the configured absolute path or a bare name found on `PATH`; the lookup skips relative entries, and directories and executables that resolve inside the project, so the executable is never one the project provides, and the server's environment has no relative `PATH` entries, which would resolve in its working directory, the project root. Its answers are untrusted: a malformed frame or body, a header over 8 KiB or a body over 32 MiB stops it, ranges are validated, and paths are checked as in threat 3. A request that misses its deadline, an exit or a closed stream stops its whole process group, and the bridge does not restart it.
+
+**Tests.** The input-side guarantees are covered by the credential-leakage and file-access tests above. `packages/graph/src/lsp-bridge.test.ts`: "looks servers up on PATH but never runs one from the project"; "falls back when the server hangs (%s) and stops its process group"; "falls back when the server fails (%s) and does not restart it".
+
+**Limits.** A language server runs with the user's permissions and environment and is not sandboxed. It can read any file the user can, and it may run code from the project: typescript-language-server prefers the project's own `node_modules/typescript`, whose tsserver loads the plugins `tsconfig.json` names from there; pyright runs `python3` or `python` from `PATH`, and a server script starting `#!/usr/bin/env node` runs the first `node` on `PATH`, either of which can be the project's when `PATH` has an absolute entry inside the project, such as an activated virtual environment. Use the bridge only on trusted projects (`packages/graph/README.md`, "Language servers").
 
 **Planned.** Plugins and backends declare the capabilities they need, run without network or filesystem access beyond them, and cannot bypass the secret filter or the boundary.
 
@@ -120,11 +127,11 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 
 **What could go wrong.** Cortex or an agent acting through it runs a destructive or exfiltrating command, for example one taken from stored content.
 
-**Defence today.** Cortex does not execute commands. The `command` evidence source (`EvidenceSource` in `packages/core/src/evidence-store.ts`) and the `command` of a ledger check are strings that are filtered and stored, never run. `packages/core`, `packages/cli`, `packages/mcp` and `packages/graph` do not import `node:child_process`; this was checked by search, and no test enforces it. The benchmark harness (`packages/bench/src/tasks.ts`) spawns the check commands of its own bundled tasks; it is not part of the evidence path.
+**Defence today.** Cortex does not run commands taken from stored content. The `command` evidence source (`EvidenceSource` in `packages/core/src/evidence-store.ts`) and the `command` of a ledger check are strings that are filtered and stored, never run. `packages/core`, `packages/cli` and `packages/mcp` do not import `node:child_process`. In `packages/graph` only the LSP client does (`packages/graph/src/lsp-client.ts`, reachable only through the `@atelyohq/cortex-graph/lsp` entry point): it starts a language server (threat 4) with fixed arguments (`--stdio` by default) and without a shell. This was checked by search, and no test enforces it. The benchmark harness (`packages/bench/src/tasks.ts`) spawns the check commands of its own bundled tasks; it is not part of the evidence path.
 
-**Tests.** The command string is filtered when stored: `packages/core/src/evidence-security.test.ts`, "filters each credential before publishing records, search terms and archive bytes". Nothing tests that commands are never executed.
+**Tests.** The command string is filtered when stored: `packages/core/src/evidence-security.test.ts`, "filters each credential before publishing records, search terms and archive bytes". The language server lookup and lifecycle are tested under threat 4. Nothing tests that other commands are never executed.
 
-**Planned.** A test that fails if any package imports `node:child_process`; and, before any command runner is added, an allow-list with explicit confirmation for anything outside it.
+**Planned.** A test that fails if any other module imports `node:child_process`; and, before any general command runner is added, an allow-list with explicit confirmation for anything outside it.
 
 ### 6. Stale knowledge
 
@@ -150,7 +157,7 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 
 **What could go wrong.** Cortex sends usage data, evidence or source to a remote service.
 
-**Defence today.** The code has no telemetry and no network code. `packages/core` depends only on `better-sqlite3`, and no package imports `node:http`, `node:https`, `node:net`, `node:dns`, `node:tls` or `node:dgram`, or calls `fetch`; this was checked by search. All state is written under the project's `.cortex` directory. No test enforces this.
+**Defence today.** The code has no telemetry and no network code. `packages/core` depends only on `better-sqlite3`, and no package imports `node:http`, `node:https`, `node:net`, `node:dns`, `node:tls` or `node:dgram`, or calls `fetch`; this was checked by search (`packages/graph/src/lsp-client.ts` imports only the `Socket` type from `node:net`, for its stdio pipes, and the import compiles away). All state is written under the project's `.cortex` directory. No test enforces this. The LSP bridge talks to a language server over stdio pipes and asks typescript-language-server to turn off automatic type acquisition, which would download `@types` packages ("answers definitions and references from the language server" in `packages/graph/src/lsp-bridge.test.ts` checks the option is sent). Whether a server uses the network otherwise is up to that server.
 
 **Tests.** None.
 
@@ -188,8 +195,8 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 | Prompt injection              | Partial (MCP envelope; CLI unmarked) | MCP only      |
 | Credential leakage            | Yes                                  | Yes           |
 | Unauthorised file access      | Yes                                  | Yes           |
-| Malicious plugins or backends | Planned                              | Planned       |
-| Dangerous commands            | None to defend (nothing executes)    | Planned       |
+| Malicious plugins or backends | Partial (language servers)           | Partial       |
+| Dangerous commands            | Opt-in language servers only         | Partial       |
 | Stale knowledge               | Yes                                  | Yes           |
 | Cross-project leakage         | Yes                                  | Yes           |
 | Data collection               | None to defend (no network code)     | Planned       |
