@@ -127,7 +127,7 @@ Bench numbers from before and after PR #60 are not comparable, because the promp
 
 ### How it is tested
 
-`npm test` runs 1,240 tests (one more is skipped) across the core, CLI, MCP, graph and bench packages, and CI runs lint, format check, typecheck and build as well. The bench tests use mocked API clients, so they spend nothing. The security tests cover the secret filter, the workspace boundary, the untrusted-evidence envelope that wraps MCP results, and the isolation of task checks; the [threat model](docs/threat-model.md) maps each threat to its defence and test. Every pull request went through an independent review before it was merged.
+`npm test` runs 1,240 tests (one more is skipped) across the core, CLI, MCP, graph and bench packages, and CI runs lint, format check, typecheck and build as well. The bench tests use mocked API clients, so they spend nothing. The security tests cover the secret filter, the workspace boundary, the untrusted-evidence envelope that wraps MCP results, and the isolation of task checks; the [threat model](docs/threat-model.md) maps each threat to its defence and test.
 
 ## Code graph
 
