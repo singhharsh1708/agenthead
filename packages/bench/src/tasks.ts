@@ -124,8 +124,12 @@ export async function checkWorkspace(
 ): Promise<CheckOutcome> {
   const [command, ...args] = task.check;
   if (!command) throw new Error(`Task ${task.id} has no check command`);
+  // A check can run code a real agent wrote, so it never sees the API key.
+  const env = { ...process.env };
+  delete env.ANTHROPIC_API_KEY;
   const child = spawn(command === "node" ? process.execPath : command, args, {
     cwd: workspace,
+    env,
     stdio: "ignore",
     detached: true,
   });

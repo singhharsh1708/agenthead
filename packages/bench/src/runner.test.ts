@@ -12,7 +12,13 @@ import { approximateTokenCounter } from "@atelyohq/cortex-core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { fakeAgent } from "./fake.js";
 import { buildReport, renderMarkdown, serializeReport } from "./report.js";
-import { runTasks, type Agent, type RunConfig } from "./runner.js";
+import {
+  BudgetExhaustedError,
+  runTasks,
+  StopRunError,
+  type Agent,
+  type RunConfig,
+} from "./runner.js";
 import { StubAgentAdapter } from "./stub.js";
 import type { Task } from "./tasks.js";
 
@@ -417,4 +423,127 @@ it("retains non-Error adapter failures and continues the run", async () => {
       reason: "agent_error",
       error: "adapter unavailable",
     });
+});
+
+it("lets an adapter run the task's check before it finishes", async () => {
+  const outcomes: string[] = [];
+  const agent: Agent = {
+    name: "checker",
+    async run(_, { workspace, runCheck, finish }) {
+      outcomes.push(await runCheck());
+      await writeFile(join(workspace, "answer.txt"), "hello");
+      outcomes.push(await runCheck());
+      return finish({ inputTokens: 1, cachedTokens: 0, outputTokens: 1 });
+    },
+  };
+  const [attempt] = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+  });
+  expect(outcomes.slice(0, 2)).toEqual(["failed", "passed"]);
+  expect(attempt?.passed).toBe(true);
+});
+
+it("starts no attempt once the run budget is spent and tells adapters what is left", async () => {
+  const left: number[] = [];
+  const agent: Agent = {
+    name: "spender",
+    async run(_, { remainingRunBudget, finish }) {
+      left.push(remainingRunBudget);
+      // One million uncached input tokens at 1 USD per million.
+      return finish({
+        inputTokens: 1_000_000,
+        cachedTokens: 0,
+        outputTokens: 0,
+      });
+    },
+  };
+  const attempts = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+    budget: 5,
+    repeats: 3,
+    runBudget: 2.5,
+  });
+  expect(attempts).toHaveLength(3);
+  expect(left).toEqual([2.5, 1.5, 0.5]);
+  const [uncapped] = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+  });
+  expect(uncapped).toBeDefined();
+  expect(left.at(-1)).toBe(Infinity);
+});
+
+it("stops the run when an adapter's next call could exceed the run budget", async () => {
+  const usage = { inputTokens: 10, cachedTokens: 0, outputTokens: 5 };
+  const calls: string[] = [];
+  const agent: Agent = {
+    name: "capped",
+    async run(_, { configuration, repeat, finish }) {
+      calls.push(`${configuration}:${repeat}`);
+      if (repeat === 1 && configuration === "baseline") return finish(usage);
+      if (repeat === 1) {
+        // Spent, then stopped mid-attempt.
+        await finish(usage);
+        throw new BudgetExhaustedError("next call could exceed the cap");
+      }
+      throw new BudgetExhaustedError("unreachable");
+    },
+  };
+  const attempts = await runTasks([task], agent, {
+    ...config,
+    agent: agent.name,
+    repeats: 3,
+    runBudget: 1,
+  });
+  expect(calls).toEqual(["baseline:1", "cortex:1"]);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toMatchObject({
+    configuration: "cortex",
+    passed: false,
+    reason: "budget",
+    error: "next call could exceed the cap",
+    ...usage,
+    cost: 20 / 1_000_000,
+  });
+
+  // A run-level stop before any reported spend leaves nothing to record.
+  const dropped = await runTasks(
+    [task],
+    {
+      name: "broke",
+      async run() {
+        throw new BudgetExhaustedError("no call fits");
+      },
+    },
+    { ...config, agent: "broke", repeats: 2, runBudget: 1 },
+  );
+  expect(dropped).toEqual([]);
+});
+
+it("records a run-stopping adapter failure and starts no later attempt", async () => {
+  let calls = 0;
+  const agent: Agent = {
+    name: "fatal",
+    async run() {
+      calls++;
+      throw new StopRunError("authentication failed");
+    },
+  };
+  const attempts = await runTasks([task, task], agent, {
+    ...config,
+    agent: agent.name,
+    repeats: 2,
+  });
+  expect(calls).toBe(1);
+  expect(attempts).toMatchObject([
+    { reason: "agent_error", error: "authentication failed", passed: false },
+  ]);
+});
+
+it.each([-1, NaN, Infinity])("rejects run budget %s", async (runBudget) => {
+  await expect(
+    runTasks([task], fakeAgent, { ...config, runBudget }),
+  ).rejects.toThrow("Run budget");
 });
