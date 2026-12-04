@@ -63,6 +63,8 @@ describe("benchmark report", () => {
       successRate: 0.5,
       totalCost: 48,
       costPerSuccess: 16,
+      tasks: 3,
+      tasksSolved: 2,
     });
     expect(report.groups).toEqual([
       {
@@ -84,6 +86,8 @@ describe("benchmark report", () => {
         successRate: 0.5,
         totalCost: 10,
         costPerSuccess: 10,
+        passedAny: true,
+        passedAll: false,
       },
       {
         group: "text",
@@ -93,30 +97,59 @@ describe("benchmark report", () => {
         successRate: 1,
         totalCost: 16,
         costPerSuccess: 8,
+        passedAny: true,
+        passedAll: true,
       },
-      { group: "json", taskId: "c", ...noSuccesses },
+      {
+        group: "json",
+        taskId: "c",
+        ...noSuccesses,
+        passedAny: false,
+        passedAll: false,
+      },
     ]);
   });
 
   it("reports n/a for zero successes across the entire run", () => {
-    expect(buildReport(config, attempts.slice(-2)).summary).toEqual(
-      noSuccesses,
-    );
+    expect(buildReport(config, attempts.slice(-2)).summary).toEqual({
+      ...noSuccesses,
+      tasks: 1,
+      tasksSolved: 0,
+    });
     expect(buildReport(config, []).summary).toEqual({
       attempts: 0,
       successes: 0,
       successRate: 0,
       totalCost: 0,
       costPerSuccess: "n/a",
+      tasks: 0,
+      tasksSolved: 0,
     });
   });
 
   it("renders each level in Markdown with percentages and undefined ratios", () => {
     const markdown = renderMarkdown(report);
-    expect(markdown).toContain("| Overall |  |  | 6 | 3 | 50% | 48 | 16 |");
     expect(markdown).toContain(
-      "| Group | text |  | 4 | 3 | 75% | 26 | 8.6666667 |",
+      "Cost per success (USD) | Passed any | Passed all |",
     );
-    expect(markdown).toContain("| Task | json | c | 2 | 0 | 0% | 22 | n/a |");
+    expect(markdown).toContain(
+      "| Overall |  |  | 6 | 3 | 50% | 48 | 16 |  |  |",
+    );
+    expect(markdown).toContain(
+      "| Group | text |  | 4 | 3 | 75% | 26 | 8.6666667 |  |  |",
+    );
+    expect(markdown).toContain(
+      "| Task | text | a | 2 | 1 | 50% | 10 | 10 | yes | no |",
+    );
+    expect(markdown).toContain(
+      "| Task | text | b | 2 | 2 | 100% | 16 | 8 | yes | yes |",
+    );
+    expect(markdown).toContain(
+      "| Task | json | c | 2 | 0 | 0% | 22 | n/a | no | no |",
+    );
+    expect(markdown).toContain(
+      "Cost per success = total cost of all attempts / successful attempts.",
+    );
+    expect(markdown).toContain("Tasks solved at least once: 2 of 3.");
   });
 });

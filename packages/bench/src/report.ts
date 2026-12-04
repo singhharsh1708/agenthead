@@ -4,15 +4,31 @@ export interface Metrics {
   attempts: number;
   successes: number;
   successRate: number;
+  /** Cost of all attempts, failures included, in USD. */
   totalCost: number;
+  /** Cost per success = totalCost / successes; "n/a" with no successes. */
   costPerSuccess: number | "n/a";
+}
+
+export interface TaskMetrics extends Metrics {
+  group: string;
+  taskId: string;
+  /** At least one attempt passed. */
+  passedAny: boolean;
+  /** Every attempt passed. */
+  passedAll: boolean;
 }
 
 export interface Report {
   config: RunConfig;
-  summary: Metrics;
+  summary: Metrics & {
+    /** Number of tasks run. */
+    tasks: number;
+    /** Tasks where at least one attempt passed. */
+    tasksSolved: number;
+  };
   groups: (Metrics & { group: string })[];
-  tasks: (Metrics & { group: string; taskId: string })[];
+  tasks: TaskMetrics[];
   attempts: Attempt[];
 }
 
@@ -48,10 +64,27 @@ export function buildReport(config: RunConfig, attempts: Attempt[]): Report {
   for (const [group, groupAttempts] of groupBy(attempts, "group")) {
     groups.push({ group, ...summarize(groupAttempts) });
     for (const [taskId, taskAttempts] of groupBy(groupAttempts, "taskId")) {
-      tasks.push({ group, taskId, ...summarize(taskAttempts) });
+      const metrics = summarize(taskAttempts);
+      tasks.push({
+        group,
+        taskId,
+        ...metrics,
+        passedAny: metrics.successes > 0,
+        passedAll: metrics.successes === metrics.attempts,
+      });
     }
   }
-  return { config, summary: summarize(attempts), groups, tasks, attempts };
+  return {
+    config,
+    summary: {
+      ...summarize(attempts),
+      tasks: tasks.length,
+      tasksSolved: tasks.filter((task) => task.passedAny).length,
+    },
+    groups,
+    tasks,
+    attempts,
+  };
 }
 
 const percent = new Intl.NumberFormat("en-US", {
@@ -68,6 +101,7 @@ function row(
   group: string,
   task: string,
   metrics: Metrics,
+  passed: [string, string] = ["", ""],
 ): string {
   const { attempts, successes, successRate, totalCost, costPerSuccess } =
     metrics;
@@ -80,6 +114,7 @@ function row(
     percent.format(successRate),
     dollars.format(totalCost),
     costPerSuccess === "n/a" ? "n/a" : dollars.format(costPerSuccess),
+    ...passed,
   ].map((cell) =>
     String(cell)
       .replaceAll("\\", "\\\\")
@@ -91,11 +126,20 @@ function row(
 
 export function renderMarkdown(report: Report): string {
   return [
-    "| Scope | Group | Task | Attempts | Successes | Success rate | Total cost (USD) | Cost per success (USD) |",
-    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    "| Scope | Group | Task | Attempts | Successes | Success rate | Total cost (USD) | Cost per success (USD) | Passed any | Passed all |",
+    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |",
     row("Overall", "", "", report.summary),
     ...report.groups.map((g) => row("Group", g.group, "", g)),
-    ...report.tasks.map((t) => row("Task", t.group, t.taskId, t)),
+    ...report.tasks.map((t) =>
+      row("Task", t.group, t.taskId, t, [
+        t.passedAny ? "yes" : "no",
+        t.passedAll ? "yes" : "no",
+      ]),
+    ),
+    "",
+    "Cost per success = total cost of all attempts / successful attempts.",
+    "",
+    `Tasks solved at least once: ${report.summary.tasksSolved} of ${report.summary.tasks}.`,
     "",
   ].join("\n");
 }

@@ -95,7 +95,20 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
       successRate: 0.2,
       totalCost,
       costPerSuccess: totalCost / 3,
+      tasks: 5,
+      tasksSolved: 1,
     });
+    expect(
+      report.tasks
+        .map((t) => [t.taskId, t.passedAny, t.passedAll])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    ).toEqual([
+      ["copy-note", true, true],
+      ["max-integer", false, false],
+      ["sort-lines", false, false],
+      ["sum-integers", false, false],
+      ["unique-lines", false, false],
+    ]);
     expect(stdout).toContain("| Overall |  |  | 15 | 3 | 20% |");
     expect(stdout).toContain("| Group | numbers |  | 6 | 0 | 0% |");
     expect(stdout).toContain("n/a");
