@@ -177,6 +177,15 @@ export class GraphStore {
           ? (100 * reusedFiles) / files.length
           : 100,
         filesWithErrors: errors,
+        changes: {
+          added: changed
+            .filter((graph) => !previous.has(graph.file))
+            .map((graph) => graph.file),
+          changed: changed
+            .filter((graph) => previous.has(graph.file))
+            .map((graph) => graph.file),
+          removed,
+        },
       };
     } finally {
       this.indexing = false;

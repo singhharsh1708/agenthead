@@ -1,11 +1,17 @@
 import { isUtf8 } from "node:buffer";
-import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { basename, delimiter, extname, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { WorkspaceBoundary } from "@atelyohq/cortex-core";
 import type { GraphStore } from "./graph-store.js";
 import { LspClient, LspError, type LspFailure } from "./lsp-client.js";
-import type { Location } from "./types.js";
+import type { IndexReport, Location } from "./types.js";
 
 export type { LspFailure } from "./lsp-client.js";
 
@@ -222,6 +228,45 @@ export class LspBridge {
     );
   }
 
+  /**
+   * Tell the running servers which files an index run added, changed or
+   * removed, with `workspace/didChangeWatchedFiles`, so that they read those
+   * files again. Pass it the report of every `graph.index()` while the bridge
+   * is open. A server that has not started yet reads the files when it does.
+   */
+  filesChanged({ changes }: IndexReport): void {
+    if (this.closed) return;
+    // FileChangeType: 1 created, 2 changed, 3 deleted.
+    const events = [
+      ...changes.added.map((file) => ({ file, type: 1 })),
+      ...changes.changed.map((file) => ({ file, type: 2 })),
+      ...changes.removed.map((file) => ({ file, type: 3 })),
+    ];
+    for (const [family, pending] of this.servers) {
+      const found = events.flatMap(({ file, type }) => {
+        if (familyOf(file) !== family) return [];
+        let path: string;
+        try {
+          path = this.boundary.resolveSource(file).absolutePath;
+        } catch {
+          // Now outside the project or excluded: nothing to tell.
+          return [];
+        }
+        // The graph also drops a file that is still there, such as one that
+        // is no longer UTF-8.
+        const kind = type === 3 && existsSync(path) ? 2 : type;
+        return [{ uri: pathToFileURL(path).href, type: kind }];
+      });
+      if (found.length)
+        void pending.then((server) => {
+          if (typeof server !== "string")
+            server.client.notify("workspace/didChangeWatchedFiles", {
+              changes: found,
+            });
+        });
+    }
+  }
+
   /** Shut down every server this bridge started. Later queries throw. */
   async close(): Promise<void> {
     this.closed = true;
@@ -347,6 +392,10 @@ export class LspBridge {
           workspaceFolders: [{ uri: rootUri, name: basename(root) }],
           capabilities: {
             general: { positionEncodings: ["utf-16"] },
+            // Sent by filesChanged; servers cannot register their own watchers.
+            workspace: {
+              didChangeWatchedFiles: { dynamicRegistration: false },
+            },
             textDocument: {
               synchronization: { dynamicRegistration: false },
               definition: { dynamicRegistration: false, linkSupport: true },

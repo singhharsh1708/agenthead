@@ -64,6 +64,19 @@ describe("project code graph", () => {
       removedFiles: 0,
       reusePercentage: 0,
       filesWithErrors: [],
+      changes: {
+        added: [
+          "py/shop/__init__.py",
+          "py/shop/app.py",
+          "py/shop/helpers.py",
+          "ts/legacy.cjs",
+          "ts/main.ts",
+          "ts/math.ts",
+          "ts/view.tsx",
+        ],
+        changed: [],
+        removed: [],
+      },
     });
     const snapshot = store.snapshot();
     expect(
@@ -162,6 +175,7 @@ describe("project code graph", () => {
       parsedFiles: 0,
       reusedFiles: 7,
       reusePercentage: 100,
+      changes: { added: [], changed: [], removed: [] },
     });
     expect(reopened.snapshot()).toEqual(snapshot);
     expect(db.prepare("SELECT * FROM graph_entries ORDER BY id").all()).toEqual(
@@ -180,7 +194,11 @@ describe("project code graph", () => {
     );
     utimesSync(file, new Date(0), new Date(0));
     const result = await store.index();
-    expect(result).toMatchObject({ parsedFiles: 1, reusedFiles: 6 });
+    expect(result).toMatchObject({
+      parsedFiles: 1,
+      reusedFiles: 6,
+      changes: { added: [], changed: ["ts/math.ts"], removed: [] },
+    });
     expect(result.reusePercentage).toBeCloseTo(600 / 7);
     expect(store.definitions("double", "ts/math.ts")).toEqual([]);
     expect(store.definitions("triple", "ts/math.ts")).toHaveLength(1);
@@ -196,6 +214,11 @@ describe("project code graph", () => {
       parsedFiles: 1,
       reusedFiles: 6,
       removedFiles: 1,
+      changes: {
+        added: ["ts/renamed.ts"],
+        changed: [],
+        removed: ["ts/math.ts"],
+      },
     });
     expect(store.imports("ts/main.ts")[0]!.target).toBeNull();
     expect(store.importers("ts/renamed.ts")).toEqual([]);
@@ -207,6 +230,7 @@ describe("project code graph", () => {
     expect(await store.index()).toMatchObject({
       parsedFiles: 1,
       reusedFiles: 7,
+      changes: { added: ["ts/math.ts"], changed: [], removed: [] },
     });
     expect(store.importers("ts/math.ts")).toEqual([
       "ts/legacy.cjs",
@@ -381,6 +405,7 @@ describe("project code graph", () => {
         reusedFiles: 6,
         removedFiles: 1,
         filesWithErrors: [file],
+        changes: { added: [], changed: [], removed: [file] },
       });
       expect(store.definitions("double", file)).toEqual([]);
       expect(store.importers(file)).toEqual([]);
@@ -422,10 +447,14 @@ describe("project code graph", () => {
       "UPDATE graph_files SET parser_version = 'older-extractor'",
     ).run();
     db.close();
-    expect(await store.index()).toMatchObject({
+    const result = await store.index();
+    expect(result).toMatchObject({
       parsedFiles: 7,
       reusedFiles: 0,
+      changes: { added: [], removed: [] },
     });
+    // Same bytes, but their entries were replaced.
+    expect(result.changes.changed).toHaveLength(7);
   });
 
   it("keeps graph storage separate from evidence and handles empty projects", async () => {

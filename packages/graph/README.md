@@ -127,8 +127,11 @@ against the new inventory, so adding/deleting targets updates edges from reused
 files without parsing them. No parser state is needed across process restarts.
 
 `IndexReport` contains `totalFiles`, `parsedFiles`, `reusedFiles`, `removedFiles`,
-`reusePercentage` (0–100), and `filesWithErrors`. `totalFiles` includes skipped
-sources; `parsedFiles` and `reusedFiles` exclude them. Reuse is
+`reusePercentage` (0–100), `filesWithErrors` and `changes`. `totalFiles` includes skipped
+sources; `parsedFiles` and `reusedFiles` exclude them. `changes` lists the paths
+behind the counts, each list sorted: `added` (parsed files new to the graph),
+`changed` (parsed files it already had, including those an extractor version
+change reparsed) and `removed`. Reuse is
 `100 * reusedFiles / totalFiles`; an empty project reports 100%. Source bytes and
 parse results are staged before an atomic database update. Read failures preserve
 the previous graph. Invalid UTF-8 and NUL-containing sources are skipped and
@@ -166,6 +169,8 @@ const graph = new GraphStore("/path/to/project");
 await graph.index();
 const lsp = new LspBridge(graph, { timeoutMs: 30_000 });
 try {
+  // After edits, index again and tell the running servers what changed.
+  lsp.filesChanged(await graph.index());
   // Any graph location is a position: one-based line, UTF-16 column.
   for (const call of graph.references("parse", "src/main.ts")) {
     const found = await lsp.definitions(call);
@@ -197,7 +202,8 @@ server without a shell and discards its stderr.
 **Protocol.** The client speaks JSON-RPC 2.0 over stdio with `Content-Length`
 framing. It sends `initialize` with its `processId`, the project as `rootUri` and
 as the only `workspaceFolders` entry (pyright ignores `rootUri`), UTF-16
-positions and definition links, then `initialized`. It passes
+positions, definition links and watched-file changes that the client sends
+without registration, then `initialized`. It passes
 typescript-language-server two options: `disableAutomaticTypingAcquisition`, so
 tsserver does not download `@types` packages, and
 `tsserver.useSyntaxServer: "never"`, because the syntax server answers while the
@@ -223,9 +229,14 @@ that changed, and `textDocument/didClose` for one that is gone or no longer UTF-
 Then it opens the files the query needs with `textDocument/didOpen`. Files stay
 open, so each query reads every file the bridge has opened so far. Files the
 bridge never opened are the server's to read: tsserver watches them for changes,
-but pyright relies on its client to report changes, which this client does not
-do, so it keeps the text it read first. After editing Python files the bridge has
-not opened, create a new bridge.
+but pyright relies on its client to report changes. So pass the report of every
+`graph.index()` to `lsp.filesChanged(report)`. The bridge sends each running
+server `workspace/didChangeWatchedFiles` for the files of its language in
+`report.changes`: added files as created, changed ones as changed, and removed
+ones as deleted, or as changed if the file is still there (one that is no
+longer UTF-8, say). A server that has not started yet gets nothing; it reads the
+files when it starts. Pyright sees an edit to a file the bridge has not opened
+only after an index run reports it.
 
 **Results.** A location is kept only if its URI is a `file:` URI whose path passes
 the graph's `WorkspaceBoundary`. Locations outside the project, in excluded files
@@ -309,7 +320,8 @@ There are no timing assertions.
 `src/lsp-bridge.test.ts` runs `test-fixtures/fake-lsp-server.mjs`, a scripted
 server that speaks the protocol, splits its frames and sends its own requests and
 notifications. It covers answers, the files opened for references, document sync
-across files, one server per language, the fallback when no server is available
+across files, change notifications after indexing, one server per language, the
+fallback when no server is available
 or it cannot serve, `PATH` lookup and the server's `PATH`, hangs during start-up
 and requests (including the server's child process), crashes, malformed and
 oversized messages, error answers, dropped locations outside the project, in

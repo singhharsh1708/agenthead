@@ -203,7 +203,10 @@ describe("LSP bridge", () => {
       processId: process.pid,
       rootUri: pathToFileURL(project).href,
       workspaceFolders: [{ uri: pathToFileURL(project).href, name: "repo" }],
-      capabilities: { general: { positionEncodings: ["utf-16"] } },
+      capabilities: {
+        general: { positionEncodings: ["utf-16"] },
+        workspace: { didChangeWatchedFiles: { dynamicRegistration: false } },
+      },
       initializationOptions: {
         disableAutomaticTypingAcquisition: true,
         tsserver: { useSyntaxServer: "never" },
@@ -302,6 +305,58 @@ describe("LSP bridge", () => {
       (line) => line.method === "initialize",
     );
     expect(initialize?.params).not.toHaveProperty("initializationOptions");
+  });
+
+  it("tells running servers which files an index run changed", async () => {
+    const bridge = open({
+      typescript: fake("ok", {}, "typescript"),
+      python: fake("ok", {}, "python"),
+    });
+    const helpers = { file: "py/shop/helpers.py", line: 1, column: 5 };
+    const uri = (file: string) => pathToFileURL(join(project, file)).href;
+    const watched = (name: string) =>
+      received(name)
+        .filter((line) => line.method === "workspace/didChangeWatchedFiles")
+        .map((line) => line.params);
+    // Only the TypeScript server is running.
+    await bridge.definitions(call);
+    writeFileSync(join(project, "ts/new.ts"), "export const fresh = 1;\n");
+    writeFileSync(join(project, "ts/main.ts"), "export const edited = 1;\n");
+    rmSync(join(project, "ts/view.tsx"));
+    // Dropped from the graph, but still on disk.
+    writeFileSync(
+      join(project, "ts/legacy.cjs"),
+      Buffer.from("// café\n", "latin1"),
+    );
+    writeFileSync(join(project, "py/shop/app.py"), "edited = 1\n");
+    bridge.filesChanged(await graph.index());
+    // The next query reaches the server after the notification.
+    await bridge.definitions(call);
+    expect(watched("typescript")).toEqual([
+      {
+        changes: [
+          { uri: uri("ts/new.ts"), type: 1 },
+          { uri: uri("ts/main.ts"), type: 2 },
+          { uri: uri("ts/legacy.cjs"), type: 2 },
+          { uri: uri("ts/view.tsx"), type: 3 },
+        ],
+      },
+    ]);
+    expect(existsSync(log("python"))).toBe(false);
+    // A server that starts later reads the files itself. Each server hears
+    // only of its own language's files, and nothing when none changed.
+    await bridge.definitions(helpers);
+    writeFileSync(join(project, "py/shop/helpers.py"), "def double(): ...\n");
+    bridge.filesChanged(await graph.index());
+    await bridge.definitions(helpers);
+    expect(watched("python")).toEqual([
+      { changes: [{ uri: uri("py/shop/helpers.py"), type: 2 }] },
+    ]);
+    expect(watched("typescript")).toHaveLength(1);
+    await bridge.close();
+    writeFileSync(join(project, "ts/new.ts"), "export const later = 1;\n");
+    bridge.filesChanged(await graph.index());
+    expect(watched("typescript")).toHaveLength(1);
   });
 
   it("falls back to graph name matches when no server is available", async () => {
