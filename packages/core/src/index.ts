@@ -10,6 +10,7 @@ export { buildPack } from "./pack.js";
 export type {
   BuildPackOptions,
   ContextPack,
+  GraphSignals,
   OmittedPackItem,
   PackItem,
   PackPolicy,

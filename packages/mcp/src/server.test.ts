@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -14,6 +15,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { EvidenceStore } from "@atelyohq/cortex-core";
+import { GraphStore } from "@atelyohq/cortex-graph";
 import {
   afterAll,
   afterEach,
@@ -293,6 +295,97 @@ describe("cortex-mcp over stdio", () => {
   });
 
   describe("pack", () => {
+    it("loads graph ranking when an index appears between pack requests", async () => {
+      writeFileSync(join(project, "entry.ts"), 'import "./near";\n');
+      const sources = [
+        {
+          id: "a-unrelated",
+          path: "ranking.ts",
+          content: "// ranking\nexport const other = 1;\n",
+        },
+        {
+          id: "z-dependency",
+          path: "near.ts",
+          content: "// ranking\nexport const near = 1;\n",
+        },
+      ];
+      const store = new EvidenceStore(project);
+      try {
+        for (const source of sources) {
+          writeFileSync(join(project, source.path), source.content);
+          store.put({
+            id: source.id,
+            kind: "source",
+            content: source.content,
+            source: {
+              type: "file",
+              path: source.path,
+              start_line: 1,
+              end_line: 2,
+            },
+            provenance: "observed",
+            produced_by: "test",
+            task_id: "ranking",
+            extracted_at: "2026-01-01T00:00:00Z",
+          });
+        }
+      } finally {
+        store.close();
+      }
+      const request = { task: "Refactor entry.ts ranking", budget: 10 };
+      const without = await call(client, "pack", request);
+      expect(without.isError).toBe(false);
+      expect(
+        enveloped(without.text).data.items.filter(
+          (item: { mode: string }) => item.mode === "full",
+        ),
+      ).toMatchObject([{ id: "a-unrelated" }]);
+      const graph = new GraphStore(project);
+      try {
+        await graph.index();
+      } finally {
+        graph.close();
+      }
+      const withGraph = await call(client, "pack", request);
+      expect(withGraph.isError).toBe(false);
+      const { data } = enveloped(withGraph.text);
+      expect(
+        data.items.filter((item: { mode: string }) => item.mode === "full"),
+      ).toMatchObject([{ id: "z-dependency" }]);
+      expect(data.omitted).toHaveLength(1);
+      expect(data.usedTokens).toBeLessThanOrEqual(request.budget);
+    });
+
+    it.each(["text", "directory", "outside symlink"])(
+      "packs without graph scoring when graph.db is %s",
+      async (corruption) => {
+        const { text } = await call(client, "ingest", doc);
+        const { id } = JSON.parse(text);
+        const request = {
+          task: "Refactor retry ranking",
+          ids: [id],
+          budget: 1,
+        };
+        const without = await call(client, "pack", request);
+        expect(without.isError).toBe(false);
+        const fallback = enveloped(without.text).data;
+        expect(fallback.noop).toBe(false);
+        expect(fallback.omitted).toHaveLength(1);
+        const path = join(project, ".cortex/graph.db");
+        const target = join(root, "graph.db");
+        if (corruption === "directory") mkdirSync(path);
+        else if (corruption === "outside symlink") {
+          writeFileSync(target, "unchanged");
+          symlinkSync(target, path);
+        } else writeFileSync(path, "not a SQLite database");
+        const result = await call(client, "pack", request);
+        expect(result.isError).toBe(false);
+        expect(enveloped(result.text).data).toEqual(fallback);
+        if (corruption === "outside symlink")
+          expect(readFileSync(target, "utf8")).toBe("unchanged");
+      },
+    );
+
     async function ingestLog(): Promise<string> {
       const log = Array.from(
         { length: 400 },

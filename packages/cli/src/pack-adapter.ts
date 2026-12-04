@@ -7,6 +7,7 @@ import {
   type EvidenceKind,
   type EvidenceRecord,
   type EvidenceStore,
+  type GraphSignals,
   type PackItem,
   type TaskClass,
 } from "@atelyohq/cortex-core";
@@ -36,6 +37,7 @@ export function packEvidence(
   records: EvidenceRecord[],
   task: string,
   budget: number,
+  graphSignals?: GraphSignals,
 ): PackedEvidence {
   const candidates = records.filter((record) => isText(store, record));
   // The store is required: blob records cannot be read, or given durable handles, without it.
@@ -45,6 +47,7 @@ export function packEvidence(
     budget,
     store,
     tokenCounter: approximateTokenCounter,
+    graphSignals,
   });
   const kinds = new Map(candidates.map((c) => [c.id, c.kind]));
   let savedTokens = 0;

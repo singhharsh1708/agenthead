@@ -23,6 +23,16 @@ export interface PackPolicy {
   minSavingsRatio: number;
 }
 
+/** Optional graph knowledge; core has no dependency on a graph implementation. */
+export interface GraphSignals {
+  /** Resolve task-named paths, basenames and symbols to graph file paths. */
+  resolveTaskFiles(task: string): readonly string[];
+  /** Shortest directed dependency distance; undefined means unreachable/unknown. */
+  distance(fromFiles: readonly string[], toFile: string): number | undefined;
+  /** Changed files and their transitive dependents, in stable path order. */
+  impacted(files: readonly string[]): readonly string[];
+}
+
 export interface BuildPackOptions {
   task: string;
   candidates: readonly EvidenceRecord[];
@@ -31,6 +41,9 @@ export interface BuildPackOptions {
   tokenCounter?: TokenCounter;
   /** Resolve blob records and archive durable recovery snapshots. */
   store?: EvidenceStore;
+  graphSignals?: GraphSignals;
+  /** Explicit change roots; otherwise change tasks use the task's graph anchors. */
+  changedFiles?: readonly string[];
 }
 
 export interface OmittedPackItem {
@@ -66,6 +79,7 @@ interface Candidate {
   tokens: number;
   hash: string;
   relevance: number;
+  pathRelevance: number;
   timestamp: number;
   score: number;
   pinned: boolean;
@@ -75,6 +89,9 @@ const stopWords = new Set(
   "a an and are as at be by for from in is it of on or that the this to with".split(
     " ",
   ),
+);
+const commonPathWords = new Set(
+  "src lib index test tests dist log logs".split(" "),
 );
 
 function words(text: string): Set<string> {
@@ -188,6 +205,8 @@ export function buildPack({
   policy,
   tokenCounter = approximateTokenCounter,
   store,
+  graphSignals,
+  changedFiles,
 }: BuildPackOptions): ContextPack {
   if (!Number.isSafeInteger(budget) || budget < 0)
     throw new RangeError("Budget must be a nonnegative safe integer");
@@ -227,12 +246,20 @@ export function buildPack({
     const text = bytes.toString("utf8");
     const terms = words(sourceText(record) + "\n" + text);
     const matches = [...taskWords].filter((word) => terms.has(word)).length;
+    // File names identify the requested evidence more precisely than mentions
+    // in its contents (for example, gateway logs mentioning a worker).
+    const pathTerms = words(
+      record.source.type === "file" ? record.source.path : "",
+    );
     const candidate: Candidate = {
       record,
       text,
       tokens: counter.count(text),
       hash: sha256(bytes),
       relevance: matches / Math.max(1, taskWords.size),
+      pathRelevance: [...taskWords].filter(
+        (word) => !commonPathWords.has(word) && pathTerms.has(word),
+      ).length,
       timestamp: Date.parse(record.extracted_at),
       score: 0,
       pinned: false,
@@ -256,6 +283,47 @@ export function buildPack({
     };
   }
 
+  const graphScores = new Map<string, number>();
+  if (graphSignals) {
+    try {
+      const anchors = [
+        ...new Set([
+          ...graphSignals.resolveTaskFiles(task),
+          ...(changedFiles ?? []),
+        ]),
+      ].sort();
+      const changeRoots =
+        changedFiles ??
+        (["bug_fix", "feature", "refactor"].includes(taskClass) ? anchors : []);
+      const impacted = changeRoots.length
+        ? graphSignals.impacted(changeRoots)
+        : [];
+      function distance(fromFiles: readonly string[], toFile: string) {
+        if (!fromFiles.length) return undefined;
+        const value = graphSignals!.distance(fromFiles, toFile);
+        if (value !== undefined && (!Number.isSafeInteger(value) || value < 0))
+          throw new RangeError(
+            "Graph distance must be a nonnegative safe integer or undefined",
+          );
+        return value;
+      }
+      for (const entry of entries) {
+        if (entry.record.source.type !== "file") continue;
+        const file = entry.record.source.path;
+        const steps = distance(anchors, file);
+        // A direct dependency outweighs a single shared path word (6 points).
+        let score = steps === undefined ? 0 : 16 / (1 + steps);
+        // A zero distance is identity after the provider's path normalization.
+        if (distance(impacted, file) === 0) score += 8;
+        graphScores.set(entry.record.id, score);
+      }
+    } catch {
+      // Discard partial results too: every candidate uses no-graph scoring if
+      // any provider call fails, independent of candidate iteration order.
+      graphScores.clear();
+    }
+  }
+
   // Relative age avoids wall-clock dependence, even when timestamps are invalid.
   const newest = entries.reduce(
     (latest, entry) =>
@@ -270,7 +338,9 @@ export function buildPack({
         ? 1 / (1 + (newest - entry.timestamp) / 86_400_000)
         : 0;
     entry.score =
+      6 * entry.pathRelevance +
       4 * entry.relevance +
+      (graphScores.get(entry.record.id) ?? 0) +
       recency +
       (settings.kindWeights[entry.record.kind] ?? 0);
   }

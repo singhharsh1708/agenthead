@@ -10,6 +10,7 @@ import {
   EvidenceStore,
   type EvidenceKind,
   type EvidenceRecord,
+  type GraphSignals,
   type PackItem,
   policyFor,
   classifyTask,
@@ -253,6 +254,247 @@ describe("context pack", () => {
     });
     expect(included(kindPack.items).map((item) => item.id)).toEqual(["infer"]);
   });
+
+  it("adds optional graph distance and change impact without changing the fallback", () => {
+    const candidates = ["a-unrelated", "y-dependent", "z-dependency"].map(
+      (id) =>
+        record(id, id.padEnd(60, "."), {
+          kind: "source",
+          source: {
+            type: "file",
+            path: `src/${id}.ts`,
+            start_line: 1,
+            end_line: 1,
+          },
+        }),
+    );
+    const graphSignals: GraphSignals = {
+      resolveTaskFiles: vi.fn(() => ["src/entry.ts"]),
+      distance(from, to) {
+        if (from.includes(to)) return 0;
+        if (from.includes("src/entry.ts") && to.endsWith("z-dependency.ts"))
+          return 1;
+        return undefined;
+      },
+      impacted: vi.fn(() => ["src/entry.ts", "src/y-dependent.ts"]),
+    };
+    const options = {
+      task: "Explain execute",
+      candidates,
+      budget: 60,
+      tokenCounter: chars,
+    };
+    const fallback = buildPack(options);
+    expect(included(fallback.items).map((item) => item.id)).toEqual([
+      "a-unrelated",
+    ]);
+    const dependency = buildPack({ ...options, graphSignals });
+    expect(included(dependency.items).map((item) => item.id)).toEqual([
+      "z-dependency",
+    ]);
+    expect(graphSignals.impacted).not.toHaveBeenCalled();
+    expect(
+      buildPack({
+        ...options,
+        graphSignals,
+        candidates: [...candidates].reverse(),
+      }),
+    ).toEqual(dependency);
+
+    const impactOnly = {
+      ...graphSignals,
+      distance: (from: readonly string[], to: string) =>
+        from.includes(to) ? 0 : undefined,
+    };
+    const change = buildPack({
+      ...options,
+      task: "Refactor execute",
+      graphSignals: impactOnly,
+    });
+    expect(included(change.items).map((item) => item.id)).toEqual([
+      "y-dependent",
+    ]);
+    expect(impactOnly.impacted).toHaveBeenCalledWith(["src/entry.ts"]);
+    expect(
+      included(
+        buildPack({
+          ...options,
+          graphSignals: impactOnly,
+          changedFiles: ["src/entry.ts"],
+        }).items,
+      ).map((item) => item.id),
+    ).toEqual(["y-dependent"]);
+
+    const empty: GraphSignals = {
+      resolveTaskFiles: () => [],
+      distance: () => undefined,
+      impacted: () => [],
+    };
+    expect(buildPack({ ...options, graphSignals: empty })).toEqual(fallback);
+    expect(buildPack({ ...options, changedFiles: ["src/entry.ts"] })).toEqual(
+      fallback,
+    );
+  });
+
+  it("does not query the graph for a fitting pack", () => {
+    const unexpected = () => {
+      throw new Error("Graph should not be queried");
+    };
+    expect(
+      buildPack({
+        task: "Change code.ts",
+        candidates: [record("a", "text")],
+        budget: 10,
+        graphSignals: {
+          resolveTaskFiles: unexpected,
+          distance: unexpected,
+          impacted: unexpected,
+        },
+      }).noop,
+    ).toBe(true);
+  });
+
+  it.each([-1, 0.5, Infinity, NaN])(
+    "falls back to no-graph scoring for invalid graph distance %s",
+    (distance) => {
+      const options = {
+        task: "Change entry.ts",
+        candidates: [
+          record("a", "text", {
+            source: {
+              type: "file",
+              path: "src/other.ts",
+              start_line: 1,
+              end_line: 1,
+            },
+          }),
+        ],
+        budget: 0,
+      };
+      expect(
+        buildPack({
+          ...options,
+          graphSignals: {
+            resolveTaskFiles: () => ["entry.ts"],
+            distance: () => distance,
+            impacted: () => [],
+          },
+        }),
+      ).toEqual(buildPack(options));
+    },
+  );
+
+  it.each(["resolveTaskFiles", "impacted", "distance", "impact distance"])(
+    "discards all graph scores when %s throws",
+    (failure) => {
+      const candidates = ["a-unrelated", "z-dependency", "last"].map((id) =>
+        record(id, id.padEnd(40, "."), {
+          source: {
+            type: "file",
+            path: `src/${id}.ts`,
+            start_line: 1,
+            end_line: 1,
+          },
+        }),
+      );
+      const options = {
+        task: "Refactor entry.ts",
+        candidates,
+        budget: 40,
+        tokenCounter: chars,
+      };
+      const healthy: GraphSignals = {
+        resolveTaskFiles: () => ["src/entry.ts"],
+        impacted: () => ["src/z-dependency.ts"],
+        distance: (from, to) =>
+          from.includes(to)
+            ? 0
+            : to.endsWith("z-dependency.ts")
+              ? 1
+              : undefined,
+      };
+      expect(
+        included(buildPack({ ...options, graphSignals: healthy }).items).map(
+          (item) => item.id,
+        ),
+      ).toEqual(["z-dependency"]);
+      const fail = () => {
+        throw new Error("Graph provider failed");
+      };
+      const graphSignals: GraphSignals = {
+        resolveTaskFiles:
+          failure === "resolveTaskFiles" ? fail : healthy.resolveTaskFiles,
+        impacted: failure === "impacted" ? fail : healthy.impacted,
+        distance(from, to) {
+          // Fail after a previous candidate has already earned graph points.
+          if (
+            to.endsWith("last.ts") &&
+            ((failure === "distance" && from.includes("src/entry.ts")) ||
+              (failure === "impact distance" &&
+                from.includes("src/z-dependency.ts")))
+          )
+            fail();
+          return healthy.distance(from, to);
+        },
+      };
+      const fallback = buildPack(options);
+      expect(included(fallback.items).map((item) => item.id)).toEqual([
+        "a-unrelated",
+      ]);
+      for (const order of [candidates, [...candidates].reverse()])
+        expect(
+          buildPack({ ...options, candidates: order, graphSignals }),
+        ).toEqual(fallback);
+    },
+  );
+
+  it.each(["src", "lib", "index", "test", "tests", "dist", "log", "logs"])(
+    "does not boost the common path word %s",
+    (word) => {
+      const pack = buildPack({
+        task: `Explain ${word} caching`,
+        candidates: [
+          record("a-body", `${word} caching`),
+          record("z-path", "unrelated", {
+            source: {
+              type: "file",
+              path: `${word}/other.md`,
+              start_line: 1,
+              end_line: 1,
+            },
+          }),
+        ],
+        budget: 1,
+        tokenCounter: { count: () => 1 },
+      });
+      expect(included(pack.items).map((item) => item.id)).toEqual(["a-body"]);
+    },
+  );
+
+  it.each(["worker log", "logs/worker.log", "worker.log"])(
+    "ranks file path matches above body-only matches for %s",
+    (task) => {
+      const candidates = [
+        record("a-body", `${task} ${"x".repeat(80)}`, {
+          extracted_at: "2026-01-02T00:00:00Z",
+        }),
+        record("z-path", "y".repeat(80), {
+          source: {
+            type: "file",
+            path: "logs/worker.log",
+            start_line: 1,
+            end_line: 1,
+          },
+        }),
+      ];
+      const options = { task, candidates, budget: 100, tokenCounter: chars };
+      const pack = buildPack(options);
+      expect(included(pack.items).map((item) => item.id)).toEqual(["z-path"]);
+      expect(
+        buildPack({ ...options, candidates: [...candidates].reverse() }),
+      ).toEqual(pack);
+    },
+  );
 
   it.each([
     ["question", "What is caching?", ["docs"]],

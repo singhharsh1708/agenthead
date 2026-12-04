@@ -13,6 +13,7 @@ import {
   type LedgerInput,
 } from "@atelyohq/cortex-core";
 import { z } from "zod";
+import { loadGraphSignals } from "@atelyohq/cortex-graph";
 import { untrusted } from "./envelope.js";
 import { packContext } from "./pack-adapter.js";
 import { pathScrubber } from "./scrub.js";
@@ -249,7 +250,11 @@ export function createServer(project: string): CortexMcp {
           if (!record) throw new Error("Evidence record does not exist");
           return record;
         }) ?? store.searchRaw(anyWordQuery(task)).slice(0, limit);
-      const result = packContext(store, { task, candidates, budget });
+      const result = packContext(
+        store,
+        { task, candidates, budget },
+        loadGraphSignals(project),
+      );
       const warning =
         result.pinnedOverflow > 0
           ? `Warning: pinned evidence alone exceeds the budget by ${result.pinnedOverflow} tokens.\n`
