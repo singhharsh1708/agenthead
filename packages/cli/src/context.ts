@@ -1,0 +1,63 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
+import { EvidenceStore } from "@atelyohq/cortex-core";
+
+export interface Writable {
+  write(chunk: string | Uint8Array): unknown;
+}
+
+export interface Context {
+  /** The project root: every command works on `.cortex/` under this directory. */
+  cwd: string;
+  stdin: AsyncIterable<Uint8Array> & { isTTY?: boolean };
+  stdout: Writable;
+  stderr: Writable;
+}
+
+/** The command line was wrong. Reported with exit code 2. */
+export class UsageError extends Error {
+  override readonly name = "UsageError";
+}
+
+/** The command was valid but could not be completed. Reported with exit code 1. */
+export class CommandError extends Error {
+  override readonly name = "CommandError";
+}
+
+export const databaseFile = join(".cortex", "cortex.db");
+
+export function parse<const O extends ParseArgsOptionsConfig>(
+  args: string[],
+  options: O,
+) {
+  try {
+    return parseArgs({
+      args,
+      options: { json: { type: "boolean" }, ...options },
+      allowPositionals: true,
+    });
+  } catch (error) {
+    throw new UsageError((error as Error).message);
+  }
+}
+
+/** Open the project's existing store. Never creates one: only `init` does. */
+export function openStore(ctx: Context): EvidenceStore {
+  if (!existsSync(join(ctx.cwd, databaseFile))) {
+    throw new CommandError(
+      `No cortex store in ${ctx.cwd}. Run \`cortex init\` first.`,
+    );
+  }
+  return new EvidenceStore(ctx.cwd);
+}
+
+/** Print `data` as one JSON line when `json` is set, otherwise `text`. */
+export function emit(
+  ctx: Context,
+  json: boolean | undefined,
+  data: unknown,
+  text: string,
+): void {
+  ctx.stdout.write(json ? JSON.stringify(data) + "\n" : text + "\n");
+}
