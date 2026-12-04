@@ -376,9 +376,10 @@ export class EvidenceStore {
    * Matches are in relevance order and include stale evidence.
    */
   search(query: string): EvidenceRecord[] {
-    // SQLite reads an FTS5 query up to the first NUL, which cuts a phrase short.
+    // SQLite reads an FTS5 query up to the first NUL, which would cut it short.
+    // A NUL separates words, as whitespace does.
     const phrases = query
-      .replaceAll("\0", "")
+      .replaceAll("\0", " ")
       .split(/\s+/)
       .filter(Boolean)
       .map((token) => `"${token.replaceAll('"', '""')}"`);
