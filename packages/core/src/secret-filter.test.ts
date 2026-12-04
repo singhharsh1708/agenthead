@@ -153,6 +153,74 @@ describe("SecretFilter", () => {
     );
   });
 
+  describe("UTF-16 output", () => {
+    const key = "AKIA" + "FAKE".repeat(4);
+    const text = `PowerShell says key: ${key} done\r\n`;
+    const marked = `PowerShell says key: [REDACTED:aws-access-key] done\r\n`;
+    const be = (value: string) => Buffer.from(value, "utf16le").swap16();
+    const bom = {
+      le: Buffer.from([0xff, 0xfe]),
+      be: Buffer.from([0xfe, 0xff]),
+    };
+
+    it("redacts UTF-16LE with and without a byte order mark", () => {
+      const filter = new SecretFilter();
+      expect(filter.redactBytes(Buffer.from(text, "utf16le"))).toEqual(
+        Buffer.from(marked, "utf16le"),
+      );
+      expect(
+        filter.redactBytes(
+          Buffer.concat([bom.le, Buffer.from(text, "utf16le")]),
+        ),
+      ).toEqual(Buffer.concat([bom.le, Buffer.from(marked, "utf16le")]));
+    });
+
+    it("redacts UTF-16BE with and without a byte order mark", () => {
+      const filter = new SecretFilter();
+      expect(filter.redactBytes(be(text))).toEqual(be(marked));
+      expect(filter.redactBytes(Buffer.concat([bom.be, be(text)]))).toEqual(
+        Buffer.concat([bom.be, be(marked)]),
+      );
+    });
+
+    it("keeps non-ASCII text, lone surrogates and a trailing odd byte", () => {
+      const filter = new SecretFilter();
+      const input = Buffer.concat([
+        bom.le,
+        Buffer.from(`résumé ⚙ ${key} \ud800 end`, "utf16le"),
+        Buffer.from([0x7f]),
+      ]);
+      expect(filter.redactBytes(input)).toEqual(
+        Buffer.concat([
+          bom.le,
+          Buffer.from(
+            "résumé ⚙ [REDACTED:aws-access-key] \ud800 end",
+            "utf16le",
+          ),
+          Buffer.from([0x7f]),
+        ]),
+      );
+    });
+
+    it("returns untouched UTF-16 and ignores sparse NUL bytes in binary", () => {
+      const filter = new SecretFilter();
+      const clean = Buffer.from("nothing to see here\n", "utf16le");
+      expect(filter.redactBytes(clean)).toEqual(clean);
+      const binary = Buffer.concat([
+        Buffer.alloc(64),
+        Buffer.from("AKIA" + "FAKE".repeat(4)),
+        Buffer.alloc(64),
+      ]);
+      expect(filter.redactBytes(binary)).toEqual(
+        Buffer.concat([
+          Buffer.alloc(64),
+          Buffer.from("[REDACTED:aws-access-key]"),
+          Buffer.alloc(64),
+        ]),
+      );
+    });
+  });
+
   describe("adversarial input", () => {
     // Each prefix repeats to 1 MB, bare and whitespace-separated, so a failed
     // match at every occurrence would rescan the rest of the input.

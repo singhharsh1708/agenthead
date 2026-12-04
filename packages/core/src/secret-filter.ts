@@ -141,6 +141,36 @@ function looksLikePath(candidate: string): boolean {
 
 const camelIdentifier = /^[A-Z]?[a-z]+(?:[A-Z][a-z]{2,}){3,}$/;
 
+// ASCII text in UTF-16 alternates a printable byte with NUL. A byte order mark
+// settles it; without one, require most code units to be ASCII in one order.
+function sniffUtf16(buffer: Buffer): "le" | "be" | undefined {
+  if (buffer.length >= 2) {
+    // FF FE 00 00 is a UTF-32LE mark.
+    if (buffer[0] === 0xff && buffer[1] === 0xfe) {
+      return buffer.length >= 4 && buffer[2] === 0 && buffer[3] === 0
+        ? undefined
+        : "le";
+    }
+    if (buffer[0] === 0xfe && buffer[1] === 0xff) return "be";
+  }
+  const units = buffer.length >> 1;
+  if (units < 4) return undefined;
+  let le = 0;
+  let be = 0;
+  for (let i = 0; i < units * 2; i += 2) {
+    const a = buffer[i]!;
+    const b = buffer[i + 1]!;
+    if (b === 0 && isTextByte(a)) le++;
+    else if (a === 0 && isTextByte(b)) be++;
+  }
+  if (le >= units * 0.6 && be <= units * 0.05) return "le";
+  if (be >= units * 0.6 && le <= units * 0.05) return "be";
+  return undefined;
+}
+
+const isTextByte = (byte: number) =>
+  (byte >= 0x20 && byte < 0x7f) || byte === 9 || byte === 10 || byte === 13;
+
 interface Span {
   start: number;
   end: number;
@@ -258,9 +288,26 @@ export class SecretFilter {
     return output.join("");
   }
 
-  /** Preserve unmatched bytes, including NULs and invalid UTF-8 in binary output. */
+  /**
+   * Preserve unmatched bytes, including NULs and invalid UTF-8 in binary output.
+   * UTF-16 output is decoded, filtered and re-encoded in its own byte order.
+   */
   redactBytes(bytes: Uint8Array): Buffer {
     const buffer = Buffer.from(bytes);
+    const utf16 = sniffUtf16(buffer);
+    if (utf16) {
+      // Pairs are code units, so unmatched units survive the round trip
+      // unchanged, including lone surrogates. An odd trailing byte is kept.
+      const even = buffer.length - (buffer.length % 2);
+      const units = Buffer.from(buffer.subarray(0, even));
+      if (utf16 === "be") units.swap16();
+      const text = units.toString("utf16le");
+      const clean = this.redact(text);
+      if (clean === text) return buffer;
+      const encoded = Buffer.from(clean, "utf16le");
+      if (utf16 === "be") encoded.swap16();
+      return Buffer.concat([encoded, buffer.subarray(even)]);
+    }
     const encoding = isUtf8(buffer) ? "utf8" : "latin1";
     const text = buffer.toString(encoding);
     const clean = this.redact(text);
