@@ -1,0 +1,97 @@
+diff --git a/deploy/gateway.toml b/deploy/gateway.toml
+--- a/deploy/gateway.toml
++++ b/deploy/gateway.toml
+@@ -1,15 +1,15 @@
+ [http]
+ bind = "127.0.0.1"
+ port = 9000
+ max_connections = 256
+ idle_timeout_ms = 15000
+ connect_timeout_ms = 1000
+-request_timeout_ms = 3000
++request_timeout_ms = 5000
+ shutdown_timeout_ms = 60000
+ keep_alive = true
+ max_request_bytes = 1048576
+ max_headers = 128
+ trusted_proxies = []
+ [logging]
+ format = "json"
+ level = "info"
+@@ -24,17 +24,17 @@
+ include_process_stats = true
+ [cache]
+ capacity_bytes = 16777216
+ ttl_seconds = 600
+ negative_ttl_seconds = 3
+ purge_interval_seconds = 60
+ [retry]
+ enabled = true
+-max_attempts = 3
++max_attempts = 5
+ initial_backoff_ms = 50
+ max_backoff_ms = 800
+ jitter = true
+ retry_methods = ["GET", "HEAD"]
+ status_codes = [429, 500, 502, 503, 504]
+ [telemetry]
+ sample_probability = 0.1
+ batch_size = 512
+diff --git a/data/http-status.csv b/data/http-status.csv
+--- a/data/http-status.csv
++++ b/data/http-status.csv
+@@ -1,27 +1,27 @@
+-code,reason
+-200,OK
+-201,Created
+-202,Accepted
+-204,No Content
+-301,Moved Permanently
+-302,Found
+-304,Not Modified
+-307,Temporary Redirect
+-308,Permanent Redirect
+-400,Bad Request
+-401,Unauthorized
+-403,Forbidden
+-404,Not Found
+-405,Method Not Allowed
+-408,Request Timeout
+-409,Conflict
+-410,Gone
+-413,Payload Too Large
+-415,Unsupported Media Type
+-422,Unprocessable Content
+-429,Too Many Requests
+-500,Internal Server Error
+-501,Not Implemented
+-502,Bad Gateway
+-503,Service Unavailable
+-504,Gateway Timeout
++code,reason,retryable
++200,OK,false
++201,Created,false
++202,Accepted,false
++204,No Content,false
++301,Moved Permanently,false
++302,Found,false
++304,Not Modified,false
++307,Temporary Redirect,false
++308,Permanent Redirect,false
++400,Bad Request,false
++401,Unauthorized,false
++403,Forbidden,false
++404,Not Found,false
++405,Method Not Allowed,false
++408,Request Timeout,true
++409,Conflict,false
++410,Gone,false
++413,Payload Too Large,false
++415,Unsupported Media Type,false
++422,Unprocessable Content,false
++429,Too Many Requests,true
++500,Internal Server Error,true
++501,Not Implemented,false
++502,Bad Gateway,true
++503,Service Unavailable,true
++504,Gateway Timeout,true

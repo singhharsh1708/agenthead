@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/srv/jobs/import_catalog.py", line 88, in <module>
+    main()
+  File "/srv/jobs/import_catalog.py", line 71, in main
+    resolve_category(catalog.root)
+  File "/srv/jobs/import_catalog.py", line 39, in resolve_category
+    return resolve_category(parent)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/srv/jobs/import_catalog.py", line 39, in resolve_category
+    return resolve_category(parent)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/srv/jobs/import_catalog.py", line 39, in resolve_category
+    return resolve_category(parent)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  [Previous line repeated 992 more times]
+RecursionError: maximum recursion depth exceeded

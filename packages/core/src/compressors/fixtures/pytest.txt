@@ -1,0 +1,50 @@
+$ python -m pytest -v tests/
+============================= test session starts ==============================
+platform linux -- Python 3.12.6, pytest-8.3.3, pluggy-1.5.0
+rootdir: /build/parcel-tracker
+configfile: pyproject.toml
+collected 24 items
+
+tests/test_manifest.py::test_parses_international_address[DE] PASSED      [  4%]
+tests/test_manifest.py::test_parses_international_address[BR] PASSED      [  8%]
+tests/test_manifest.py::test_parses_international_address[CA] PASSED      [ 12%]
+tests/test_manifest.py::test_parses_international_address[US] PASSED      [ 16%]
+tests/test_manifest.py::test_parses_multiline_customs_note PASSED        [ 20%]
+tests/test_manifest.py::test_refuses_negative_declared_value PASSED      [ 25%]
+tests/test_manifest.py::test_refuses_duplicate_tracking_number PASSED    [ 29%]
+tests/test_manifest.py::test_handles_empty_manifest PASSED               [ 33%]
+tests/test_manifest.py::test_validates_country_of_origin PASSED          [ 37%]
+tests/test_manifest.py::test_preserves_postal_code_zeroes FAILED         [ 41%]
+tests/test_routing.py::test_accepts_return_to_sender PASSED              [ 45%]
+tests/test_routing.py::test_selects_a_domestic_route PASSED              [ 50%]
+tests/test_routing.py::test_selects_an_international_route PASSED        [ 54%]
+tests/test_routing.py::test_skips_closed_depot PASSED                    [ 58%]
+tests/test_routing.py::test_rejects_missing_destination PASSED           [ 62%]
+tests/test_routing.py::test_handles_weekend_schedule PASSED              [ 66%]
+tests/test_routing.py::test_reports_delayed_shipments PASSED             [ 70%]
+tests/test_routing.py::test_converts_local_receipt_time PASSED           [ 75%]
+tests/test_labels.py::test_prints_outbound_label PASSED                  [ 79%]
+tests/test_labels.py::test_wraps_address_at_space PASSED                 [ 83%]
+tests/test_labels.py::test_emits_a_delivery_receipt PASSED               [ 87%]
+tests/test_labels.py::test_sets_customs_declaration PASSED               [ 91%]
+tests/test_labels.py::test_fits_small_label_printer PASSED               [ 95%]
+tests/test_labels.py::test_uses_shipping_carrier_fonts PASSED            [100%]
+
+=================================== FAILURES ===================================
+_______________________ test_preserves_postal_code_zeroes _______________________
+
+    def test_preserves_postal_code_zeroes():
+        manifest = parse_manifest("Boston,MA,02108")
+>       assert manifest.postal_code == "02108"
+E       AssertionError: assert '2108' == '02108'
+E
+E         - 02108
+E         ? -
+E         + 2108
+
+tests/test_manifest.py:61: AssertionError
+----------------------------- Captured stderr call -----------------------------
+WARNING  parcel.manifest:manifest.py:44 coercing string postal_code to integer
+=========================== short test summary info ============================
+FAILED tests/test_manifest.py::test_preserves_postal_code_zeroes - AssertionError: assert '2108' == '02108'
+========================= 1 failed, 23 passed in 0.31s =========================

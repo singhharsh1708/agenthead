@@ -1,0 +1,15 @@
+Opening queue connection to localhost:5672
+Connecting to queue orders.incoming
+Socket closed before handshake completed
+Retrying connection in 500 ms
+Connecting to queue orders.incoming
+Socket closed before handshake completed
+Retrying connection in 500 ms
+Connecting to queue orders.incoming
+Socket closed before handshake completed
+Retrying connection in 500 ms
+Connected to queue orders.incoming
+Waiting for the first delivery
+Waiting for the first delivery
+Waiting for the first delivery
+Received order 1702
