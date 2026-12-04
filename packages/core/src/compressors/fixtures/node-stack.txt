@@ -1,0 +1,11 @@
+RangeError: Maximum call stack size exceeded
+    at Object.keys (<anonymous>)
+    at visitChildren (/workspace/src/walker.ts:74:21)
+    at visitNode (/workspace/src/walker.ts:42:10)
+    at visitChildren (/workspace/src/walker.ts:74:21)
+    at visitNode (/workspace/src/walker.ts:42:10)
+    at visitChildren (/workspace/src/walker.ts:74:21)
+    at visitNode (/workspace/src/walker.ts:42:10)
+    at visitChildren (/workspace/src/walker.ts:74:21)
+    at visitNode (/workspace/src/walker.ts:42:10)
+    at loadManifest (/workspace/src/manifest.ts:29:5)

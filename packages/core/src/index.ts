@@ -1,4 +1,10 @@
 export const packageName = "@atelyohq/cortex-core";
+export { approximateTokenCounter, CompressorRegistry } from "./compressors.js";
+export type {
+  CompressionResult,
+  Compressor,
+  TokenCounter,
+} from "./compressors.js";
 export {
   BlobCorruptedError,
   BlobNotFoundError,
@@ -17,6 +23,7 @@ export type {
   EvidenceSource,
   EvidenceStoreOptions,
   Provenance,
+  RecoveryHandle,
 } from "./evidence-store.js";
 export { WorkspaceBoundary } from "./workspace-boundary.js";
 export type { WorkspaceBoundaryOptions } from "./workspace-boundary.js";

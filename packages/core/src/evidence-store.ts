@@ -60,6 +60,9 @@ export interface EvidenceRecord extends EvidenceMetadata {
   stale: boolean;
 }
 
+/** Content address and half-open byte range in the project's blob archive. */
+export type RecoveryHandle = `sha256:${string}:${number}:${number}`;
+
 type EvidenceRow = Omit<EvidenceRecord, "source" | "stale"> & {
   source: string;
   stale: number;
@@ -134,6 +137,60 @@ export class EvidenceStore {
 
   readRaw(hash: string): Buffer {
     return this.archive.read(hash);
+  }
+
+  /** Snapshot the stored evidence under the current secret policy. */
+  getOriginal(id: string): {
+    kind: EvidenceKind;
+    bytes: Buffer;
+    handle: RecoveryHandle;
+  } {
+    const record = this.get(id);
+    if (!record)
+      throw new Error("Evidence record does not exist in this store");
+    const { hash, bytes } =
+      record.content === null
+        ? this.archive.reference(record.blob_hash!)
+        : this.archive.put(Buffer.from(record.content, "utf8"));
+    // A custom expression can expose a new match across a redaction marker.
+    // Only issue a handle when the resulting bytes can survive a filtered read.
+    if (
+      hash !== record.content_hash &&
+      !this.filter.redactBytes(bytes).equals(bytes)
+    )
+      throw new Error(
+        "Recovery snapshot is unstable under the current secret policy",
+      );
+    return {
+      kind: record.kind,
+      bytes,
+      handle: `sha256:${hash}:0:${bytes.length}`,
+    };
+  }
+
+  /** Verify and filter the entire blob before resolving any byte offsets. */
+  recover(handle: string): Buffer {
+    const match = /^sha256:([a-f0-9]{64}):(0|[1-9]\d*):(0|[1-9]\d*)$/.exec(
+      handle,
+    );
+    if (!match) throw new TypeError("Invalid recovery handle");
+    const hash = match[1]!;
+    const start = Number(match[2]);
+    const end = Number(match[3]);
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      end < start
+    )
+      throw new RangeError("Invalid recovery byte range");
+    const bytes = this.readRaw(hash);
+    // Offsets belong to this exact snapshot. A stricter policy may change them.
+    if (sha256(bytes) !== hash)
+      throw new Error(
+        "Recovery snapshot is unavailable under the current secret policy",
+      );
+    if (end > bytes.length) throw new RangeError("Invalid recovery byte range");
+    return bytes.subarray(start, end);
   }
 
   /**

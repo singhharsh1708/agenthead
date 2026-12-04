@@ -1,0 +1,37 @@
+> parcel-tracker@1.4.0 test
+> vitest run --reporter=verbose
+
+ RUN  v3.2.4 /work/parcel-tracker
+
+ ✓ src/routes.test.ts > routes > looks up the next warehouse 3ms
+ ✓ src/routes.test.ts > routes > skips a closed depot 1ms
+ ✓ src/routes.test.ts > routes > prefers the domestic route 2ms
+ ✓ src/routes.test.ts > routes > handles an empty schedule 1ms
+ ✓ src/labels.test.ts > display label > prints the postal code 2ms
+ ✓ src/labels.test.ts > display label > keeps accents in the city name 1ms
+ × src/labels.test.ts > display label > uses the recipient's chosen name 6ms
+   → expected 'Muller' to be 'Müller' // Object.is equality
+ ✓ src/labels.test.ts > display label > omits an empty apartment number 1ms
+ ✓ src/labels.test.ts > display label > keeps leading zeroes in a route code 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/labels.test.ts > display label > uses the recipient's chosen name
+AssertionError: expected 'Muller' to be 'Müller' // Object.is equality
+
+Expected: "Müller"
+Received: "Muller"
+
+ ❯ src/labels.test.ts:47:32
+     45|   it("uses the recipient's chosen name", () => {
+     46|     const label = createLabel({ recipient: "Müller" })
+     47|     expect(label.recipient).toBe("Müller")
+       |                             ^
+     48|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  1 failed | 8 passed (9)
+   Start at  10:32:18
+   Duration  684ms (transform 91ms, setup 0ms, collect 152ms, tests 18ms)

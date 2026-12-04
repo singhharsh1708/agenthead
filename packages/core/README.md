@@ -142,3 +142,28 @@ filter (or under a weaker policy), the returned bytes are the redacted form and
 their SHA-256 may not equal the requested digest. Integrity is still verified:
 the stored bytes are hashed against the name they were read from before they are
 filtered, and a mismatch raises `BlobCorruptedError`.
+
+## Compressing evidence
+
+`CompressorRegistry` creates views of stored UTF-8 text without NUL bytes.
+It recognizes test reports, unified diffs, logs and stack traces. Other text
+uses duplicate line and block folding. A view that cannot be shortened keeps
+the original text and reports zero saved tokens.
+
+```ts
+const registry = new CompressorRegistry(store);
+const { view, handle, savedTokens } = registry.compress(record);
+const originalBytes = store.recover(handle);
+```
+
+Each entry in `registry.compressors` also exposes `name`, `applies(record)`
+and `compress(record)`. The default token counter estimates one token per four
+UTF-16 code units, rounding up. Pass a `TokenCounter` as the registry's second
+constructor argument to supply another estimate.
+
+A handle identifies the archived SHA-256 digest and a half-open byte range.
+Compression snapshots inline text on demand and leaves the evidence row and
+search index intact. Handles work after reopening the project. Recovery checks
+blob integrity and the current secret policy before applying the offsets. If
+a stricter policy changes the snapshot, compress the record again to get a
+handle for the newly filtered bytes.
