@@ -10,6 +10,7 @@ import {
   EvidenceStore,
   type EvidenceKind,
   type EvidenceRecord,
+  type GraphSignals,
   type PackItem,
   policyFor,
   classifyTask,
@@ -253,6 +254,132 @@ describe("context pack", () => {
     });
     expect(included(kindPack.items).map((item) => item.id)).toEqual(["infer"]);
   });
+
+  it("adds optional graph distance and change impact without changing the fallback", () => {
+    const candidates = ["a-unrelated", "y-dependent", "z-dependency"].map(
+      (id) =>
+        record(id, id.padEnd(60, "."), {
+          kind: "source",
+          source: {
+            type: "file",
+            path: `src/${id}.ts`,
+            start_line: 1,
+            end_line: 1,
+          },
+        }),
+    );
+    const graphSignals: GraphSignals = {
+      resolveTaskFiles: vi.fn(() => ["src/entry.ts"]),
+      distance(from, to) {
+        if (from.includes(to)) return 0;
+        if (from.includes("src/entry.ts") && to.endsWith("z-dependency.ts"))
+          return 1;
+        return undefined;
+      },
+      impacted: vi.fn(() => ["src/entry.ts", "src/y-dependent.ts"]),
+    };
+    const options = {
+      task: "Explain execute",
+      candidates,
+      budget: 60,
+      tokenCounter: chars,
+    };
+    const fallback = buildPack(options);
+    expect(included(fallback.items).map((item) => item.id)).toEqual([
+      "a-unrelated",
+    ]);
+    const dependency = buildPack({ ...options, graphSignals });
+    expect(included(dependency.items).map((item) => item.id)).toEqual([
+      "z-dependency",
+    ]);
+    expect(graphSignals.impacted).not.toHaveBeenCalled();
+    expect(
+      buildPack({
+        ...options,
+        graphSignals,
+        candidates: [...candidates].reverse(),
+      }),
+    ).toEqual(dependency);
+
+    const impactOnly = {
+      ...graphSignals,
+      distance: (from: readonly string[], to: string) =>
+        from.includes(to) ? 0 : undefined,
+    };
+    const change = buildPack({
+      ...options,
+      task: "Refactor execute",
+      graphSignals: impactOnly,
+    });
+    expect(included(change.items).map((item) => item.id)).toEqual([
+      "y-dependent",
+    ]);
+    expect(impactOnly.impacted).toHaveBeenCalledWith(["src/entry.ts"]);
+    expect(
+      included(
+        buildPack({
+          ...options,
+          graphSignals: impactOnly,
+          changedFiles: ["src/entry.ts"],
+        }).items,
+      ).map((item) => item.id),
+    ).toEqual(["y-dependent"]);
+
+    const empty: GraphSignals = {
+      resolveTaskFiles: () => [],
+      distance: () => undefined,
+      impacted: () => [],
+    };
+    expect(buildPack({ ...options, graphSignals: empty })).toEqual(fallback);
+    expect(buildPack({ ...options, changedFiles: ["src/entry.ts"] })).toEqual(
+      fallback,
+    );
+  });
+
+  it("does not query the graph for a fitting pack", () => {
+    const unexpected = () => {
+      throw new Error("Graph should not be queried");
+    };
+    expect(
+      buildPack({
+        task: "Change code.ts",
+        candidates: [record("a", "text")],
+        budget: 10,
+        graphSignals: {
+          resolveTaskFiles: unexpected,
+          distance: unexpected,
+          impacted: unexpected,
+        },
+      }).noop,
+    ).toBe(true);
+  });
+
+  it.each([-1, 0.5, Infinity, NaN])(
+    "rejects invalid graph distance %s",
+    (distance) => {
+      expect(() =>
+        buildPack({
+          task: "Change entry.ts",
+          candidates: [
+            record("a", "text", {
+              source: {
+                type: "file",
+                path: "src/other.ts",
+                start_line: 1,
+                end_line: 1,
+              },
+            }),
+          ],
+          budget: 0,
+          graphSignals: {
+            resolveTaskFiles: () => ["entry.ts"],
+            distance: () => distance,
+            impacted: () => [],
+          },
+        }),
+      ).toThrow(RangeError);
+    },
+  );
 
   it.each(["worker log", "logs/worker.log", "worker.log"])(
     "ranks file path matches above body-only matches for %s",

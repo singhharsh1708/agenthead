@@ -257,14 +257,33 @@ stays full, even when pack policy overrides lower its ranking weight.
 If pinned text alone exceeds the budget, `pinnedOverflow` reports the excess
 and unpinned items are omitted. This is the only budget overflow permitted.
 
-Otherwise, candidates are ranked by task word overlap, recency relative to
-the newest candidate, exact-content duplication, and policy kind weights.
+Otherwise, task word matches in a file's path or basename rank first, ahead of
+body-only matches. Within equal path relevance, candidates are ranked by task
+word overlap, recency relative to the newest candidate, exact-content duplication,
+policy kind weights, and optional graph signals.
 Invalid timestamps and stale records receive no recency boost. Ties use record
 IDs, so packing does not depend on the wall clock or candidate order. Pinned
 items form the first block. Remaining selected items alternate between the
 start and end in descending importance, with omission placeholders in the
 middle. Selection considers full text first, then a worthwhile view, then
 omission, in priority order.
+
+Pass `graphSignals?: GraphSignals` to add graph ranking without coupling core to
+a graph package. The provider resolves task-named files and symbols with
+`resolveTaskFiles(task)`, returns a shortest directed dependency distance with
+`distance(fromFiles, toFile)` (`undefined` for unknown/unreachable files), and
+returns change roots plus transitive dependents with `impacted(files)`.
+Distances add `4 / (1 + distance)` to the score. Impacted files receive another
+2 points for bug-fix, feature and refactor tasks. `changedFiles` supplies explicit
+change roots for any task class; an empty array disables inferred change impact.
+Explicit changes also join the distance anchors. The default change roots are
+the task's resolved graph anchors. Missing or empty graph signals leave ranking
+unchanged. Providers must return deterministic results and nonnegative integer
+distances. Graph signals rank the supplied candidates; they do not ingest files.
+
+`@atelyohq/cortex-graph` implements this interface through `GraphStore.signals()`
+and `loadGraphSignals(project)`. CLI and MCP pack commands automatically use the
+last indexed `.cortex/graph.db` when present. They do not create or refresh an index.
 
 When all full text fits, `noop` is true and input order and text are preserved;
 compressors are not called. Otherwise, a view must save at least 16 tokens and

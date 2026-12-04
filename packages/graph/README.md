@@ -32,6 +32,42 @@ canonical, project-relative and slash separated. File query arguments accept
 relative or absolute paths within the project. Results have one-based lines and
 UTF-16 columns, with exclusive end positions.
 
+## Context pack ranking
+
+`GraphStore.signals()` returns a detached implementation of core's optional
+`GraphSignals` interface. It resolves task-named paths, basenames, and exact
+case-sensitive symbol names (including qualified names such as `Counter.run`).
+All matching definitions become anchors when a symbol name is ambiguous.
+`distance(fromFiles, toFile)` returns the shortest directed import distance:
+0 for the same indexed file, 1 for a direct dependency, and `undefined` for
+unknown or unreachable files. Resolved imports, re-exports, literal `require()`
+and dynamic imports supply edges; unresolved modules and textual call names do
+not. `impacted(files)` follows those edges in reverse, returning changed files
+and all transitive importers in sorted order. Traversal handles cycles and
+duplicate imports; distances are cached for each supplied root array.
+
+```ts
+import { buildPack } from "@atelyohq/cortex-core";
+import { loadGraphSignals } from "@atelyohq/cortex-graph";
+
+const pack = buildPack({
+  task: "Refactor Counter.run",
+  candidates,
+  budget: 4_000,
+  graphSignals: loadGraphSignals(project),
+  changedFiles: ["src/counter.ts"], // optional explicit change roots
+});
+```
+
+`loadGraphSignals(project, options?)` opens an existing `.cortex/graph.db`, takes
+a ranking snapshot and closes the connection. It returns `undefined` when no
+index exists, without creating a database or reading source contents. Existing
+graph boundary/exclusion and storage-symlink checks apply. Signals remain usable
+after the connection closes and reflect the last index, so refresh the graph
+after source changes. CLI and MCP pack commands load these signals on each
+request when the index exists; no index preserves their graph-free behavior.
+Signals rerank supplied evidence and do not create additional evidence records.
+
 ## Extraction and queries
 
 Definitions include functions, classes, methods, variable/assignment bindings

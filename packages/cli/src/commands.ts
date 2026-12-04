@@ -18,6 +18,7 @@ import {
 } from "./context.js";
 import { directorySize, readTotals, recordEvent } from "./ledger.js";
 import { packEvidence } from "./pack-adapter.js";
+import { loadGraphSignals } from "@atelyohq/cortex-graph";
 
 const kinds = [
   "source",
@@ -224,7 +225,13 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     if (changed > 0) records = store.searchRaw(query);
     const fresh = records.filter((record) => !record.stale);
     const skippedStale = records.length - fresh.length;
-    const packed = packEvidence(store, fresh, values.task, budget);
+    const packed = packEvidence(
+      store,
+      fresh,
+      values.task,
+      budget,
+      loadGraphSignals(ctx.cwd),
+    );
     if (skippedStale > 0 && !values.json) {
       ctx.stderr.write(
         `cortex: skipped ${skippedStale} stale evidence record${skippedStale === 1 ? "" : "s"}\n`,

@@ -3,6 +3,7 @@ import {
   type ContextPack,
   type EvidenceRecord,
   type EvidenceStore,
+  type GraphSignals,
 } from "@atelyohq/cortex-core";
 
 export type {
@@ -23,6 +24,7 @@ export function packContext(
     candidates: readonly EvidenceRecord[];
     budget: number;
   },
+  graphSignals?: GraphSignals,
 ): ContextPack {
-  return buildPack({ ...request, store });
+  return buildPack({ ...request, store, graphSignals });
 }

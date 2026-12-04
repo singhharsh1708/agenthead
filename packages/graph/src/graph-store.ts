@@ -8,9 +8,11 @@ import {
   OutsideProjectError,
   StoreSourceError,
   WorkspaceBoundary,
+  type GraphSignals,
   type WorkspaceBoundaryOptions,
 } from "@atelyohq/cortex-core";
 import { migrate } from "./migrations.js";
+import { createGraphSignals } from "./graph-signals.js";
 import { languageFor, parseFile } from "./parser.js";
 import { resolveImport } from "./resolve-import.js";
 import type {
@@ -282,6 +284,11 @@ export class GraphStore {
           references: this.entries<Reference>("reference", undefined, row.path),
         })),
     )();
+  }
+
+  /** Detached ranking snapshot; usable after closing this store. */
+  signals(): GraphSignals {
+    return createGraphSignals(this.snapshot(), (file) => this.normalize(file));
   }
 
   close(): void {

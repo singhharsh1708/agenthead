@@ -23,6 +23,16 @@ export interface PackPolicy {
   minSavingsRatio: number;
 }
 
+/** Optional graph knowledge; core has no dependency on a graph implementation. */
+export interface GraphSignals {
+  /** Resolve task-named paths, basenames and symbols to graph file paths. */
+  resolveTaskFiles(task: string): readonly string[];
+  /** Shortest directed dependency distance; undefined means unreachable/unknown. */
+  distance(fromFiles: readonly string[], toFile: string): number | undefined;
+  /** Changed files and their transitive dependents, in stable path order. */
+  impacted(files: readonly string[]): readonly string[];
+}
+
 export interface BuildPackOptions {
   task: string;
   candidates: readonly EvidenceRecord[];
@@ -31,6 +41,9 @@ export interface BuildPackOptions {
   tokenCounter?: TokenCounter;
   /** Resolve blob records and archive durable recovery snapshots. */
   store?: EvidenceStore;
+  graphSignals?: GraphSignals;
+  /** Explicit change roots; otherwise change tasks use the task's graph anchors. */
+  changedFiles?: readonly string[];
 }
 
 export interface OmittedPackItem {
@@ -190,6 +203,8 @@ export function buildPack({
   policy,
   tokenCounter = approximateTokenCounter,
   store,
+  graphSignals,
+  changedFiles,
 }: BuildPackOptions): ContextPack {
   if (!Number.isSafeInteger(budget) || budget < 0)
     throw new RangeError("Budget must be a nonnegative safe integer");
@@ -265,6 +280,32 @@ export function buildPack({
     };
   }
 
+  const anchors = graphSignals
+    ? [
+        ...new Set([
+          ...graphSignals.resolveTaskFiles(task),
+          ...(changedFiles ?? []),
+        ]),
+      ].sort()
+    : [];
+  const changeRoots =
+    changedFiles ??
+    (["bug_fix", "feature", "refactor"].includes(taskClass) ? anchors : []);
+  const impacted =
+    graphSignals && changeRoots.length
+      ? graphSignals.impacted(changeRoots)
+      : [];
+
+  function distance(fromFiles: readonly string[], toFile: string) {
+    if (!graphSignals || !fromFiles.length) return undefined;
+    const value = graphSignals.distance(fromFiles, toFile);
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 0))
+      throw new RangeError(
+        "Graph distance must be a nonnegative safe integer or undefined",
+      );
+    return value;
+  }
+
   // Relative age avoids wall-clock dependence, even when timestamps are invalid.
   const newest = entries.reduce(
     (latest, entry) =>
@@ -278,8 +319,18 @@ export function buildPack({
       Number.isFinite(entry.timestamp) && !entry.record.stale
         ? 1 / (1 + (newest - entry.timestamp) / 86_400_000)
         : 0;
+    let graphScore = 0;
+    if (graphSignals && entry.record.source.type === "file") {
+      const file = entry.record.source.path;
+      const steps = distance(anchors, file);
+      graphScore = steps === undefined ? 0 : 4 / (1 + steps);
+      // A zero distance is identity after the provider's path normalization.
+      // This also supports absolute and symlinked evidence paths.
+      if (distance(impacted, file) === 0) graphScore += 2;
+    }
     entry.score =
       4 * entry.relevance +
+      graphScore +
       recency +
       (settings.kindWeights[entry.record.kind] ?? 0);
   }

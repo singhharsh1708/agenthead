@@ -1,4 +1,5 @@
 export { GraphStore } from "./graph-store.js";
+export { loadGraphSignals } from "./load-signals.js";
 export type {
   Call,
   FileGraph,
