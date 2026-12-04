@@ -15,6 +15,7 @@ import {
   SourceNotFoundError,
   StoreSourceError,
 } from "./errors.js";
+import { maskedId, opaqueId } from "./evidence-id.js";
 import { SecretFilter, type SecretFilterOptions } from "./secret-filter.js";
 import {
   WorkspaceBoundary,
@@ -93,18 +94,11 @@ type EvidenceRow = Omit<EvidenceRecord, "source" | "stale"> & {
 const columns = `evidence.id, kind, evidence.content, blob_hash, content_hash,
                  source, extracted_at, stale, provenance, produced_by, task_id`;
 
-const maskedIdPrefix = "[REDACTED:evidence-id]:";
-const maskedId = /^\[REDACTED:evidence-id\]:([a-f0-9]{64})$/;
-
 function sourceNumber(value: number): number {
   // Evidence can arrive from JavaScript or JSON without TypeScript's field checks.
   if (!Number.isFinite(value))
     throw new TypeError("Expected a numeric source field");
   return value;
-}
-
-function opaqueId(id: string): string {
-  return maskedIdPrefix + sha256(id);
 }
 
 // Older stores used the plain relative path here. A NUL prefix cannot be a file path.
@@ -152,8 +146,9 @@ export class EvidenceStore {
       migrate(this.db);
       this.ledger = new VerificationLedger(this.db, this.filter, this.archive);
       this.memory = new ProjectMemory(this.db, this.filter, {
-        resolve: (id) => this.get(id)?.id,
+        resolve: (id) => this.find(id)?.id,
         present: (id) => this.filterId(id),
+        recheck: (ids) => this.recheck(ids),
       });
     } catch (error) {
       this.db.close();
@@ -443,22 +438,25 @@ export class EvidenceStore {
   }
 
   get(id: string): EvidenceRecord | undefined {
+    const row = this.find(id);
+    return row && this.decode(row);
+  }
+
+  /** The stored row a caller's id names, given as stored or as `get` reports it. */
+  private find(id: string): EvidenceRow | undefined {
     const byId = this.db.prepare<[string], EvidenceRow>(
       `SELECT ${columns} FROM evidence WHERE id = ?`,
     );
     const row = byId.get(id) ?? byId.get(opaqueId(id));
-    if (!row) {
-      // A read under stricter rules can expose a masked ID for a legacy plain ID.
-      const digest = maskedId.exec(id)?.[1];
-      if (!digest) return undefined;
-      const legacy = this.db
-        .prepare<[string], EvidenceRow>(
-          `SELECT ${columns} FROM evidence WHERE cortex_id_hash(id) = ?`,
-        )
-        .get(digest);
-      return legacy && this.decode(legacy);
-    }
-    return this.decode(row);
+    if (row) return row;
+    // A read under stricter rules can expose a masked ID for a legacy plain ID.
+    const digest = maskedId.exec(id)?.[1];
+    if (!digest) return undefined;
+    return this.db
+      .prepare<[string], EvidenceRow>(
+        `SELECT ${columns} FROM evidence WHERE cortex_id_hash(id) = ?`,
+      )
+      .get(digest);
   }
 
   /**
@@ -557,6 +555,36 @@ export class EvidenceStore {
           ).changes;
       })
       .immediate();
+  }
+
+  /** Run `markStale` on the file sources of fresh evidence with these stored ids. */
+  private recheck(ids: readonly string[]): void {
+    const source = this.db
+      .prepare<[string], string>(
+        "SELECT source FROM evidence WHERE id = ? AND stale = 0 AND source_path IS NOT NULL",
+      )
+      .pluck();
+    const paths = new Set<string>();
+    for (const id of ids) {
+      const json = source.get(id);
+      if (json !== undefined) paths.add(JSON.parse(json).path as string);
+    }
+    for (const path of paths) {
+      try {
+        this.markStale(path);
+      } catch (error) {
+        // A path the store refuses or cannot read now (excluded, outside the
+        // project, unreadable) is left as last recorded, as pack leaves it.
+        if (!(
+          error instanceof ExcludedPathError ||
+          error instanceof OutsideProjectError ||
+          error instanceof StoreSourceError ||
+          (error instanceof Error && "syscall" in error)
+        )) {
+          throw error;
+        }
+      }
+    }
   }
 
   /** Append an entry to a task's verification ledger. Everything stored is secret-filtered. */

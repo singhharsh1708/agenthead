@@ -523,6 +523,181 @@ describe("SecretFilter", () => {
     });
   });
 
+  describe("base64-encoded credentials", () => {
+    const filter = new SecretFilter();
+    const key = "AKIA" + "FAKE".repeat(4);
+    const b64 = (text: string) => Buffer.from(text).toString("base64");
+    const pem = [
+      "-----BEGIN RSA PRIVATE KEY-----",
+      "Fake PEM line 1",
+      "-----END RSA PRIVATE KEY-----",
+      "",
+    ].join("\n");
+
+    it.each([
+      ["aws-access-key", b64(key)],
+      ["aws-access-key", b64(`key ${key} rotated`)],
+      ["pem-private-key", b64(pem)],
+      ["credential", b64("DB_PASSWORD=Fake-Pass-1234\n")],
+      ["github-token", b64("github_pat_" + "FAKE_TEST".repeat(8))],
+      [
+        "slack-webhook",
+        Buffer.from(
+          "https://hooks.slack.com/services/TFAKE/BFAKE/fake",
+        ).toString("base64url"),
+      ],
+    ])("redacts a run that decodes to %s, padding and all", (type, run) => {
+      expect(filter.redact(`data:\n  value: ${run}\n  next: 1`)).toBe(
+        `data:\n  value: [REDACTED:${type}]\n  next: 1`,
+      );
+    });
+
+    it("redacts Kubernetes secret and kubeconfig values", () => {
+      const manifest = [
+        "kind: Secret",
+        "data:",
+        `  AWS_ACCESS_KEY_ID: ${b64(key)}`,
+        `  client-key-data: ${b64(pem)}`,
+        `  greeting: ${b64("hello, nothing secret here")}`,
+      ].join("\n");
+      expect(filter.redact(manifest)).toBe(
+        [
+          "kind: Secret",
+          "data:",
+          "  AWS_ACCESS_KEY_ID: [REDACTED:aws-access-key]",
+          "  client-key-data: [REDACTED:pem-private-key]",
+          `  greeting: ${b64("hello, nothing secret here")}`,
+        ].join("\n"),
+      );
+    });
+
+    it("decodes base64 behind JSON escapes and inside data: URIs", () => {
+      const run = b64("u:password=FakePass1?");
+      expect(run).toContain("/");
+      const escaped = run.replaceAll("/", "\\/");
+      expect(filter.redact(`{"auth":"${escaped}"}`)).toBe(
+        '{"auth":"[REDACTED:credential]"}',
+      );
+      expect(
+        filter.redact(`<a href="data:text/plain;base64,${b64(key)}">`),
+      ).toBe('<a href="data:text/plain;base64,[REDACTED:aws-access-key]">');
+    });
+
+    it("keeps base64 that decodes to binary, ordinary text or nothing it recognises", () => {
+      const binary = Buffer.from(
+        Array.from({ length: 48 }, (_, i) => (i * 97 + 5) % 256),
+      ).toString("base64");
+      const map = b64(
+        JSON.stringify({
+          version: 3,
+          mappings: "AAAA,SAASA,IAAIC;Xw9R3mc8VL6JjT1soB2pCED7vhN4abcdef",
+          sourcesContent: ["export const answer = 42;"],
+        }),
+      );
+      const text = [
+        `bytes: ${binary.slice(0, 30)}`,
+        `note: ${b64("the build passed")}`,
+        `short: ${b64("password=abc")}`,
+        `//# sourceMappingURL=data:application/json;base64,${map}`,
+        "lookupWorkspaceConfigurationEntries findQuickBrownFoxWithLazyDogs",
+      ].join("\n");
+      expect(filter.redact(text)).toBe(text);
+    });
+
+    it("decodes runs of 16 to 65,536 characters, and leaves longer runs to the entropy rule", () => {
+      const noEntropy = new SecretFilter({ disabledTypes: ["high-entropy"] });
+      const under = b64("AKIA" + "FAKE".repeat(2)).slice(0, 15);
+      expect(noEntropy.redact(under)).toBe(under);
+      const padding = "the build log says nothing secret. ".repeat(1500);
+      const near = b64(padding.slice(0, 49_000) + key);
+      expect(near.length).toBeLessThanOrEqual(65_536);
+      expect(noEntropy.redact(`x ${near} y`)).toBe(
+        "x [REDACTED:aws-access-key] y",
+      );
+      const long = b64(padding + key);
+      expect(long.length).toBeGreaterThan(65_536);
+      expect(noEntropy.redact(long)).toBe(long);
+    });
+
+    it("is idempotent and honours disabled detectors in decoded text", () => {
+      const once = filter.redact(`a ${b64(key)} b ${b64("token=FakeTok42")}`);
+      expect(once).toBe("a [REDACTED:aws-access-key] b [REDACTED:credential]");
+      expect(filter.redact(once)).toBe(once);
+      const run = b64(key);
+      expect(
+        new SecretFilter({ disabledTypes: ["aws-access-key"] }).redact(run),
+      ).toBe(run);
+    });
+  });
+
+  describe("Unicode compatibility forms", () => {
+    const filter = new SecretFilter();
+    const key = "AKIA" + "FAKE".repeat(4);
+    const fullwidth = (text: string) =>
+      text.replace(/[!-~]/g, (char) =>
+        String.fromCodePoint(char.codePointAt(0)! + 0xfee0),
+      );
+    // Mathematical monospace letters are astral: two UTF-16 units each.
+    const monospace = (text: string) =>
+      text.replace(/[A-Za-z]/g, (char) => {
+        const code = char.codePointAt(0)!;
+        return String.fromCodePoint(
+          code < 0x61 ? 0x1d670 + code - 0x41 : 0x1d68a + code - 0x61,
+        );
+      });
+
+    it("redacts fullwidth and mathematical letters as their ASCII", () => {
+      expect(filter.redact(`key ${fullwidth(key)} done`)).toBe(
+        "key [REDACTED:aws-access-key] done",
+      );
+      expect(filter.redact(`AKIA${fullwidth("FAKE".repeat(4))}`)).toBe(
+        "[REDACTED:aws-access-key]",
+      );
+      const token = "ghp_" + "FakeGh".repeat(6);
+      expect(filter.redact(`${monospace(token)} tail`)).toBe(
+        "[REDACTED:github-token] tail",
+      );
+      expect(filter.redact(fullwidth("password=FakePass1") + " end")).toBe(
+        `${fullwidth("password=")}[REDACTED:credential] end`,
+      );
+    });
+
+    it("reads wide spaces as spaces and escaped compatibility forms too", () => {
+      expect(filter.redact("Authorization: Bearer　FakeToken123abc!")).toBe(
+        "Authorization: Bearer　[REDACTED:authorization]!",
+      );
+      expect(filter.redact(`{"k":"\\uff21KIA${key.slice(4)}"}`)).toBe(
+        '{"k":"[REDACTED:aws-access-key]"}',
+      );
+      expect(filter.redact("sk-ant-api03-" + "ﬁ".repeat(8))).toBe(
+        "[REDACTED:anthropic-api-key]",
+      );
+    });
+
+    it("leaves ordinary non-ASCII text alone", () => {
+      const text = [
+        "日本語のテキスト：１２３、ＡＢＣ。全角スペース　も普通です。",
+        "Ｗｉ－Ｆｉ の設定を確認してください（ＳＳＩＤ：ｈｏｍｅ）。",
+        "We ﬁnd the conﬁg ﬁle ﬂagged… see §2.",
+        "x² + yₖ = Ⅻ ① ⑽ ㎏ ™ №5 ½ résumé naïve Ångström",
+        "∂u/∂t = α∇²u  # Julia: f(xᵢ, θ₁) = θ₁ * xᵢ^²",
+        "emoji 🙂👍🏽 and a lone \ud800 surrogate",
+      ].join("\n");
+      expect(filter.redact(text)).toBe(text);
+    });
+
+    it("maps offsets back through astral characters and expansions", () => {
+      const before = "Ⅻ 𝐀 ﬃ ";
+      const after = " ⑽ 𝐳 tail";
+      expect(filter.redact(before + fullwidth(key) + after)).toBe(
+        `${before}[REDACTED:aws-access-key]${after}`,
+      );
+      const once = filter.redact(`${fullwidth(key)} ${monospace(key)}`);
+      expect(once).toBe("[REDACTED:aws-access-key] [REDACTED:aws-access-key]");
+      expect(filter.redact(once)).toBe(once);
+    });
+  });
+
   describe("UTF-16 output", () => {
     const key = "AKIA" + "FAKE".repeat(4);
     const text = `PowerShell says key: ${key} done\r\n`;
@@ -674,6 +849,65 @@ describe("SecretFilter", () => {
         filter.redact(input);
         expect(performance.now() - start).toBeLessThan(1000);
       }
+    });
+
+    // Decoded views add work per character, never per pair: base64 runs are
+    // decoded once each and their text is not decoded again, escapes shrink,
+    // and a compatibility character expands to at most four characters.
+    const fill = (unit: string) => unit.repeat(Math.ceil(size / unit.length));
+    const b64 = (text: string) => Buffer.from(text).toString("base64");
+    const lines = (text: string) => text.match(/.{1,76}/g)!.join("\n");
+    const wide = (text: string) =>
+      text.replace(/[!-~]/g, (char) =>
+        String.fromCodePoint(char.codePointAt(0)! + 0xfee0),
+      );
+    const printable = b64(
+      fill("token = 'abc' and some prose, ").slice(0, 49_152),
+    );
+    const decoded: [string, string][] = [
+      ...["eyJa.", "Password=", "host=a password=", "-----BEGIN ", "AKIA"].map(
+        (prefix): [string, string] => [
+          `base64 lines of ${prefix}`,
+          lines(b64(fill(prefix))),
+        ],
+      ),
+      ["short runs of password=abc", fill(b64("password=abc") + " ")],
+      ["runs that decode to keys", fill(b64("AKIA" + "FAKE".repeat(4)) + " ")],
+      ["runs of 15 characters", fill("QUtJQUZBS0VGQUt ")],
+      ["runs at the bound", fill(printable.slice(0, 65_536) + " ")],
+      ["runs past the bound", fill(printable.slice(0, 65_536) + "AAAA ")],
+      ["runs split by escapes", fill("QUtJ%2B")],
+      ...[
+        "eyJa.",
+        "Password=",
+        "host=a password=",
+        "AKIA",
+        "token=",
+        "data:a/b,",
+      ].map((prefix): [string, string] => [
+        `fullwidth ${prefix}`,
+        fill(wide(prefix) + "　"),
+      ]),
+      ["fullwidth A", fill("Ａ")],
+      ["four-letter expansions", fill("Ⅷ")],
+      ["ligatures", fill("ﬃ")],
+      ["non-ASCII expansions", fill("ﷺ")],
+      ["no-break spaces", fill("password: ")],
+      ["escaped fullwidth", fill("\\uFF21")],
+      ["astral letters", fill("𝐀𝐊𝐈𝐀")],
+      ["lone surrogates", fill("\ud800a")],
+      [
+        "distinct astral characters",
+        Array.from({ length: size / 2 }, (_, i) =>
+          String.fromCodePoint(0x1d400 + (i % 1000)),
+        ).join(""),
+      ],
+    ];
+
+    it.each(decoded)("redacts 1 MB of %s in under a second", (_name, input) => {
+      const start = performance.now();
+      filter.redact(input);
+      expect(performance.now() - start).toBeLessThan(1000);
     });
 
     it("still redacts anchored tokens that follow a long run", () => {

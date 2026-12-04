@@ -27,7 +27,10 @@ ledger records what the caller reports and runs nothing itself. See the
 
 Decisions (`D1`, `D2`, ...) and tasks (`T1`, ...) live in the same database, so
 every agent on the project reads one record through `cortex decision` and
-`cortex task`, or the MCP `decision_*` and `task_*` tools. Memory refuses
+`cortex task`, or the MCP `decision_*` and `task_*` tools. `cortex links citing
+<evidence-id>` lists the decisions and tasks that link to a piece of evidence,
+and `cortex links stale` lists links whose evidence is stale or missing (MCP
+`links_citing` and `links_stale`). Memory refuses
 credentials and text that looks like model reasoning. The reasoning check is an
 accident guard, not a defence, and it has known false positives; see the
 [field policy](packages/core/README.md#field-policy).
@@ -63,6 +66,19 @@ incremental indexing and a reported file reuse percentage. Its optional
 `LspBridge`, from `@atelyohq/cortex-graph/lsp`, asks an installed language server,
 such as typescript-language-server or pyright, for definitions and references, and
 falls back to the graph.
+
+```sh
+cortex graph index                    # build or update .cortex/graph.db
+cortex definitions src/main.ts:12:7   # file:line:column, one-based
+cortex references src/parser.ts:3:17 --json
+```
+
+The last two update the graph first and print `Source: language server` or
+`Source: graph name matches (...)`; `--json` gives `source`, and `reason` for
+the graph. The MCP server has the same `definitions` and `references` tools,
+with results in its untrusted-data envelope. A language server can run code
+from the project, so both answer from the graph alone unless their environment
+sets `CORTEX_LSP=on`, which you should do only for projects you trust.
 
 ## Claude Code
 

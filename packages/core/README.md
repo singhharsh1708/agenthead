@@ -80,8 +80,24 @@ bytes. Blobs with identical filtered output share a digest.
 The filter scans UTF-8 text, UTF-16 text (with a byte order mark, or detected
 from ASCII-heavy content), and ASCII credentials embedded in binary output.
 UTF-16 is decoded, filtered and re-encoded in the same byte order. Detectors
-also run on a decoded view of JSON, string-literal and URL escapes (`\/`,
-`\"`, `\uXXXX`, `\xXX`, `%XX`) and redact the original text they came from.
+also run on decoded views of the text and redact the original characters a
+match came from:
+
+- JSON, string-literal and URL escapes (`\/`, `\"`, `\uXXXX`, `\xXX`, `%XX`).
+- Unicode compatibility forms: each character whose NFKC form is ASCII is read
+  as that ASCII, so fullwidth `ＡＫＩＡ...`, mathematical `𝐀`, ligatures such as
+  `ﬁ`, superscripts, circled and Roman numerals, and wide or no-break spaces
+  match like their plain forms. About 1,400 code points qualify; characters
+  that NFKC maps to other non-ASCII text are left as they are.
+- Base64 and base64url: a run of 16 to 65,536 base64 characters (with padding)
+  that decodes to valid UTF-8 text without control characters is scanned as
+  text, including its escape and compatibility views. If any detector other
+  than the entropy fallback matches, the whole run is replaced with that
+  detector's marker, so `QUtJQUZBS0VGQUtF...` becomes
+  `[REDACTED:aws-access-key]` and a kubeconfig `client-key-data` value becomes
+  `[REDACTED:pem-private-key]`. Decoded text is not decoded again, and a run
+  is decoded from its first character.
+
 Bytes outside matched spans are preserved. Only valid UTF-8 without NUL bytes
 is eligible for full-text indexing. The file-source fingerprint used by
 `markStale` still covers the entire source file so a change in a redacted
@@ -114,10 +130,14 @@ const store = new EvidenceStore(project, {
 });
 ```
 
-Custom expressions add to the built-in detectors. `disabledTypes` disables
-individual built-ins by their placeholder labels. Entropy is measured in bits
+Custom expressions add to the built-in detectors and also run on the decoded
+views. `disabledTypes` disables individual built-ins by their placeholder
+labels, in the text and in decoded base64 alike. Entropy is measured in bits
 per character, with exemptions for hex digests, UUIDs, SRI and `sha*-`/`sha*=`
-base64 digests, and `data:` URI payloads. Assignments are skipped when the
+base64 digests, and `data:` URI payloads. The entropy fallback judges a base64
+run as it is written and never runs on decoded base64, so those exemptions
+hold: an inline source map or a `data:` image stays readable, while a
+`data:text/plain;base64,...` payload that decodes to a key is redacted. Assignments are skipped when the
 value is empty, a placeholder (`changeme`, `<...>`, `${...}`, `xxx`, `***`), or
 unquoted code such as `password = getConfig()` or `token: string`. Connection-string passwords (ADO/ODBC `Password`/`Pwd`, libpq `password`) are
 redacted in full at any length: the expressions match the first 256
@@ -128,7 +148,10 @@ space). A value that long may take the rest of its line with it. `PWD` and
 treated as credentials.
 
 File sources and staleness checks resolve symlinks within the configured
-project root. Exclusions apply to both the supplied name and the resolved
+project root. The root itself is resolved by the operating system, which also
+gives each name its stored letter case: on a case-insensitive filesystem a root
+given as `~/Repo` for `~/repo` is still `~/repo`, the spelling other tools
+report. Exclusions apply to both the supplied name and the resolved
 path. Defaults include `.env*`, private-key files, `.npmrc`, `.netrc`, credentials
 files, `.pgpass`, `.kube/config`, `.docker/config.json`, `*.tfstate` and its
 backups, `.aws/` configuration and caches, and `config/secrets.yml`. Additional exclusions match slash-separated relative paths.
@@ -351,9 +374,9 @@ The ledger records what the caller reports. It does not run anything, so
 
 `store.memory` keeps a project's explicit decisions and tasks in the same
 database as its evidence, so every agent on the project reads the same record
-through the API, the CLI (`cortex decision`, `cortex task`) or the MCP server
-(the `decision_*` and `task_*` tools, which return results in the
-untrusted-evidence envelope). Ids count up per project: `D1`, `D2`, ... for
+through the API, the CLI (`cortex decision`, `cortex task`, `cortex links`) or
+the MCP server (the `decision_*`, `task_*` and `links_*` tools, which return
+results in the untrusted-evidence envelope). Ids count up per project: `D1`, `D2`, ... for
 decisions and `T1`, `T2`, ... for tasks.
 
 ```ts
@@ -368,6 +391,9 @@ store.memory.getDecision("D1")?.status; // "superseded"
 const task = store.memory.addTask({ title: "Write the migration" });
 store.memory.updateTask(task.id, { status: "done", notes: "Landed in #12." });
 store.memory.listTasks({ status: "done" });
+
+store.memory.citing(evidence.id); // { decisions: [D1], tasks: [] }
+store.memory.staleLinks(); // [{ record: "D1", evidence: "...", reason: "stale" }]
 ```
 
 A decision is never edited. To change one, add a decision whose `supersedes`
@@ -376,6 +402,28 @@ names it: the earlier decision then reports `status: "superseded"` and its
 title, status or notes it is given and adds links; it never removes a link.
 Lists are oldest first. Memory tasks are separate from the verification
 ledger's `task_id`: marking a task `done` does not consult the ledger.
+
+## Evidence links
+
+Each link is a row in the `memory_links` table (schema version 5; opening an
+older store moves its links there and keeps their order). A link holds the
+evidence row's own id, so it can be queried from the evidence side:
+
+- `citing(evidenceId)` returns the decisions and tasks that link to the
+  evidence, oldest first, as `{ decisions, tasks }`. The id may be given as
+  stored or as the store reports it. An id the store does not hold still finds
+  the records that link to it; if none do, it is an `UnknownRecordError`.
+- `staleLinks()` returns every link whose evidence is stale (its source file
+  changed or was deleted) or missing from the store, as
+  `{ record, evidence, reason }` with `reason` `"stale"` or `"missing"`:
+  decisions first, then tasks, each in link order. It first hashes the files
+  behind linked evidence again, as `markStale` does, so the report does not
+  depend on an earlier `pack`. A file the boundary now refuses, or that cannot
+  be read, keeps its last recorded state.
+
+Evidence is never deleted by Cortex, so a missing link means the database was
+changed or restored outside it, or a version 4 link named evidence the store
+did not hold.
 
 ## Field policy
 
@@ -404,7 +452,8 @@ and `types` say what was found and whose message never repeats the value:
 - Credentials (`reason: "credential"`): the store's secret filter, with the
   project's own options, would change the text. These are the detectors that
   redact evidence: provider keys, JWTs, private keys, connection-string
-  passwords, key-value credentials and high-entropy tokens. Memory refuses the
+  passwords, key-value credentials and high-entropy tokens, also when escaped,
+  base64-encoded or written in fullwidth letters. Memory refuses the
   text instead of redacting it, so the author can correct it. `[REDACTED:...]`
   markers already in the text are kept, so redacted evidence can be quoted.
 - Model reasoning (`reason: "model-reasoning"`): a reasoning tag, opening,
@@ -443,7 +492,9 @@ see the linked log`, even when it is ordinary prose. Rewrite it, for example
   `"thinking": {"type": "enabled"}`, are kept).
 
 Reads apply the current secret filter again, so a stricter policy also covers
-rows written under a weaker one. A link to evidence whose id looks like a
-secret is stored as the masked id the evidence store reports, never the
-original. `UnknownRecordError` reports a decision, task or evidence id the
+rows written under a weaker one. A link stores the evidence row's own id. An id
+that looked like a secret when the evidence was written is masked in the
+evidence table, and so in the link; an id that only a later, stricter policy
+redacts is stored as the evidence table holds it, and every read reports it
+masked. `UnknownRecordError` reports a decision, task or evidence id the
 project does not hold, with the id redacted.

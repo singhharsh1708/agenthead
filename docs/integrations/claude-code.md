@@ -33,7 +33,7 @@ It writes three files:
   }
   ```
 
-- `.claude/skills/cortex/SKILL.md` is a skill that tells Claude when to call `pack`, `search`, `recover`, `ingest`, the ledger tools and the memory tools.
+- `.claude/skills/cortex/SKILL.md` is a skill that tells Claude when to call `pack`, `search`, `recover`, `ingest`, `definitions` and `references`, the ledger tools, the memory tools and the link tools.
 - `.claude/settings.json`, with `--hooks` only, gets three hooks:
 
   ```json
@@ -95,7 +95,7 @@ Commit `.mcp.json`, `.claude/skills/cortex/SKILL.md` and `.claude/settings.json`
 
 2. Start `claude` in the project root and approve the `cortex` server when Claude Code asks. If the folder is new to Claude Code, it first asks you to trust it.
 3. Run `claude mcp list` again. It shows `cortex: cortex-mcp . - ✔ Connected`, and `.cortex/` now exists: the server creates the store on its first start.
-4. In Claude Code, run `/mcp`. `cortex` is listed as connected, with its tools. Select it to see them: `search`, `recover`, `ingest`, `stats`, `pack`, `ledger_record`, `ledger_status`, `decision_add`, `decision_list`, `decision_show`, `task_add`, `task_list` and `task_update`. Claude sees them as `mcp__cortex__search` and so on.
+4. In Claude Code, run `/mcp`. `cortex` is listed as connected, with its tools. Select it to see them: `search`, `recover`, `ingest`, `stats`, `pack`, `ledger_record`, `ledger_status`, `decision_add`, `decision_list`, `decision_show`, `task_add`, `task_list`, `task_update`, `links_citing`, `links_stale`, `definitions` and `references`. Claude sees them as `mcp__cortex__search` and so on.
 5. Run `/skills`. `cortex` is listed among the project skills.
 6. If you installed the hooks, ask Claude to run `echo cortex-hook-check`. Then, in a terminal, `cortex pack --task "cortex hook check" --budget 200` prints that output as `tool_output` evidence.
 
@@ -106,6 +106,16 @@ echo '{}' | CORTEX_TASK=demo cortex hook stop
 ```
 
 It prints a `"decision":"block"` line whose reason says task `demo` is not verified.
+
+## Language servers
+
+`definitions` and `references` answer from name matches in the code graph unless `cortex-mcp` runs with `CORTEX_LSP=on`; then an installed language server for TypeScript, JavaScript or Python answers when it can. A language server can run code from the project, so this is off by default; turn it on only for projects you trust. Claude Code passes its environment to the server, so start it with:
+
+```sh
+CORTEX_LSP=on claude
+```
+
+Setting `"env": { "CORTEX_LSP": "on" }` on the `cortex` entry in `.mcp.json` also works and applies to everyone who uses the file, but the entry is then no longer the one setup writes, so `--remove` leaves it.
 
 ## The hooks
 

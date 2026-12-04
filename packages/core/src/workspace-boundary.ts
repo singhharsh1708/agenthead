@@ -67,7 +67,10 @@ export class WorkspaceBoundary {
 
   constructor(project: string, options: WorkspaceBoundaryOptions = {}) {
     this.project = resolve(project);
-    this.realProject = realpathSync(this.project);
+    // The native call also returns each name in its stored letter case, so a
+    // root given in another case on a case-insensitive filesystem still
+    // matches the paths that tools such as language servers report.
+    this.realProject = realpathSync.native(this.project);
     this.exclusions = [
       ...defaultExclusions,
       ...(options.excludedPaths ?? []).map(
@@ -76,7 +79,10 @@ export class WorkspaceBoundary {
     ];
   }
 
-  /** The project root with symlinks resolved, pinned when the boundary was created. */
+  /**
+   * The project root with symlinks resolved and names in their stored case,
+   * pinned when the boundary was created.
+   */
   get root(): string {
     return this.realProject;
   }
@@ -102,7 +108,7 @@ export class WorkspaceBoundary {
    * Missing entries (including dangling links) are ignored; other I/O errors fail.
    */
   listSourceFiles(): string[] {
-    if (realpathSync(this.realProject) !== this.realProject)
+    if (realpathSync.native(this.realProject) !== this.realProject)
       throw new OutsideProjectError(this.project);
     const files = new Set<string>();
     const visit = (directory: string) => {
@@ -163,7 +169,7 @@ export class WorkspaceBoundary {
       requestedPath === ".." ||
       requestedPath.startsWith(".." + sep) ||
       isAbsolute(requestedPath) ||
-      realpathSync(this.realProject) !== this.realProject
+      realpathSync.native(this.realProject) !== this.realProject
     )
       throw new OutsideProjectError(path);
     if (source) this.checkExclusions(requestedPath, path);

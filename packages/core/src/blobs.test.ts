@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createHash } from "node:crypto";
 import {
   mkdtempSync,
   readFileSync,
@@ -26,6 +26,21 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 const { fsyncSync, linkSync } = await import("node:fs");
 
+/**
+ * The same pseudo-random bytes on every run, each with its high bit set. No
+ * byte is ASCII, so no secret pattern can match and the filter keeps them all.
+ */
+function seededBytes(size: number): Buffer {
+  const cipher = createCipheriv(
+    "aes-128-ctr",
+    Buffer.alloc(16, 7),
+    Buffer.alloc(16),
+  );
+  const bytes = cipher.update(Buffer.alloc(size));
+  for (let i = 0; i < bytes.length; i++) bytes[i] = bytes[i]! | 0x80;
+  return bytes;
+}
+
 describe("raw evidence archive", () => {
   let project: string;
   let blobs: string;
@@ -45,7 +60,7 @@ describe("raw evidence archive", () => {
       "binary with NUL and invalid UTF-8",
       () => Uint8Array.of(99, 0, 255, 0, 128, 99).subarray(1, 5),
     ],
-    ["5 MiB", () => randomBytes(5 * 1024 * 1024)],
+    ["5 MiB", () => seededBytes(5 * 1024 * 1024)],
     ["Unicode", () => Buffer.from("café cafe\u0301\r\n🍎 नमस्ते\n", "utf8")],
     ["empty output", () => Buffer.alloc(0)],
   ] as const)("round-trips %s byte-exactly", (_, makeBytes) => {

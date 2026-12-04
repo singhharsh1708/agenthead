@@ -36,10 +36,12 @@ export {
   taskStates,
 } from "./project-memory.js";
 export type {
+  Citations,
   Decision,
   DecisionInput,
   DecisionStatus,
   ProjectMemory,
+  StaleLink,
   Task,
   TaskInput,
   TaskState,

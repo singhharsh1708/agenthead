@@ -69,12 +69,29 @@ export interface Task {
   updated_at: string;
 }
 
+/** Decisions and tasks that link to one piece of evidence, oldest first. */
+export interface Citations {
+  decisions: Decision[];
+  tasks: Task[];
+}
+
+/** A link whose evidence is stale, or is no longer in the store. */
+export interface StaleLink {
+  /** The decision or task that holds the link, such as D1 or T2. */
+  record: string;
+  /** The evidence id, as the store reports it. */
+  evidence: string;
+  reason: "stale" | "missing";
+}
+
 /** How memory reaches the evidence that shares its database. */
 export interface EvidenceIds {
-  /** The id the store reports for a caller's evidence id, if it exists. */
+  /** The stored id of the evidence a caller's id names, if the store holds it. */
   resolve(id: string): string | undefined;
   /** A stored evidence id, as the store reports it under the current policy. */
   present(id: string): string;
+  /** Re-hash the files behind stored evidence ids, marking changed ones stale. */
+  recheck(ids: readonly string[]): void;
 }
 
 // An accident guard, not a defence: it stops an agent from pasting its own
@@ -147,10 +164,17 @@ const decisionFields = ["title", "body", "status", "supersedes", "links"];
 const taskFields = ["title", "status", "notes", "links"];
 const ids = { decision: /^D([1-9]\d{0,14})$/i, task: /^T([1-9]\d{0,14})$/i };
 
+// A record's links as a JSON array of stored evidence ids, in link order.
+const linksOf = (column: "decision_id" | "task_id", record: string) => `
+  (SELECT json_group_array(l.evidence_id ORDER BY l.id) FROM memory_links l
+   WHERE l.${column} = ${record}.id) AS links`;
+
 const decisionQuery = `
-  SELECT d.id, d.title, d.body, d.status, d.supersedes, d.links, d.created_at,
-         s.id AS superseded_by
+  SELECT d.id, d.title, d.body, d.status, d.supersedes, d.created_at,
+         s.id AS superseded_by, ${linksOf("decision_id", "d")}
   FROM memory_decisions d LEFT JOIN memory_decisions s ON s.supersedes = d.id`;
+
+const taskQuery = `SELECT t.*, ${linksOf("task_id", "t")} FROM memory_tasks t`;
 
 interface DecisionRow {
   id: number;
@@ -176,7 +200,8 @@ interface TaskRow {
 /**
  * Explicit decisions and tasks in the project's own database. Every stored
  * text passes the project's secret filter unchanged, or is refused along with
- * text that looks like model reasoning. Reads apply the filter again.
+ * text that looks like model reasoning. Reads apply the filter again. A link
+ * holds the evidence row's own id, so it can be joined to the evidence table.
  */
 export class ProjectMemory {
   constructor(
@@ -215,18 +240,13 @@ export class ProjectMemory {
         const links = this.links(fields.links, []);
         const { lastInsertRowid } = this.db
           .prepare(
-            `INSERT INTO memory_decisions (title, body, status, supersedes, links, created_at)
-             VALUES (?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO memory_decisions (title, body, status, supersedes, created_at)
+             VALUES (?, ?, ?, ?, ?)`,
           )
-          .run(
-            title,
-            body,
-            status,
-            supersedes,
-            JSON.stringify(links),
-            new Date().toISOString(),
-          );
-        return this.decision(Number(lastInsertRowid))!;
+          .run(title, body, status, supersedes, new Date().toISOString());
+        const id = Number(lastInsertRowid);
+        this.insertLinks("decision_id", id, links);
+        return this.decision(id)!;
       })
       .immediate();
   }
@@ -264,11 +284,13 @@ export class ProjectMemory {
         const now = new Date().toISOString();
         const { lastInsertRowid } = this.db
           .prepare(
-            `INSERT INTO memory_tasks (title, status, notes, links, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO memory_tasks (title, status, notes, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?)`,
           )
-          .run(title, status, notes, JSON.stringify(links), now, now);
-        return this.task(Number(lastInsertRowid))!;
+          .run(title, status, notes, now, now);
+        const id = Number(lastInsertRowid);
+        this.insertLinks("task_id", id, links);
+        return this.task(id)!;
       })
       .immediate();
   }
@@ -282,12 +304,10 @@ export class ProjectMemory {
     const { status } = this.fields(filter, "task filter", ["status"]);
     const rows =
       status === undefined
-        ? this.db
-            .prepare<[], TaskRow>("SELECT * FROM memory_tasks ORDER BY id")
-            .all()
+        ? this.db.prepare<[], TaskRow>(`${taskQuery} ORDER BY t.id`).all()
         : this.db
             .prepare<[string], TaskRow>(
-              "SELECT * FROM memory_tasks WHERE status = ? ORDER BY id",
+              `${taskQuery} WHERE t.status = ? ORDER BY t.id`,
             )
             .all(this.choice("status", status, taskStates));
     return rows.map((row) => this.toTask(row));
@@ -313,27 +333,100 @@ export class ProjectMemory {
     return this.db
       .transaction(() => {
         const row = this.db
-          .prepare<[number], TaskRow>("SELECT * FROM memory_tasks WHERE id = ?")
+          .prepare<[number], TaskRow>(`${taskQuery} WHERE t.id = ?`)
           .get(number);
         if (!row) throw new UnknownRecordError("task", `T${number}`);
-        const links = this.links(fields.links, JSON.parse(row.links));
+        const existing = JSON.parse(row.links) as string[];
+        const links = this.links(fields.links, existing);
         this.db
           .prepare(
             `UPDATE memory_tasks
-             SET title = ?, status = ?, notes = ?, links = ?, updated_at = ?
+             SET title = ?, status = ?, notes = ?, updated_at = ?
              WHERE id = ?`,
           )
           .run(
             title ?? row.title,
             status ?? row.status,
             notes ?? row.notes,
-            JSON.stringify(links),
             new Date().toISOString(),
             number,
           );
+        this.insertLinks("task_id", number, links.slice(existing.length));
         return this.task(number)!;
       })
       .immediate();
+  }
+
+  /**
+   * Decisions and tasks that link to the evidence, oldest first. An id the
+   * store no longer holds still finds the records that link to it.
+   */
+  citing(evidenceId: string): Citations {
+    if (typeof evidenceId !== "string" || evidenceId === "") {
+      throw new TypeError("evidenceId must be a non-empty string");
+    }
+    return this.db.transaction(() => {
+      const stored = this.evidence.resolve(evidenceId);
+      const rows = this.db
+        .prepare<
+          [string],
+          { decision_id: number | null; task_id: number | null }
+        >(
+          `SELECT decision_id, task_id FROM memory_links WHERE evidence_id = ?
+           ORDER BY decision_id, task_id`,
+        )
+        .all(stored ?? evidenceId);
+      if (stored === undefined && rows.length === 0) {
+        throw new UnknownRecordError(
+          "evidence",
+          this.filter.redact(evidenceId),
+        );
+      }
+      return {
+        decisions: rows
+          .filter((row) => row.decision_id !== null)
+          .map((row) => this.decision(row.decision_id!)!),
+        tasks: rows
+          .filter((row) => row.task_id !== null)
+          .map((row) => this.task(row.task_id!)!),
+      };
+    })();
+  }
+
+  /**
+   * Links whose evidence is stale (its source file changed) or no longer in
+   * the store: decisions first, then tasks, each in link order. The files
+   * behind linked evidence are hashed again first, as `markStale` does.
+   */
+  staleLinks(): StaleLink[] {
+    this.evidence.recheck(
+      this.db
+        .prepare<[], string>("SELECT DISTINCT evidence_id FROM memory_links")
+        .pluck()
+        .all(),
+    );
+    return this.db
+      .prepare<
+        [],
+        {
+          decision_id: number | null;
+          task_id: number | null;
+          evidence_id: string;
+          stale: number | null;
+        }
+      >(
+        `SELECT l.decision_id, l.task_id, l.evidence_id, e.stale
+         FROM memory_links l LEFT JOIN evidence e ON e.id = l.evidence_id
+         WHERE e.id IS NULL OR e.stale = 1
+         ORDER BY l.task_id IS NOT NULL, l.decision_id, l.task_id, l.id`,
+      )
+      .all()
+      .map((row) => ({
+        record:
+          row.decision_id === null ? `T${row.task_id}` : `D${row.decision_id}`,
+        evidence: this.evidence.present(row.evidence_id),
+        reason: row.stale === null ? "missing" : "stale",
+      }));
   }
 
   private decision(id: number): Decision | undefined {
@@ -345,9 +438,20 @@ export class ProjectMemory {
 
   private task(id: number): Task | undefined {
     const row = this.db
-      .prepare<[number], TaskRow>("SELECT * FROM memory_tasks WHERE id = ?")
+      .prepare<[number], TaskRow>(`${taskQuery} WHERE t.id = ?`)
       .get(id);
     return row && this.toTask(row);
+  }
+
+  private insertLinks(
+    column: "decision_id" | "task_id",
+    id: number,
+    links: readonly string[],
+  ): void {
+    const insert = this.db.prepare(
+      `INSERT INTO memory_links (${column}, evidence_id) VALUES (?, ?)`,
+    );
+    for (const evidence of links) insert.run(id, evidence);
   }
 
   private toDecision(row: DecisionRow): Decision {

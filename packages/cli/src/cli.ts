@@ -1,9 +1,10 @@
 import process from "node:process";
 import { UsageError, type Context } from "./context.js";
 import { ingest, init, pack, recover, stats } from "./commands.js";
+import { definitions, graph, references } from "./graph-command.js";
 import { hook } from "./hook-command.js";
 import { ledger } from "./ledger-command.js";
-import { decision, task } from "./memory-command.js";
+import { decision, links, task } from "./memory-command.js";
 import { setup } from "./setup-command.js";
 
 export const help = `Usage: cortex <command> [options]
@@ -47,6 +48,20 @@ export const help = `Usage: cortex <command> [options]
   task update <id>                        Replace --title, --status or --notes; --link adds
                                           Decisions and tasks never store credentials or model
                                           reasoning: text that looks like either is refused.
+  links citing <evidence-id>              Decisions and tasks that link to the evidence, even
+                                          evidence the store no longer holds
+  links stale                             Links whose evidence is stale (its file changed) or
+                                          missing from the store
+  graph index                             Build or update the code graph in .cortex/graph.db,
+                                          which pack also uses for ranking
+  definitions <file>:<line>:<column>      Where the symbol at a position is declared
+  references <file>:<line>:<column>       Uses of the symbol at a position, without its
+                                          declaration. Both update the graph first and answer
+                                          from name matches in it, and say which source
+                                          answered. With CORTEX_LSP=on they first ask an
+                                          installed language server (TypeScript, JavaScript,
+                                          Python). A language server can run code from the
+                                          project, so they are off unless you set it.
   setup claude-code [--hooks] [--remove]  Register cortex-mcp in .mcp.json and add the Cortex
                                           skill; --hooks adds hooks to .claude/settings.json.
                                           Merges with existing entries and backs files up;
@@ -72,6 +87,10 @@ const commands = {
   ledger,
   decision,
   task,
+  links,
+  graph,
+  definitions,
+  references,
   setup,
   hook,
 };

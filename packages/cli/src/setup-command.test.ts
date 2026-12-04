@@ -392,12 +392,19 @@ describe("the skill", () => {
   ].map((match) => match[1]!);
 
   it("names every cortex-mcp tool, and no other", () => {
-    expect(tools.length).toBeGreaterThan(10);
+    expect(tools.length).toBeGreaterThanOrEqual(17);
     for (const tool of tools) expect(skill).toContain(`\`${tool}\``);
     const named = [...skill.matchAll(/`([a-z]+_[a-z_]+|[a-z]+)`/g)].map(
       (match) => match[1]!,
     );
-    const known = new Set([...tools, "change", "check", "claim", "check_ids"]);
+    const known = new Set([
+      ...tools,
+      "change",
+      "check",
+      "claim",
+      "check_ids",
+      "links",
+    ]);
     expect(named.filter((name) => !known.has(name))).toEqual([]);
   });
 

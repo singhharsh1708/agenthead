@@ -5,6 +5,7 @@ import {
   readdirSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +23,11 @@ const awsKey = "AKIA" + "FAKE".repeat(4);
 const github = "ghp_" + "FakeGh".repeat(6);
 const dbPassword = "fakePasswordForMemoryTest";
 const connection = `postgres://fake:${dbPassword}@db.invalid/test`;
+// The same key, base64-encoded and in fullwidth letters.
+const encodedKey = Buffer.from(awsKey).toString("base64");
+const wideKey = awsKey.replace(/[!-~]/g, (char) =>
+  String.fromCodePoint(char.codePointAt(0)! + 0xfee0),
+);
 
 const evidence = {
   kind: "doc",
@@ -194,6 +200,223 @@ describe("project memory", () => {
     });
   });
 
+  describe("evidence links", () => {
+    function source(name: string, text: string) {
+      writeFileSync(join(project, name), text);
+      return store.put({
+        ...evidence,
+        kind: "source",
+        content: text,
+        source: { type: "file", path: name, start_line: 1, end_line: 1 },
+      });
+    }
+
+    /** Remove evidence behind the store's back, as a restore or edit might. */
+    function deleteEvidence(id: string): void {
+      const db = new Database(join(project, ".cortex", "cortex.db"));
+      try {
+        db.prepare("DELETE FROM evidence WHERE id = ?").run(id);
+      } finally {
+        db.close();
+      }
+    }
+
+    it("finds the decisions and tasks that cite a piece of evidence", () => {
+      const shared = store.put(evidence);
+      const other = store.put({ ...evidence, content: "Another note." });
+      const first = store.memory.addDecision({
+        title: "Use SQLite",
+        links: [shared.id],
+      });
+      store.memory.addDecision({ title: "Unrelated", links: [other.id] });
+      const task = store.memory.addTask({
+        title: "Write it",
+        links: [other.id],
+      });
+      const later = store.memory.addDecision({
+        title: "Use WAL",
+        supersedes: first.id,
+        links: [other.id, shared.id],
+      });
+      const updated = store.memory.updateTask(task.id, { links: [shared.id] });
+
+      const citing = store.memory.citing(shared.id);
+      expect(citing).toEqual({
+        decisions: [
+          { ...first, status: "superseded", superseded_by: "D3" },
+          later,
+        ],
+        tasks: [updated],
+      });
+      expect(updated.links).toEqual([other.id, shared.id]);
+      expect(store.memory.citing(other.id)).toMatchObject({
+        decisions: [{ id: "D2" }, { id: "D3" }],
+        tasks: [{ id: "T1" }],
+      });
+      const unlinked = store.put({ ...evidence, content: "Never cited." });
+      expect(store.memory.citing(unlinked.id)).toEqual({
+        decisions: [],
+        tasks: [],
+      });
+    });
+
+    it("refuses an id the store does not hold and nothing links to", () => {
+      expect(() => store.memory.citing("nope")).toThrow(
+        expect.objectContaining({
+          name: "UnknownRecordError",
+          kind: "evidence",
+          id: "nope",
+        }),
+      );
+      expect(() => store.memory.citing(awsKey)).toThrow(
+        expect.objectContaining({
+          id: "[REDACTED:aws-access-key]",
+          message: expect.not.stringContaining(awsKey),
+        }),
+      );
+      for (const bad of ["", 7, undefined]) {
+        expect(() => store.memory.citing(bad as never)).toThrow(TypeError);
+      }
+    });
+
+    it("reports links to stale and missing evidence, decisions first", () => {
+      const fresh = store.put(evidence);
+      const changed = source("schema.sql", "CREATE TABLE a (b);\n");
+      const deleted = source("old.sql", "DROP TABLE a;\n");
+      const kept = source("kept.sql", "SELECT 1;\n");
+      const removed = store.put({ ...evidence, content: "Soon gone." });
+      store.memory.addTask({
+        title: "Task",
+        links: [removed.id, fresh.id, deleted.id],
+      });
+      store.memory.addDecision({
+        title: "Decision",
+        links: [fresh.id, changed.id, removed.id, kept.id],
+      });
+      expect(store.memory.staleLinks()).toEqual([]);
+
+      // No markStale call: the report hashes the linked files itself.
+      writeFileSync(join(project, "schema.sql"), "CREATE TABLE a (c);\n");
+      rmSync(join(project, "old.sql"));
+      deleteEvidence(removed.id);
+      expect(store.memory.staleLinks()).toEqual([
+        { record: "D1", evidence: changed.id, reason: "stale" },
+        { record: "D1", evidence: removed.id, reason: "missing" },
+        { record: "T1", evidence: removed.id, reason: "missing" },
+        { record: "T1", evidence: deleted.id, reason: "stale" },
+      ]);
+      expect(store.get(changed.id)?.stale).toBe(true);
+      expect(store.get(kept.id)?.stale).toBe(false);
+
+      // A file the boundary now refuses is left as last recorded.
+      rmSync(join(project, "kept.sql"));
+      writeFileSync(join(directory, "outside.sql"), "SELECT 2;\n");
+      symlinkSync(join(directory, "outside.sql"), join(project, "kept.sql"));
+      expect(store.memory.staleLinks()).toHaveLength(4);
+      expect(store.get(kept.id)?.stale).toBe(false);
+      // Records still list and find the link to missing evidence.
+      expect(store.memory.getTask("T1")!.links).toEqual([
+        removed.id,
+        fresh.id,
+        deleted.id,
+      ]);
+      expect(store.memory.citing(removed.id)).toMatchObject({
+        decisions: [{ id: "D1" }],
+        tasks: [{ id: "T1" }],
+      });
+    });
+
+    it("stores the evidence's own id once, whichever form the caller gives", () => {
+      const masked = store.put({ ...evidence, id: awsKey });
+      store.memory.addTask({ title: "Masked", links: [awsKey, masked.id] });
+      expect(store.memory.getTask("T1")!.links).toEqual([masked.id]);
+      expect(store.memory.citing(awsKey).tasks).toHaveLength(1);
+      expect(store.memory.citing(masked.id).tasks).toHaveLength(1);
+
+      const plain = store.put({ ...evidence, id: "local-token-plain" });
+      store.memory.addDecision({ title: "Plain", links: [plain.id] });
+      store.close();
+      store = new EvidenceStore(project, {
+        secretFilter: {
+          patterns: [{ type: "local-token", pattern: /local-token-[a-z]+/ }],
+        },
+      });
+      // A stricter policy masks the id on the way out, and the masked form
+      // still finds the link, adds nothing new and reports it if it goes.
+      const [link] = store.memory.getDecision("D1")!.links;
+      expect(link).toMatch(/^\[REDACTED:evidence-id\]:[a-f0-9]{64}$/);
+      expect(store.memory.citing(link!).decisions).toHaveLength(1);
+      store.memory.addTask({
+        title: "Again",
+        links: [link!, "local-token-plain"],
+      });
+      expect(store.memory.getTask("T2")!.links).toEqual([link]);
+      deleteEvidence("local-token-plain");
+      expect(store.memory.staleLinks()).toEqual([
+        { record: "D1", evidence: link, reason: "missing" },
+        { record: "T2", evidence: link, reason: "missing" },
+      ]);
+    });
+
+    it("upgrades version 4 memory and keeps every link", () => {
+      store.close();
+      const file = join(project, ".cortex", "cortex.db");
+      rmSync(join(project, ".cortex"), { recursive: true, force: true });
+      mkdirSync(join(project, ".cortex"));
+      const db = new Database(file);
+      try {
+        db.exec(
+          readFileSync(
+            new URL("./fixtures/schema-v4.sql", import.meta.url),
+            "utf8",
+          ),
+        );
+        const put = db.prepare(
+          `INSERT INTO evidence (
+             id, kind, content, content_hash, source, extracted_at, provenance,
+             produced_by, task_id, stale
+           ) VALUES (?, 'doc', 'text', 'digest', '{}', 'then', 'observed', 'tester', 'task', ?)`,
+        );
+        put.run("e-fresh", 0);
+        put.run("e-stale", 1);
+        db.prepare(
+          `INSERT INTO memory_decisions (title, body, status, supersedes, links, created_at)
+           VALUES ('Keep', 'Why.', 'accepted', NULL, '["e-fresh","e-stale","e-gone"]', 'then')`,
+        ).run();
+        db.prepare(
+          `INSERT INTO memory_tasks (title, status, notes, links, created_at, updated_at)
+           VALUES ('Follow up', 'open', '', '["e-stale"]', 'then', 'then')`,
+        ).run();
+      } finally {
+        db.close();
+      }
+
+      store = new EvidenceStore(project);
+      expect(store.memory.getDecision("D1")).toEqual({
+        id: "D1",
+        title: "Keep",
+        body: "Why.",
+        status: "accepted",
+        supersedes: null,
+        superseded_by: null,
+        links: ["e-fresh", "e-stale", "e-gone"],
+        created_at: "then",
+      });
+      expect(store.memory.citing("e-stale")).toMatchObject({
+        decisions: [{ id: "D1" }],
+        tasks: [{ id: "T1", links: ["e-stale"] }],
+      });
+      expect(store.memory.staleLinks()).toEqual([
+        { record: "D1", evidence: "e-stale", reason: "stale" },
+        { record: "D1", evidence: "e-gone", reason: "missing" },
+        { record: "T1", evidence: "e-stale", reason: "stale" },
+      ]);
+      expect(
+        store.memory.updateTask("T1", { links: ["e-fresh"] }).links,
+      ).toEqual(["e-stale", "e-fresh"]);
+    });
+  });
+
   describe("isolation", () => {
     it.each([
       ["a sibling", (directory: string) => join(directory, "sibling")],
@@ -312,6 +535,22 @@ describe("project memory", () => {
           "aws-access-key",
           () => store.memory.updateTask(task.id, { notes: `key ${awsKey}` }),
         ],
+        [
+          "body",
+          encodedKey,
+          "aws-access-key",
+          () =>
+            store.memory.addDecision({
+              title: "Rotate",
+              body: `AWS_ACCESS_KEY_ID: ${encodedKey}`,
+            }),
+        ],
+        [
+          "notes",
+          wideKey,
+          "aws-access-key",
+          () => store.memory.updateTask(task.id, { notes: `key ${wideKey}` }),
+        ],
       ];
       for (const [field, secret, type, attempt] of attempts) {
         expect(attempt, `${field} ${type}`).toThrow(
@@ -326,8 +565,10 @@ describe("project memory", () => {
       }
       expect(store.memory.listDecisions()).toEqual([]);
       expect(store.memory.listTasks()).toEqual([task]);
-      for (const secret of [awsKey, github, dbPassword]) {
-        expect(storeFiles()).not.toContain(secret);
+      for (const secret of [awsKey, github, dbPassword, encodedKey, wideKey]) {
+        expect(storeFiles()).not.toContain(
+          Buffer.from(secret).toString("latin1"),
+        );
       }
     });
 
@@ -594,9 +835,11 @@ describe("project memory", () => {
         readonly: true,
       });
       try {
-        expect(
-          JSON.stringify(db.prepare("SELECT * FROM memory_decisions").all()),
-        ).not.toContain(awsKey);
+        for (const table of ["memory_decisions", "memory_links"]) {
+          expect(
+            JSON.stringify(db.prepare(`SELECT * FROM ${table}`).all()),
+          ).not.toContain(awsKey);
+        }
       } finally {
         db.close();
       }

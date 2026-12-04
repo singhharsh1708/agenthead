@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { opaqueId } from "./evidence-id.js";
 import { migrate } from "./migrations.js";
+
+const latest = 5;
 
 describe("evidence database migrations", () => {
   let directory: string;
@@ -22,12 +25,13 @@ describe("evidence database migrations", () => {
   it("creates evidence, FTS5, recovery logging, the ledger and project memory in an empty database", () => {
     expect(db.pragma("user_version", { simple: true })).toBe(0);
     migrate(db);
-    expect(db.pragma("user_version", { simple: true })).toBe(4);
+    expect(db.pragma("user_version", { simple: true })).toBe(latest);
     expect(db.prepare("SELECT id FROM evidence").all()).toEqual([]);
     expect(db.prepare("SELECT * FROM recovery_log").all()).toEqual([]);
     expect(db.prepare("SELECT id FROM ledger").all()).toEqual([]);
     expect(db.prepare("SELECT id FROM memory_decisions").all()).toEqual([]);
     expect(db.prepare("SELECT id FROM memory_tasks").all()).toEqual([]);
+    expect(db.prepare("SELECT id FROM memory_links").all()).toEqual([]);
     expect(
       db
         .prepare("SELECT rowid FROM evidence_fts WHERE evidence_fts MATCH ?")
@@ -55,7 +59,7 @@ describe("evidence database migrations", () => {
     const original = db.prepare("SELECT * FROM evidence").all();
 
     migrate(db);
-    expect(db.pragma("user_version", { simple: true })).toBe(4);
+    expect(db.pragma("user_version", { simple: true })).toBe(latest);
     expect(db.prepare("SELECT * FROM evidence").all()).toEqual(original);
     expect(
       db
@@ -81,7 +85,7 @@ describe("evidence database migrations", () => {
   it("adds the ledger and project memory to a version 2 database without touching its records", () => {
     migrate(db);
     db.exec(`
-      DROP TABLE memory_tasks; DROP TABLE memory_decisions;
+      DROP TABLE memory_links; DROP TABLE memory_tasks; DROP TABLE memory_decisions;
       DROP TABLE ledger_claim_checks; DROP TABLE ledger;
     `);
     db.pragma("user_version = 2");
@@ -90,7 +94,7 @@ describe("evidence database migrations", () => {
     ).run("handle", "logs", "task", "2026-01-02T00:00:00.000Z");
 
     migrate(db);
-    expect(db.pragma("user_version", { simple: true })).toBe(4);
+    expect(db.pragma("user_version", { simple: true })).toBe(latest);
     expect(db.prepare("SELECT handle FROM recovery_log").all()).toEqual([
       { handle: "handle" },
     ]);
@@ -100,7 +104,9 @@ describe("evidence database migrations", () => {
 
   it("adds project memory to a version 3 database without touching its records", () => {
     migrate(db);
-    db.exec("DROP TABLE memory_tasks; DROP TABLE memory_decisions");
+    db.exec(
+      "DROP TABLE memory_links; DROP TABLE memory_tasks; DROP TABLE memory_decisions",
+    );
     db.pragma("user_version = 3");
     db.exec(`
       INSERT INTO evidence (
@@ -116,20 +122,121 @@ describe("evidence database migrations", () => {
     const ledger = db.prepare("SELECT * FROM ledger").all();
 
     migrate(db);
-    expect(db.pragma("user_version", { simple: true })).toBe(4);
+    expect(db.pragma("user_version", { simple: true })).toBe(latest);
     expect(db.prepare("SELECT * FROM evidence").all()).toEqual(evidence);
     expect(db.prepare("SELECT * FROM ledger").all()).toEqual(ledger);
     expect(db.prepare("SELECT id FROM memory_decisions").all()).toEqual([]);
     expect(db.prepare("SELECT id FROM memory_tasks").all()).toEqual([]);
     db.prepare(
-      `INSERT INTO memory_tasks (title, status, notes, links, created_at, updated_at)
-       VALUES ('Ship', 'open', '', '[]', 'now', 'now')`,
+      `INSERT INTO memory_tasks (title, status, notes, created_at, updated_at)
+       VALUES ('Ship', 'open', '', 'now', 'now')`,
     ).run();
 
     migrate(db);
     expect(db.prepare("SELECT title FROM memory_tasks").all()).toEqual([
       { title: "Ship" },
     ]);
+  });
+
+  it("moves version 4 evidence links into the link table, in order", () => {
+    // Frozen schema from before the link table; do not create it using migrate.
+    db.exec(
+      readFileSync(
+        new URL("./fixtures/schema-v4.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    const evidence = db.prepare(
+      `INSERT INTO evidence (
+         id, kind, content, content_hash, source, extracted_at, provenance,
+         produced_by, task_id, stale
+       ) VALUES (?, 'doc', 'text', 'digest', '{}', 'then', 'observed', 'tester', 'task', ?)`,
+    );
+    evidence.run("plain", 0);
+    evidence.run("changed", 1);
+    // Plain when stored; a later, stricter policy reported it masked.
+    evidence.run("local-token-alpha", 0);
+    const masked = opaqueId("local-token-alpha");
+    const decision = db.prepare(
+      `INSERT INTO memory_decisions (title, body, status, supersedes, links, created_at)
+       VALUES (?, ?, ?, ?, ?, '2026-01-01T00:00:00.000Z')`,
+    );
+    decision.run("First", "Why.", "accepted", null, '["plain","changed"]');
+    decision.run(
+      "Second",
+      "",
+      "proposed",
+      1,
+      JSON.stringify([masked, "gone", "plain"]),
+    );
+    const task = db.prepare(
+      `INSERT INTO memory_tasks (title, status, notes, links, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'then', 'now')`,
+    );
+    task.run(
+      "Linked twice",
+      "open",
+      "",
+      JSON.stringify(["local-token-alpha", masked]),
+    );
+    task.run("Unlinked", "done", "Notes.", "[]");
+    const records = {
+      memory_decisions: "id, title, body, status, supersedes, created_at",
+      memory_tasks: "id, title, status, notes, created_at, updated_at",
+    };
+    const read = (table: keyof typeof records) =>
+      db.prepare(`SELECT ${records[table]} FROM ${table} ORDER BY id`).all();
+    const decisions = read("memory_decisions");
+    const tasks = read("memory_tasks");
+
+    migrate(db);
+    expect(db.pragma("user_version", { simple: true })).toBe(latest);
+    expect(read("memory_decisions")).toEqual(decisions);
+    expect(read("memory_tasks")).toEqual(tasks);
+    for (const table of Object.keys(records)) {
+      expect(
+        db
+          .prepare(`SELECT name FROM pragma_table_info('${table}')`)
+          .pluck()
+          .all(),
+      ).not.toContain("links");
+    }
+    expect(
+      db
+        .prepare(
+          "SELECT decision_id, task_id, evidence_id FROM memory_links ORDER BY id",
+        )
+        .all(),
+    ).toEqual([
+      { decision_id: 1, task_id: null, evidence_id: "plain" },
+      { decision_id: 1, task_id: null, evidence_id: "changed" },
+      // The masked link now names the evidence by its own id; a link to
+      // evidence the store does not hold is kept.
+      { decision_id: 2, task_id: null, evidence_id: "local-token-alpha" },
+      { decision_id: 2, task_id: null, evidence_id: "gone" },
+      { decision_id: 2, task_id: null, evidence_id: "plain" },
+      // The same evidence, linked plain and masked, is one link.
+      { decision_id: null, task_id: 1, evidence_id: "local-token-alpha" },
+    ]);
+
+    migrate(db);
+    expect(db.prepare("SELECT COUNT(*) FROM memory_links").pluck().get()).toBe(
+      6,
+    );
+  });
+
+  it("refuses a link that names no record, or one that does not exist", () => {
+    migrate(db);
+    expect(() =>
+      db.prepare("INSERT INTO memory_links (evidence_id) VALUES ('x')").run(),
+    ).toThrow(/CHECK constraint/);
+    expect(() =>
+      db
+        .prepare(
+          "INSERT INTO memory_links (decision_id, evidence_id) VALUES (9, 'x')",
+        )
+        .run(),
+    ).toThrow(/FOREIGN KEY/);
   });
 
   it("rolls back a failed upgrade and leaves version 1 usable", () => {

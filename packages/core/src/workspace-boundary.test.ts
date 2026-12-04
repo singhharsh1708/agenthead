@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -7,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ExcludedPathError,
@@ -184,6 +185,20 @@ describe("workspace boundary", () => {
       relativePath: "file",
       requestedPath: "file",
     });
+  });
+
+  it("names the root in its stored case when given another case", (ctx) => {
+    // Only a case-insensitive filesystem, as on macOS and Windows, finds it.
+    if (!existsSync(join(temp, "ROOT"))) ctx.skip();
+    writeFileSync(join(project, "file.ts"), "");
+    const boundary = new WorkspaceBoundary(join(temp, "ROOT"));
+    expect(boundary.root).toBe(realpathSync.native(project));
+    expect(basename(boundary.root)).toBe("root");
+    // A language server reports paths in the stored case; they are inside.
+    expect(
+      boundary.resolveSource(join(boundary.root, "file.ts")).relativePath,
+    ).toBe("file.ts");
+    expect(boundary.listSourceFiles()).toEqual(["file.ts"]);
   });
 
   it("allows missing storage paths and refuses redirected directories and leaves", () => {
