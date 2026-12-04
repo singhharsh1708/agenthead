@@ -1,0 +1,190 @@
+# Threat model
+
+This document describes what Cortex protects, where the trust boundaries are, and, for each threat, the defence in the code and the test that covers it. A threat marked **Planned** has no implementation yet. Every code and test reference below was checked against the repository.
+
+Only `packages/core` has behaviour today: the evidence store, the secret filter and the workspace boundary. `packages/cli` and `packages/mcp` contain only a package name.
+
+## Scope and assets
+
+Cortex keeps its state inside the project it serves: a SQLite database at `.cortex/cortex.db` and a blob archive under `.cortex/blobs/`.
+
+| Asset                          | Where it lives                                | What matters                                         |
+| ------------------------------ | --------------------------------------------- | ---------------------------------------------------- |
+| Project source                 | The workspace, outside `.cortex`              | Cortex reads it only to hash file sources            |
+| Archived tool output           | `.cortex/blobs/<xx>/<sha256>`                 | Confidentiality and integrity                        |
+| Evidence database              | `.cortex/cortex.db`, including the FTS5 index | Confidentiality; records stay tied to their source   |
+| Secrets present in a workspace | `.env*` files, key files, tokens in output    | Must not reach the database, the archive or an agent |
+
+In scope: the agent or tool supplying evidence, the content that comes back out, and the files Cortex reads and writes. Out of scope: an attacker who can already write to the project directory or to `.cortex`. Blob corruption is detected (see Credential leakage), but database rows are not integrity-protected.
+
+## Trust boundaries
+
+| Boundary                         | What crosses it                                   | Controls today                                                                                  |
+| -------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Agent <-> Cortex                 | Evidence, file paths, blob hashes, search queries | Secret filter on input; boundary check on paths; hash validation; parameterised, quoted queries |
+| Cortex <-> filesystem            | File sources, the database, blobs                 | `WorkspaceBoundary`: project root, credential exclusions, symlink checks                        |
+| Stored content <-> model context | Records and archived bytes returned to the agent  | Filter re-applied on every read; framing as untrusted data is Planned                           |
+| Project <-> project              | Evidence and files of other workspaces            | One database and archive per project root; paths outside the root refused                       |
+
+## Threats
+
+### 1. Prompt injection through stored or retrieved content
+
+**What could go wrong.** Stored evidence, such as tool output, a fetched document or a source comment, contains text written to steer the model ("ignore previous instructions"). When Cortex returns it, the agent treats it as an instruction.
+
+**Defence today.** None against the injection itself. Cortex returns stored content unchanged and does not execute it. Groundwork: every record carries `kind`, `provenance`, `source`, `produced_by` and `task_id` (`EvidenceRecord` in `packages/core/src/evidence-store.ts`, with `CHECK` constraints in `packages/core/src/migrations.ts`), so a consumer can tell observed output from inference. Search text is bound as a statement parameter, and `EvidenceStore.search` quotes each token as an FTS5 phrase, so query text cannot change query syntax.
+
+**Tests.** Groundwork only: `packages/core/src/evidence-store.test.ts`, "preserves supplied metadata and supports FTS5 phrases and operators"; "search matches tokens literally"; "search never throws on ordinary text: %j".
+
+**Planned.** The CLI and MCP layers return retrieved content in a form that marks it as untrusted data with its source and provenance, never as instructions.
+
+### 2. Credential leakage
+
+**What could go wrong.** A token, key or password in tool output, a source file or a command line is stored, indexed, archived or returned to the agent, and then leaves the machine in a model request.
+
+**Defence today.**
+
+- `SecretFilter` (`packages/core/src/secret-filter.ts`: `redact`, `redactBytes`) replaces provider credentials, JWTs, PEM private keys, connection-string passwords, `Authorization` values, key-value credentials and high-entropy tokens with typed markers such as `[REDACTED:aws-access-key]`. Projects can add patterns and disable built-ins through `EvidenceStoreOptions.secretFilter`.
+- Key-value detector (`assignment` and `scanAssignments`): in env, JSON, YAML and `key: value` form it redacts only the value, under the type `credential`. The key list is closed and the key must end the name: `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `api_key`, `secret_key`, `private_key` or any name ending in `_key` (`token_count` and `password_hash` are not keys). Placeholders (`changeme`, `<...>`, `${...}`, `xxx`), empty values, version strings, `PWD` paths, public-key style names (`sort_key`, `primary_key`) and unquoted code such as `password = getConfig()` are left alone (`isCredential`).
+- Authorization detector (`authorization`): the credential after `Bearer` or `Basic` is replaced under the type `authorization`; single-case words and placeholders are not.
+- Escaped forms: `redact` also scans a decoded view of the text (`unescapeView`) for `\/`, `\"`, `\uXXXX`, `\xXX` and ASCII `%XX`, and redacts the original characters each match came from. A secret written as `AK%49A...` or inside a JSON-escaped URL is caught.
+- UTF-16: `redactBytes` detects UTF-16LE and BE (`sniffUtf16`: a byte order mark, or mostly-ASCII code units in one byte order), decodes, filters and re-encodes in the same byte order, and keeps lone surrogates and a trailing odd byte. Other bytes are filtered as UTF-8 or Latin-1, unmatched bytes unchanged.
+- Long connection-string passwords: the ADO/ODBC and libpq expressions match the first 256 characters of a value, and `extendValue` then extends the match to the value's real end (closing quote or brace, the next `;`, or unescaped whitespace), so the whole password is redacted at any length.
+- Exemptions that keep evidence usable: Subresource Integrity and `sha*-` or `sha*=` digests, and `data:` URI payloads, are skipped by the high-entropy fallback only (`digestPrefix`, `digestSeparator`, `dataUri`). Specific detectors still run over them.
+- `EvidenceStore.put` filters content, source metadata, `produced_by`, `task_id`, `extracted_at` and caller-supplied IDs before the SQLite insert (`storeContent`, `filterSource`, `filterMetadata`, `filterId` in `packages/core/src/evidence-store.ts`).
+- `BlobArchive.put` filters tool output before hashing and writing, so no original blob exists. The FTS index is built from the filtered text.
+- `EvidenceStore.decode` and `BlobArchive.read` filter again on every read, so a stricter policy also covers rows and blobs written earlier. `BlobArchive.reference` rewrites a legacy blob under its filtered digest.
+- Error messages from `resolveSource` and `searchRaw` are filtered, so a credential in a path or query is not echoed in an exception.
+- Blob temporary files are created with mode `0o600` (`writeBlob` in `packages/core/src/blobs.ts`). No test checks the mode.
+- `readBlob` verifies the SHA-256 of a blob on read and throws `BlobCorruptedError` on a mismatch.
+
+**Tests.**
+
+- `packages/core/src/secret-filter.test.ts`: "replaces %s wherever it occurs"; "handles keyword-style connection syntax"; "redacts an entire multiline PEM and preserves the following lines"; "preserves ordinary code, hashes, UUIDs and low-entropy values"; "finds generic tokens embedded in URLs and handles slash-containing Base64"; "honors entropy threshold, minimum length and disabled detector names"; "adds custom patterns globally, coalesces overlaps, and preserves its own markers"; "retains unmatched binary bytes, byte offsets and UTF-8 text".
+- `packages/core/src/secret-filter.test.ts`, nested groups:
+  - "long connection-string passwords": "redacts ODBC Pwd values of %i characters to their real end" (300 and 1000 characters, quoted, braced and unquoted); "redacts an ADO value with a space after the bound"; "redacts long libpq passwords completely"; "treats pwd as a key but not the working directory"; "does not redact a signature that defaults a password parameter".
+  - "key-value secrets": "redacts only the value in printenv-style output"; "handles JSON, YAML and colon forms"; "redacts the credential in Authorization headers"; "does not touch ordinary code and prose"; "is idempotent and can be disabled by label"; "lets specific detectors name a credential they already cover".
+  - "escaped forms": "redacts a Slack webhook with escaped slashes"; "redacts a URL-encoded connection string"; "redacts values spelled with \u and \x escapes, even with escaped quotes"; "leaves ordinary escapes, percent signs and plain text alone"; "keeps plain matches and escaped ones in the same text".
+  - "UTF-16 output": "redacts UTF-16LE with and without a byte order mark"; "redacts UTF-16BE with and without a byte order mark"; "keeps non-ASCII text, lone surrogates and a trailing odd byte"; "returns untouched UTF-16 and ignores sparse NUL bytes in binary".
+  - "digests and data URIs": "leaves a package-lock.json snippet unchanged"; "exempts the digest %s"; "exempts a data: PNG but still scans around it"; "does not exempt the same text without a digest or data prefix".
+  - "sk- prefix": "leaves the name %s alone"; "still redacts keys at the start of a token".
+- `packages/core/src/evidence-security.test.ts`: "filters each credential before publishing records, search terms and archive bytes" (records, FTS vocabulary, WAL and every blob on disk); "filters credentials echoed in source and query diagnostics"; "keeps redacted filenames and IDs distinct for lookup and staleness"; "applies configured patterns to older evidence and new references to its blobs".
+- `packages/core/src/blobs.test.ts`: "detects a corrupted blob on read"; "replaces a corrupted blob when the same bytes are archived again".
+
+**Limits.**
+
+- Detection is pattern and entropy based; a secret in an unrecognised format and low entropy is not redacted. An unquoted, all-letter value after a key (`password: hunter`) is treated as code and kept; the same value with a digit, or in quotes, is redacted.
+- Decoding is one level and covers only the escapes listed above. Base64- or hex-encoded secrets, double-encoded text such as `%2541`, and UTF-16 without a byte order mark and without mostly-ASCII content are not matched. A UTF-32 mark is not treated as UTF-16.
+- The entropy fallback skips Subresource Integrity values, `sha*-` and `sha*=` digests, and `data:` payloads, so a high-entropy secret placed in one of those positions is not redacted by it. Specific detectors still apply.
+- A custom pattern runs as the project wrote it; the timing guarantees in threat 9 cover the built-in detectors only.
+- Rows, index terms and blobs written before a pattern was added can still hold the original value on disk (see `packages/core/README.md`).
+- `readRaw` returns filtered bytes. For a blob written before the filter or under a weaker policy, the returned bytes are the redacted form and their SHA-256 may not equal the requested digest. Integrity is still checked first: the stored bytes are hashed against their name, and a mismatch raises `BlobCorruptedError`.
+
+### 3. Unauthorised file access
+
+**What could go wrong.** An agent names a path, directly or through `..`, an absolute path or a symlink, that makes Cortex read, hash or record a file outside the project or a credential file inside it. Or a hash or storage path steers Cortex's own reads and writes out of `.cortex`.
+
+**Defence today.**
+
+- `WorkspaceBoundary.resolveSource` (`packages/core/src/workspace-boundary.ts`) resolves each path segment by segment against the canonical project root, follows symlinks itself, and throws `OutsideProjectError` for traversal, outside targets, dangling links to an outside destination and the project root itself. It throws `ExcludedPathError` for credential files (`defaultExclusions`: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, SSH keys (`id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`), `.npmrc`, `.netrc`, `_netrc`, `.git-credentials`, `.pgpass` and `pgpass.conf`, `.kube/config*`, `.docker/config.json`, `*.tfstate` and its backups, `.aws/config`, `.aws/credentials`, `.aws/sso*` and `.aws/cli*`, `config/secrets.yml` and `.yaml`, credentials and service-account JSON) and for project-specific `excludedPaths`. Exclusions are checked on the requested name, every intermediate link and the resolved target.
+- It refuses ambiguous paths where `..` follows a symlink, and pins the canonical root when opened.
+- `EvidenceStore.put` and `markStale` both go through the boundary (`readSource`), before anything is archived.
+- `WorkspaceBoundary.resolveStorage` refuses symlinks anywhere below the root for the database, its journal files and the blob archive, throwing `StorageSymlinkError`.
+- `readBlob` accepts only a 64-character lowercase hex digest, so a hash cannot carry a path.
+
+**Tests.**
+
+- `packages/core/src/workspace-boundary.test.ts`: "excludes %s even before the file exists" (covers each default exclusion above); "still allows %s" (near-misses such as `kube/config`, `.docker/Dockerfile`, `terraform.tfvars`, `aws/config` and `config/secrets-policy.md` stay readable); "checks excluded aliases, intermediate links and their canonical targets"; "applies extra relative-path exclusions to both requested and resolved names"; "refuses traversal, outside links and dangling links to an outside destination"; "refuses paths where .. after a symlink would identify a different source"; "pins the canonical project when opened through a symlink"; "allows missing storage paths and refuses redirected directories and leaves".
+- `packages/core/src/evidence-store.test.ts`, "file sources outside the project": "rejects %s"; "accepts paths and symlinks that stay inside the project".
+- `packages/core/src/evidence-security.test.ts`: "rejects excluded file sources and their aliases before archiving"; "enforces the same workspace boundary when checking staleness after a file is replaced"; "refuses an archive directory redirected outside the project".
+- `packages/core/src/blobs.test.ts`: "rejects malformed digests and reports a missing blob".
+
+**Limits.** The checks assume other processes do not swap directory entries between validation and I/O (`packages/core/README.md`). A hard link cannot be detected: a file inside the project that is a hard link to a file outside it, or to an excluded file under another name, looks like any regular file, so neither the exclusions nor the project boundary apply to it (`packages/core/README.md`; no test). Do not index directories that other users or untrusted tools can write hard links into. Cortex reads a file only to hash it for staleness; evidence content comes from the caller. The boundary governs which file a record may name and be checked against.
+
+### 4. Malicious plugins or backends
+
+**What could go wrong.** A third-party plugin or storage backend runs with Cortex's access, reads or exfiltrates evidence, or writes unfiltered data.
+
+**Defence today.** There is no plugin or backend interface, so this cannot occur yet. Filtering and boundary checks live inside `EvidenceStore`, not in its callers, so any code that writes through the store gets the same treatment as the callers above.
+
+**Tests.** None specific. The input-side guarantees are covered by the credential-leakage and file-access tests above.
+
+**Planned.** Plugins and backends declare the capabilities they need, run without network or filesystem access beyond them, and cannot bypass the secret filter or the boundary.
+
+### 5. Dangerous commands
+
+**What could go wrong.** Cortex or an agent acting through it runs a destructive or exfiltrating command, for example one taken from stored content.
+
+**Defence today.** Cortex does not execute commands. The `command` evidence source (`EvidenceSource` in `packages/core/src/evidence-store.ts`) is a string that is filtered and stored, never run. No package imports `node:child_process`; this was checked by search, and no test enforces it.
+
+**Tests.** The command string is filtered when stored: `packages/core/src/evidence-security.test.ts`, "filters each credential before publishing records, search terms and archive bytes". Nothing tests that commands are never executed.
+
+**Planned.** A test that fails if any package imports `node:child_process`; and, before any command runner is added, an allow-list with explicit confirmation for anything outside it.
+
+### 6. Stale knowledge
+
+**What could go wrong.** Evidence about a file outlives the file's contents, and the agent acts on code that has changed or no longer exists.
+
+**Defence today.** `EvidenceStore.put` records the SHA-256 of the whole source file (`source_hash`) and a hashed `source_path` key. `EvidenceStore.markStale` re-hashes the file, including a deleted one, and flags records whose hash differs. Staleness is one-way and evidence is immutable, so reverting a file does not revive a record. Every returned record carries its `stale` flag, and search includes stale evidence rather than hiding it. `markStale` uses the same boundary as `put`.
+
+**Tests.** `packages/core/src/evidence-store.test.ts`: "marks older file snapshots stale once and preserves their evidence and search results"; "keeps a record stale even if its source file returns to the old content". `packages/core/src/evidence-security.test.ts`: "keeps redacted filenames and IDs distinct for lookup and staleness"; "enforces the same workspace boundary when checking staleness after a file is replaced".
+
+**Limits.** Staleness is set only when `markStale` is called; nothing watches the filesystem. Only `file` sources are tracked; `command` and `url` evidence is never marked stale.
+
+### 7. Cross-project leakage
+
+**What could go wrong.** Evidence from one project is returned in another, or a project's files are read through it.
+
+**Defence today.** Each `EvidenceStore` opens one project root and keeps its own `.cortex/cortex.db` and blob archive inside it (`EvidenceStore` constructor). Nothing is shared between stores, there is no global index, and `WorkspaceBoundary` refuses any file source outside that root, including by symlink and sibling directories with a common name prefix.
+
+**Tests.** `packages/core/src/evidence-store.test.ts`: "persists complete evidence across reopens and keeps projects independent". `packages/core/src/workspace-boundary.test.ts`: "refuses traversal, outside links and dangling links to an outside destination" (includes the sibling `root-backup`); "pins the canonical project when opened through a symlink".
+
+**Limits.** A project nested inside another is inside the outer project's boundary. Opening a store on a parent directory exposes its subdirectories as file sources.
+
+### 8. Data collection
+
+**What could go wrong.** Cortex sends usage data, evidence or source to a remote service.
+
+**Defence today.** The code has no telemetry and no network code. `packages/core` depends only on `better-sqlite3`, and no package imports `node:http`, `node:https`, `node:net`, `node:dns`, `node:tls` or `node:dgram`, or calls `fetch`; this was checked by search. All state is written under the project's `.cortex` directory. No test enforces this.
+
+**Tests.** None.
+
+**Planned.** A test that fails if any package source imports a network module or calls `fetch`, and a check on the dependency list. Any future network feature stays off unless the user enables it.
+
+### 9. Regex denial of service on stored input
+
+**What could go wrong.** Evidence, tool output or a file name is crafted so that a detector in the secret filter takes more than linear time, for example input that repeats a prefix such as `eyJ`, `Password=` or `host=a password=`. The filter runs synchronously on every `put`, `archiveRaw`, `readRaw`, `get`, `search` result and error message, so one such record could stall the process each time it is written or read.
+
+**Defence today.** The built-in detectors in `packages/core/src/secret-filter.ts` are written so that a failed match start does not rescan the rest of the input:
+
+- Value lengths in the ADO/ODBC and libpq expressions are bounded (`valueMax`, 256). A value that fills the bound is extended to its real end once per match in code (`extendValue`), never by an unbounded loop in the expression. `extendValue` caches the position of the last closing quote or brace, so an unterminated quote does not scan to the end of the input once per match, and overlapping matches are extended only once.
+- The JWT, `sk-` and `sk-ant-` expressions are anchored with a lookbehind, so a run of `eyJ` or a kebab-case name cannot start a new scan at every occurrence.
+- The key-value expression (`assignment`) is built from loops delimited by whitespace or a quote, and its key list is closed.
+- The entropy fallback and the `data:` exemption walk the matches in one pass (a moving index over the data URIs).
+- The decoded view for escapes is built in one pass and maps spans back by offset.
+
+**Tests.** `packages/core/src/secret-filter.test.ts`, "adversarial input":
+
+- "redacts 1 MB of %j in under a second": 66 prefixes (one test each) covering the JWT, connection-string (ADO, ODBC, libpq, including values past the bound and unterminated quotes or braces), PEM, URL, cloud and provider key, `sk-` prefix, escape, `token=`, `Authorization`, `*_key`, `data:` and `sha512-` patterns. Each prefix is repeated to 1 MB bare, space-separated and newline-separated, and the test fails if `redact` takes 1000 ms or more.
+- "still redacts anchored tokens that follow a long run": the anchoring does not stop real tokens after a long run of `eyJ` or repeated `;Password=` from being redacted.
+
+**Limits.**
+
+- The tests cover inputs of 1 MB against a wall-clock threshold. They are not a proof of linear time, and there is no maximum input size.
+- Patterns supplied through `secretFilter.patterns` are the project's own and are not checked.
+- Filtering repeats on every read, and the decoded view means text with escapes is scanned twice, so cost scales with the size of what is stored.
+- SQLite's FTS5 query cost on very large indexes is not covered.
+
+## Summary
+
+| Threat                        | Defence in code                   | Test coverage   |
+| ----------------------------- | --------------------------------- | --------------- |
+| Prompt injection              | Planned (groundwork only)         | Groundwork only |
+| Credential leakage            | Yes                               | Yes             |
+| Unauthorised file access      | Yes                               | Yes             |
+| Malicious plugins or backends | Planned                           | Planned         |
+| Dangerous commands            | None to defend (nothing executes) | Planned         |
+| Stale knowledge               | Yes                               | Yes             |
+| Cross-project leakage         | Yes                               | Yes             |
+| Data collection               | None to defend (no network code)  | Planned         |
+| Regex denial of service       | Yes (built-in detectors)          | Yes             |

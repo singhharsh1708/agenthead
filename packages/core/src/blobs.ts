@@ -1,0 +1,108 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  closeSync,
+  fsyncSync,
+  linkSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { SecretFilter } from "./secret-filter.js";
+import type { WorkspaceBoundary } from "./workspace-boundary.js";
+import { BlobCorruptedError } from "./errors.js";
+
+export function sha256(content: string | Uint8Array): string {
+  return createHash("sha256").update(content).digest("hex");
+}
+
+function inspect(
+  path: string,
+  hash: string,
+): "intact" | "missing" | "corrupted" {
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
+    throw error;
+  }
+  return sha256(bytes) === hash ? "intact" : "corrupted";
+}
+
+function writeBlob(
+  boundary: WorkspaceBoundary,
+  hash: string,
+  bytes: Buffer,
+): void {
+  const destination = boundary.resolveStorage(blobPath(hash));
+  const directory = dirname(destination);
+  const state = inspect(destination, hash);
+  if (state === "intact") return;
+
+  mkdirSync(directory, { recursive: true });
+  const temporary = join(directory, `.${randomUUID()}.tmp`);
+  const fd = openSync(temporary, "wx", 0o600);
+  try {
+    writeFileSync(fd, bytes);
+    fsyncSync(fd);
+    // Publish the complete file atomically, even when two writers race.
+    if (state === "corrupted") {
+      renameSync(temporary, destination);
+    } else {
+      try {
+        linkSync(temporary, destination);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        // Another writer got there first; make sure what it left is sound.
+        if (inspect(destination, hash) === "corrupted") {
+          renameSync(temporary, destination);
+        }
+      }
+    }
+  } finally {
+    closeSync(fd);
+    rmSync(temporary, { force: true });
+  }
+}
+
+function blobPath(hash: string): string {
+  return join(".cortex", "blobs", hash.slice(0, 2), hash);
+}
+
+function readBlob(boundary: WorkspaceBoundary, hash: string): Buffer {
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid SHA-256 digest");
+  const bytes = readFileSync(boundary.resolveStorage(blobPath(hash)));
+  if (sha256(bytes) !== hash) throw new BlobCorruptedError(hash);
+  return bytes;
+}
+
+/** Blob names, archived bytes and FTS text all describe the same filtered snapshot. */
+export class BlobArchive {
+  constructor(
+    private readonly boundary: WorkspaceBoundary,
+    private readonly filter: SecretFilter,
+  ) {}
+
+  put(raw: Uint8Array) {
+    const bytes = this.filter.redactBytes(raw);
+    const hash = sha256(bytes);
+    writeBlob(this.boundary, hash, bytes);
+    return { hash, bytes };
+  }
+
+  read(hash: string): Buffer {
+    return this.filter.redactBytes(readBlob(this.boundary, hash));
+  }
+
+  reference(hash: string) {
+    // An earlier store or a different filter configuration may have written this blob.
+    const bytes = this.read(hash);
+    const safeHash = sha256(bytes);
+    if (safeHash !== hash) writeBlob(this.boundary, safeHash, bytes);
+    return { hash: safeHash, bytes };
+  }
+}
