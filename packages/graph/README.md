@@ -19,6 +19,7 @@ try {
   console.log(graph.calls("parse")); // terminal callee name; omit to list all
   console.log(graph.imports("src/main.ts"));
   console.log(graph.importers("src/parser.ts")); // unique sorted file paths
+  console.log(graph.nameAt("src/main.ts", 3, 10)); // name recorded at a position
   console.log(graph.snapshot()); // complete graph, ordered by file/source order
 } finally {
   graph.close();
@@ -147,6 +148,130 @@ reject symlinks. The boundary's documented hard-link and concurrent directory
 replacement limitations still apply. Graph data contains source-derived names and
 callee expressions; it does not pass through evidence's text redaction filter.
 
+## Language servers
+
+`LspBridge` asks an installed language server for the definitions of, and
+references to, the symbol at a position. When no server is available or healthy,
+it answers from the graph instead. It is optional: nothing starts until a query
+needs a server. It lives in this package because it answers from `GraphStore`
+and checks every path with the graph's boundary. It has its own entry point,
+`@atelyohq/cortex-graph/lsp`, so importing the graph, as the CLI and MCP server
+do for ranking, never loads the code that starts processes.
+
+```ts
+import { GraphStore } from "@atelyohq/cortex-graph";
+import { LspBridge } from "@atelyohq/cortex-graph/lsp";
+
+const graph = new GraphStore("/path/to/project");
+await graph.index();
+const lsp = new LspBridge(graph, { timeoutMs: 30_000 });
+try {
+  // Any graph location is a position: one-based line, UTF-16 column.
+  for (const call of graph.references("parse", "src/main.ts")) {
+    const found = await lsp.definitions(call);
+    // { source: "lsp", locations: [{ file: "src/parser.ts", line: 3, ... }] }
+    // or { source: "graph", reason: "unavailable", locations: [...] }
+    for (const definition of found.locations)
+      console.log(await lsp.references(definition));
+  }
+} finally {
+  await lsp.close();
+  graph.close();
+}
+```
+
+**Servers.** `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`, `.cjs` and `.jsx` files
+use `typescript-language-server --stdio`; `.py` files use
+`pyright-langserver --stdio`. Each of the two starts at most once, on its first
+query. Replace one with `typescript` or `python` set to `{ command, args }`, for
+example `{ command: "basedpyright-langserver", args: ["--stdio"] }`, or disable it
+with `false`. `command` is an absolute path, used as given, or a bare name looked
+up on `PATH`. The lookup skips relative entries, and directories and executables
+that resolve inside the project, so it never picks an executable the project
+provides; configure an absolute path to use one from the project. The server runs
+in the project root with Cortex's environment, minus relative `PATH` entries,
+which would resolve inside the project. That is not isolation (see Trust).
+Cortex never installs a server and makes no network requests. It starts the
+server without a shell and discards its stderr.
+
+**Protocol.** The client speaks JSON-RPC 2.0 over stdio with `Content-Length`
+framing. It sends `initialize` with its `processId`, the project as `rootUri` and
+as the only `workspaceFolders` entry (pyright ignores `rootUri`), UTF-16
+positions and definition links, then `initialized`. It passes
+typescript-language-server two options: `disableAutomaticTypingAcquisition`, so
+tsserver does not download `@types` packages, and
+`tsserver.useSyntaxServer: "never"`, because the syntax server answers while the
+project loads and knows only the open files. Queries are
+`textDocument/definition` and `textDocument/references` with
+`includeDeclaration: false`, matching graph references, which exclude declaration
+names. Requests from the server are answered with MethodNotFound and its
+notifications are ignored. From a `LocationLink` the bridge keeps the target
+selection range, the declared name.
+
+**Open files.** A server searches only the files it knows. Pyright lists the
+project's files in the background after it starts and reports the end only in a
+log message, and tsserver without a `tsconfig.json` knows only open files and what they
+import. So before asking for references, the bridge opens every file of the same
+language where the graph records the name at the position, and every importer of
+a file that defines it. A file outside that set can still be missed, such as one
+that only uses the symbol under another name imported through a re-export.
+
+**Freshness.** A server reads an open file from its client, not from disk. Before
+each query the bridge reads again, through the boundary, every file it has opened
+on that server. It sends `textDocument/didChange` with the full text of a file
+that changed, and `textDocument/didClose` for one that is gone or no longer UTF-8.
+Then it opens the files the query needs with `textDocument/didOpen`. Files stay
+open, so each query reads every file the bridge has opened so far. Files the
+bridge never opened are the server's to read: tsserver watches them for changes,
+but pyright relies on its client to report changes, which this client does not
+do, so it keeps the text it read first. After editing Python files the bridge has
+not opened, create a new bridge.
+
+**Results.** A location is kept only if its URI is a `file:` URI whose path passes
+the graph's `WorkspaceBoundary`. Locations outside the project, in excluded files
+(credential files, generated directories such as `node_modules`, and
+`excludedPaths`), in `.cortex`, or with malformed ranges are dropped. Kept paths
+are canonical (symlinks followed), project-relative and slash separated, and
+locations are deduplicated and sorted. An empty answer from a healthy server is
+returned as it is. A position outside the project or in an excluded file throws
+the boundary's error, as graph queries do.
+
+**Fallback.** Otherwise the result is `{ source: "graph", reason, locations }`:
+`graph.definitions(name)` or `graph.references(name)` for the name the graph
+recorded at the position (`nameAt`), kept to files of the same language
+(TypeScript and JavaScript, or Python), with the name matching described above.
+A position with no recorded name gives no locations.
+
+| `reason`      | When                                                                                                                                          | The server afterwards |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `unavailable` | No server for the file type, disabled, not found or failed to start; it does not offer the request or UTF-16 positions; the file is not UTF-8 | Not started or kept   |
+| `timeout`     | Starting it, or the request, took longer than `timeoutMs` (default 30,000)                                                                    | Stopped               |
+| `crashed`     | It exited, closed its streams or sent a malformed or oversized message                                                                        | Stopped               |
+| `error`       | It answered the query with an error                                                                                                           | Kept                  |
+
+A stopped server is not restarted: later queries for its files use the graph.
+Create a new bridge to try again. Stopping kills the server's process group, so
+helpers such as tsserver stop with it. The first TypeScript request waits until
+tsserver has loaded the project, which can take many seconds on a large one; a
+timeout there stops the server, so raise `timeoutMs` for large projects. An idle
+bridge does not keep Node running; if Node
+exits without `close()`, the servers read end of input and exit. `close()` sends
+`shutdown` and `exit`, waits within `timeoutMs` for each step, then kills the
+group; later queries throw.
+
+**Trust.** A language server is a separate program that runs with your
+permissions. It reads the project itself, beyond what the boundary lets Cortex
+read and return, and it may run code from the project. typescript-language-server
+prefers the project's own `node_modules/typescript`, whose tsserver loads the
+plugins `tsconfig.json` names from that `node_modules`. Pyright runs `python3` or
+`python` from `PATH`, and a server script starting `#!/usr/bin/env node` runs the
+first `node` on `PATH`; either can be the project's if `PATH` has an absolute
+entry inside the project, such as an activated virtual environment or
+`node_modules/.bin` under `npm run`. Use the bridge only on projects you trust. On Windows, which CI does not test, npm's
+`.cmd` shims cannot start without a shell: configure `node` as the command with
+the server's script as an argument. There, only the server process itself is
+stopped.
+
 ## Dependencies and licences
 
 The runtime and all four grammar artifacts come from the exact pinned
@@ -180,6 +305,18 @@ its expected relationships. Tests compare every entry and check end ranges, reop
 persistence, 100% unchanged reuse (exceeding 95%), single-file changes, deletions,
 relinking, exclusions, symlinks, version invalidation, schema rollback and failures.
 There are no timing assertions.
+
+`src/lsp-bridge.test.ts` runs `test-fixtures/fake-lsp-server.mjs`, a scripted
+server that speaks the protocol, splits its frames and sends its own requests and
+notifications. It covers answers, the files opened for references, document sync
+across files, one server per language, the fallback when no server is available
+or it cannot serve, `PATH` lookup and the server's `PATH`, hangs during start-up
+and requests (including the server's child process), crashes, malformed and
+oversized messages, error answers, dropped locations outside the project, in
+excluded files or malformed, Node exiting with the bridge left open, and the
+entry point. When `typescript-language-server` and `pyright-langserver` are both
+on `PATH`, which CI does not arrange, one more test asks the real servers
+cross-file questions, references first, and again after edits.
 
 From the monorepo root, CI runs the same checks:
 

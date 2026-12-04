@@ -59,4 +59,7 @@ With these settings, the fake passes 9 of 21 attempts in each configuration (42 
 [`@atelyohq/cortex-graph`](packages/graph/README.md) indexes TypeScript, JavaScript
 and Python into a project's `.cortex/graph.db` using precompiled Tree-sitter WASM.
 It provides definitions, references, calls and file importers, with content-hash
-incremental indexing and a reported file reuse percentage.
+incremental indexing and a reported file reuse percentage. Its optional
+`LspBridge`, from `@atelyohq/cortex-graph/lsp`, asks an installed language server,
+such as typescript-language-server or pyright, for definitions and references, and
+falls back to the graph.
