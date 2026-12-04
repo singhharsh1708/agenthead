@@ -1,0 +1,287 @@
+import { isUtf8 } from "node:buffer";
+import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { dirname, sep } from "node:path";
+import Database from "better-sqlite3";
+import {
+  ExcludedPathError,
+  OutsideProjectError,
+  StoreSourceError,
+  WorkspaceBoundary,
+  type WorkspaceBoundaryOptions,
+} from "@atelyohq/cortex-core";
+import { migrate } from "./migrations.js";
+import { languageFor, parseFile } from "./parser.js";
+import { resolveImport } from "./resolve-import.js";
+import type {
+  Call,
+  FileGraph,
+  Import,
+  IndexReport,
+  Reference,
+  SymbolDefinition,
+} from "./types.js";
+
+// Bump when extraction or grammar versions change, even if schema is unchanged.
+const parserVersion = "@vscode/tree-sitter-wasm@0.3.1/extractor-1";
+const ignored =
+  /(?:^|\/)(?:\.git|node_modules|dist|coverage|__pycache__|\.venv|venv)(?:\/|$)/i;
+type Entry = SymbolDefinition | Import | Call | Reference;
+type Kind = "symbol" | "import" | "call" | "reference";
+interface FileRow {
+  path: string;
+  hash: string;
+  language: FileGraph["language"];
+  parser_version: string;
+  has_errors: number;
+}
+
+/** One durable, rebuildable syntactic graph per project. */
+export class GraphStore {
+  private readonly boundary: WorkspaceBoundary;
+  private readonly db: Database.Database;
+  private indexing = false;
+
+  constructor(project: string, options: WorkspaceBoundaryOptions = {}) {
+    this.boundary = new WorkspaceBoundary(project, {
+      excludedPaths: [ignored, ...(options.excludedPaths ?? [])],
+    });
+    const database = ".cortex/graph.db";
+    const path = this.boundary.resolveStorage(database);
+    for (const suffix of ["-journal", "-wal", "-shm"])
+      this.boundary.resolveStorage(database + suffix);
+    mkdirSync(dirname(path), { recursive: true });
+    this.db = new Database(path);
+    try {
+      this.db.pragma("foreign_keys = ON");
+      this.db.pragma("journal_mode = WAL");
+      migrate(this.db);
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  /** Hash every permitted source; parse only new, changed or version-invalid files. */
+  async index(): Promise<IndexReport> {
+    if (this.indexing) throw new Error("Indexing is already in progress");
+    this.indexing = true;
+    try {
+      const previous = new Map(this.fileRows().map((row) => [row.path, row]));
+      const files = this.boundary
+        .listSourceFiles()
+        .filter((file) => languageFor(file));
+      const present = new Set(files);
+      const changed: FileGraph[] = [];
+      const errors: string[] = [];
+      let reusedFiles = 0;
+      // Stage before entering a synchronous SQLite transaction. Failed reads or
+      // parsing leave the previous graph intact, including its content hashes.
+      for (const file of files) {
+        const bytes = this.boundary.readSource(file);
+        if (!isUtf8(bytes) || bytes.includes(0))
+          throw new Error(`Expected UTF-8 source: ${file}`);
+        const hash = createHash("sha256").update(bytes).digest("hex");
+        const old = previous.get(file);
+        if (old?.hash === hash && old.parser_version === parserVersion) {
+          reusedFiles++;
+          if (old.has_errors) errors.push(file);
+        } else {
+          const graph = await parseFile(
+            file,
+            bytes.toString("utf8"),
+            languageFor(file)!,
+            hash,
+          );
+          changed.push(graph);
+          if (graph.hasErrors) errors.push(file);
+        }
+      }
+      const removed = [...previous.keys()].filter((file) => !present.has(file));
+      this.db
+        .transaction(() => {
+          const remove = this.db.prepare(
+            "DELETE FROM graph_files WHERE path = ?",
+          );
+          for (const file of removed) remove.run(file);
+          for (const graph of changed) {
+            remove.run(graph.file);
+            this.db
+              .prepare("INSERT INTO graph_files VALUES (?, ?, ?, ?, ?)")
+              .run(
+                graph.file,
+                graph.hash,
+                graph.language,
+                parserVersion,
+                Number(graph.hasErrors),
+              );
+            this.insert("symbol", graph.symbols);
+            this.insert("import", graph.imports);
+            this.insert("call", graph.calls);
+            this.insert("reference", graph.references);
+          }
+          // Targets can change when files are added/deleted, even if importers are
+          // unchanged. Relink stored imports without reparsing their source files.
+          const imports = this.db
+            .prepare<
+              [],
+              { id: number; data: string; language: FileGraph["language"] }
+            >(
+              `
+          SELECT e.id, e.data, f.language FROM graph_entries e
+          JOIN graph_files f ON f.path = e.file WHERE e.kind = 'import'
+        `,
+            )
+            .all();
+          const update = this.db.prepare(
+            "UPDATE graph_entries SET target = ?, data = ? WHERE id = ?",
+          );
+          for (const row of imports) {
+            const entry = JSON.parse(row.data) as Import;
+            const target = resolveImport(
+              entry.file,
+              row.language,
+              entry,
+              present,
+            );
+            if (target !== entry.target)
+              update.run(target, JSON.stringify({ ...entry, target }), row.id);
+          }
+        })
+        .immediate();
+      return {
+        totalFiles: files.length,
+        parsedFiles: changed.length,
+        reusedFiles,
+        removedFiles: removed.length,
+        reusePercentage: files.length
+          ? (100 * reusedFiles) / files.length
+          : 100,
+        filesWithErrors: errors,
+      };
+    } finally {
+      this.indexing = false;
+    }
+  }
+
+  private fileRows(): FileRow[] {
+    return this.db
+      .prepare<[], FileRow>("SELECT * FROM graph_files ORDER BY path")
+      .all();
+  }
+
+  private insert(kind: Kind, entries: Entry[]): void {
+    const insert = this.db.prepare(
+      "INSERT INTO graph_entries(file, kind, name, target, data) VALUES (?, ?, ?, ?, ?)",
+    );
+    for (const entry of entries)
+      insert.run(
+        entry.file,
+        kind,
+        "source" in entry ? entry.source : entry.name,
+        null,
+        JSON.stringify(entry),
+      );
+  }
+
+  private allowed(file: string): boolean {
+    try {
+      this.boundary.resolveSource(file);
+      return true;
+    } catch (error) {
+      if (
+        error instanceof ExcludedPathError ||
+        error instanceof OutsideProjectError ||
+        error instanceof StoreSourceError
+      )
+        return false;
+      throw error;
+    }
+  }
+
+  private entries<T extends Entry>(
+    kind: Kind,
+    name?: string,
+    file?: string,
+  ): T[] {
+    const clauses = ["kind = ?"];
+    const params = [kind as string];
+    if (name !== undefined) {
+      clauses.push("name = ?");
+      params.push(name);
+    }
+    if (file !== undefined) {
+      clauses.push("file = ?");
+      params.push(this.normalize(file));
+    }
+    return this.db
+      .prepare<string[], { data: string }>(
+        `SELECT data FROM graph_entries WHERE ${clauses.join(" AND ")} ORDER BY file, id`,
+      )
+      .all(...params)
+      .map((row) => JSON.parse(row.data) as T)
+      .filter((entry) => this.allowed(entry.file));
+  }
+
+  private normalize(file: string): string {
+    return this.boundary.resolveSource(file).relativePath.split(sep).join("/");
+  }
+
+  definitions(name: string, file?: string): SymbolDefinition[] {
+    return this.entries("symbol", name, file);
+  }
+
+  references(name: string, file?: string): Reference[] {
+    return this.entries("reference", name, file);
+  }
+
+  calls(name?: string, file?: string): Call[] {
+    return this.entries("call", name, file);
+  }
+
+  imports(file?: string): Import[] {
+    return this.entries<Import>("import", undefined, file).map((entry) => ({
+      ...entry,
+      target: entry.target && this.allowed(entry.target) ? entry.target : null,
+    }));
+  }
+
+  /** Unique, sorted importer paths, including re-exports and literal require/import. */
+  importers(file: string): string[] {
+    const target = this.normalize(file);
+    return this.db
+      .prepare<[string], { file: string }>(
+        "SELECT DISTINCT file FROM graph_entries WHERE kind = 'import' AND target = ? ORDER BY file",
+      )
+      .all(target)
+      .map((row) => row.file)
+      .filter((path) => this.allowed(path));
+  }
+
+  /** A deterministic full snapshot, useful for inspection and fixture verification. */
+  snapshot(): FileGraph[] {
+    return this.db.transaction(() =>
+      this.fileRows()
+        .filter((row) => this.allowed(row.path))
+        .map((row) => ({
+          file: row.path,
+          hash: row.hash,
+          language: row.language,
+          hasErrors: Boolean(row.has_errors),
+          symbols: this.entries<SymbolDefinition>(
+            "symbol",
+            undefined,
+            row.path,
+          ),
+          imports: this.imports(row.path),
+          calls: this.calls(undefined, row.path),
+          references: this.entries<Reference>("reference", undefined, row.path),
+        })),
+    )();
+  }
+
+  close(): void {
+    if (this.indexing) throw new Error("Cannot close while indexing");
+    this.db.close();
+  }
+}

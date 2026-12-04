@@ -1,0 +1,180 @@
+[
+  {
+    "file": "py/shop/__init__.py",
+    "symbols": [],
+    "imports": [
+      [
+        ".helpers",
+        "py/shop/helpers.py",
+        [
+          {
+            "imported": "Counter",
+            "local": "Counter"
+          }
+        ]
+      ]
+    ],
+    "calls": [],
+    "references": []
+  },
+  {
+    "file": "py/shop/app.py",
+    "symbols": [
+      ["run", "function", 5, 5],
+      ["run.result", "variable", 6, 5],
+      ["run.counter", "variable", 7, 5]
+    ],
+    "imports": [
+      [
+        ".helpers",
+        "py/shop/helpers.py",
+        [
+          {
+            "imported": "double",
+            "local": "twice"
+          }
+        ]
+      ],
+      [
+        ".helpers",
+        "py/shop/helpers.py",
+        [
+          {
+            "imported": "Counter",
+            "local": "Counter"
+          }
+        ]
+      ],
+      [
+        "py.shop.helpers",
+        "py/shop/helpers.py",
+        [
+          {
+            "imported": "py.shop.helpers",
+            "local": "tools"
+          }
+        ]
+      ]
+    ],
+    "calls": [
+      ["twice", "run", "call", 6, 14],
+      ["Counter", "run", "call", 7, 15],
+      ["tools.double", "run", "call", 8, 12],
+      ["counter.run", "run", "call", 8, 35]
+    ],
+    "references": [
+      ["twice", 6, 14],
+      ["Counter", 7, 15],
+      ["tools", 8, 12],
+      ["double", 8, 18],
+      ["result", 8, 25],
+      ["counter", 8, 35],
+      ["run", 8, 43]
+    ]
+  },
+  {
+    "file": "py/shop/helpers.py",
+    "symbols": [
+      ["double", "function", 1, 5],
+      ["Counter", "class", 5, 7],
+      ["Counter.run", "method", 6, 9]
+    ],
+    "imports": [],
+    "calls": [["double", "Counter.run", "call", 7, 16]],
+    "references": [
+      ["value", 2, 12],
+      ["double", 7, 16]
+    ]
+  },
+  {
+    "file": "ts/legacy.cjs",
+    "symbols": [
+      ["double", "variable", 1, 9],
+      ["greet", "function", 2, 10]
+    ],
+    "imports": [["./math", "ts/math.ts", []]],
+    "calls": [["double", "greet", "call", 3, 10]],
+    "references": [
+      ["require", 1, 20],
+      ["double", 3, 10],
+      ["module", 5, 1],
+      ["exports", 5, 8],
+      ["greet", 5, 18]
+    ]
+  },
+  {
+    "file": "ts/main.ts",
+    "symbols": [
+      ["result", "variable", 2, 7],
+      ["run", "function", 3, 14]
+    ],
+    "imports": [
+      [
+        "./math.js",
+        "ts/math.ts",
+        [
+          {
+            "imported": "double",
+            "local": "twice"
+          },
+          {
+            "imported": "Counter",
+            "local": "Counter"
+          }
+        ]
+      ]
+    ],
+    "calls": [
+      ["twice", null, "call", 2, 16],
+      ["new Counter().run", "run", "call", 3, 26],
+      ["Counter", "run", "new", 3, 30]
+    ],
+    "references": [
+      ["twice", 2, 16],
+      ["Counter", 3, 30],
+      ["run", 3, 40],
+      ["result", 4, 10]
+    ]
+  },
+  {
+    "file": "ts/math.ts",
+    "symbols": [
+      ["Value", "interface", 1, 18],
+      ["base", "variable", 4, 14],
+      ["double", "function", 5, 17],
+      ["Counter", "class", 8, 14],
+      ["Counter.run", "method", 9, 3]
+    ],
+    "imports": [],
+    "calls": [["double", "Counter.run", "call", 10, 12]],
+    "references": [
+      ["value", 6, 10],
+      ["base", 6, 18],
+      ["double", 10, 12],
+      ["base", 10, 19]
+    ]
+  },
+  {
+    "file": "ts/view.tsx",
+    "symbols": [["View", "function", 2, 17]],
+    "imports": [
+      [
+        "./main",
+        "ts/main.ts",
+        [
+          {
+            "imported": "run",
+            "local": "run"
+          }
+        ]
+      ]
+    ],
+    "calls": [],
+    "references": [
+      ["button", 3, 11],
+      ["onClick", 3, 18],
+      ["run", 3, 27],
+      ["button", 3, 37]
+    ]
+  }
+]

@@ -1,4 +1,11 @@
-import { lstatSync, readlinkSync, realpathSync } from "node:fs";
+import {
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   ExcludedPathError,
@@ -77,6 +84,45 @@ export class WorkspaceBoundary {
   /** SQLite and the blob archive create files here. Refuse redirected storage. */
   resolveStorage(path: string): string {
     return this.resolvePath(path, false).absolutePath;
+  }
+
+  /** Read source bytes only after checking both the supplied and canonical paths. */
+  readSource(path: string): Buffer {
+    return readFileSync(this.resolveSource(path).absolutePath);
+  }
+
+  /**
+   * Enumerate permitted regular files, once per canonical path. Directory
+   * symlinks are not traversed, avoiding cycles and ambiguous alias exclusions.
+   * Missing entries (including dangling links) are ignored; other I/O errors fail.
+   */
+  listSourceFiles(): string[] {
+    if (realpathSync(this.realProject) !== this.realProject)
+      throw new OutsideProjectError(this.project);
+    const files = new Set<string>();
+    const visit = (directory: string) => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        try {
+          const path = this.resolveSource(join(directory, entry.name));
+          if (entry.isDirectory()) visit(path.absolutePath);
+          else if (statSync(path.absolutePath).isFile())
+            files.add(path.relativePath.split(sep).join("/"));
+        } catch (error) {
+          if (
+            error instanceof ExcludedPathError ||
+            error instanceof OutsideProjectError ||
+            error instanceof StoreSourceError ||
+            ["ENOENT", "ENOTDIR"].includes(
+              (error as NodeJS.ErrnoException).code ?? "",
+            )
+          )
+            continue;
+          throw error;
+        }
+      }
+    };
+    visit(this.realProject);
+    return [...files].sort();
   }
 
   // Strip only the root prefix. Normalizing ".." before following the preceding

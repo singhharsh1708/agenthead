@@ -195,4 +195,34 @@ describe("workspace boundary", () => {
       expect(() => boundary.resolveStorage(path)).toThrow(StorageSymlinkError);
     }
   });
+
+  it("reads and enumerates sources through the same exclusions and canonical paths", () => {
+    mkdirSync(join(project, "src"));
+    mkdirSync(join(project, ".env.private"));
+    mkdirSync(join(project, ".cortex"));
+    writeFileSync(join(project, "src", "code.ts"), "export const x = 1;");
+    writeFileSync(join(project, ".env.private", "hidden.ts"), "private");
+    writeFileSync(join(project, ".cortex", "cache.ts"), "cache");
+    writeFileSync(join(outside, "outside.ts"), "outside");
+    symlinkSync("src/code.ts", join(project, "alias.ts"));
+    symlinkSync("src", join(project, "directory-alias"));
+    symlinkSync(".", join(project, "loop"));
+    symlinkSync(outside, join(project, "outside"));
+    symlinkSync("missing.ts", join(project, "dangling.ts"));
+    expect(boundary.listSourceFiles()).toEqual(["src/code.ts"]);
+    expect(boundary.readSource("alias.ts").toString()).toBe(
+      "export const x = 1;",
+    );
+    expect(() => boundary.readSource(".env.private/hidden.ts")).toThrow(
+      ExcludedPathError,
+    );
+    expect(() => boundary.readSource("outside/outside.ts")).toThrow(
+      OutsideProjectError,
+    );
+    const custom = new WorkspaceBoundary(project, {
+      excludedPaths: [/^src\//g],
+    });
+    expect(custom.listSourceFiles()).toEqual([]);
+    expect(custom.listSourceFiles()).toEqual([]);
+  });
 });

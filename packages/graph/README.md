@@ -1,0 +1,144 @@
+# @atelyohq/cortex-graph
+
+A persistent, incremental **syntactic** code graph for one project. Requires
+Node 22 or newer. It parses `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.jsx`, `.mjs`,
+`.cjs` and `.py` using Tree-sitter WebAssembly grammars. No Python interpreter,
+compiler service or native parser build is required.
+
+```ts
+import { GraphStore } from "@atelyohq/cortex-graph";
+
+const graph = new GraphStore("/path/to/project", {
+  excludedPaths: [/^generated\//],
+});
+try {
+  const report = await graph.index();
+  console.log(`${report.reusePercentage.toFixed(1)}% files reused`);
+  console.log(graph.definitions("parse"));
+  console.log(graph.references("parse", "src/main.ts")); // optional file filter
+  console.log(graph.calls("parse")); // terminal callee name; omit to list all
+  console.log(graph.imports("src/main.ts"));
+  console.log(graph.importers("src/parser.ts")); // unique sorted file paths
+  console.log(graph.snapshot()); // complete graph, ordered by file/source order
+} finally {
+  graph.close();
+}
+```
+
+The project directory must already exist. Await `index()` before closing or
+indexing again on the same store. Queries return the last committed snapshot;
+run `index()` again to observe edits and deletions. Paths returned by the API are
+canonical, project-relative and slash separated. File query arguments accept
+relative or absolute paths within the project. Results have one-based lines and
+UTF-16 columns, with exclusive end positions.
+
+## Extraction and queries
+
+Definitions include functions, classes, methods, variable/assignment bindings
+(including destructuring), TS interfaces, type aliases and enums. Function-valued
+variables are functions. Parameters are excluded from definitions. A qualified
+name records enclosing declarations, such as `Counter.run` or `run.result`.
+
+Imports retain the literal module specifier and ESM/Python aliases. JS re-exports,
+literal `require()` and literal dynamic `import()` also create import edges.
+CJS/dynamic-call bindings are currently empty; TS import-equals records its alias. Calls record the textual callee, its
+terminal name, the enclosing named function, and `call` or `new`. References
+record identifier, type and property occurrences, including JSX names, excluding
+recorded declaration names, parameters, import clauses, object keys, comments
+and strings. Python assignments are syntactic definition occurrences, including
+reassignments.
+
+`definitions(name)` and `references(name)` match exact, case-sensitive **names**;
+an optional file narrows the results. They do not resolve shadowing, follow
+aliases across files, infer receiver types or distinguish unrelated same-named
+bindings. Calls are syntax edges with textual targets, not a resolved runtime
+call graph. Dynamic dispatch, computed module specifiers and compiler-level
+language semantics require a later semantic layer. Parse errors are tolerated:
+valid portions of the tree are indexed and `filesWithErrors` reports affected
+files on every run.
+
+Relative JS imports resolve against the permitted source inventory using direct
+files, extensionless files and `index` files. NodeNext emitted `.js`, `.jsx`,
+`.mjs` and `.cjs` specifiers also map to their TS source extensions. Python dotted
+absolute imports are rooted at the project; leading dots resolve relative to the
+importing package, including `__init__.py`. Each Python `from` binding has an import edge and can resolve to a child module. Bare JS packages, tsconfig aliases, package exports, Python `sys.path` and
+namespace-package search paths are not interpreted. External/unresolved imports
+remain in the graph with `target: null`; they are never read. Escaped module
+specifiers and nonliteral imports are skipped.
+
+## Storage and incremental indexing
+
+Graph data lives in the project's **`.cortex/graph.db`**, with SQLite WAL and
+foreign keys. This separate, rebuildable cache keeps graph schema/parser releases
+independent of immutable evidence migrations and avoids coupling parser tables to
+`EvidenceStore`'s private connection. Schema migration 1 creates file hashes,
+parser versions and indexed symbol/import/call/reference rows. Unknown future
+schema versions fail rather than overwrite data. Evidence remains in `cortex.db`.
+Close all graph connections before deleting `graph.db` and its sidecars to rebuild.
+
+Every run reads and SHA-256 hashes every supported file. Only a new file, a
+changed content hash or an invalidated extractor version causes parsing. Size and
+mtime do not decide reuse. Changed-file entries are replaced; deleted or newly
+excluded files cascade-delete their entries. All imports are cheaply relinked
+against the new inventory, so adding/deleting targets updates edges from reused
+files without parsing them. No parser state is needed across process restarts.
+
+`IndexReport` contains `totalFiles`, `parsedFiles`, `reusedFiles`, `removedFiles`,
+`reusePercentage` (0–100), and `filesWithErrors`. Reuse is
+`100 * reusedFiles / totalFiles`; an empty project reports 100%. Source bytes and
+parse results are staged before an atomic database update. Read failures and
+invalid UTF-8/NUL-containing sources fail the run and preserve the previous graph.
+Tree-sitter trees and parsers are freed after each parse; grammars are shared.
+
+All source enumeration and reads use core `WorkspaceBoundary.listSourceFiles()`
+and `readSource()`. Its default secret-path exclusions and caller exclusions apply
+to both supplied and canonical paths. `.cortex` is never a source. The graph also
+skips `.git`, `node_modules`, `dist`, `coverage`, `__pycache__`, `.venv` and `venv`
+components. This does not interpret `.gitignore`. File symlinks within the boundary
+are deduplicated by canonical path; directory symlinks are not traversed. Queries
+also apply the current exclusions to stored rows. Storage and SQLite sidecars
+reject symlinks. The boundary's documented hard-link and concurrent directory
+replacement limitations still apply. Graph data contains source-derived names and
+callee expressions; it does not pass through evidence's text redaction filter.
+
+## Dependencies and licences
+
+The runtime and all four grammar artifacts come from the exact pinned
+[`@vscode/tree-sitter-wasm@0.3.1`](https://github.com/microsoft/vscode-tree-sitter-wasm/tree/v0.3.1)
+distribution, which builds the web-tree-sitter bindings and bundles precompiled
+WASM. Pinning the distribution pins the shipped runtime/grammar bytes together;
+there are no install-time grammar downloads or native builds. A small internal
+TypeScript interface describes the CommonJS runtime API because the distribution's
+upstream types are not consistently shipped.
+
+The distribution and its required grammars have permissive MIT licences:
+
+- [Distribution](https://github.com/microsoft/vscode-tree-sitter-wasm/blob/v0.3.1/LICENSE)
+- [Tree-sitter runtime](https://github.com/tree-sitter/tree-sitter/blob/v0.25.10/LICENSE)
+- [TypeScript and TSX](https://github.com/tree-sitter/tree-sitter-typescript/blob/v0.23.2/LICENSE)
+- [JavaScript and JSX](https://github.com/tree-sitter/tree-sitter-javascript/blob/v0.25.0/LICENSE)
+- [Python](https://github.com/tree-sitter/tree-sitter-python/blob/v0.25.0/LICENSE)
+
+## Verification
+
+`test-fixtures/repo` has seven small source files spanning all four grammars.
+`test-fixtures/expected.json` is the hand-checked inventory of definitions, aliases,
+resolved imports, call sites and reference locations. The fixture README explains
+its expected relationships. Tests compare every entry and check end ranges, reopen
+persistence, 100% unchanged reuse (exceeding 95%), single-file changes, deletions,
+relinking, exclusions, symlinks, version invalidation, schema rollback and failures.
+There are no timing assertions.
+
+From the monorepo root, CI runs the same checks:
+
+```sh
+npm run lint
+npm run format:check
+npm run typecheck
+npm test
+npm run build
+```
+
+The root project references include this package; the shared typecheck and test
+patterns include its source and tests. To run just graph tests after building:
+`npx vitest run packages/graph/src`.
