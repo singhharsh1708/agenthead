@@ -80,8 +80,24 @@ bytes. Blobs with identical filtered output share a digest.
 The filter scans UTF-8 text, UTF-16 text (with a byte order mark, or detected
 from ASCII-heavy content), and ASCII credentials embedded in binary output.
 UTF-16 is decoded, filtered and re-encoded in the same byte order. Detectors
-also run on a decoded view of JSON, string-literal and URL escapes (`\/`,
-`\"`, `\uXXXX`, `\xXX`, `%XX`) and redact the original text they came from.
+also run on decoded views of the text and redact the original characters a
+match came from:
+
+- JSON, string-literal and URL escapes (`\/`, `\"`, `\uXXXX`, `\xXX`, `%XX`).
+- Unicode compatibility forms: each character whose NFKC form is ASCII is read
+  as that ASCII, so fullwidth `ＡＫＩＡ...`, mathematical `𝐀`, ligatures such as
+  `ﬁ`, superscripts, circled and Roman numerals, and wide or no-break spaces
+  match like their plain forms. About 1,400 code points qualify; characters
+  that NFKC maps to other non-ASCII text are left as they are.
+- Base64 and base64url: a run of 16 to 65,536 base64 characters (with padding)
+  that decodes to valid UTF-8 text without control characters is scanned as
+  text, including its escape and compatibility views. If any detector other
+  than the entropy fallback matches, the whole run is replaced with that
+  detector's marker, so `QUtJQUZBS0VGQUtF...` becomes
+  `[REDACTED:aws-access-key]` and a kubeconfig `client-key-data` value becomes
+  `[REDACTED:pem-private-key]`. Decoded text is not decoded again, and a run
+  is decoded from its first character.
+
 Bytes outside matched spans are preserved. Only valid UTF-8 without NUL bytes
 is eligible for full-text indexing. The file-source fingerprint used by
 `markStale` still covers the entire source file so a change in a redacted
@@ -114,10 +130,14 @@ const store = new EvidenceStore(project, {
 });
 ```
 
-Custom expressions add to the built-in detectors. `disabledTypes` disables
-individual built-ins by their placeholder labels. Entropy is measured in bits
+Custom expressions add to the built-in detectors and also run on the decoded
+views. `disabledTypes` disables individual built-ins by their placeholder
+labels, in the text and in decoded base64 alike. Entropy is measured in bits
 per character, with exemptions for hex digests, UUIDs, SRI and `sha*-`/`sha*=`
-base64 digests, and `data:` URI payloads. Assignments are skipped when the
+base64 digests, and `data:` URI payloads. The entropy fallback judges a base64
+run as it is written and never runs on decoded base64, so those exemptions
+hold: an inline source map or a `data:` image stays readable, while a
+`data:text/plain;base64,...` payload that decodes to a key is redacted. Assignments are skipped when the
 value is empty, a placeholder (`changeme`, `<...>`, `${...}`, `xxx`, `***`), or
 unquoted code such as `password = getConfig()` or `token: string`. Connection-string passwords (ADO/ODBC `Password`/`Pwd`, libpq `password`) are
 redacted in full at any length: the expressions match the first 256
@@ -429,7 +449,8 @@ and `types` say what was found and whose message never repeats the value:
 - Credentials (`reason: "credential"`): the store's secret filter, with the
   project's own options, would change the text. These are the detectors that
   redact evidence: provider keys, JWTs, private keys, connection-string
-  passwords, key-value credentials and high-entropy tokens. Memory refuses the
+  passwords, key-value credentials and high-entropy tokens, also when escaped,
+  base64-encoded or written in fullwidth letters. Memory refuses the
   text instead of redacting it, so the author can correct it. `[REDACTED:...]`
   markers already in the text are kept, so redacted evidence can be quoted.
 - Model reasoning (`reason: "model-reasoning"`): a reasoning tag, opening,
