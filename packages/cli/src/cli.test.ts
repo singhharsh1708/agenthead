@@ -142,6 +142,8 @@ describe("before init", () => {
     ["pack", "--task", "x", "--budget", "10"],
     ["recover", `sha256:${"a".repeat(64)}:0:1`],
     ["stats"],
+    ["decision", "list"],
+    ["task", "add", "x"],
   ])("%s asks for cortex init and creates nothing", async (...args) => {
     write("a.txt", "hello");
     const result = await cortex(args);
@@ -1043,6 +1045,350 @@ describe("cortex ledger", () => {
   });
 });
 
+describe("cortex decision and cortex task", () => {
+  beforeEach(async () => {
+    await cortex(["init"]);
+  });
+
+  interface DecisionJson {
+    id: string;
+    title: string;
+    body: string;
+    status: string;
+    supersedes: string | null;
+    superseded_by: string | null;
+    links: string[];
+    created_at: string;
+  }
+  interface TaskJson {
+    id: string;
+    title: string;
+    status: string;
+    notes: string;
+    links: string[];
+    created_at: string;
+    updated_at: string;
+  }
+
+  /** Every file under .cortex, the live WAL included. */
+  function storeBytes(root = project): string {
+    const cortexDir = join(root, ".cortex");
+    return fs
+      .readdirSync(cortexDir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) =>
+        readFileSync(join(entry.parentPath, entry.name), "latin1"),
+      )
+      .join("\n");
+  }
+
+  it("records, lists and shows decisions with their evidence links", async () => {
+    const { id: evidence } = await json<{ id: string }>(
+      ["ingest", "-"],
+      "sqlite: one file, no server\n",
+    );
+    const first = await json<DecisionJson>([
+      "decision",
+      "add",
+      "Use SQLite",
+      "--body",
+      "One file per project.\nNo server.",
+      "--link",
+      evidence,
+    ]);
+    expect(first).toMatchObject({
+      id: "D1",
+      title: "Use SQLite",
+      body: "One file per project.\nNo server.",
+      status: "accepted",
+      supersedes: null,
+      links: [evidence],
+    });
+    const second = await cortex([
+      "decision",
+      "add",
+      "Use SQLite with WAL",
+      "--supersedes",
+      "D1",
+      "--status",
+      "proposed",
+    ]);
+    expect(second.code).toBe(0);
+    expect(second.stdout).toBe(
+      "Recorded D2 [proposed] Use SQLite with WAL\nSupersedes: D1\n",
+    );
+
+    expect((await cortex(["decision", "list"])).stdout).toBe(
+      "D1 [superseded] Use SQLite\nD2 [proposed] Use SQLite with WAL\n",
+    );
+    expect(
+      await json<DecisionJson[]>([
+        "decision",
+        "list",
+        "--status",
+        "superseded",
+      ]),
+    ).toEqual([{ ...first, status: "superseded", superseded_by: "D2" }]);
+    expect(await json(["decision", "list", "--status", "rejected"])).toEqual(
+      [],
+    );
+    expect((await cortex(["decision", "show", "d1"])).stdout).toBe(
+      [
+        "D1 [superseded] Use SQLite",
+        "Superseded by: D2",
+        `Links: ${evidence}`,
+        `Recorded: ${first.created_at}`,
+        "",
+        "One file per project.\nNo server.",
+        "",
+      ].join("\n"),
+    );
+    expect(await json(["decision", "show", "D2"])).toMatchObject({
+      id: "D2",
+      supersedes: "D1",
+    });
+  });
+
+  it("adds, lists and updates tasks", async () => {
+    const added = await json<TaskJson>([
+      "task",
+      "add",
+      "Write the migration",
+      "--notes",
+      "Draft first.\nThen test.",
+    ]);
+    expect(added).toMatchObject({
+      id: "T1",
+      status: "open",
+      notes: "Draft first.\nThen test.",
+      links: [],
+    });
+    const { id: evidence } = await json<{ id: string }>(
+      ["ingest", "-"],
+      "42 passed\n",
+    );
+    const updated = await json<TaskJson>([
+      "task",
+      "update",
+      "T1",
+      "--status",
+      "done",
+      "--notes",
+      "Landed.",
+      "--link",
+      evidence,
+    ]);
+    expect(updated).toMatchObject({
+      id: "T1",
+      title: "Write the migration",
+      status: "done",
+      notes: "Landed.",
+      links: [evidence],
+      created_at: added.created_at,
+    });
+    const renamed = await cortex([
+      "task",
+      "update",
+      "t1",
+      "--title",
+      "Write migration 4",
+    ]);
+    expect(renamed.stdout).toMatch(/^Updated T1 \[done\] Write migration 4\n/);
+    expect(
+      (await cortex(["task", "add", "Wait for review", "--status", "blocked"]))
+        .code,
+    ).toBe(0);
+
+    const tasks = await json<TaskJson[]>(["task", "list"]);
+    expect(tasks.map(({ id, status }) => [id, status])).toEqual([
+      ["T1", "done"],
+      ["T2", "blocked"],
+    ]);
+    expect((await cortex(["task", "list"])).stdout).toBe(
+      [
+        "T1 [done] Write migration 4",
+        `  Links: ${evidence}`,
+        `  Updated: ${tasks[0]!.updated_at}`,
+        "  Landed.",
+        "",
+        "T2 [blocked] Wait for review",
+        `  Updated: ${tasks[1]!.updated_at}`,
+        "",
+      ].join("\n"),
+    );
+    expect(await json(["task", "list", "--status", "done"])).toEqual([
+      tasks[0],
+    ]);
+    expect((await cortex(["task", "list", "--status", "open"])).stdout).toBe(
+      "No tasks recorded.\n",
+    );
+  });
+
+  it("shares memory with the core API", async () => {
+    await cortex(["decision", "add", "From the CLI"]);
+    const store = new EvidenceStore(project);
+    try {
+      expect(store.memory.getDecision("D1")?.title).toBe("From the CLI");
+      store.memory.addTask({ title: "From the API", notes: "Seen by all." });
+    } finally {
+      store.close();
+    }
+    expect((await json<TaskJson[]>(["task", "list"]))[0]).toMatchObject({
+      id: "T1",
+      title: "From the API",
+      notes: "Seen by all.",
+    });
+  });
+
+  it("refuses credentials and model reasoning without echoing or storing them", async () => {
+    const cases = [
+      ["decision", "add", `Rotate ${awsKey}`],
+      ["decision", "add", "Rotate", "--body", `key=${awsKey}`],
+      ["task", "add", "Rotate", "--notes", `token ${awsKey}`],
+      ["decision", "add", "Cache", "--body", "<thinking>maybe</thinking>"],
+      ["task", "add", "Cache", "--notes", "Thought: add a cache"],
+    ];
+    for (const args of cases) {
+      const result = await cortex(args);
+      expect(result.code, args.join(" ")).toBe(1);
+      expect(result.stderr).toMatch(
+        /^cortex: Refusing to store (title|body|notes): it looks like (a credential|model reasoning)/,
+      );
+      expect(result.stderr).not.toContain(awsKey);
+      expect(result.stdout).toBe("");
+    }
+    await cortex(["task", "add", "Rotate keys"]);
+    const update = await cortex(["task", "update", "T1", "--notes", awsKey]);
+    expect(update.code).toBe(1);
+    expect(update.stderr).not.toContain(awsKey);
+    expect(await json(["decision", "list"])).toEqual([]);
+    expect((await json<TaskJson[]>(["task", "list"]))[0]!.notes).toBe("");
+    expect(storeBytes()).not.toContain(awsKey);
+  });
+
+  it("keeps each project's memory to itself, including through a symlinked root", async () => {
+    await cortex(["decision", "add", "Only in the first project"]);
+    await cortex(["task", "add", "First project task"]);
+    const other = mkdtempSync(join(tmpdir(), "cortex-other-"));
+    try {
+      // The second project holds a link to the first; its memory stays its own.
+      const link = join(other, "first");
+      symlinkSync(project, link);
+      expect((await cortex(["init"], undefined, other)).code).toBe(0);
+      for (const group of ["decision", "task"]) {
+        const listed = await cortex(
+          [group, "list", "--json"],
+          undefined,
+          other,
+        );
+        expect(listed.stdout).toBe("[]\n");
+      }
+      expect(
+        (await cortex(["decision", "show", "D1"], undefined, other)).code,
+      ).toBe(1);
+      expect(
+        (
+          await cortex(
+            ["task", "update", "T1", "--status", "done"],
+            undefined,
+            other,
+          )
+        ).code,
+      ).toBe(1);
+      expect(storeBytes(other)).not.toContain("Only in the first project");
+
+      // Opened through the link, the first project is itself.
+      const viaLink = await cortex(["decision", "list"], undefined, link);
+      expect(viaLink.stdout).toBe("D1 [accepted] Only in the first project\n");
+      await cortex(
+        ["task", "update", "T1", "--status", "done"],
+        undefined,
+        link,
+      );
+      expect((await json<TaskJson[]>(["task", "list"]))[0]!.status).toBe(
+        "done",
+      );
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a .cortex directory that links to another project's store", async () => {
+    await cortex(["decision", "add", "Private to this project"]);
+    const thief = mkdtempSync(join(tmpdir(), "cortex-thief-"));
+    try {
+      symlinkSync(join(project, ".cortex"), join(thief, ".cortex"));
+      for (const args of [
+        ["decision", "list"],
+        ["task", "add", "Intruder"],
+      ]) {
+        const result = await cortex(args, undefined, thief);
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain("symbolic link");
+        expect(result.stdout).toBe("");
+      }
+    } finally {
+      rmSync(thief, { recursive: true, force: true });
+    }
+    expect(await json(["task", "list"])).toEqual([]);
+  });
+
+  it.each([
+    [["decision"], /Missing decision subcommand: add, list, show/],
+    [["decision", "remove", "D1"], /Unknown decision subcommand "remove"/],
+    [["decision", "add"], /takes one quoted title/],
+    [["decision", "add", "a", "b"], /takes one quoted title/],
+    [["decision", "add", "  "], /takes one quoted title/],
+    [["decision", "add", "x", "--status", "superseded"], /Unknown --status/],
+    [["decision", "add", "x", "--supersedes", "1"], /Invalid decision id "1"/],
+    [["decision", "add", "x", "--reasoning", "y"], /--reasoning/],
+    [["decision", "list", "extra"], /takes no arguments/],
+    [["decision", "list", "--status", "open"], /Unknown --status "open"/],
+    [["decision", "show"], /Give one decision id/],
+    [["decision", "show", "T1"], /Invalid decision id "T1"/],
+    [["task", "--json"], /Missing task subcommand: add, list, update/],
+    [["task", "add", "x", "--status", "finished"], /Unknown --status/],
+    [["task", "add", "x", "--body", "y"], /--body/],
+    [["task", "update", "T1"], /Nothing to update/],
+    [["task", "update", "--status", "done"], /Give one task id/],
+    [["task", "update", "D1", "--status", "done"], /Invalid task id "D1"/],
+    [["task", "list", "--status", "superseded"], /Unknown --status/],
+  ])("rejects bad usage %#", async (args, message) => {
+    const result = await cortex(args);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(message);
+    expect(result.stdout).toBe("");
+  });
+
+  it("reports ids and text the project cannot take as command errors", async () => {
+    await cortex(["decision", "add", "First"]);
+    await cortex(["decision", "add", "Second", "--supersedes", "D1"]);
+    for (const [args, message] of [
+      [["decision", "show", "D9"], 'No decision "D9" in this project'],
+      [["decision", "add", "x", "--supersedes", "D9"], 'No decision "D9"'],
+      [["decision", "add", "x", "--supersedes", "D1"], "already superseded"],
+      [["decision", "add", "x", "--link", "nope"], 'No evidence "nope"'],
+      [["task", "update", "T9", "--status", "done"], 'No task "T9"'],
+      [["task", "add", "x".repeat(201)], "longer than 200 characters"],
+      [["task", "add", "x", "--notes", "a\u0007b"], "control characters"],
+    ] as const) {
+      const result = await cortex([...args]);
+      expect(result.code, args.join(" ")).toBe(1);
+      expect(result.stderr).toContain(message);
+    }
+    expect((await json<DecisionJson[]>(["decision", "list"])).length).toBe(2);
+    expect(await json(["task", "list"])).toEqual([]);
+  });
+
+  it("is listed in the help", async () => {
+    const { stdout } = await cortex(["--help"]);
+    for (const usage of ["decision add", "decision show", "task update"]) {
+      expect(stdout).toContain(usage);
+    }
+    expect(stdout).toContain("never store credentials or model");
+  });
+});
+
 describe("the command line", () => {
   it("prints help and exits 0", async () => {
     for (const args of [["--help"], ["help"], ["pack", "--help"]]) {
@@ -1119,5 +1465,34 @@ describe("the cortex binary", () => {
     expect((await spawnBin(["init"], undefined)).code).toBe(0);
     const empty = await spawnBin(["ingest", "-"], "");
     expect(empty.code).toBe(1);
+  });
+
+  it("records and reads decisions and tasks as a child process", async () => {
+    expect((await spawnBin(["init"])).code).toBe(0);
+    const added = await spawnBin([
+      "decision",
+      "add",
+      "Ship it",
+      "--body",
+      "The checks pass.",
+    ]);
+    expect(added.code).toBe(0);
+    const shown = await spawnBin(["decision", "show", "D1", "--json"]);
+    expect(JSON.parse(shown.stdout)).toMatchObject({
+      id: "D1",
+      body: "The checks pass.",
+    });
+    expect((await spawnBin(["task", "add", "Release"])).code).toBe(0);
+    const updated = await spawnBin([
+      "task",
+      "update",
+      "T1",
+      "--status",
+      "done",
+    ]);
+    expect(updated.stdout).toMatch(/^Updated T1 \[done\] Release\n/);
+    const refused = await spawnBin(["task", "add", `key ${awsKey}`]);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).not.toContain(awsKey);
   });
 });

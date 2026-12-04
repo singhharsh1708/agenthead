@@ -81,6 +81,34 @@ const migrations = [
       ) STRICT;
     `,
   },
+  {
+    version: 4,
+    sql: `
+      -- Project memory (project-memory.ts). A decision is never edited: a later
+      -- decision supersedes it, at most once. Links hold evidence ids as JSON.
+      CREATE TABLE memory_decisions (
+        id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('proposed', 'accepted', 'rejected')),
+        supersedes INTEGER UNIQUE,
+        links TEXT NOT NULL CHECK (json_type(links) = 'array'),
+        created_at TEXT NOT NULL
+      ) STRICT;
+
+      CREATE TABLE memory_tasks (
+        id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'open', 'in_progress', 'blocked', 'done', 'cancelled'
+        )),
+        notes TEXT NOT NULL,
+        links TEXT NOT NULL CHECK (json_type(links) = 'array'),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
 ];
 
 export function migrate(db: Database.Database): void {

@@ -2,6 +2,7 @@ import process from "node:process";
 import { UsageError, type Context } from "./context.js";
 import { ingest, init, pack, recover, stats } from "./commands.js";
 import { ledger } from "./ledger-command.js";
+import { decision, task } from "./memory-command.js";
 
 export const help = `Usage: cortex <command> [options]
 
@@ -29,6 +30,18 @@ export const help = `Usage: cortex <command> [options]
   ledger status --task <id>               Verified only if the task has a change and every
                                           command run since the last change last passed;
                                           otherwise says why and lists unverified claims
+  decision add "<title>"                  Record a project decision
+      --body <text>  --status <proposed|accepted|rejected>   (default accepted)
+      --supersedes <id>                   Replace an earlier decision, such as D1
+      --link <evidence-id>                Evidence in this project (repeatable)
+  decision list [--status <status>]       Decisions, oldest first; a replaced one is superseded
+  decision show <id>                      One decision in full
+  task add "<title>"                      Record a task: --notes <text>, --link <evidence-id>
+      --status <open|in_progress|blocked|done|cancelled>   (default open)
+  task list [--status <status>]           Tasks with their notes and links, oldest first
+  task update <id>                        Replace --title, --status or --notes; --link adds
+                                          Decisions and tasks never store credentials or model
+                                          reasoning: text that looks like either is refused.
 
 Recoveries count core recovery calls from all clients, including failed attempts.
 
@@ -36,7 +49,16 @@ Every command accepts --json for machine-readable output. Errors exit non-zero
 (2 for a usage error, 1 otherwise) and print to stderr.
 `;
 
-const commands = { init, ingest, pack, recover, stats, ledger };
+const commands = {
+  init,
+  ingest,
+  pack,
+  recover,
+  stats,
+  ledger,
+  decision,
+  task,
+};
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

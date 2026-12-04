@@ -6,8 +6,27 @@ import {
   EvidenceStore,
   ExcludedPathError,
   type EvidenceRecord,
+  type PackItem,
+  type RecoveryHandle,
 } from "@atelyohq/cortex-core";
 import type { Configuration } from "./runner.js";
+
+/** A fixture file as the prepared input shows it. Omitted items have no text. */
+export interface ContextItem {
+  id: string;
+  mode: PackItem["mode"];
+  text?: string;
+  /** Present on view and omitted items. */
+  handle?: RecoveryHandle;
+}
+
+const heading = "\n\nContext:\n";
+
+/** The context items an agent reads in a prepared input. */
+export function contextItems(input: string): ContextItem[] {
+  // The JSON has no raw newline, so the last heading is the separator.
+  return JSON.parse(input.slice(input.lastIndexOf(heading) + heading.length));
+}
 
 /** Snapshot the fixture's text files in stable path order, before agent work. */
 async function collectEvidence(
@@ -82,7 +101,7 @@ export async function prepareContext(
         text: content,
       }));
   return {
-    input: `${task.prompt}\n\nContext:\n${JSON.stringify(items)}`,
+    input: `${task.prompt}${heading}${JSON.stringify(items)}`,
     pack,
   };
 }

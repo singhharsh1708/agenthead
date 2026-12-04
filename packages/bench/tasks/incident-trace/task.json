@@ -1,0 +1,7 @@
+{
+  "id": "incident-trace",
+  "group": "operations",
+  "prompt": "Copy the worker log line for `request-0417` to answer.txt, with a final newline.",
+  "fixture": "../incident-summary/fixture",
+  "check": ["node", "{taskDir}/../check-answer.mjs", "{taskDir}/expected.txt"]
+}

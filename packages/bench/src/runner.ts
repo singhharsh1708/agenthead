@@ -23,7 +23,7 @@ export interface RunConfig {
   readonly checkTimeoutMs: number;
   /** Token budget for Cortex evidence text, excluding prompt and metadata. */
   readonly contextBudget: number;
-  /** Ask the fake agent to recover one packed view/omission, when available. */
+  /** Let the fake agent recover the views and omissions of files its task names. */
   readonly fakeRecover?: boolean;
 }
 
