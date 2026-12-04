@@ -18,6 +18,7 @@ const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/cortex-bench.js", import.meta.url));
 const tasks = fileURLToPath(new URL("../tasks/", import.meta.url));
 
+// 42 attempts with real checks; the default 5 s is too tight on a loaded machine.
 it("runs the CLI with no credentials and reports every attempt at the selected prices", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "bench-cli-"));
   try {
@@ -70,8 +71,8 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
       contextBudget: 4000,
       fakeRecover: true,
     });
-    expect(report.attempts).toHaveLength(36);
-    expect(report.tasks).toHaveLength(6);
+    expect(report.attempts).toHaveLength(42);
+    expect(report.tasks).toHaveLength(7);
     expect(report.groups).toHaveLength(3);
     for (const configuration of ["baseline", "cortex"] as const) {
       const attempts = report.attempts.filter(
@@ -83,7 +84,7 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         for (const attempt of repeats) {
           expect(attempt.wallTimeMs).toBeGreaterThanOrEqual(0);
           expect(attempt.recoveries).toBe(
-            configuration === "cortex" && task.taskId === "incident-summary"
+            configuration === "cortex" && task.taskId === "incident-trace"
               ? 1
               : 0,
           );
@@ -102,17 +103,17 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         0,
       );
       expect(report.summary[configuration]).toEqual({
-        attempts: 18,
-        successes: 6,
-        successRate: 1 / 3,
+        attempts: 21,
+        successes: 9,
+        successRate: 3 / 7,
         totalCost: roundCost(totalCost),
-        costPerSuccess: roundCost(totalCost / 6),
+        costPerSuccess: roundCost(totalCost / 9),
         inputTokens: attempts.reduce((sum, a) => sum + a.inputTokens, 0),
-        outputTokens: 144,
-        cachedTokens: 288,
+        outputTokens: 168,
+        cachedTokens: 336,
         recoveries: configuration === "cortex" ? 3 : 0,
-        tasks: 6,
-        tasksSolved: 2,
+        tasks: 7,
+        tasksSolved: 3,
       });
       expect(
         report.tasks
@@ -125,6 +126,7 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
       ).toEqual([
         ["copy-note", true, true],
         ["incident-summary", true, true],
+        ["incident-trace", true, true],
         ["max-integer", false, false],
         ["sort-lines", false, false],
         ["sum-integers", false, false],
@@ -135,12 +137,21 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
       (task) => task.taskId === "incident-summary",
     )!;
     expect(large.baseline.inputTokens).toBeGreaterThan(4000 * 3);
-    // Savings include the original text fetched by the fake's one recovery.
     expect(large.cortex.inputTokens).toBeLessThan(
       large.baseline.inputTokens * 0.85,
     );
     expect(large.cortex.totalCost).toBeLessThan(large.baseline.totalCost);
-    expect(large.cortex.recoveries).toBe(3);
+    // The summary is in input.txt, so nothing needs recovering.
+    expect(large.cortex.recoveries).toBe(0);
+    const trace = report.tasks.find(
+      (task) => task.taskId === "incident-trace",
+    )!;
+    // Savings include the omitted worker log that the fake recovers each time.
+    expect(trace.cortex.recoveries).toBe(3);
+    expect(trace.cortex.inputTokens).toBeLessThan(
+      trace.baseline.inputTokens * 0.85,
+    );
+    expect(trace.cortex.totalCost).toBeLessThan(trace.baseline.totalCost);
     expect(report.summary.cortex.inputTokens).toBeLessThan(
       report.summary.baseline.inputTokens,
     );
@@ -149,10 +160,45 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
     expect(stdout).toContain("baseline Input tokens");
     expect(stdout).toContain("cortex Output tokens");
     expect(stdout).toContain("cortex Recoveries");
-    expect(stdout).toContain("| Overall |  |  | 18 | 6 | 33.33% |");
+    expect(stdout).toContain("| Overall |  |  | 21 | 9 | 42.86% |");
     expect(stdout).toContain("| Task | operations | incident-summary |");
     expect(stdout).toContain("| Group | numbers |  | 6 | 0 | 0% |");
     expect(stdout).toContain("n/a");
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 30_000);
+
+it("reports fewer Cortex successes without --fake-recover, as incident-trace needs an omitted log", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "bench-cli-"));
+  try {
+    const { stdout } = await exec(
+      process.execPath,
+      [cli, "run", "--tasks", tasks, "--out", "report.json"],
+      { cwd, env: cliEnv(cwd) },
+    );
+    const report: Report = JSON.parse(
+      await readFile(join(cwd, "report.json"), "utf8"),
+    );
+    expect(report.config.fakeRecover).toBe(false);
+    expect(report.summary.baseline).toMatchObject({
+      attempts: 7,
+      successes: 3,
+      recoveries: 0,
+    });
+    expect(report.summary.cortex).toMatchObject({
+      attempts: 7,
+      successes: 2,
+      recoveries: 0,
+    });
+    const trace = report.tasks.find(
+      (task) => task.taskId === "incident-trace",
+    )!;
+    expect(trace.baseline.passedAll).toBe(true);
+    expect(trace.cortex.passedAny).toBe(false);
+    expect(stdout).toContain(
+      "Tasks solved at least once: baseline 3 of 7; cortex 2 of 7.",
+    );
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
