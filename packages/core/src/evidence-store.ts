@@ -140,7 +140,11 @@ export class EvidenceStore {
   }
 
   /** Snapshot the stored evidence under the current secret policy. */
-  getOriginal(id: string): { bytes: Buffer; handle: RecoveryHandle } {
+  getOriginal(id: string): {
+    kind: EvidenceKind;
+    bytes: Buffer;
+    handle: RecoveryHandle;
+  } {
     const record = this.get(id);
     if (!record)
       throw new Error("Evidence record does not exist in this store");
@@ -157,7 +161,11 @@ export class EvidenceStore {
       throw new Error(
         "Recovery snapshot is unstable under the current secret policy",
       );
-    return { bytes, handle: `sha256:${hash}:0:${bytes.length}` };
+    return {
+      kind: record.kind,
+      bytes,
+      handle: `sha256:${hash}:0:${bytes.length}`,
+    };
   }
 
   /** Verify and filter the entire blob before resolving any byte offsets. */
