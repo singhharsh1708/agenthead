@@ -46,6 +46,7 @@ const examples: Record<TaskClass, readonly string[]> = {
     "Check the query builder for SQL injection.",
     "Review the credential leak in the logs.",
     "Threat modeling for the upload endpoint.",
+    "The handler leaks the user's credential",
   ],
   learning: [
     "Teach me how the event loop works.",
@@ -116,6 +117,87 @@ describe("classifyTask", () => {
   ])("recognizes failure vocabulary: %s", (failure) => {
     expect(classifyTask(`The cache: ${failure}`).class).toBe("bug_fix");
   });
+
+  it.each([
+    "credential",
+    "credentials",
+    "secret",
+    "secrets",
+    "token",
+    "tokens",
+    "password",
+    "passwords",
+  ])("detects leaked or exposed %s in either order", (material) => {
+    expect(classifyTask(`The handler leaks the user's ${material}`).class).toBe(
+      "security_review",
+    );
+    expect(
+      classifyTask(`The user's ${material} was exposed in logs`).class,
+    ).toBe("security_review");
+  });
+
+  it.each([
+    "leak",
+    "leaks",
+    "leaked",
+    "leaking",
+    "expose",
+    "exposes",
+    "exposed",
+    "exposing",
+  ])("detects sensitive exposure with %s in either order", (action) => {
+    for (const text of [
+      `The handler may ${action} the user's credential`,
+      `The credentials may ${action} in logs`,
+    ]) {
+      const result = classifyTask(text, { failingTests: true });
+      expect(result.class).toBe("security_review");
+      expect(classifyTask(text, { failingTests: true })).toEqual(result);
+    }
+  });
+
+  it.each([
+    "The token validation function throws on expired tokens",
+    "The cache leaks memory. The password prompt is ready.",
+    "The secret is cached. The connection leaks memory.",
+    `The token ${"remains in the cache ".repeat(10)}while memory leaks`,
+  ])("requires sensitive material near the exposure: %s", (text) => {
+    expect(classifyTask(text).class).not.toBe("security_review");
+  });
+
+  it("keeps review requests within their sentence", () => {
+    expect(
+      classifyTask("Review the cache. Authentication is supported.").class,
+    ).not.toBe("security_review");
+    expect(classifyTask("Review the cache. Check authentication.").class).toBe(
+      "security_review",
+    );
+  });
+
+  it.each([
+    ["review ", "", "feature"],
+    ["review ", "authentication", "security_review"],
+    ["token ", "leaks", "security_review"],
+    ["exposes ", "passwords", "security_review"],
+  ] as const)(
+    "classifies 1 MB of %j with suffix %j in under 100 ms",
+    (word, suffix, expected) => {
+      const size = 1024 * 1024;
+      const text =
+        word
+          .repeat(Math.ceil(size / word.length))
+          .slice(0, size - suffix.length - 1) +
+        " " +
+        suffix;
+      expect(Buffer.byteLength(text)).toBe(size);
+      const start = performance.now();
+      const result = classifyTask(text);
+      const elapsed = performance.now() - start;
+      expect(result.class).toBe(expected);
+      expect(elapsed).toBeLessThan(100);
+      expect(classifyTask(text)).toEqual(result);
+    },
+  );
 
   it.each<[string, TaskClass]>([
     ["How do I add a new feature?", "question"],

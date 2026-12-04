@@ -129,7 +129,32 @@ const rules: Record<(typeof precedence)[number], readonly Rule[]> = {
 
 // Authentication alone is a topic, whereas these terms indicate review concerns.
 const securityConcern =
-  /\b(?:security[ -](?:review|audit|assessment)|(?:review|audit|assess|scan|check)\b[^.!?\n]*\b(?:security|authentication|authorization|permissions|cryptography)|vulnerabilit(?:y|ies)|exploits?|sql injection|xss|csrf|cross[ -]site scripting|path traversal|threat model(?:ing)?|privilege escalation|(?:secret|credential|data)[ -]leaks?)\b/;
+  /\b(?:security[ -](?:review|audit|assessment)|vulnerabilit(?:y|ies)|exploits?|sql injection|xss|csrf|cross[ -]site scripting|path traversal|threat model(?:ing)?|privilege escalation|(?:secret|credential|data)[ -]leaks?)\b/;
+
+// A leak or exposure must be within 80 characters of sensitive material in the
+// same sentence. The fixed bound keeps either ordering linear in input length.
+const sensitiveExposure =
+  /\b(?:(?:credentials?|secrets?|tokens?|passwords?)\b[^.!?]{0,80}\b(?:leak(?:s|ed|ing)?|expos(?:e[sd]?|ing))|(?:leak(?:s|ed|ing)?|expos(?:e[sd]?|ing))\b[^.!?]{0,80}\b(?:credentials?|secrets?|tokens?|passwords?))\b/;
+
+function hasSecurityConcern(text: string): boolean {
+  if (securityConcern.test(text) || sensitiveExposure.test(text)) {
+    return true;
+  }
+  // Consume each review's remaining sentence once, rather than retrying an
+  // unbounded lookahead from every review verb in the sentence.
+  for (const [request] of text.matchAll(
+    /\b(?:review|audit|assess|scan|check)\b[^.!?]*/g,
+  )) {
+    if (
+      /\b(?:security|authentication|authorization|permissions|cryptography)\b/.test(
+        request,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Security concerns outrank failing tests; failing tests outrank textual intent.
@@ -146,7 +171,7 @@ export function classifyTask(
     "",
   );
   const hasSecuritySignal = signals.securityTerms?.some((term) => term.trim());
-  if (hasSecuritySignal || securityConcern.test(normalized)) {
+  if (hasSecuritySignal || hasSecurityConcern(normalized)) {
     return {
       class: "security_review",
       confidence: hasSecuritySignal ? 0.99 : 0.95,
