@@ -321,4 +321,23 @@ describe("EvidenceStore", () => {
     expect(store.get(current.id)).toEqual({ ...current, stale: true });
     expect(store.get(other.id)).toEqual(other);
   });
+
+  it("keeps a record stale even if its source file returns to the old content", () => {
+    const path = join(project, "revert.ts");
+    writeFileSync(path, "original\n");
+    const record = store.put({
+      ...doc,
+      kind: "source",
+      content: "original",
+      source: { type: "file", path, start_line: 1, end_line: 1 },
+    });
+    writeFileSync(path, "changed\n");
+    expect(store.markStale(path)).toBe(1);
+
+    // Evidence is immutable: restoring the file must not make the record fresh again.
+    writeFileSync(path, "original\n");
+    expect(store.markStale(path)).toBe(0);
+    expect(store.get(record.id)).toEqual({ ...record, stale: true });
+    expect(store.search("original")).toEqual([{ ...record, stale: true }]);
+  });
 });

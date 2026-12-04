@@ -256,6 +256,7 @@ export class EvidenceStore {
       .map(decode);
   }
 
+  // Staleness is one-way: evidence is immutable, so reverting a file does not revive its records.
   /** Re-hash a file and return the number of newly stale records, including for a deleted file. */
   markStale(path: string): number {
     const file = resolve(this.project, path);
