@@ -501,6 +501,24 @@ export class EvidenceStore {
       .map((row) => this.decode(row));
   }
 
+  /** Counts of stored evidence, in total, stale, and per kind. */
+  stats(): { total: number; stale: number; byKind: Record<string, number> } {
+    const rows = this.db
+      .prepare<[], { kind: string; total: number; stale: number }>(
+        "SELECT kind, COUNT(*) AS total, SUM(stale) AS stale FROM evidence GROUP BY kind ORDER BY kind",
+      )
+      .all();
+    const byKind: Record<string, number> = {};
+    let total = 0;
+    let stale = 0;
+    for (const row of rows) {
+      byKind[row.kind] = row.total;
+      total += row.total;
+      stale += row.stale;
+    }
+    return { total, stale, byKind };
+  }
+
   // Staleness is one-way: evidence is immutable, so reverting a file does not revive its records.
   /** Re-hash a file and return the number of newly stale records, including for a deleted file. */
   markStale(path: string): number {

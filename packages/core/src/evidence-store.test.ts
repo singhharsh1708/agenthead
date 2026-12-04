@@ -53,6 +53,29 @@ describe("EvidenceStore", () => {
     rmSync(project, { recursive: true, force: true });
   });
 
+  it("reports evidence counts by kind and staleness", () => {
+    expect(store.stats()).toEqual({ total: 0, stale: 0, byKind: {} });
+    const path = join(project, "source.ts");
+    writeFileSync(path, "export {};\n");
+    store.put(doc);
+    store.put(doc);
+    store.put({
+      kind: "source",
+      content: "export {};",
+      source: { type: "file", path: "source.ts", start_line: 1, end_line: 1 },
+      provenance: "observed",
+      produced_by: "indexer",
+      task_id: "task-1",
+    });
+    writeFileSync(path, "changed\n");
+    store.markStale("source.ts");
+    expect(store.stats()).toEqual({
+      total: 3,
+      stale: 1,
+      byKind: { doc: 2, source: 1 },
+    });
+  });
+
   it("persists complete evidence across reopens and keeps projects independent", () => {
     const record = store.put(doc);
     expect(statSync(join(project, ".cortex", "cortex.db")).isFile()).toBe(true);

@@ -1,0 +1,28 @@
+import {
+  buildPack,
+  type ContextPack,
+  type EvidenceRecord,
+  type EvidenceStore,
+} from "@atelyohq/cortex-core";
+
+export type {
+  ContextPack,
+  OmittedPackItem,
+  PackItem,
+} from "@atelyohq/cortex-core";
+
+/**
+ * The only place the MCP server touches the context pack builder. The store is
+ * always passed: without it, blob (tool_output) records cannot be resolved.
+ * The builder derives the task policy itself.
+ */
+export function packContext(
+  store: EvidenceStore,
+  request: {
+    task: string;
+    candidates: readonly EvidenceRecord[];
+    budget: number;
+  },
+): ContextPack {
+  return buildPack({ ...request, store });
+}

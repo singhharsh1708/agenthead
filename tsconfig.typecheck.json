@@ -1,5 +1,10 @@
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "noEmit": true },
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@atelyohq/cortex-core": ["./packages/core/src/index.ts"]
+    }
+  },
   "include": ["packages/*/src"]
 }
