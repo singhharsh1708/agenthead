@@ -76,6 +76,11 @@ export class WorkspaceBoundary {
     ];
   }
 
+  /** The project root with symlinks resolved, pinned when the boundary was created. */
+  get root(): string {
+    return this.realProject;
+  }
+
   /** Missing paths can still identify a source whose deletion makes evidence stale. */
   resolveSource(path: string): WorkspacePath {
     return this.resolvePath(path, true);
