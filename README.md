@@ -80,7 +80,7 @@ Raw reports, commits and reproduction commands are in [`bench-results/`](bench-r
 
 ### Results
 
-Both runs solved every attempt in both configurations. Percentages are Cortex against baseline, from the `summary` object of each JSON report.
+Both runs solved every attempt in both configurations. Percentages are Cortex against baseline, from the `summary` object of each JSON report. The adaptive run's -11% is inflated by prompt caching across repeats; on cold first attempts alone the difference is about 1% and not significant (see Limitations).
 
 | Run                                                      | Attempts per side | Success, baseline / Cortex | Cost per success, baseline | Cost per success, Cortex | Change in cost per success | Wall time | Output tokens | Input tokens | Recoveries |
 | -------------------------------------------------------- | ----------------- | -------------------------- | -------------------------- | ------------------------ | -------------------------- | --------- | ------------- | ------------ | ---------- |
@@ -118,7 +118,8 @@ Bench numbers from before and after PR #60 are not comparable, because the promp
 
 ### Limitations
 
-- The tasks are small, 6,000 to 15,000 tokens of repository each, and each side has 30 attempts. A difference of -11% is suggestive, not proven.
+- **Most of the -11% comes from prompt caching, not from Cortex.** The three repeats of each task ran back to back, within the five-minute cache lifetime, so repeats 2 and 3 read the first prompt from cache. Cortex's pack makes that prompt larger, so it gains more from the cache. Split by repeat, Cortex was 1.3% cheaper on the first, cold repeat (95% CI -6.0% to +3.7%, no real difference) and 17.6% cheaper on repeats 2 and 3. Read the cold figure as the honest one until the bench starts every attempt cold.
+- The tasks are small, 6,000 to 15,000 tokens of repository each, and each side has 30 attempts.
 - Runs vary. The baseline cost per success was $0.0247 in the pilot and $0.0202 in the adaptive run for the same configuration, a swing larger than the effect measured. The pilot had one attempt per task and the adaptive run three, so the two are not a like-for-like pair, but the gap is a fair guide to the noise.
 - Input tokens went up by 5.5% in the adaptive run. The saving comes from fewer output tokens and shorter wall time, not from sending less.
 - One model: `claude-sonnet-5-5`. Other models have other prices and may explore differently.
