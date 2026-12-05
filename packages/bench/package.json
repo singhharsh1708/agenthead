@@ -24,6 +24,7 @@
     "@anthropic-ai/sdk": "1.17.0",
     "@atelyohq/cortex-core": "0.0.0",
     "@atelyohq/cortex-graph": "0.0.0",
-    "@atelyohq/cortex-conductor": "0.0.0"
+    "@atelyohq/cortex-conductor": "0.0.0",
+    "typescript": "6.0.3"
   }
 }

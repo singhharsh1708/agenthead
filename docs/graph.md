@@ -39,6 +39,26 @@ evidence by directed import distance from task-named files/symbols and, for chan
 tasks, reverse-dependency impact. They do not add evidence to the store. Missing
 graph data leaves graph-free ranking unchanged.
 
+The same injected provider supplies cached Tree-sitter outlines for secondary
+source evidence that cannot fit in full. Outlines contain declaration signatures
+and nested member structure, with full-file hash checks and recovery handles.
+See [packing](packing.md) for fallback and token-estimation behavior.
+
+Library callers can map prefixed evidence paths through
+`loadGraphSignals(project, { mapPath })`. For example:
+
+```ts
+const signals = loadGraphSignals(project, {
+  mapPath: (path) => path.replace(/^workspace\//, ""),
+});
+```
+
+The mapper must be deterministic and idempotent, since canonical graph paths
+also pass through it. It applies to task path tokens, distance roots and targets,
+change roots and outline requests. Results remain canonical graph paths; normal
+boundary and exclusion checks still apply after mapping. Bench, MCP and CLI use
+this loader, with identity mapping by default.
+
 ## Optional language servers
 
 By default, navigation answers from the graph. For a trusted project, enabling

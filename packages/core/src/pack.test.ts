@@ -6,6 +6,7 @@ import { sha256 } from "./blobs.js";
 import {
   adaptiveBudget,
   approximateTokenCounter,
+  tokenContentKind,
   buildPack,
   CompressorRegistry,
   DEFAULT_NOOP_BELOW_TOKENS,
@@ -106,6 +107,16 @@ describe("target-first selection", () => {
     ["add", "added"],
     ["buzz", "buzzed"],
     ["stop", "stopped"],
+    ["fix", "fixes"],
+    ["tax", "taxes"],
+    ["box", "boxes"],
+    ["bus", "buses"],
+    ["buzz", "buzzes"],
+    ["pass", "passes"],
+    ["case", "cases"],
+    ["size", "sizes"],
+    ["axe", "axes"],
+    ["use", "uses"],
   ])("matches %s and %s in either direction in bodies and paths", (a, b) => {
     for (const [task, term] of [
       [a, b],
@@ -135,6 +146,12 @@ describe("target-first selection", () => {
   it.each([
     ["time", "timer"],
     ["timer", "time"],
+    ["file", "filer"],
+    ["rate", "rater"],
+    ["axes", "ax"],
+    ["uses", "us"],
+    ["taxes", "taxi"],
+    ["fixes", "fixture"],
   ])("does not confuse %s with %s", (task, unrelated) => {
     const pack = buildPack({
       task,
@@ -382,29 +399,164 @@ describe("target-first selection", () => {
     });
   });
 
-  it("keeps an oversized target as a labeled source excerpt around a task match", () => {
+  it("uses an injected syntax outline for an oversized secondary source", () => {
     const text = Array.from({ length: 80 }, (_, n) =>
       n === 40 ? "def release_reservation():" : `    value_${n} = ${n}`,
     ).join("\n");
     const pack = buildPack({
-      task: "Fix releasing reservations",
+      // The task does not match this file, so it is secondary, not a reserved target.
+      task: "Tidy logging",
       candidates: [source("inventory.py", text)],
       budget: 250,
       tokenCounter: chars,
+      graphSignals: {
+        resolveTaskFiles: () => [],
+        distance: () => undefined,
+        impacted: () => [],
+        outline: () =>
+          "[Tree-sitter outline; recover for full file]\n41: def release_reservation(): …",
+      },
     });
     expect(pack.items[0]).toMatchObject({
       mode: "view",
       text: expect.stringContaining("def release_reservation():"),
     });
     expect(pack.items[0]).toMatchObject({
-      text: expect.stringContaining("Source excerpt: lines"),
+      text: expect.stringContaining("Tree-sitter outline"),
     });
     expect(pack.usedTokens).toBeLessThanOrEqual(250);
     expect(pack.pinnedOverflow).toBe(0);
   });
 
-  it("fuzzes budgets, Unicode, pins, excerpts, counters and input permutations", () => {
+  it("keeps the excerpt for a reserved target even when an outline exists", () => {
+    const text = Array.from({ length: 80 }, (_, n) =>
+      n === 40 ? "def release_reservation():" : `    value_${n} = ${n}`,
+    ).join("\n");
+    for (const outline of [
+      "[Tree-sitter outline]\n41: def release_reservation(): …",
+      "x".repeat(400),
+    ]) {
+      const pack = buildPack({
+        task: "Fix releasing reservations",
+        candidates: [source("inventory.py", text)],
+        budget: 250,
+        tokenCounter: chars,
+        graphSignals: {
+          resolveTaskFiles: () => [],
+          distance: () => undefined,
+          impacted: () => [],
+          outline: () => outline,
+        },
+      });
+      expect(pack.items[0]).toMatchObject({
+        mode: "view",
+        text: expect.stringMatching(/^\[Source excerpt: lines/),
+      });
+      expect(pack.items[0]).toMatchObject({
+        text: expect.stringContaining("def release_reservation():"),
+      });
+    }
+  });
+
+  it.each(["", "\n", "\n\n"])(
+    "falls back to a reserved excerpt with accurate line counts (ending %j)",
+    (ending) => {
+      const lines = Array.from({ length: 80 }, (_, n) =>
+        n === 40 ? "def release_reservation():" : `    value_${n} = ${n}`,
+      );
+      const text = lines.join("\n") + ending;
+      const tokenCounter = {
+        count: (view: string, kind?: string) => {
+          expect(kind).toBe("code");
+          return view.length;
+        },
+      };
+      const candidate = source("inventory.py", text);
+      const pack = buildPack({
+        task: "Fix releasing reservations",
+        candidates: [candidate],
+        budget: 250,
+        tokenCounter,
+        // Excerpts keep target coverage even under an otherwise prohibitive ratio.
+        policy: { minSavingsRatio: 1 },
+      });
+      expect(pack.items[0]).toMatchObject({
+        mode: "view",
+        text: expect.stringMatching(
+          new RegExp(
+            `^\\[Source excerpt: lines \\d+-\\d+ of ${80 + (ending === "\n\n" ? 1 : 0)};`,
+          ),
+        ),
+        handle: `sha256:${sha256(text)}:0:${Buffer.byteLength(text)}`,
+      });
+      const item = pack.items[0]!;
+      if (item.mode !== "view") throw new Error("Expected a source excerpt");
+      expect(item.text).toContain("def release_reservation():");
+      expect(item.tokens).toBe(item.text.length);
+      expect(pack.usedTokens).toBeLessThanOrEqual(250);
+      expect(pack.pinnedOverflow).toBe(0);
+      const range = /lines (\d+)-(\d+)/.exec(item.text)!;
+      expect(item.text.slice(item.text.indexOf("\n") + 1)).toBe(
+        lines.slice(Number(range[1]) - 1, Number(range[2])).join("\n"),
+      );
+      // The minimum absolute savings still applies to excerpts.
+      expect(
+        buildPack({
+          task: "Fix releasing reservations",
+          candidates: [candidate],
+          budget: 250,
+          tokenCounter,
+          policy: { minSavingsTokens: text.length },
+        }).items[0]?.mode,
+      ).toBe("omitted");
+    },
+  );
+
+  it.each([24, 120, 300])(
+    "chooses the smaller fitting compressor or outline view (outline length %s)",
+    (length) => {
+      const candidate = source("cache.ts", "cache implementation\n".repeat(80));
+      const outline = "[Tree-sitter outline]".padEnd(length, ".");
+      const { view } = new CompressorRegistry(
+        {
+          get: () => candidate,
+          readRaw: () => {
+            throw new Error("Inline evidence");
+          },
+          getOriginal: () => ({
+            kind: candidate.kind,
+            bytes: Buffer.from(candidate.content!),
+            handle: `sha256:${candidate.content_hash}:0:${Buffer.byteLength(candidate.content!)}`,
+          }),
+        },
+        chars,
+      ).compress(candidate);
+      expect(view.length).toBeGreaterThan(24);
+      expect(view.length).toBeLessThan(120);
+      const pack = buildPack({
+        // A secondary file: the task does not match it.
+        task: "Tidy logging",
+        candidates: [candidate],
+        budget: 200,
+        tokenCounter: chars,
+        graphSignals: {
+          resolveTaskFiles: () => [],
+          distance: () => undefined,
+          impacted: () => [],
+          outline: () => outline,
+        },
+      });
+      expect(pack.items[0]).toMatchObject({
+        mode: "view",
+        text: length < view.length ? outline : view,
+      });
+      expect(pack.usedTokens).toBe(Math.min(view.length, length));
+    },
+  );
+
+  it("fuzzes budgets, Unicode, pins, views, counters, outline failures and input permutations", () => {
     let seed = 63;
+    const exercisedOutlines = new Set<number>();
     const random = (max: number) => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return seed % max;
@@ -435,27 +587,53 @@ describe("target-first selection", () => {
         },
       ][random(3)]!;
       const budget = random(700);
+      const outlineMode = iteration % 4;
+      const outline = () => {
+        exercisedOutlines.add(outlineMode);
+        if (outlineMode === 0) throw new Error("Outline provider failed");
+        return outlineMode === 1 ? "" : undefined;
+      };
       const options = {
         task: "Fix rate limits",
         candidates,
         budget,
         tokenCounter,
+        ...(outlineMode === 3
+          ? {}
+          : {
+              graphSignals: {
+                resolveTaskFiles: () => [],
+                distance: () => undefined,
+                impacted: () => [],
+                outline,
+              },
+            }),
       };
       const pack = buildPack(options);
+      expect(pack).toEqual(buildPack({ ...options, graphSignals: undefined }));
       expect(pack.usedTokens).toBe(
         pack.items.reduce((sum, item) => sum + item.tokens, 0),
       );
       expect(pack.usedTokens).toBeLessThanOrEqual(budget + pack.pinnedOverflow);
       const pinned = candidates
         .filter((entry) => entry.kind === "error")
-        .reduce((sum, entry) => sum + tokenCounter.count(entry.content!), 0);
+        .reduce(
+          (sum, entry) =>
+            sum + tokenCounter.count(entry.content!, tokenContentKind(entry)),
+          0,
+        );
       expect(pack.pinnedOverflow).toBe(Math.max(0, pinned - budget));
       expect(pack.items).toHaveLength(candidates.length);
       expect(new Set(pack.items.map((item) => item.id)).size).toBe(
         candidates.length,
       );
       for (const item of included(pack.items))
-        expect(item.tokens).toBe(tokenCounter.count(item.text!));
+        expect(item.tokens).toBe(
+          tokenCounter.count(
+            item.text!,
+            tokenContentKind(candidates.find((entry) => entry.id === item.id)!),
+          ),
+        );
       const reversed = buildPack({
         ...options,
         candidates: [...candidates].reverse(),
@@ -467,6 +645,7 @@ describe("target-first selection", () => {
           : pack,
       );
     }
+    expect([...exercisedOutlines].sort()).toEqual([0, 1, 2]);
   });
 });
 

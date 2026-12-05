@@ -3,6 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import { sha256 } from "./blobs.js";
 import {
   approximateTokenCounter,
+  tokenContentKind,
   CompressorRegistry,
   type CompressionSource,
   type TokenCounter,
@@ -61,6 +62,8 @@ export interface GraphSignals {
   distance(fromFiles: readonly string[], toFile: string): number | undefined;
   /** Changed files and their transitive dependents, in stable path order. */
   impacted(files: readonly string[]): readonly string[];
+  /** Cached syntax outline, only when its full-file hash matches the evidence bytes. */
+  outline?(file: string, hash: string): string | undefined;
 }
 
 export interface BuildPackOptions {
@@ -169,8 +172,10 @@ function stem(word: string): string {
     if (next.length < 3) return root;
     root = next;
   }
-  // Keep short final-e words distinct from -er roots (time versus timer).
-  return root.length > 4 ? root.replace(/e$/, "") : root;
+  // Handle short -es roots (boxes -> box), keeping time/timer and axe/ax distinct.
+  return root.length > 4 || (root.length === 4 && /[xsz]e$/.test(root))
+    ? root.replace(/e$/, "")
+    : root;
 }
 
 function words(text: string): Set<string> {
@@ -317,7 +322,7 @@ function editContextFirst(entries: readonly Candidate[]): Candidate[] {
   return [...entries].sort((a, b) => priority(a) - priority(b));
 }
 
-/** Stopgap until syntax outlines (#79): a source window around task matches. */
+/** Fallback for reserved targets without a syntax outline: a window around task matches. */
 function sourceExcerpt(
   entry: Candidate,
   taskWords: Set<string>,
@@ -325,6 +330,9 @@ function sourceExcerpt(
   counter: TokenCounter,
 ): string {
   const lines = entry.text.split("\n");
+  // A terminating newline closes the last line; it does not add another one.
+  if (lines.at(-1) === "") lines.pop();
+  const kind = tokenContentKind(entry.record);
   let center = 0;
   let best = -1;
   for (let i = 0; i < lines.length; i++) {
@@ -341,13 +349,13 @@ function sourceExcerpt(
   const render = (from: number, to: number) =>
     `[Source excerpt: lines ${from + 1}-${to} of ${lines.length}; recover for full file]\n${lines.slice(from, to).join("\n")}`;
   let view = render(start, end);
-  if (counter.count(view) > limit) return "";
-  // Grow on both sides, retaining original line order and exact source bytes.
+  if (counter.count(view, kind) > limit) return "";
+  // Grow on both sides, retaining original line order and source text.
   while (start > 0 || end < lines.length) {
     let grew = false;
     if (end < lines.length) {
       const next = render(start, end + 1);
-      if (counter.count(next) <= limit) {
+      if (counter.count(next, kind) <= limit) {
         end++;
         view = next;
         grew = true;
@@ -355,7 +363,7 @@ function sourceExcerpt(
     }
     if (start > 0) {
       const next = render(start - 1, end);
-      if (counter.count(next) <= limit) {
+      if (counter.count(next, kind) <= limit) {
         start--;
         view = next;
         grew = true;
@@ -455,8 +463,8 @@ export function buildPack({
   };
   validatePolicy(settings);
   const counter: TokenCounter = {
-    count(text) {
-      const tokens = tokenCounter.count(text);
+    count(text, kind) {
+      const tokens = tokenCounter.count(text, kind);
       if (!Number.isSafeInteger(tokens) || tokens < 0)
         throw new RangeError("Token counts must be nonnegative safe integers");
       return tokens;
@@ -489,7 +497,7 @@ export function buildPack({
     const candidate: Candidate = {
       record,
       text,
-      tokens: counter.count(text),
+      tokens: counter.count(text, tokenContentKind(record)),
       hash: sha256(bytes),
       relevance: matches / Math.max(1, taskWords.size),
       pathRelevance: [...taskWords].filter(
@@ -678,32 +686,53 @@ export function buildPack({
     }
     // Pinned overflow is the only permitted budget overflow.
     if (pinnedTokens <= budget) {
-      let result = registry.compress(entry.record);
+      const result = registry.compress(entry.record);
+      const kind = tokenContentKind(entry.record);
+      const available = budget - usedTokens;
+      let view = result.view;
+      let tokens = counter.count(view, kind);
+      let outline: string | undefined;
+      let excerpt = false;
       if (
-        reserved.includes(entry) &&
-        counter.count(result.view) > budget - usedTokens
+        entry.record.kind === "source" &&
+        entry.record.source.type === "file"
       ) {
-        const excerpt = sourceExcerpt(
-          entry,
-          taskWords,
-          budget - usedTokens,
-          counter,
-        );
-        if (excerpt && counter.count(excerpt) < counter.count(result.view))
-          result = { ...result, view: excerpt };
+        try {
+          outline = graphSignals?.outline?.(
+            entry.record.source.path,
+            entry.hash,
+          );
+        } catch {
+          // Optional graph views fail back to compression or a reserved excerpt.
+        }
       }
-      const tokens = counter.count(result.view);
+      // Outlines are for secondary files. A reserved target keeps the lines the
+      // task matches, so it uses the excerpt even when an outline exists.
+      if (outline && !reserved.includes(entry)) {
+        const outlineTokens = counter.count(outline, kind);
+        if (outlineTokens < tokens && outlineTokens <= available) {
+          view = outline;
+          tokens = outlineTokens;
+        }
+      } else if (reserved.includes(entry) && tokens > available) {
+        const fallback = sourceExcerpt(entry, taskWords, available, counter);
+        if (fallback) {
+          view = fallback;
+          tokens = counter.count(view, kind);
+          excerpt = true;
+        }
+      }
       const savings = entry.tokens - tokens;
       if (
         savings > 0 &&
         savings >= settings.minSavingsTokens &&
-        savings / entry.tokens >= settings.minSavingsRatio &&
+        (excerpt || savings / entry.tokens >= settings.minSavingsRatio) &&
         usedTokens + tokens <= budget
       ) {
         selected.push({
           id: entry.record.id,
           mode: "view",
-          text: result.view,
+          text: view,
           handle: result.handle,
           tokens,
         });

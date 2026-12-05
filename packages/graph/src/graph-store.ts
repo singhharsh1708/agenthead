@@ -25,7 +25,7 @@ import type {
 } from "./types.js";
 
 // Bump when extraction or grammar versions change, even if schema is unchanged.
-const parserVersion = "@vscode/tree-sitter-wasm@0.3.1/extractor-2";
+const parserVersion = "@vscode/tree-sitter-wasm@0.3.1/extractor-3";
 const ignored =
   /(?:^|\/)(?:\.git|node_modules|dist|build|\.next|out|coverage|__pycache__|\.venv|venv)(?:\/|$)|\.min\.js$/i;
 type Entry = SymbolDefinition | Import | Call | Reference;

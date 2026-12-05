@@ -61,13 +61,17 @@ const pack = buildPack({
 ```
 
 `loadGraphSignals(project, options?)` opens an existing `.cortex/graph.db`, takes
-a ranking snapshot and closes the connection. It returns `undefined` when no
+a ranking/outline snapshot and closes the connection. It returns `undefined` when no
 index exists, without creating a database or reading source contents. Existing
 graph boundary/exclusion and storage-symlink checks apply. Signals remain usable
 after the connection closes and reflect the last index, so refresh the graph
 after source changes. CLI and MCP pack commands load these signals on each
 request when the index exists; no index preserves their graph-free behavior.
 Signals rerank supplied evidence and do not create additional evidence records.
+The optional `outline(file, hash)` returns cached declaration signatures and
+structure only for matching full-file evidence. `mapPath` in the loader options
+maps prefixed evidence paths consistently across all provider methods; see
+[code graph](../../docs/graph.md) and [packing](../../docs/packing.md).
 
 ## Extraction and queries
 

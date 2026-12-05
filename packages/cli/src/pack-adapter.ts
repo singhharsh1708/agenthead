@@ -1,6 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import {
   approximateTokenCounter,
+  tokenContentKind,
   buildPack,
   classifyTask,
   type ContextPack,
@@ -56,7 +57,11 @@ export function packEvidence(
   for (const item of pack.items) {
     if (item.mode !== "view") continue;
     const original = store.getOriginal(item.id).bytes.toString("utf8");
-    savedTokens += approximateTokenCounter.count(original) - item.tokens;
+    savedTokens +=
+      approximateTokenCounter.count(
+        original,
+        tokenContentKind(candidates.find((record) => record.id === item.id)!),
+      ) - item.tokens;
   }
   return {
     ...pack,
