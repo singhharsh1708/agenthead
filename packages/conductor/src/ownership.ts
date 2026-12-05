@@ -159,11 +159,14 @@ export function validateOwnership(parts: readonly Ownership[]): void {
     throw new Error("A parallel plan needs at least one part");
   const ids = new Set<string>();
   const compiled = parts.map((part) => {
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(part.id) || ids.has(part.id))
+    if (
+      !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(part.id) ||
+      ids.has(part.id.toLowerCase())
+    )
       throw new Error(
         `Invalid or duplicate part id ${JSON.stringify(part.id)}`,
       );
-    ids.add(part.id);
+    ids.add(part.id.toLowerCase());
     if (!Array.isArray(part.ownedPaths) || part.ownedPaths.length === 0)
       throw new Error(`Part ${part.id} needs ownedPaths`);
     return part.ownedPaths.map((path) => ({ path, automata: patterns(path) }));

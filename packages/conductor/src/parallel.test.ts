@@ -155,6 +155,9 @@ describe("ownership", () => {
     expect(() => validateOwnership([part("a"), part("a")])).toThrow(
       /duplicate/,
     );
+    expect(() => validateOwnership([part("parser"), part("Parser")])).toThrow(
+      /duplicate part id "Parser"/,
+    );
     expect(() => validateOwnership([part("a", [])])).toThrow(/ownedPaths/);
   });
 });
@@ -227,8 +230,44 @@ describe("parallel worktrees", () => {
         "--reverse",
         `${initial}..HEAD`,
       ).split("\n"),
-    ).toEqual(report.parts.map((p) => `Merge branch '${p.branch}'`));
+    ).toEqual(report.parts.map((p) => `Merge commit '${p.commit}'`));
     for (const id of ["a", "b", "c"])
+      expect(readFileSync(join(repo, `${id}.txt`), "utf8")).toBe(id);
+    expect(git(repo, "branch", "--list", "cortex/parallel-*")).toBe("");
+    expect(report.cleanupErrors).toEqual([]);
+    clean();
+  });
+  it("merges the audited commit when a later agent rewrites another part's branch", async () => {
+    const initial = git(repo, "rev-parse", "HEAD");
+    let auditedCommit: string | undefined;
+    let injectedCommit: string | undefined;
+    const fake = adapter(async ({ cwd }) => {
+      const id = basename(cwd);
+      if (id === "b") {
+        // With one worker, a has finished its audit and commit before b starts.
+        const target = git(seen[0]!, "symbolic-ref", "HEAD");
+        auditedCommit = git(cwd, "rev-parse", target);
+        git(cwd, "reset", "--hard", auditedCommit);
+        write(cwd, "injected.txt", "unaudited change\n");
+        git(cwd, "add", ".");
+        git(cwd, "commit", "-m", "Inject outside a's ownership");
+        injectedCommit = git(cwd, "rev-parse", "HEAD");
+        git(cwd, "update-ref", target, injectedCommit, auditedCommit);
+        expect(git(seen[0]!, "rev-parse", "HEAD")).toBe(injectedCommit);
+        git(cwd, "reset", "--hard", initial);
+      }
+      write(cwd, `${id}.txt`, id);
+      return success();
+    });
+    const report = await runParallel([part("a"), part("b")], options(fake, 1));
+    expect(report.status).toBe("merged");
+    expect(report.parts[0]?.commit).toBe(auditedCommit);
+    expect(report.merged).toEqual(["a", "b"]);
+    expect(existsSync(join(repo, "injected.txt"))).toBe(false);
+    expect(git(repo, "rev-list", "HEAD").split("\n")).not.toContain(
+      injectedCommit,
+    );
+    for (const id of ["a", "b"])
       expect(readFileSync(join(repo, `${id}.txt`), "utf8")).toBe(id);
     expect(git(repo, "branch", "--list", "cortex/parallel-*")).toBe("");
     expect(report.cleanupErrors).toEqual([]);
@@ -300,6 +339,10 @@ describe("parallel worktrees", () => {
       expect(report.parts[0]?.error).toMatch(/outside its ownership/);
       expect(report.merged).toEqual([]);
       expect(git(repo, "rev-parse", "HEAD")).toBe(initial);
+      const branch = report.parts[0]!.branch;
+      if (["committed", "reverted"].includes(kind))
+        expect(git(repo, "rev-parse", branch)).not.toBe(initial);
+      else expect(git(repo, "branch", "--list", branch)).toBe("");
       clean();
     },
   );
@@ -353,6 +396,10 @@ describe("parallel worktrees", () => {
     expect(settled).toBe(true);
     expect(report.parts[0]?.error).toBe("fake crash");
     expect(report.merged).toEqual([]);
+    expect(git(repo, "branch", "--list", report.parts[0]!.branch)).toBe("");
+    expect(git(repo, "rev-parse", report.parts[1]!.branch)).not.toBe(
+      report.baseCommit,
+    );
     clean();
   });
   it("rejects nonzero exits and releases the repository lock for a later run", async () => {
@@ -367,6 +414,7 @@ describe("parallel worktrees", () => {
       ),
     );
     expect(failed.parts[0]?.error).toContain("exited 9: fake failure");
+    expect(git(repo, "branch", "--list", "cortex/parallel-*")).toBe("");
     clean();
     const passed = await runParallel(
       [part("a")],
@@ -404,6 +452,7 @@ describe("parallel worktrees", () => {
       expect(report.parts[0]?.error).toContain(error);
       expect(report.merged).toEqual([]);
       expect(git(repo, "rev-parse", "HEAD")).toBe(initial);
+      expect(git(repo, "branch", "--list", "cortex/parallel-*")).toBe("");
       clean();
     },
   );
@@ -474,6 +523,7 @@ describe("parallel worktrees", () => {
     expect(report.status).toBe("failed");
     expect(report.parts[0]?.agentResult?.timedOut).toBe(true);
     expect(report.parts[0]?.error).toContain("timed out");
+    expect(git(repo, "branch", "--list", "cortex/parallel-*")).toBe("");
     clean();
   });
 });

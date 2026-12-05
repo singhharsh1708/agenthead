@@ -11,9 +11,6 @@ refuses overlapping ownership before starting agents, runs parts on separate
 branches in temporary Git worktrees, checks their changes, and merges them into
 the current branch in plan order.
 
-The separate `parallel` command avoids the `run` command being developed in #93;
-`cortex run --parallel` is not registered by this change.
-
 ## Plan and local agent
 
 Start on a clean, committed branch in a Git repository. Commit the plan or keep
@@ -72,6 +69,11 @@ per stream. Launch failures, signals, timeouts and nonzero exits fail the part.
 The CLI exits 0 on a
 complete merge, 2 for invalid plans/arguments, and 1 for execution or merge errors.
 With `--json`, stdout contains the structured run report; errors go to stderr.
+SIGINT and SIGTERM stop agents and wait for cleanup before exiting with 130 and
+143, respectively. Queued parts are not started after interruption.
+
+Unknown plan or part keys are rejected. Part ids must be unique regardless of
+case.
 
 ## Ownership rules
 
@@ -109,14 +111,17 @@ leaves the base untouched by Cortex.
 
 Cortex commits owned changes with a local Conductor identity and disables Git
 hooks and commit signing for its operations. It then performs serial `--no-ff`
-merges in plan order. The base must remain clean and on the same branch. Forward
-commits made on the base while workers run are allowed; a base reset is refused.
+merges of the recorded worker commit SHAs in plan order, so later branch ref
+changes cannot alter what is merged. The base must remain clean and on the same
+branch. Forward commits made on the base while workers run are allowed; a base
+reset is refused.
 
 On the first merge conflict, the report names the part, branch and conflicting
 files. Cortex aborts that merge, leaves earlier successful merges intact, and
 skips subsequent merges. Worktrees are removed on success and failure; cleanup
 errors are included in the report. Worker branches are deleted after complete
-success and retained after failure, so you can inspect or merge them manually:
+success. After failure, branches with commits beyond the base are retained, so
+you can inspect or merge them manually; branches still at the base are deleted:
 
 ```sh
 git show cortex/parallel-<run-id>/<part-id>
@@ -138,11 +143,13 @@ options)` and the shared `AgentAdapter`, `RunOptions` and `RunResult` types from
 (`RoutingDecision` from `@atelyohq/cortex-core`, including `effort` and
 `fallbacks`). The implement decision returned by `routeTask` can be passed
 directly; its `claude-code` agent id resolves to the native `claude` adapter.
-A part can override `route` to
+A library part can override `route` to
 select a different configured agent/model. `concurrency`, `timeoutMs`, and `env`
 are optional. Use the shared native adapters or `CommandAgentAdapter`; availability
 discovery is separate from the adapter interface. The adapter must enforce its timeout and settle only once its
 processes stop, so cleanup cannot race an agent still editing files.
+An optional `signal` cancels queued parts and is passed to adapters to stop their
+processes; the shared command and native adapters support it.
 
 `RunResult.exitCode` can be null for a launch failure or signal, and `timedOut`
 fails a part even if the process exits zero. A decision's fallbacks are retained

@@ -26,11 +26,14 @@ export interface ParallelOptions {
   concurrency?: number;
   timeoutMs?: number;
   env?: Readonly<NodeJS.ProcessEnv>;
+  signal?: AbortSignal;
 }
 
 export interface ParallelPartResult {
   id: string;
   branch: string;
+  /** The audited worker commit used for merging, independent of branch moves. */
+  commit?: string;
   status: "pending" | "ready" | "failed" | "merged" | "conflict";
   changedFiles: string[];
   agentResult?: RunResult;
@@ -232,6 +235,7 @@ export async function runParallel(
     try {
       // Serialize Git's worktree administration; only agent execution is parallel.
       for (let i = 0; i < parts.length; i++) {
+        options.signal?.throwIfAborted();
         const worktree = join(directory, parts[i]!.id);
         worktrees.push(worktree);
         await git(
@@ -253,6 +257,7 @@ export async function runParallel(
           const worktree = worktrees[index]!;
           const route = part.route ?? options.route;
           try {
+            options.signal?.throwIfAborted();
             outcome.agentResult = await adapterFor(route.agent)!.run({
               cwd: worktree,
               prompt: `${part.prompt}\n\nFile ownership: only change these repository-relative paths:\n${part.ownedPaths.join("\n")}\nDo not switch branches or edit the base worktree.`,
@@ -261,7 +266,9 @@ export async function runParallel(
               permissions: "workspace-write",
               timeoutMs: options.timeoutMs,
               env: options.env,
+              signal: options.signal,
             });
+            options.signal?.throwIfAborted();
             outcome.changedFiles = await audit(
               worktree,
               baseCommit,
@@ -288,6 +295,7 @@ export async function runParallel(
             await git(worktree, "add", "--all", "--force", "--", ".");
             if (await git(worktree, "diff", "--cached", "--name-only", "-z"))
               await git(worktree, "commit", "-m", `Conductor: ${part.id}`);
+            outcome.commit = (await git(worktree, "rev-parse", "HEAD")).trim();
             outcome.status = "ready";
           } catch (error) {
             outcome.status = "failed";
@@ -304,6 +312,7 @@ export async function runParallel(
         result.error = "Worker failure; no branches were merged";
       } else {
         for (const part of result.parts) {
+          options.signal?.throwIfAborted();
           await assertClean(cwd);
           if (
             (await git(cwd, "symbolic-ref", "--short", "HEAD")).trim() !==
@@ -313,7 +322,7 @@ export async function runParallel(
           // Allow forward base commits made during execution; never merge into a reset base.
           await git(cwd, "merge-base", "--is-ancestor", baseCommit, "HEAD");
           try {
-            await git(cwd, "merge", "--no-ff", "--no-edit", part.branch);
+            await git(cwd, "merge", "--no-ff", "--no-edit", part.commit!);
           } catch (error) {
             const files = paths(
               await git(cwd, "diff", "--name-only", "--diff-filter=U", "-z"),
@@ -368,12 +377,23 @@ export async function runParallel(
       await rm(directory, { recursive: true, force: true }).catch((error) =>
         cleanupErrors.push(message(error)),
       );
-    // Failed/unmerged branches are retained for inspection. Successful runs leave no branches.
-    if (report?.status === "merged")
+    // Retain real commits after failures; branches still at the base have no work to recover.
+    if (report)
       for (const part of report.parts) {
-        await git(cwd, "branch", "-d", part.branch).catch((error) =>
-          cleanupErrors.push(message(error)),
-        );
+        try {
+          const tip = (
+            await git(
+              cwd,
+              "for-each-ref",
+              "--format=%(objectname)",
+              `refs/heads/${part.branch}`,
+            )
+          ).trim();
+          if (tip && (report.status === "merged" || tip === report.baseCommit))
+            await git(cwd, "branch", "-D", part.branch);
+        } catch (error) {
+          cleanupErrors.push(message(error));
+        }
       }
     await lock.close().catch((error) => cleanupErrors.push(message(error)));
     await rm(lockPath, { force: true }).catch((error) =>

@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
+import { constants } from "node:os";
 import { resolve } from "node:path";
 import {
   CommandAgentAdapter,
+  killActiveAgents,
   runParallel,
   validateOwnership,
   type ParallelPart,
@@ -29,7 +31,23 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function rejectUnknownKeys(
+  value: Record<string, unknown>,
+  allowed: string[],
+  label: string,
+): void {
+  const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
+  if (unknown.length)
+    throw new UsageError(`Unknown ${label} keys: ${unknown.join(", ")}`);
+}
+
 function parsePlan(value: unknown): ParallelPlan {
+  if (record(value))
+    rejectUnknownKeys(
+      value,
+      ["parts", "command", "model", "effort", "concurrency", "timeoutMs"],
+      "parallel plan",
+    );
   if (
     !record(value) ||
     !Array.isArray(value.parts) ||
@@ -58,14 +76,15 @@ function parsePlan(value: unknown): ParallelPlan {
   if (typeof value.timeoutMs === "number" && value.timeoutMs > 2 ** 31 - 1)
     throw new UsageError("timeoutMs must be below 2^31");
   for (const part of value.parts) {
+    if (record(part))
+      rejectUnknownKeys(part, ["id", "prompt", "ownedPaths"], "parallel part");
     if (
       !record(part) ||
       typeof part.id !== "string" ||
       typeof part.prompt !== "string" ||
       !part.prompt.trim() ||
       !Array.isArray(part.ownedPaths) ||
-      part.ownedPaths.some((path) => typeof path !== "string") ||
-      part.route !== undefined
+      part.ownedPaths.some((path) => typeof path !== "string")
     )
       throw new UsageError(
         "Each CLI part requires id, prompt and ownedPaths; the plan selects the command and model",
@@ -107,21 +126,42 @@ export async function parallel(args: string[], ctx: Context): Promise<void> {
   }
   const plan = parsePlan(value);
   const effort = plan.effort ?? "high";
-  const report = await runParallel(plan.parts, {
-    cwd: ctx.cwd,
-    agents: [new CommandAgentAdapter({ command: plan.command })],
-    route: {
-      role: "implement",
-      agent: "command",
-      model: plan.model,
-      effort,
-      reason: "Explicit parallel plan",
-      fallbacks: [],
-    },
-    env: { CORTEX_MODEL: plan.model, CORTEX_EFFORT: effort },
-    concurrency: plan.concurrency,
-    timeoutMs: plan.timeoutMs,
+  const controller = new AbortController();
+  const signals = ["SIGINT", "SIGTERM"] as const;
+  let running: ReturnType<typeof runParallel> | undefined;
+  const handlers = signals.map((signal) => {
+    const handler = async () => {
+      controller.abort();
+      killActiveAgents();
+      await running?.catch(() => undefined);
+      process.exit(128 + constants.signals[signal]);
+    };
+    process.once(signal, handler);
+    return handler;
   });
+  let report: ParallelReport;
+  try {
+    running = runParallel(plan.parts, {
+      cwd: ctx.cwd,
+      agents: [new CommandAgentAdapter({ command: plan.command })],
+      route: {
+        role: "implement",
+        agent: "command",
+        model: plan.model,
+        effort,
+        reason: "Explicit parallel plan",
+        fallbacks: [],
+      },
+      env: { CORTEX_MODEL: plan.model, CORTEX_EFFORT: effort },
+      concurrency: plan.concurrency,
+      timeoutMs: plan.timeoutMs,
+      signal: controller.signal,
+    });
+    report = await running;
+    if (controller.signal.aborted) return;
+  } finally {
+    signals.forEach((signal, i) => process.off(signal, handlers[i]!));
+  }
   emit(ctx, values.json, report, describe(report));
   if (report.status !== "merged")
     throw new CommandError(
