@@ -5,6 +5,8 @@
 
 # AgentHead
 
+[![Sponsor](https://img.shields.io/badge/Sponsor-singhharsh1708-3c5937?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/singhharsh1708)
+
 A local context layer for coding agents. AgentHead decides what your agent sees for
 each task, keeps everything it leaves out recoverable, and records what was
 actually verified. It ships as a CLI and an MCP server.
@@ -13,7 +15,7 @@ AgentHead runs on your machine and never calls a model, so **no API key is neede
 Your agent (Claude Code on any plan, Codex, Cursor or any MCP client) uses its own
 account.
 
-**[Documentation](https://singhharsh1708.github.io/agenthead/)** · Early development
+**[Documentation](https://singhharsh1708.github.io/agenthead/)** · **[Sponsor](https://github.com/sponsors/singhharsh1708)** · Early development
 
 ## What it does
 
