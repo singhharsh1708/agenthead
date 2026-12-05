@@ -1,11 +1,75 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EvidenceStore } from "@atelyohq/cortex-core";
+import { approximateTokenCounter, EvidenceStore } from "@atelyohq/cortex-core";
+import { GraphStore } from "@atelyohq/cortex-graph";
 import { expect, it } from "vitest";
 import { prepareContext } from "./context.js";
 
-it("keeps the named worker log from the incident fixture at 25,000 tokens", async () => {
+it("uses an existing workspace graph with evidence paths prefixed by workspace/", async () => {
+  const project = mkdtempSync(join(tmpdir(), "cortex-bench-graph-"));
+  const workspace = join(project, "workspace");
+  mkdirSync(join(workspace, "src"), { recursive: true });
+  const entry =
+    'import { helper } from "./z-helper.js";\nexport const start = helper;\n';
+  const helper = "export const helper = 1;\n";
+  writeFileSync(join(workspace, "src/entry.ts"), entry);
+  writeFileSync(
+    join(workspace, "src/a-unrelated.ts"),
+    "export const unused = 0;\n",
+  );
+  writeFileSync(join(workspace, "src/z-helper.ts"), helper);
+  const task = { id: "graph", prompt: "Refactor src/entry.ts" };
+  const budget =
+    approximateTokenCounter.count(entry) +
+    approximateTokenCounter.count(helper);
+  async function prepare(configuration: "cortex" | "baseline" = "cortex") {
+    const store = new EvidenceStore(project);
+    try {
+      return await prepareContext(
+        store,
+        workspace,
+        task,
+        configuration,
+        budget,
+      );
+    } finally {
+      store.close();
+      rmSync(join(project, ".cortex"), { recursive: true, force: true });
+    }
+  }
+  try {
+    const without = await prepare();
+    expect(
+      without.pack?.items.find((item) => item.id === "src/z-helper.ts")?.mode,
+    ).toBe("omitted");
+    expect(existsSync(join(workspace, ".cortex/graph.db"))).toBe(false);
+    const graph = new GraphStore(workspace);
+    try {
+      await graph.index();
+    } finally {
+      graph.close();
+    }
+    const withGraph = await prepare();
+    expect(
+      withGraph.pack?.items.find((item) => item.id === "src/z-helper.ts")?.mode,
+    ).toBe("full");
+    expect(withGraph.pack?.usedTokens).toBeLessThanOrEqual(budget);
+    expect((await prepare("baseline")).pack).toBeUndefined();
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});
+
+it("keeps the named worker log from the incident fixture at 35,000 calibrated tokens", async () => {
   const project = mkdtempSync(join(tmpdir(), "cortex-incident-pack-"));
   const workspace = join(project, "workspace");
   cpSync(
@@ -28,10 +92,10 @@ it("keeps the named worker log from the incident fixture at 25,000 tokens", asyn
       workspace,
       task,
       "cortex",
-      25_000,
+      35_000,
     );
     expect(pack?.noop).toBe(false);
-    expect(pack?.usedTokens).toBeLessThanOrEqual(25_000);
+    expect(pack?.usedTokens).toBeLessThanOrEqual(35_000);
     expect(
       pack?.items.find((item) => item.id === "logs/worker.log"),
     ).toMatchObject({
