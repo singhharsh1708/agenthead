@@ -10,6 +10,8 @@ plugins:
   - jekyll-gist
   - jekyll-github-metadata
   - jekyll-paginate
+  # Enabled by docs/_config.yml; this list replaces that one, so repeat it.
+  - jekyll-sitemap
 relative_links:
   enabled: true
   collections: true

@@ -6,11 +6,17 @@ description: >-
 url: https://singhharsh1708.github.io
 baseurl: /agenthead
 repository: singhharsh1708/agenthead
+# GitHub Pages allows jekyll-sitemap but does not enable it by default. It
+# writes sitemap.xml and, since there is no robots.txt here, a robots.txt.
+plugins:
+  - jekyll-sitemap
 defaults:
   - scope:
       path: ""
     values:
       layout: default
 # The site is self-contained: _layouts/, _includes/ and assets/ are the theme.
+# og-image.html is the source of og-image.png, not a page.
 exclude:
   - PUBLISHING.md
+  - assets/brand/og-image.html
