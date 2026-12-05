@@ -21,16 +21,20 @@ claim about future models.
 ## Method for the 2026-12-05 runs
 
 - Ten small coding tasks, five TypeScript and five Python, each with a hidden
-  offline check. The model sees only pass/fail through `run_check`.
+  offline check. Claude sees only pass/fail through `run_check`; Codex gets no
+  check tool or check output.
 - Claude runs: same system prompt, model (`claude-sonnet-5-5`), file tools,
   30-turn limit and prompt caching on both sides. The agent uses `list_files`,
   `read_file`, `write_file` and `run_check`.
-- Codex runs: the Codex CLI (`gpt-6.1-sol`, medium effort) with its own native
-  tools on both sides; Cortex reaches it over MCP instead of a `recover` tool.
+- Codex runs: the Codex CLI (`gpt-6.1-sol`, medium effort) with its native
+  tools on both sides. Cortex gets the same context pack in the prompt, and
+  Codex reaches Cortex's MCP server, whose `recover` takes a path or handle.
+  Neither Codex run used stop-on-pass.
   See the [harness documentation](https://github.com/singhharsh1708/cortex/blob/main/packages/bench/README.md).
-- Baseline starts with the prompt and explores with file tools. In the Claude
-  runs, Cortex also gets a context pack and a benchmark-specific `recover` tool for compressed/omitted
-  paths. On a noop it receives exactly baseline's input and tools.
+- Baseline starts with the prompt and explores with its tools. Cortex also gets
+  a context pack; in the Claude runs it also gets a benchmark-specific `recover`
+  tool for compressed or omitted paths. On a noop it receives baseline's input
+  (Codex still registers the MCP server).
 - Every attempt gets a fresh fixture workspace and evidence store. Fresh files
   do not imply a cold model prompt cache. Attempts include their check time.
 - The Claude runs had a $5 whole-run cap and $1 per-attempt cap. Usage-based
@@ -147,6 +151,9 @@ Three attempts per side; cost per success in USD.
 <script type="module" src="{{ '/assets/benchmarks.js' | relative_url }}"></script>
 
 ## Raw results and reproduction
+
+The two Codex reports and their exact commands are listed under
+[Codex runs](https://github.com/singhharsh1708/cortex/blob/main/bench-results/README.md#codex-runs).
 
 The JSON reports are the evidence; the companion Markdown files are the tables
 printed by the harness. The loader above uses GitHub's public tree API and raw
