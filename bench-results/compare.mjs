@@ -26,6 +26,14 @@ function summarize(attempts) {
     totalCost,
     costPerSuccess: successes ? totalCost / successes : "n/a",
     noopAttempts: attempts.filter((attempt) => attempt.noop).length,
+    ...(attempts.some((attempt) => attempt.conductor)
+      ? {
+          checksPassedWhileBlocked: attempts.filter(
+            (attempt) =>
+              attempt.passed && attempt.conductor?.status === "block",
+          ).length,
+        }
+      : {}),
     ...Object.fromEntries(
       fields.map((field) => [
         field,
@@ -46,6 +54,9 @@ function compare(attempts) {
 
 function checkMetrics(actual, saved, source) {
   for (const [field, value] of Object.entries(actual)) {
+    // Older routed reports did not save this aggregate; derive it from attempts.
+    if (field === "checksPassedWhileBlocked" && saved[field] === undefined)
+      continue;
     const expected = saved[field] ?? 0;
     assert.ok(
       typeof value === "number" && typeof expected === "number"
@@ -182,6 +193,13 @@ export function printReport(file) {
   log(
     `attempts ${b.attempts}/${c.attempts}  successes ${b.successes}/${c.successes}  recoveries ${c.recoveries}  noop ${c.noopAttempts}`,
   );
+  if (
+    b.checksPassedWhileBlocked !== undefined ||
+    c.checksPassedWhileBlocked !== undefined
+  )
+    log(
+      `checks passed while BLOCK  baseline ${b.checksPassedWhileBlocked ?? 0}/${b.attempts}  agenthead ${c.checksPassedWhileBlocked ?? 0}/${c.attempts} (final conductor status block; once per attempt)`,
+    );
   log(
     `total cost  baseline ${b.totalCost.toFixed(7)}  agenthead ${c.totalCost.toFixed(7)}  run ${(b.totalCost + c.totalCost).toFixed(7)}`,
   );

@@ -102,6 +102,10 @@ events without an assistant message produce an empty response, never raw JSON
 as a plan. Empty plans and reviews fail closed and trigger fallback.
 Custom adapters must return a string `finalMessage`; omitting it fails that
 attempt with `adapter <name> did not return finalMessage`.
+Each verify attempt in the run summary (and in `--json` output) keeps the
+verifier's scrubbed findings as `finalMessage`. Only the last 8 KiB is kept, and
+a cut message starts with `[truncated to the last 8 KiB]`. Plan and implement
+attempts store no message.
 
 ## Review protocol and ledger
 

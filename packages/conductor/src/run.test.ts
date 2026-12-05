@@ -12,11 +12,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EvidenceStore, type RoutingRole } from "@agenthead/core";
 import Database from "better-sqlite3";
 import type { AgentAdapter, RunOptions } from "./adapters.js";
-import { runTask } from "./run.js";
+import { runTask, VERIFY_FINDINGS_BYTES } from "./run.js";
 
 let cwd: string;
 beforeEach(async () => {
@@ -42,6 +42,7 @@ beforeEach(async () => {
   );
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await rm(cwd, { recursive: true, force: true });
 });
 
@@ -128,9 +129,80 @@ it("explicit self-verification still makes a separate disposable call and record
     usage,
   ]);
   expect(summary.attempts[2]!.verdict).toBe("SHIP");
+  expect(summary.attempts[2]!.finalMessage).toContain("Inspected value.");
+  expect(
+    summary.attempts
+      .slice(0, 2)
+      .every((call) => call.finalMessage === undefined),
+  ).toBe(true);
   expect(calls).toHaveLength(3);
   expect(calls[2]!.cwd).not.toBe(calls[1]!.cwd);
   expect(await readFile(join(cwd, "value.txt"), "utf8")).toBe("fixed");
+});
+
+it.each(["block", "timeout", "nonzero exit", "empty"])(
+  "retains the verifier's final message for %s calls",
+  async (kind) => {
+    const { adapter } = fake();
+    const original = adapter.run.bind(adapter);
+    const finalMessage =
+      kind === "empty" ? "" : "Missing edge case coverage.\nVERDICT: BLOCK";
+    adapter.run = async (options) => {
+      const result = await original(options);
+      if (options.prompt.startsWith("Independently"))
+        return {
+          ...result,
+          finalMessage: JSON.stringify({
+            type: "result",
+            result: finalMessage,
+          }),
+          timedOut: kind === "timeout",
+          exitCode: kind === "nonzero exit" ? 1 : 0,
+        };
+      return result;
+    };
+    const summary = await runTask(
+      { task: "Fix value", cwd, maxRounds: 0 },
+      {
+        adapters: [adapter],
+        routeTask: route,
+        routingConfig: {},
+        verificationMode: "self",
+      },
+    );
+    expect(summary.status).toBe(kind === "block" ? "block" : "failed");
+    expect(summary.attempts[2]!.finalMessage).toBe(finalMessage);
+    if (kind !== "block") expect(summary.attempts[2]!.error).toBeTruthy();
+  },
+);
+
+it("scrubs verifier findings before keeping an 8 KiB UTF-8 tail", async () => {
+  const secret = "test-verifier-credential-value";
+  vi.stubEnv("AGENTHEAD_TEST_API_KEY", secret);
+  const { adapter } = fake();
+  const original = adapter.run.bind(adapter);
+  adapter.run = async (options) => {
+    const result = await original(options);
+    if (options.prompt.startsWith("Independently"))
+      result.finalMessage = `Dropped beginning\n${"😀".repeat(VERIFY_FINDINGS_BYTES)}\nFindings: ${secret}\nVERDICT: BLOCK`;
+    return result;
+  };
+  const summary = await runTask(
+    { task: "Fix value", cwd, maxRounds: 0 },
+    {
+      adapters: [adapter],
+      routeTask: route,
+      routingConfig: {},
+      verificationMode: "self",
+    },
+  );
+  const text = summary.attempts[2]!.finalMessage!;
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(VERIFY_FINDINGS_BYTES);
+  expect(text.startsWith("[truncated to the last 8 KiB]\n")).toBe(true);
+  expect(text).not.toContain("Dropped beginning");
+  expect(text).not.toContain("�");
+  expect(text).not.toContain(secret);
+  expect(text).toMatch(/Findings: \[REDACTED\]\nVERDICT: BLOCK$/);
 });
 
 it("labels malformed usage as estimated with separately priced input and output counts", async () => {

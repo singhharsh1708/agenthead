@@ -10,6 +10,8 @@ export interface Metrics {
   /** Conductor totals, present only for routed runs. */
   fixRounds?: number;
   rounds?: number;
+  /** Passing attempts whose final conductor status is BLOCK, counted once each. */
+  checksPassedWhileBlocked?: number;
   attempts: number;
   successes: number;
   successRate: number;
@@ -112,6 +114,10 @@ function summarize(attempts: readonly Attempt[]): Metrics {
             (sum, attempt) => sum + (attempt.conductor?.rounds ?? 0),
             0,
           ),
+          checksPassedWhileBlocked: attempts.filter(
+            (attempt) =>
+              attempt.passed && attempt.conductor?.status === "block",
+          ).length,
         }
       : {}),
     attempts: attempts.length,
@@ -255,7 +261,13 @@ function cells(
           metrics.turns ?? 0,
         ]
       : []),
-    ...(routed ? [metrics.rounds ?? 0, metrics.fixRounds ?? 0] : []),
+    ...(routed
+      ? [
+          metrics.rounds ?? 0,
+          metrics.fixRounds ?? 0,
+          metrics.checksPassedWhileBlocked ?? "n/a",
+        ]
+      : []),
     metrics.recoveries,
     metrics.noopAttempts,
     seconds.format(metrics.wallTimeMs / 1000),
@@ -294,7 +306,7 @@ export function renderMarkdown(report: Report): string {
           "Turns",
         ]
       : []),
-    ...(routed ? ["Rounds", "Fix rounds"] : []),
+    ...(routed ? ["Rounds", "Fix rounds", "Checks passed while BLOCK"] : []),
     "Recoveries",
     "Noop attempts",
     "Wall time (s)",
@@ -357,6 +369,8 @@ export function renderMarkdown(report: Report): string {
     ...(routed
       ? [
           `${report.config.agent === "single" ? "Single uses self-verification by the same agent and model in a separate fresh call." : "Team uses an independent verifier agent/model."} All costs are estimated API-equivalent USD, not subscription invoices. Missing usage is estimated from visible prompt/output only and may undercount tool traffic. Hidden isolated checks decide success, separately from conductor verdicts.`,
+          "",
+          "Checks passed while BLOCK counts passing attempts that ended with conductor status block, once per attempt; earlier BLOCKs followed by SHIP are excluded. Missing metrics in older reports are n/a.",
           "",
         ]
       : []),
@@ -485,6 +499,7 @@ export function renderRoutedComparison(report: RoutedComparison): string {
     "Mean wall time (s)",
     "Rounds",
     "Fix rounds",
+    "Checks passed while BLOCK",
   ];
   const metrics = (m: Metrics) => [
     `${m.successes}/${m.attempts}`,
@@ -494,6 +509,7 @@ export function renderRoutedComparison(report: RoutedComparison): string {
     m.attempts ? seconds.format(m.wallTimeMs / m.attempts / 1000) : "n/a",
     m.rounds ?? 0,
     m.fixRounds ?? 0,
+    m.checksPassedWhileBlocked ?? "n/a",
   ];
   const rows: string[] = [];
   for (const configuration of ["baseline", "agenthead"] as const) {
@@ -553,6 +569,8 @@ export function renderRoutedComparison(report: RoutedComparison): string {
     "All costs are estimated API-equivalent USD from per-model rates, not subscription invoices. Cost per success includes failed attempts; no successes is n/a. Wall time includes agent work and the final hidden isolated check. Rounds include the initial implementation/review; fix rounds exclude it.",
     "",
     "Single uses self-verification by the same model in a separate fresh call and disposable workspace. Team verification uses a different agent/model. Hidden checks decide success independently of SHIP/BLOCK verdicts. Missing token usage is estimated from visible text and can undercount tool traffic.",
+    "",
+    "Checks passed while BLOCK counts passing attempts that ended with conductor status block, once per attempt; earlier BLOCKs followed by SHIP are excluded. Missing metrics in older reports are n/a.",
     "",
     ...(["team", "single"] as const).flatMap((side) =>
       report[side].stopped
