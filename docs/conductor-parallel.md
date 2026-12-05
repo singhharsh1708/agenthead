@@ -5,8 +5,8 @@ nav_order: 19
 
 # Parallel workers
 
-`cortex parallel <plan.json>` implements a split that you have already planned.
-Each part declares exclusive ownership of repository-relative paths. Cortex
+`agenthead parallel <plan.json>` implements a split that you have already planned.
+Each part declares exclusive ownership of repository-relative paths. AgentHead
 refuses overlapping ownership before starting agents, runs parts on separate
 branches in temporary Git worktrees, checks their changes, and merges them into
 the current branch in plan order.
@@ -15,7 +15,7 @@ the current branch in plan order.
 
 Start on a clean, committed branch in a Git repository. Commit the plan or keep
 it outside the repository, so it does not count as an untracked base change.
-There is no need to run `cortex init`.
+There is no need to run `agenthead init`.
 
 ```json
 {
@@ -44,22 +44,22 @@ There is no need to run `cortex init`.
 ```
 
 ```sh
-cortex parallel /tmp/plan.json
-cortex parallel /tmp/plan.json --json
+agenthead parallel /tmp/plan.json
+agenthead parallel /tmp/plan.json --json
 ```
 
 The CLI uses the shared `CommandAgentAdapter` with an explicit local executable.
 `command` is an argv array executed without a shell. Relative executable paths
-resolve from the directory where Cortex was started; use an absolute path for an
+resolve from the directory where AgentHead was started; use an absolute path for an
 external wrapper. The wrapper receives the part's prompt and ownership
-instructions on stdin, the model in `CORTEX_MODEL`, and plan `effort` in
-`CORTEX_EFFORT` (default `high`; allowed values: `low`, `medium`, `high`, `xhigh`).
+instructions on stdin, the model in `AGENTHEAD_MODEL`, and plan `effort` in
+`AGENTHEAD_EFFORT` (default `high`; allowed values: `low`, `medium`, `high`, `xhigh`).
 Arguments can also contain `{prompt}`, `{cwd}`, `{model}` and `{effort}` templates.
-The wrapper must exit after its child processes stop. Cortex does not
+The wrapper must exit after its child processes stop. AgentHead does not
 translate these environment variables into provider flags: the wrapper selects
 the agent's model/effort flags. The executable inherits the caller's environment
 and permissions. A configured coding agent may use its own account or network;
-Cortex itself makes no model API calls.
+AgentHead itself makes no model API calls.
 
 `concurrency` defaults to 3 and must be a positive integer. `timeoutMs` defaults
 to 300000 and must be a positive integer below 2^31. Exceeding it terminates the
@@ -94,7 +94,7 @@ should be a separate prerequisite or assigned to exactly one part. Workers may
 read each other's owned files from their common starting snapshot, but cannot
 see another worker's unmerged changes.
 
-Cortex audits committed, staged, unstaged, untracked and ignored changes using
+AgentHead audits committed, staged, unstaged, untracked and ignored changes using
 Git, including both sides of renames and files touched by earlier worker commits
 even if later reverted. Adapter-reported paths are checked too. Out-of-scope
 changes fail the part. Owned ignored files are explicitly staged and committed;
@@ -105,12 +105,12 @@ Trusted agents must stay inside their worktree and stop before returning.
 ## Merging and recovery
 
 Every worker starts from the same base commit on a unique
-`cortex/parallel-<run-id>/<part-id>` branch. A repository lock prevents concurrent
+`agenthead/parallel-<run-id>/<part-id>` branch. A repository lock prevents concurrent
 Conductor runs. Agent execution is bounded, and all running workers settle before
 cleanup. All workers must succeed before the first merge; any worker failure
-leaves the base untouched by Cortex.
+leaves the base untouched by AgentHead.
 
-Cortex commits owned changes with a local Conductor identity and disables Git
+AgentHead commits owned changes with a local Conductor identity and disables Git
 hooks and commit signing for its operations. It then performs serial `--no-ff`
 merges of the recorded worker commit SHAs in plan order, so later branch ref
 changes cannot alter what is merged. The base must remain clean and on the same
@@ -119,7 +119,7 @@ reset is refused.
 Merge commit messages use `Merge <part branch>` to identify the worker.
 
 On the first merge conflict, the report names the part, branch and conflicting
-files. Cortex aborts that merge, leaves earlier successful merges intact, and
+files. AgentHead aborts that merge, leaves earlier successful merges intact, and
 skips subsequent merges. Worktrees are removed on success and failure; cleanup
 errors are included in the report. Worker branches are deleted after complete
 success. After failure, branches whose tips are already merged into the base are
@@ -128,24 +128,24 @@ Branches with unmerged commits are retained, so you can inspect or
 merge them manually; branches still at the base are deleted:
 
 ```sh
-git show cortex/parallel-<run-id>/<part-id>
-git merge cortex/parallel-<run-id>/<part-id>
+git show agenthead/parallel-<run-id>/<part-id>
+git merge agenthead/parallel-<run-id>/<part-id>
 ```
 
 Uncommitted failed edits are discarded during cleanup; retained branches contain
 only commits that existed before failure. Failed branches may contain rejected
 agent commits, so review them before merging. A forced process termination or
 machine crash can interrupt cleanup; inspect `git worktree list` and the
-`cortex-parallel.lock` file in Git's common directory before removing stale state.
+`agenthead-parallel.lock` file in Git's common directory before removing stale state.
 
 ## Library integration
 
-The private `@singhharsh1708/cortex-conductor` package, available through
+The private `@agenthead/conductor` package, available through
 [local tarball installation](install.md), exports `runParallel(parts,
 options)` and the shared `AgentAdapter`, `RunOptions` and `RunResult` types from
 its built declarations. The public name and scope are undecided. Supply
 `options.cwd`, `options.agents`, and an explicit implement `options.route`
-(`RoutingDecision` from `@singhharsh1708/cortex-core`, including `effort` and
+(`RoutingDecision` from `@agenthead/core`, including `effort` and
 `fallbacks`). The implement decision returned by `routeTask` can be passed
 directly; its `claude-code` agent id resolves to the native `claude` adapter.
 A library part can override `route` to

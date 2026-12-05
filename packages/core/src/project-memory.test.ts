@@ -43,7 +43,7 @@ describe("project memory", () => {
   let project: string;
   let store: EvidenceStore;
   beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), "cortex-memory-"));
+    directory = mkdtempSync(join(tmpdir(), "agenthead-memory-"));
     project = join(directory, "project");
     mkdirSync(project);
     store = new EvidenceStore(project);
@@ -55,8 +55,8 @@ describe("project memory", () => {
 
   /** Every file the store keeps on disk, including the live WAL. */
   function storeFiles(): string {
-    const cortex = join(project, ".cortex");
-    return readdirSync(cortex, { recursive: true, withFileTypes: true })
+    const agenthead = join(project, ".agenthead");
+    return readdirSync(agenthead, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .map((entry) =>
         readFileSync(join(entry.parentPath, entry.name), "latin1"),
@@ -105,7 +105,7 @@ describe("project memory", () => {
     it("supersedes a decision once and reports both ends of the chain", () => {
       const old = store.memory.addDecision({ title: "Keep blobs in git" });
       const next = store.memory.addDecision({
-        title: "Keep blobs under .cortex",
+        title: "Keep blobs under .agenthead",
         supersedes: old.id,
       });
       expect(next).toMatchObject({
@@ -213,7 +213,7 @@ describe("project memory", () => {
 
     /** Remove evidence behind the store's back, as a restore or edit might. */
     function deleteEvidence(id: string): void {
-      const db = new Database(join(project, ".cortex", "cortex.db"));
+      const db = new Database(join(project, ".agenthead", "agenthead.db"));
       try {
         db.prepare("DELETE FROM evidence WHERE id = ?").run(id);
       } finally {
@@ -360,9 +360,9 @@ describe("project memory", () => {
 
     it("upgrades version 4 memory and keeps every link", () => {
       store.close();
-      const file = join(project, ".cortex", "cortex.db");
-      rmSync(join(project, ".cortex"), { recursive: true, force: true });
-      mkdirSync(join(project, ".cortex"));
+      const file = join(project, ".agenthead", "agenthead.db");
+      rmSync(join(project, ".agenthead"), { recursive: true, force: true });
+      mkdirSync(join(project, ".agenthead"));
       const db = new Database(file);
       try {
         db.exec(
@@ -485,7 +485,7 @@ describe("project memory", () => {
       store.memory.addDecision({ title: "Not for others" });
       const thief = join(directory, "thief");
       mkdirSync(thief);
-      symlinkSync(join(project, ".cortex"), join(thief, ".cortex"));
+      symlinkSync(join(project, ".agenthead"), join(thief, ".agenthead"));
       expect(() => new EvidenceStore(thief)).toThrow(StorageSymlinkError);
     });
   });
@@ -831,7 +831,7 @@ describe("project memory", () => {
       });
       expect(decision.links).toEqual([masked.id]);
       expect(store.get(decision.links[0]!)).toEqual(masked);
-      const db = new Database(join(project, ".cortex", "cortex.db"), {
+      const db = new Database(join(project, ".agenthead", "agenthead.db"), {
         readonly: true,
       });
       try {

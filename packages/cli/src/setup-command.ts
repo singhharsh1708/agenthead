@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { WorkspaceBoundary } from "@singhharsh1708/cortex-core";
+import { WorkspaceBoundary } from "@agenthead/core";
 import { skill } from "./claude-code-skill.js";
 import { codexConfig } from "./setup-toml.js";
 import { cursorRule, editAgents } from "./setup-instructions.js";
@@ -34,21 +34,25 @@ interface JsonObject {
 
 export const mcpFile = ".mcp.json";
 export const settingsFile = join(".claude", "settings.json");
-export const skillFile = join(".claude", "skills", "cortex", "SKILL.md");
+export const skillFile = join(".claude", "skills", "agenthead", "SKILL.md");
 
-const serverName = "cortex";
-// With '.', cortex-mcp finds the nearest .cortex within the Git boundary.
-const server = { command: "cortex-mcp", args: ["."] };
+const serverName = "agenthead";
+// With '.', agenthead-mcp finds the nearest .agenthead within the Git boundary.
+const server = { command: "agenthead-mcp", args: ["."] };
 
 // Bash failures arrive as PostToolUseFailure, and failing output is evidence too.
 const hooks = [
-  { event: "PostToolUse", matcher: "Bash", command: "cortex hook post-tool" },
+  {
+    event: "PostToolUse",
+    matcher: "Bash",
+    command: "agenthead hook post-tool",
+  },
   {
     event: "PostToolUseFailure",
     matcher: "Bash",
-    command: "cortex hook post-tool",
+    command: "agenthead hook post-tool",
   },
-  { event: "Stop", command: "cortex hook stop" },
+  { event: "Stop", command: "agenthead hook stop" },
 ] as const;
 const hookTimeout = 30;
 
@@ -128,11 +132,11 @@ function objectField(config: JsonObject, key: string, file: string) {
   return value;
 }
 
-/** A server that runs cortex-mcp, whoever wrote it: setup leaves it alone. */
-function isCortexServer(entry: Json | undefined): boolean {
+/** A server that runs agenthead-mcp, whoever wrote it: setup leaves it alone. */
+function isAgentHeadServer(entry: Json | undefined): boolean {
   if (!isObject(entry)) return false;
   const mentions = (value: Json | undefined) =>
-    typeof value === "string" && value.includes("cortex-mcp");
+    typeof value === "string" && value.includes("agenthead-mcp");
   return (
     mentions(entry.command) ||
     (Array.isArray(entry.args) && entry.args.some(mentions))
@@ -146,9 +150,9 @@ function addServer(
 ): boolean {
   const servers = objectField(config, "mcpServers", file);
   if (Object.hasOwn(servers, serverName)) {
-    if (isCortexServer(servers[serverName])) return false;
+    if (isAgentHeadServer(servers[serverName])) return false;
     throw new CommandError(
-      `${file} already has a "${serverName}" server that does not run cortex-mcp; ` +
+      `${file} already has a "${serverName}" server that does not run agenthead-mcp; ` +
         "rename or remove it, then run again. Nothing was changed",
     );
   }
@@ -178,7 +182,7 @@ function removeServer(
 }
 
 /** A handler this command wrote, possibly with arguments added since. */
-function isCortexHandler(handler: Json, command: string): boolean {
+function isAgentHeadHandler(handler: Json, command: string): boolean {
   if (!isObject(handler) || typeof handler.command !== "string") return false;
   const text = handler.command.trim();
   return text === command || text.startsWith(command + " ");
@@ -203,7 +207,7 @@ function addHooks(config: JsonObject): boolean {
     }
     const present = groups.some((group) =>
       handlers(group)?.some((handler) =>
-        isCortexHandler(handler, hook.command),
+        isAgentHeadHandler(handler, hook.command),
       ),
     );
     if (present) continue;
@@ -311,7 +315,7 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
     extra.length > 0
   ) {
     throw new UsageError(
-      "cortex setup takes one target: claude-code, codex, cursor or generic",
+      "agenthead setup takes one target: claude-code, codex, cursor or generic",
     );
   }
   if (values.hooks && target !== "claude-code") {
@@ -324,7 +328,7 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
   // Every path is checked before anything is written: none may leave the
   // project or pass through a symbolic link, the backups included.
   const boundary = new WorkspaceBoundary(ctx.cwd);
-  const projectServer = { command: "cortex-mcp", args: [boundary.root] };
+  const projectServer = { command: "agenthead-mcp", args: [boundary.root] };
   if (target === "generic") {
     // A pasteable configuration only: no files or backups, even with --remove.
     if (remove) emit(ctx, values.json, { files: [] }, "Nothing to remove.");
@@ -332,8 +336,8 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
       emit(
         ctx,
         values.json,
-        { mcpServers: { cortex: projectServer } },
-        JSON.stringify({ mcpServers: { cortex: projectServer } }, null, 2),
+        { mcpServers: { agenthead: projectServer } },
+        JSON.stringify({ mcpServers: { agenthead: projectServer } }, null, 2),
       );
     return;
   }
@@ -453,7 +457,7 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
     // Cursor resolves this to the project containing .cursor/mcp.json, so a
     // committed config also serves the right store in a clone or worktree.
     const cursorServer = {
-      command: "cortex-mcp",
+      command: "agenthead-mcp",
       args: ["${workspaceFolder}"],
     };
     plan(
@@ -465,7 +469,7 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
       ),
     );
     plan(
-      join(".cursor", "rules", "cortex.mdc"),
+      join(".cursor", "rules", "agenthead.mdc"),
       editOwned(cursorRule, previousGuidanceHashes.cursorRule),
     );
   }
@@ -504,10 +508,10 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
   if (!remove) {
     lines.push(
       target === "claude-code"
-        ? "Next: start Claude Code here, approve the cortex server, and run /mcp to see its tools."
+        ? "Next: start Claude Code here, approve the agenthead server, and run /mcp to see its tools."
         : target === "codex"
-          ? "Next: trust this project in Codex, then run codex mcp list to check the cortex server."
-          : "Next: open this project in Cursor and enable the cortex server in MCP settings.",
+          ? "Next: trust this project in Codex, then run codex mcp list to check the agenthead server."
+          : "Next: open this project in Cursor and enable the agenthead server in MCP settings.",
     );
   }
   emit(ctx, values.json, { files: results }, lines.join("\n"));

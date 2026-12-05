@@ -206,7 +206,7 @@ async function copyForCheck(
   task: Task,
   workspace: string,
 ): Promise<{ root: string; cwd: string; taskDir?: string }> {
-  const root = await mkdtemp(join(tmpdir(), "cortex-check-"));
+  const root = await mkdtemp(join(tmpdir(), "agenthead-check-"));
   activeCopies.add(root);
   const cwd = join(root, "workspace");
   try {

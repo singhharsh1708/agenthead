@@ -214,16 +214,16 @@ export function validateRoutingConfig(
 /** Read JSON only. Never create a store, execute project code, or follow config symlinks. */
 export function loadRoutingConfig(project: string): RoutingConfig {
   const boundary = new WorkspaceBoundary(project);
-  const path = boundary.resolveStorage(join(".cortex", "routing.json"));
+  const path = boundary.resolveStorage(join(".agenthead", "routing.json"));
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     for (const name of ["routing.yaml", "routing.yml"]) {
-      if (existsSync(boundary.resolveStorage(join(".cortex", name)))) {
+      if (existsSync(boundary.resolveStorage(join(".agenthead", name)))) {
         throw new TypeError(
-          `${name} is not supported; use .cortex/routing.json`,
+          `${name} is not supported; use .agenthead/routing.json`,
           { cause: error },
         );
       }
@@ -234,7 +234,7 @@ export function loadRoutingConfig(project: string): RoutingConfig {
   try {
     config = JSON.parse(text);
   } catch (cause) {
-    throw new TypeError(".cortex/routing.json must contain valid JSON", {
+    throw new TypeError(".agenthead/routing.json must contain valid JSON", {
       cause,
     });
   }

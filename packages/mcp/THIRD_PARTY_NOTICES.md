@@ -1,12 +1,12 @@
-# Third-party notices — @singhharsh1708/cortex-mcp
+# Third-party notices — @agenthead/mcp
 
-Offline audit: 2026-12-05, Cortex revision `5518959e6339d078322254ad9c9ab0a529b661e1`. These notices accompany this package and its complete third-party runtime dependency closure. Exact versions are from the shared root package-lock.json and were matched to installed package metadata and supplied legal files. Dependencies remain separately installed npm packages; these notices also preserve the applicable terms for redistributed copies.
+Offline audit: 2026-12-05, AgentHead revision `5518959e6339d078322254ad9c9ab0a529b661e1`. These notices accompany this package and its complete third-party runtime dependency closure. Exact versions are from the shared root package-lock.json and were matched to installed package metadata and supplied legal files. Dependencies remain separately installed npm packages; these notices also preserve the applicable terms for redistributed copies.
 
-## Cortex and fixture terms
+## AgentHead and fixture terms
 
-Cortex workspace packages are first-party code at version `0.0.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
+AgentHead workspace packages are first-party code at version `0.0.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
 
-The fixture repositories are synthetic Cortex test material, recorded in this repository's history, rather than downloads of similarly named npm or Python projects. Fixture code, sample data, documentation, logs, changelogs, expected outputs, checks and reference fixes are covered by Apache-2.0 unless an embedded manifest explicitly declares MIT. Those MIT declarations are retained below. Names, example URLs and tool-output formats do not add dependencies.
+The fixture repositories are synthetic AgentHead test material, recorded in this repository's history, rather than downloads of similarly named npm or Python projects. Fixture code, sample data, documentation, logs, changelogs, expected outputs, checks and reference fixes are covered by Apache-2.0 unless an embedded manifest explicitly declares MIT. Those MIT declarations are retained below. Names, example URLs and tool-output formats do not add dependencies.
 
 ## Runtime inventory
 
@@ -113,9 +113,9 @@ The fixture repositories are synthetic Cortex test material, recorded in this re
 
 ## Fixtures and reference projects
 
-No standalone fixture or reference-project directory. Inline test data is Cortex-owned Apache-2.0 material.
+No standalone fixture or reference-project directory. Inline test data is AgentHead-owned Apache-2.0 material.
 
-No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
+No external reference-project source or checkout is included. Reference solutions and the fake LSP server are AgentHead-owned.
 
 ## Embedded SQLite
 
@@ -137,31 +137,31 @@ a legal notice, here is a blessing:
 
 ## Tree-sitter distribution and grammar artifacts
 
-Graph loads the CommonJS bindings and four grammars from the unchanged, exact-pinned `@vscode/tree-sitter-wasm@0.3.1` npm distribution. No grammar is copied into Cortex source or downloaded at install time. The dependency also ships the unused grammars listed below.
+Graph loads the CommonJS bindings and four grammars from the unchanged, exact-pinned `@vscode/tree-sitter-wasm@0.3.1` npm distribution. No grammar is copied into AgentHead source or downloaded at install time. The dependency also ships the unused grammars listed below.
 
 Licence decision for every artifact: retain under the distribution's declared MIT licence and its supplied Microsoft copyright/permission notice (reproduced in the legal texts). This is the licence evidence available locally for these distributable binaries; upstream source ranges are not asserted as exact versions or revisions.
 
 `node_modules/@vscode/tree-sitter-wasm/cgmanifest.json` identifies Tree-sitter runtime `0.25.1` at `fc15f621334a262039ffaded5937e2844f88da61`, MIT. The grammar source ranges come from `node_modules/@vscode/tree-sitter-wasm/package.json`. Every artifact is pinned by distribution version, lockfile integrity and the SHA-256 below. The JavaScript binding `wasm/tree-sitter.js` has SHA-256 `874f4a37c4beddef04d8eb9a8dbd28a65b63111f2d2123a38fd3f5333ee046dd`.
 
-| Artifact under wasm/          | Source metadata                         | Licence            | SHA-256                                                            | Use and decision                               |
-| ----------------------------- | --------------------------------------- | ------------------ | ------------------------------------------------------------------ | ---------------------------------------------- |
-| `tree-sitter-bash.wasm`       | `^0.25.0` (source range only)           | MIT (distribution) | `a14e9ed880b2c3f16cd00c796c38d237a3e9b028bdec5b4315c76976e67b01ca` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-c-sharp.wasm`    | Pinned distribution 0.3.1               | MIT (distribution) | `d12d85996c25957b4c1b71e26db2d7cc8a294997b60642e9c2a3b031b2c66dd3` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-cpp.wasm`        | Pinned distribution 0.3.1               | MIT (distribution) | `77a65bd42f43c2dcd69af40c12a6c32d6ed81d360c025e9feb28911f8339fd69` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-css.wasm`        | `^0.25.0` (source range only)           | MIT (distribution) | `8a23977fe271357cce6f254ef88c9bebf3854602d8046605aef6a45c02135c59` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-go.wasm`         | `^0.25.0` (source range only)           | MIT (distribution) | `9504573f352b20be7f2f1911754d710622aedc15afff16d5ed8fb5645681aee7` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-ini.wasm`        | Pinned distribution 0.3.1               | MIT (distribution) | `1e8cdf3027209100fa54a43d0faed69721ae1116428164c8ad6dcc496a9aa6af` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-java.wasm`       | `^0.23.5` (source range only)           | MIT (distribution) | `4fdeac4ca6ca089f06c6f7e562abcac1733cd465728cc7031ebb73c2019122c4` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-javascript.wasm` | `^0.25.0` (source range only)           | MIT (distribution) | `5fb488d0cabb4775a594bab85682de5ad6ce83c0d6ac997a9f82dd084d571240` | Retain: graph parsing                          |
-| `tree-sitter-php.wasm`        | `0.24.2` (source range only)            | MIT (distribution) | `d4df6a6ff08c87c3ec4f9cbb785fe09998a0cb570e03f57d7b19b3acfb146aa7` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-powershell.wasm` | Pinned distribution 0.3.1               | MIT (distribution) | `55526edd3545fb7e78ff88c39dd617d8b3c03a1d1a88209fffe5c64c7c7c8500` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-python.wasm`     | `^0.25.0` (source range only)           | MIT (distribution) | `16108b50df4ee9a30168794252ab55e7c93bfc5765d7fa0aa3e335752c515f47` | Retain: graph parsing                          |
-| `tree-sitter-regex.wasm`      | `^0.25.0` (source range only)           | MIT (distribution) | `e63c28e3a023614e14f2086b0d818e190239ebe5b2fcce7e64a9940091d83a79` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-ruby.wasm`       | `^0.23.1` (source range only)           | MIT (distribution) | `09a96427d7c72f0613ed470cd9812223fc4a91d6a9c025c0235cc6bd59ff96f4` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-rust.wasm`       | Pinned distribution 0.3.1               | MIT (distribution) | `0dac14947cb04d94466e3df659f80a4e264c216a60b3eda175eae4cf12ed7a8d` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-tsx.wasm`        | `^0.23.2` (source range only)           | MIT (distribution) | `79e5da75ea62855a0cd67177685f0164eac87d5f630b3cbe1e0a099751ad30f8` | Retain: graph parsing                          |
-| `tree-sitter-typescript.wasm` | `^0.23.2` (source range only)           | MIT (distribution) | `778025db5a8be0e70f8ccc3671e486dfeddd048c25d9e8a70c26de2e1bf6f97d` | Retain: graph parsing                          |
-| `tree-sitter.wasm`            | Runtime 0.25.1; cgmanifest commit below | MIT (distribution) | `3a31af706ffdf4a7116b064cdd4988df6791823298615009fc5b6bccbd42909b` | Retain: parser runtime                         |
+| Artifact under wasm/          | Source metadata                         | Licence            | SHA-256                                                            | Use and decision                                  |
+| ----------------------------- | --------------------------------------- | ------------------ | ------------------------------------------------------------------ | ------------------------------------------------- |
+| `tree-sitter-bash.wasm`       | `^0.25.0` (source range only)           | MIT (distribution) | `a14e9ed880b2c3f16cd00c796c38d237a3e9b028bdec5b4315c76976e67b01ca` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-c-sharp.wasm`    | Pinned distribution 0.3.1               | MIT (distribution) | `d12d85996c25957b4c1b71e26db2d7cc8a294997b60642e9c2a3b031b2c66dd3` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-cpp.wasm`        | Pinned distribution 0.3.1               | MIT (distribution) | `77a65bd42f43c2dcd69af40c12a6c32d6ed81d360c025e9feb28911f8339fd69` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-css.wasm`        | `^0.25.0` (source range only)           | MIT (distribution) | `8a23977fe271357cce6f254ef88c9bebf3854602d8046605aef6a45c02135c59` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-go.wasm`         | `^0.25.0` (source range only)           | MIT (distribution) | `9504573f352b20be7f2f1911754d710622aedc15afff16d5ed8fb5645681aee7` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-ini.wasm`        | Pinned distribution 0.3.1               | MIT (distribution) | `1e8cdf3027209100fa54a43d0faed69721ae1116428164c8ad6dcc496a9aa6af` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-java.wasm`       | `^0.23.5` (source range only)           | MIT (distribution) | `4fdeac4ca6ca089f06c6f7e562abcac1733cd465728cc7031ebb73c2019122c4` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-javascript.wasm` | `^0.25.0` (source range only)           | MIT (distribution) | `5fb488d0cabb4775a594bab85682de5ad6ce83c0d6ac997a9f82dd084d571240` | Retain: graph parsing                             |
+| `tree-sitter-php.wasm`        | `0.24.2` (source range only)            | MIT (distribution) | `d4df6a6ff08c87c3ec4f9cbb785fe09998a0cb570e03f57d7b19b3acfb146aa7` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-powershell.wasm` | Pinned distribution 0.3.1               | MIT (distribution) | `55526edd3545fb7e78ff88c39dd617d8b3c03a1d1a88209fffe5c64c7c7c8500` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-python.wasm`     | `^0.25.0` (source range only)           | MIT (distribution) | `16108b50df4ee9a30168794252ab55e7c93bfc5765d7fa0aa3e335752c515f47` | Retain: graph parsing                             |
+| `tree-sitter-regex.wasm`      | `^0.25.0` (source range only)           | MIT (distribution) | `e63c28e3a023614e14f2086b0d818e190239ebe5b2fcce7e64a9940091d83a79` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-ruby.wasm`       | `^0.23.1` (source range only)           | MIT (distribution) | `09a96427d7c72f0613ed470cd9812223fc4a91d6a9c025c0235cc6bd59ff96f4` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-rust.wasm`       | Pinned distribution 0.3.1               | MIT (distribution) | `0dac14947cb04d94466e3df659f80a4e264c216a60b3eda175eae4cf12ed7a8d` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-tsx.wasm`        | `^0.23.2` (source range only)           | MIT (distribution) | `79e5da75ea62855a0cd67177685f0164eac87d5f630b3cbe1e0a099751ad30f8` | Retain: graph parsing                             |
+| `tree-sitter-typescript.wasm` | `^0.23.2` (source range only)           | MIT (distribution) | `778025db5a8be0e70f8ccc3671e486dfeddd048c25d9e8a70c26de2e1bf6f97d` | Retain: graph parsing                             |
+| `tree-sitter.wasm`            | Runtime 0.25.1; cgmanifest commit below | MIT (distribution) | `3a31af706ffdf4a7116b064cdd4988df6791823298615009fc5b6bccbd42909b` | Retain: parser runtime                            |
 
 ### Upstream licences for the four loaded grammars
 
@@ -3125,7 +3125,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Cortex Apache-2.0 licence
+## AgentHead Apache-2.0 licence
 
 Source: `LICENSE`.
 

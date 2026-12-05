@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { RoutingDecision } from "@singhharsh1708/cortex-core";
+import type { RoutingDecision } from "@agenthead/core";
 import type { AgentAdapter, RunResult } from "./adapters.js";
 import { owns, validateOwnership } from "./ownership.js";
 
@@ -70,9 +70,9 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
       "-c",
       "commit.gpgSign=false",
       "-c",
-      "user.name=Cortex Conductor",
+      "user.name=AgentHead Conductor",
       "-c",
-      "user.email=conductor@cortex.local",
+      "user.email=conductor@agenthead.local",
       ...args,
     ],
     {
@@ -236,7 +236,7 @@ export async function runParallel(
     cwd,
     (await git(cwd, "rev-parse", "--git-common-dir")).trim(),
   );
-  const lockPath = join(common, "cortex-parallel.lock");
+  const lockPath = join(common, "agenthead-parallel.lock");
   const lock = await open(lockPath, "wx").catch(
     (error: NodeJS.ErrnoException) => {
       if (error.code === "EEXIST")
@@ -253,7 +253,7 @@ export async function runParallel(
       await git(cwd, "symbolic-ref", "--short", "HEAD")
     ).trim();
     const baseCommit = (await git(cwd, "rev-parse", "HEAD")).trim();
-    directory = await mkdtemp(join(tmpdir(), "cortex-parallel-"));
+    directory = await mkdtemp(join(tmpdir(), "agenthead-parallel-"));
     const runId = randomUUID();
     report = {
       status: "failed",
@@ -261,7 +261,7 @@ export async function runParallel(
       baseCommit,
       parts: parts.map((part) => ({
         id: part.id,
-        branch: `cortex/parallel-${runId}/${part.id}`,
+        branch: `agenthead/parallel-${runId}/${part.id}`,
         status: "pending",
         changedFiles: [],
       })),

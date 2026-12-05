@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { classifyTask, routeTask } from "@singhharsh1708/cortex-core";
+import { classifyTask, routeTask } from "@agenthead/core";
 import {
   CommandAgentAdapter,
   type AgentAdapter,
@@ -80,11 +80,11 @@ function clean(): void {
     git(repo, "worktree", "list", "--porcelain").match(/^worktree /gm),
   ).toHaveLength(1);
   for (const path of seen) expect(existsSync(path), path).toBe(false);
-  expect(existsSync(join(repo, ".git/cortex-parallel.lock"))).toBe(false);
+  expect(existsSync(join(repo, ".git/agenthead-parallel.lock"))).toBe(false);
   expect(git(repo, "status", "--porcelain")).toBe("");
 }
 beforeEach(() => {
-  repo = mkdtempSync(join(tmpdir(), "cortex-parallel-test-"));
+  repo = mkdtempSync(join(tmpdir(), "agenthead-parallel-test-"));
   seen = [];
   git(repo, "init", "-b", "main");
   git(repo, "config", "user.name", "Fixture");
@@ -181,7 +181,7 @@ describe("parallel worktrees", () => {
       ...options(claude),
       route,
       timeoutMs: 1000,
-      env: { CORTEX_WORKER_TEST: "yes" },
+      env: { AGENTHEAD_WORKER_TEST: "yes" },
     });
     expect(report.status).toBe("merged");
     expect(run).toHaveBeenCalledWith(
@@ -190,7 +190,7 @@ describe("parallel worktrees", () => {
         effort: route.effort,
         permissions: "workspace-write",
         timeoutMs: 1000,
-        env: { CORTEX_WORKER_TEST: "yes" },
+        env: { AGENTHEAD_WORKER_TEST: "yes" },
       }),
     );
     clean();
@@ -234,7 +234,7 @@ describe("parallel worktrees", () => {
     ).toEqual(report.parts.map((p) => `Merge ${p.branch}`));
     for (const id of ["a", "b", "c"])
       expect(readFileSync(join(repo, `${id}.txt`), "utf8")).toBe(id);
-    expect(git(repo, "branch", "--list", "cortex/parallel-*")).toBe("");
+    expect(git(repo, "branch", "--list", "agenthead/parallel-*")).toBe("");
     expect(report.cleanupErrors).toEqual([]);
     clean();
   });
@@ -270,7 +270,7 @@ describe("parallel worktrees", () => {
     );
     for (const id of ["a", "b"])
       expect(readFileSync(join(repo, `${id}.txt`), "utf8")).toBe(id);
-    expect(git(repo, "branch", "--list", "cortex/parallel-*")).toBe("");
+    expect(git(repo, "branch", "--list", "agenthead/parallel-*")).toBe("");
     expect(report.cleanupErrors).toEqual([]);
     clean();
   });
@@ -416,7 +416,7 @@ describe("parallel worktrees", () => {
       ),
     );
     expect(failed.parts[0]?.error).toContain("exited 9: fake failure");
-    expect(git(repo, "branch", "--list", "cortex/parallel-*")).toBe("");
+    expect(git(repo, "branch", "--list", "agenthead/parallel-*")).toBe("");
     clean();
     const passed = await runParallel(
       [part("a")],
@@ -454,7 +454,7 @@ describe("parallel worktrees", () => {
       expect(report.parts[0]?.error).toContain(error);
       expect(report.merged).toEqual([]);
       expect(git(repo, "rev-parse", "HEAD")).toBe(initial);
-      expect(git(repo, "branch", "--list", "cortex/parallel-*")).toBe("");
+      expect(git(repo, "branch", "--list", "agenthead/parallel-*")).toBe("");
       clean();
     },
   );
@@ -525,7 +525,7 @@ describe("parallel worktrees", () => {
     expect(report.status).toBe("failed");
     expect(report.parts[0]?.agentResult?.timedOut).toBe(true);
     expect(report.parts[0]?.error).toContain("timed out");
-    expect(git(repo, "branch", "--list", "cortex/parallel-*")).toBe("");
+    expect(git(repo, "branch", "--list", "agenthead/parallel-*")).toBe("");
     clean();
   });
 });

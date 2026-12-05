@@ -15,15 +15,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import {
-  approximateTokenCounter,
-  EvidenceStore,
-} from "@singhharsh1708/cortex-core";
-import { GraphStore } from "@singhharsh1708/cortex-graph";
+import { approximateTokenCounter, EvidenceStore } from "@agenthead/core";
+import { GraphStore } from "@agenthead/graph";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { run } from "./cli.js";
 
-const bin = fileURLToPath(new URL("../bin/cortex.js", import.meta.url));
+const bin = fileURLToPath(new URL("../bin/agenthead.js", import.meta.url));
 const fakeServer = fileURLToPath(
   new URL("../../graph/test-fixtures/fake-lsp-server.mjs", import.meta.url),
 );
@@ -39,7 +36,7 @@ interface Result {
 let project: string;
 
 beforeEach(() => {
-  project = mkdtempSync(join(tmpdir(), "cortex-cli-"));
+  project = mkdtempSync(join(tmpdir(), "agenthead-cli-"));
 });
 
 afterEach(() => {
@@ -51,7 +48,7 @@ afterEach(() => {
  * Most tests use this: it is the real code on a real store, without paying for
  * a Node start-up per call. The binary itself is covered at the end.
  */
-async function cortex(
+async function agenthead(
   args: string[],
   input?: string | Buffer,
   cwd = project,
@@ -77,7 +74,7 @@ async function cortex(
   };
 }
 
-/** Run the built `bin/cortex.js` as a child process, as a user would. */
+/** Run the built `bin/agenthead.js` as a child process, as a user would. */
 function spawnBin(args: string[], input?: string): Promise<Result> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [bin, ...args], {
@@ -107,7 +104,7 @@ async function json<T = Record<string, unknown>>(
   args: string[],
   input?: string | Buffer,
 ): Promise<T> {
-  const result = await cortex([...args, "--json"], input);
+  const result = await agenthead([...args, "--json"], input);
   expect(result.stderr).toBe("");
   expect(result.code).toBe(0);
   return JSON.parse(result.stdout) as T;
@@ -118,14 +115,14 @@ function write(name: string, content: string | Buffer): void {
   writeFileSync(join(project, name), content);
 }
 
-describe("cortex init", () => {
+describe("agenthead init", () => {
   it("creates the store and is safe to repeat", async () => {
-    const first = await cortex(["init"]);
+    const first = await agenthead(["init"]);
     expect(first.code).toBe(0);
     expect(first.stdout).toContain("Initialized");
-    expect(existsSync(join(project, ".cortex", "cortex.db"))).toBe(true);
+    expect(existsSync(join(project, ".agenthead", "agenthead.db"))).toBe(true);
 
-    const second = await cortex(["init"]);
+    const second = await agenthead(["init"]);
     expect(second.code).toBe(0);
     expect(second.stdout).toContain("Already initialized");
   });
@@ -133,12 +130,12 @@ describe("cortex init", () => {
   it("reports whether it created the store with --json", async () => {
     const first = await json(["init"]);
     expect(first.created).toBe(true);
-    expect(first.path).toMatch(/\.cortex$/);
+    expect(first.path).toMatch(/\.agenthead$/);
     expect((await json(["init"])).created).toBe(false);
   });
 
   it("rejects arguments", async () => {
-    const result = await cortex(["init", "extra"]);
+    const result = await agenthead(["init", "extra"]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("takes no arguments");
   });
@@ -152,18 +149,18 @@ describe("before init", () => {
     ["stats"],
     ["decision", "list"],
     ["task", "add", "x"],
-  ])("%s asks for cortex init and creates nothing", async (...args) => {
+  ])("%s asks for agenthead init and creates nothing", async (...args) => {
     write("a.txt", "hello");
-    const result = await cortex(args);
+    const result = await agenthead(args);
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("cortex init");
-    expect(existsSync(join(project, ".cortex"))).toBe(false);
+    expect(result.stderr).toContain("agenthead init");
+    expect(existsSync(join(project, ".agenthead"))).toBe(false);
   });
 });
 
-describe("cortex ingest", () => {
+describe("agenthead ingest", () => {
   beforeEach(async () => {
-    await cortex(["init"]);
+    await agenthead(["init"]);
   });
 
   it("stores a file as a source, redacts secrets and returns a recovery handle", async () => {
@@ -177,7 +174,7 @@ describe("cortex ingest", () => {
     expect(stored.kind).toBe("source");
     expect(stored.redacted).toBe(true);
 
-    const recovered = await cortex(["recover", stored.handle]);
+    const recovered = await agenthead(["recover", stored.handle]);
     expect(recovered.stdout).toContain("[REDACTED:aws-access-key]");
     expect(recovered.stdout).not.toContain(awsKey);
   });
@@ -194,7 +191,7 @@ describe("cortex ingest", () => {
     );
     expect(explicit.kind).toBe("tool_output");
     expect(implicit.kind).toBe("tool_output");
-    expect((await cortex(["recover", explicit.handle])).stdout).toBe(log);
+    expect((await agenthead(["recover", explicit.handle])).stdout).toBe(log);
   });
 
   it("applies the secret filter to piped output", async () => {
@@ -203,17 +200,17 @@ describe("cortex ingest", () => {
       `token ${awsKey}\n`,
     );
     expect(stored.redacted).toBe(true);
-    const recovered = await cortex(["recover", stored.handle]);
+    const recovered = await agenthead(["recover", stored.handle]);
     expect(recovered.stdout).not.toContain(awsKey);
-    const text = await cortex(["ingest", "-"], `token ${awsKey}\n`);
+    const text = await agenthead(["ingest", "-"], `token ${awsKey}\n`);
     expect(text.stdout).toContain("Secrets were redacted");
   });
 
   it("prints a readable summary without --json", async () => {
-    const result = await cortex(["ingest", "-"], "hello\n");
+    const result = await agenthead(["ingest", "-"], "hello\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toMatch(/^Stored [\w-]+ \(tool_output, 6 bytes\)/);
-    expect(result.stdout).toMatch(/cortex recover sha256:[a-f0-9]{64}:0:6/);
+    expect(result.stdout).toMatch(/agenthead recover sha256:[a-f0-9]{64}:0:6/);
   });
 
   it("takes the kind from --kind", async () => {
@@ -231,7 +228,7 @@ describe("cortex ingest", () => {
   it("archives a binary file only as raw bytes", async () => {
     const bytes = Buffer.from([0, 1, 2, 255, 254]);
     write("blob.bin", bytes);
-    const refused = await cortex(["ingest", "blob.bin"]);
+    const refused = await agenthead(["ingest", "blob.bin"]);
     expect(refused.code).toBe(1);
     expect(refused.stderr).toContain("not UTF-8 text");
     expect(refused.stderr).toContain("--kind tool_output");
@@ -242,9 +239,9 @@ describe("cortex ingest", () => {
       "--kind",
       "tool_output",
     ]);
-    expect((await cortex(["recover", stored.handle])).raw.equals(bytes)).toBe(
-      true,
-    );
+    expect(
+      (await agenthead(["recover", stored.handle])).raw.equals(bytes),
+    ).toBe(true);
   });
 
   it("fails clearly on bad input", async () => {
@@ -260,7 +257,7 @@ describe("cortex ingest", () => {
       [["ingest", "-", "--kind", "nope"], "x", 2, "Unknown --kind"],
     ];
     for (const [args, input, code, message] of cases) {
-      const result = await cortex(args, input ?? "");
+      const result = await agenthead(args, input ?? "");
       expect(result.code, args.join(" ")).toBe(code);
       expect(result.stderr, args.join(" ")).toContain(message);
       expect(result.stdout).toBe("");
@@ -268,11 +265,11 @@ describe("cortex ingest", () => {
   });
 
   it("refuses a file outside the project even through a symlink", async () => {
-    const outside = mkdtempSync(join(tmpdir(), "cortex-outside-"));
+    const outside = mkdtempSync(join(tmpdir(), "agenthead-outside-"));
     try {
       writeFileSync(join(outside, "private.txt"), "not yours");
       symlinkSync(join(outside, "private.txt"), join(project, "link.txt"));
-      const result = await cortex(["ingest", "link.txt"]);
+      const result = await agenthead(["ingest", "link.txt"]);
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("outside the project");
     } finally {
@@ -281,7 +278,7 @@ describe("cortex ingest", () => {
   });
 
   it("checks excluded, outside and symlinked paths before reading their bytes", async () => {
-    const outside = mkdtempSync(join(tmpdir(), "cortex-outside-"));
+    const outside = mkdtempSync(join(tmpdir(), "agenthead-outside-"));
     writeFileSync(join(outside, "private.bin"), Buffer.from([0, 255]));
     write(".env", Buffer.from([0, 255]));
     symlinkSync(join(outside, "private.bin"), join(project, "link.bin"));
@@ -294,10 +291,10 @@ describe("cortex ingest", () => {
         ["link.bin", "outside the project"],
         [".env", "is excluded"],
         ["env-link.bin", "is excluded"],
-        [".cortex/cortex.db", "inside the evidence store"],
+        [".agenthead/agenthead.db", "inside the evidence store"],
       ]) {
         read.mockClear();
-        const result = await cortex(["ingest", path!]);
+        const result = await agenthead(["ingest", path!]);
         expect(result.code).toBe(1);
         expect(result.stderr).toContain(message);
         expect(result.stdout).toBe("");
@@ -339,9 +336,9 @@ interface PackJson {
   }[];
 }
 
-describe("cortex pack", () => {
+describe("agenthead pack", () => {
   beforeEach(async () => {
-    await cortex(["init"]);
+    await agenthead(["init"]);
   });
 
   it.each([false, true])(
@@ -406,7 +403,7 @@ describe("cortex pack", () => {
       ).toEqual([indexed ? "z-dependency" : "a-unrelated"]);
       expect(pack.omitted).toBe(1);
       expect(pack.usedTokens).toBeLessThanOrEqual(budget);
-      expect(existsSync(join(project, ".cortex/graph.db"))).toBe(indexed);
+      expect(existsSync(join(project, ".agenthead/graph.db"))).toBe(indexed);
     },
   );
 
@@ -415,8 +412,8 @@ describe("cortex pack", () => {
     async (corruption) => {
       write("ranking.ts", "export const ranking = 1;\n");
       write("other.ts", "export const ranking = 2;\n");
-      await cortex(["ingest", "ranking.ts"]);
-      await cortex(["ingest", "other.ts"]);
+      await agenthead(["ingest", "ranking.ts"]);
+      await agenthead(["ingest", "other.ts"]);
       const args = [
         "pack",
         "--task",
@@ -427,8 +424,10 @@ describe("cortex pack", () => {
       const fallback = await json<PackJson>(args);
       expect(fallback.noop).toBe(false);
       expect(fallback.items).toHaveLength(2);
-      const path = join(project, ".cortex/graph.db");
-      const outside = mkdtempSync(join(tmpdir(), "cortex-cli-graph-target-"));
+      const path = join(project, ".agenthead/graph.db");
+      const outside = mkdtempSync(
+        join(tmpdir(), "agenthead-cli-graph-target-"),
+      );
       const target = join(outside, "graph.db");
       try {
         if (corruption === "directory") mkdirSync(path);
@@ -448,11 +447,11 @@ describe("cortex pack", () => {
   it("prints the evidence that matches the task", async () => {
     write("auth.ts", "export function login() { return token; }\n");
     write("billing.ts", "export function invoice() { return total; }\n");
-    await cortex(["ingest", "auth.ts"]);
-    await cortex(["ingest", "billing.ts"]);
-    await cortex(["ingest", "-"], "login failed: bad token\n");
+    await agenthead(["ingest", "auth.ts"]);
+    await agenthead(["ingest", "billing.ts"]);
+    await agenthead(["ingest", "-"], "login failed: bad token\n");
 
-    const result = await cortex([
+    const result = await agenthead([
       "pack",
       "--task",
       "fix the login bug",
@@ -469,9 +468,9 @@ describe("cortex pack", () => {
 
   it("prints no pack without --budget when the matching files are small", async () => {
     write("auth.ts", "export function login() { return token; }\n");
-    await cortex(["ingest", "auth.ts"]);
+    await agenthead(["ingest", "auth.ts"]);
     const task = "fix the login bug";
-    const result = await cortex(["pack", "--task", task]);
+    const result = await agenthead(["pack", "--task", task]);
     expect(result.code).toBe(0);
     expect(result.stdout).toMatch(
       /^No pack: the matching files hold \d+ tokens, under the 6000-token threshold, so read them directly, or pass --budget to pack them anyway\.\nTask class bug_fix; output style concise\.\n$/,
@@ -500,8 +499,8 @@ describe("cortex pack", () => {
 
   it("packs small evidence without --budget when some of it is not a file", async () => {
     write("auth.ts", "export function login() { return token; }\n");
-    await cortex(["ingest", "auth.ts"]);
-    await cortex(["ingest", "-"], "login failed: bad token\n");
+    await agenthead(["ingest", "auth.ts"]);
+    await agenthead(["ingest", "-"], "login failed: bad token\n");
     const task = "fix the login bug";
     const pack = await json<PackJson>(["pack", "--task", task]);
     expect(pack).toMatchObject({ noop: false, budget: 1000, omitted: 0 });
@@ -509,7 +508,7 @@ describe("cortex pack", () => {
       "source",
       "tool_output",
     ]);
-    expect((await cortex(["pack", "--task", task])).stdout).toMatch(
+    expect((await agenthead(["pack", "--task", task])).stdout).toMatch(
       /Used \d+ of 1000 tokens; task class bug_fix/,
     );
   });
@@ -517,8 +516,8 @@ describe("cortex pack", () => {
   it("prints no pack without --budget when the task names the files it would keep", async () => {
     write("auth.ts", "export function login() { return token; }\n");
     write("notes.md", "Notes on the login flow and its history.\n".repeat(700));
-    await cortex(["ingest", "auth.ts"]);
-    await cortex(["ingest", "notes.md"]);
+    await agenthead(["ingest", "auth.ts"]);
+    await agenthead(["ingest", "notes.md"]);
     const pack = await json<PackJson>([
       "pack",
       "--task",
@@ -531,9 +530,9 @@ describe("cortex pack", () => {
     });
     expect(pack.candidateTokens).toBeGreaterThanOrEqual(6000);
     expect(
-      (await cortex(["pack", "--task", "fix login in auth.ts"])).stdout,
+      (await agenthead(["pack", "--task", "fix login in auth.ts"])).stdout,
     ).toContain(
-      "No pack: all Cortex would keep in full is files the task names",
+      "No pack: all AgentHead would keep in full is files the task names",
     );
     // Without the file name, the same evidence is packed within 1,000 tokens.
     const packed = await json<PackJson>(["pack", "--task", "fix login"]);
@@ -542,7 +541,7 @@ describe("cortex pack", () => {
   });
 
   it("gives machine-readable output with --json", async () => {
-    await cortex(["ingest", "-"], "login failed\n");
+    await agenthead(["ingest", "-"], "login failed\n");
     const pack = await json<PackJson>([
       "pack",
       "--task",
@@ -568,8 +567,8 @@ describe("cortex pack", () => {
   });
 
   it("keeps within the budget and lists what it left out", async () => {
-    await cortex(["ingest", "-"], "login " + "a".repeat(40) + "\n"); // 12 tokens
-    await cortex(["ingest", "-"], "login " + "b".repeat(400) + "\n"); // 102 tokens
+    await agenthead(["ingest", "-"], "login " + "a".repeat(40) + "\n"); // 12 tokens
+    await agenthead(["ingest", "-"], "login " + "b".repeat(400) + "\n"); // 102 tokens
     const pack = await json<PackJson>([
       "pack",
       "--task",
@@ -584,9 +583,9 @@ describe("cortex pack", () => {
       "full",
       "omitted",
     ]);
-    const text = await cortex(["pack", "--task", "login", "--budget", "20"]);
+    const text = await agenthead(["pack", "--task", "login", "--budget", "20"]);
     expect(text.stdout).toMatch(
-      /\[omitted over budget: [\w-]+; full text: cortex recover sha256:/,
+      /\[omitted over budget: [\w-]+; full text: agenthead recover sha256:/,
     );
     expect(text.stdout).not.toContain("b".repeat(400));
   });
@@ -598,8 +597,8 @@ describe("cortex pack", () => {
       { length: 150 },
       (_, i) => `row ${i} deploy ${i * 7919}\n`,
     ).join("");
-    await cortex(["ingest", "-"], retries);
-    await cortex(["ingest", "-"], unique);
+    await agenthead(["ingest", "-"], retries);
+    await agenthead(["ingest", "-"], unique);
     const pack = await json<PackJson>([
       "pack",
       "--task",
@@ -615,9 +614,9 @@ describe("cortex pack", () => {
     expect(pack.savedTokens).toBeGreaterThan(0);
     expect(pack.omitted).toBe(1);
 
-    const viewed = await cortex(["recover", view!.handle!]);
+    const viewed = await agenthead(["recover", view!.handle!]);
     expect(viewed.stdout).toBe(retries);
-    const left = await cortex(["recover", omitted!.handle!]);
+    const left = await agenthead(["recover", omitted!.handle!]);
     expect(left.stdout).toBe(unique);
 
     const stats = await json<StatsJson>(["stats"]);
@@ -626,17 +625,23 @@ describe("cortex pack", () => {
   });
 
   it("warns when pinned evidence alone exceeds the budget", async () => {
-    await cortex(
+    await agenthead(
       ["ingest", "-", "--kind", "error"],
       "login " + "x".repeat(400),
     );
-    const result = await cortex(["pack", "--task", "login", "--budget", "10"]);
+    const result = await agenthead([
+      "pack",
+      "--task",
+      "login",
+      "--budget",
+      "10",
+    ]);
     expect(result.code).toBe(0);
     expect(result.stderr).toMatch(
       /warning: pinned evidence .* exceeds the budget by \d+ tokens/,
     );
     const pack = JSON.parse(
-      (await cortex(["pack", "--task", "login", "--budget", "10", "--json"]))
+      (await agenthead(["pack", "--task", "login", "--budget", "10", "--json"]))
         .stdout,
     ) as PackJson;
     expect(pack.pinnedOverflow).toBeGreaterThan(0);
@@ -644,9 +649,9 @@ describe("cortex pack", () => {
 
   it("prints pinned failures and exact source ranges first with --edit-context", async () => {
     write("cache.ts", "export const cache = 2;\n");
-    await cortex(["ingest", "cache.ts"]);
+    await agenthead(["ingest", "cache.ts"]);
     const failure = "FAIL cache: expected 3, received 2\n";
-    await cortex(["ingest", "-", "--kind", "test_result"], failure);
+    await agenthead(["ingest", "-", "--kind", "test_result"], failure);
     const args = [
       "pack",
       "--task",
@@ -671,7 +676,7 @@ describe("cortex pack", () => {
       mode: "full",
       source: { type: "file", path: "cache.ts", start_line: 1, end_line: 1 },
     });
-    const result = await cortex(args);
+    const result = await agenthead(args);
     expect(result.code).toBe(0);
     expect(result.stdout.indexOf(failure)).toBeLessThan(
       result.stdout.indexOf("likely edit: cache.ts:1-1"),
@@ -689,7 +694,7 @@ describe("cortex pack", () => {
       for (let i = 0; i < count; i++) {
         const file = `auth-${i}.ts`;
         write(file, "export const login = 1;\n");
-        await cortex(["ingest", file]);
+        await agenthead(["ingest", file]);
         write(file, "export const login = 2;\n");
       }
       const pack = await json<PackJson>([
@@ -701,11 +706,17 @@ describe("cortex pack", () => {
       ]);
       expect(pack.items).toEqual([]);
       expect(pack.skippedStale).toBe(count);
-      const text = await cortex(["pack", "--task", "login", "--budget", "100"]);
+      const text = await agenthead([
+        "pack",
+        "--task",
+        "login",
+        "--budget",
+        "100",
+      ]);
       expect(text.code).toBe(0);
       expect(text.stdout).toContain("No evidence matched the task.");
       expect(text.stderr).toBe(
-        `cortex: skipped ${count} stale evidence record${count === 1 ? "" : "s"}\n`,
+        `agenthead: skipped ${count} stale evidence record${count === 1 ? "" : "s"}\n`,
       );
     },
   );
@@ -731,11 +742,11 @@ describe("cortex pack", () => {
       "100",
     ]);
     expect(pack.items).toEqual([]);
-    expect((await cortex(["recover", stored.handle])).raw).toEqual(bytes);
+    expect((await agenthead(["recover", stored.handle])).raw).toEqual(bytes);
   });
 
   it("handles a task with no usable words and one with no matches", async () => {
-    await cortex(["ingest", "-"], "something\n");
+    await agenthead(["ingest", "-"], "something\n");
     for (const task of ["?!", "unrelated words"]) {
       const pack = await json<PackJson>([
         "pack",
@@ -749,7 +760,7 @@ describe("cortex pack", () => {
   });
 
   it("treats punctuation in the task as plain text", async () => {
-    await cortex(["ingest", "-"], "TypeError: x is undefined\n");
+    await agenthead(["ingest", "-"], "TypeError: x is undefined\n");
     const pack = await json<PackJson>([
       "pack",
       "--task",
@@ -771,22 +782,22 @@ describe("cortex pack", () => {
       [["pack", "--task", "x", "--budget", "5", "extra"], "takes no arguments"],
     ];
     for (const [args, message] of cases) {
-      const result = await cortex(args);
+      const result = await agenthead(args);
       expect(result.code, args.join(" ")).toBe(2);
       expect(result.stderr, args.join(" ")).toContain(message);
     }
   });
 });
 
-describe("cortex recover", () => {
+describe("agenthead recover", () => {
   beforeEach(async () => {
-    await cortex(["init"]);
+    await agenthead(["init"]);
   });
 
   it("prints the original bytes", async () => {
     const original = "line one\nline two\n";
     const { handle } = await json<{ handle: string }>(["ingest"], original);
-    const result = await cortex(["recover", handle]);
+    const result = await agenthead(["recover", handle]);
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(original);
   });
@@ -818,21 +829,24 @@ describe("cortex recover", () => {
       "sha256:abc:0:1",
       `sha256:${"a".repeat(64)}:5`,
     ]) {
-      const result = await cortex(["recover", handle]);
+      const result = await agenthead(["recover", handle]);
       expect(result.code, handle).toBe(2);
       expect(result.stderr).toContain("Invalid recovery handle");
     }
-    expect((await cortex(["recover"])).code).toBe(2);
+    expect((await agenthead(["recover"])).code).toBe(2);
   });
 
   it("fails when the handle names nothing in this store", async () => {
-    const missing = await cortex(["recover", `sha256:${"a".repeat(64)}:0:1`]);
+    const missing = await agenthead([
+      "recover",
+      `sha256:${"a".repeat(64)}:0:1`,
+    ]);
     expect(missing.code).toBe(1);
     expect(missing.stderr).toContain("missing from the archive");
 
     const { handle } = await json<{ handle: string }>(["ingest"], "abc");
     const range = handle.replace(/:0:3$/, ":0:99");
-    const outOfRange = await cortex(["recover", range]);
+    const outOfRange = await agenthead(["recover", range]);
     expect(outOfRange.code).toBe(1);
     expect(outOfRange.stderr).toContain("Invalid recovery byte range");
   });
@@ -846,9 +860,9 @@ interface StatsJson {
   tokensSaved: number;
 }
 
-describe("cortex stats", () => {
+describe("agenthead stats", () => {
   beforeEach(async () => {
-    await cortex(["init"]);
+    await agenthead(["init"]);
   });
 
   it("reports an empty store", async () => {
@@ -861,12 +875,12 @@ describe("cortex stats", () => {
 
   it("counts records by kind, packs and recoveries", async () => {
     write("a.ts", "export const login = 1;\n");
-    await cortex(["ingest", "a.ts"]);
+    await agenthead(["ingest", "a.ts"]);
     const { handle } = await json<{ handle: string }>(["ingest"], "login\n");
-    await cortex(["ingest", "-", "--kind", "error"], "boom");
-    await cortex(["recover", handle]);
-    await cortex(["recover", handle]);
-    await cortex(["pack", "--task", "login", "--budget", "50"]);
+    await agenthead(["ingest", "-", "--kind", "error"], "boom");
+    await agenthead(["recover", handle]);
+    await agenthead(["recover", handle]);
+    await agenthead(["pack", "--task", "login", "--budget", "50"]);
 
     const stats = await json<StatsJson>(["stats"]);
     expect(stats.records.total).toBe(3);
@@ -881,9 +895,9 @@ describe("cortex stats", () => {
 
   it("counts stale records", async () => {
     write("a.ts", "export const login = 1;\n");
-    await cortex(["ingest", "a.ts"]);
+    await agenthead(["ingest", "a.ts"]);
     write("a.ts", "export const login = 2;\n");
-    await cortex(["pack", "--task", "login", "--budget", "50"]);
+    await agenthead(["pack", "--task", "login", "--budget", "50"]);
     expect((await json<StatsJson>(["stats"])).records.stale).toBe(1);
   });
 
@@ -896,21 +910,21 @@ describe("cortex stats", () => {
     } finally {
       store.close();
     }
-    expect((await cortex(["recover", handle])).code).toBe(0);
+    expect((await agenthead(["recover", handle])).code).toBe(0);
     expect(
-      (await cortex(["recover", `sha256:${"a".repeat(64)}:0:1`])).code,
+      (await agenthead(["recover", `sha256:${"a".repeat(64)}:0:1`])).code,
     ).toBe(1);
     appendFileSync(
-      join(project, ".cortex", "cli-events.jsonl"),
+      join(project, ".agenthead", "cli-events.jsonl"),
       '{"type":"recover"}\n{"type":"recover"}\n',
     );
     const stats = await json<StatsJson>(["stats"]);
     expect(stats.recoveries).toBe(4);
-    expect((await cortex(["stats"])).stdout).toMatch(/Recoveries:\s+4/);
+    expect((await agenthead(["stats"])).stdout).toMatch(/Recoveries:\s+4/);
   });
 
   it("sums the tokens saved by compressed views recorded in the ledger", async () => {
-    const ledger = join(project, ".cortex", "cli-events.jsonl");
+    const ledger = join(project, ".agenthead", "cli-events.jsonl");
     const pack = { type: "pack", usedTokens: 10, omitted: 0 };
     appendFileSync(ledger, JSON.stringify({ ...pack, savedTokens: 30 }) + "\n");
     appendFileSync(ledger, '{"type":"pa'); // a torn line from a crashed run
@@ -920,8 +934,8 @@ describe("cortex stats", () => {
   });
 
   it("prints a readable report", async () => {
-    await cortex(["ingest"], "hello\n");
-    const result = await cortex(["stats"]);
+    await agenthead(["ingest"], "hello\n");
+    const result = await agenthead(["stats"]);
     expect(result.stdout).toMatch(/Store size:\s+\d+ bytes/);
     expect(result.stdout).toMatch(/Records:\s+1 \(0 stale\)/);
     expect(result.stdout).toMatch(/tool_output\s+1/);
@@ -930,23 +944,23 @@ describe("cortex stats", () => {
   });
 
   it("rejects arguments", async () => {
-    expect((await cortex(["stats", "x"])).code).toBe(2);
+    expect((await agenthead(["stats", "x"])).code).toBe(2);
   });
 
   it("does not follow a symlinked ledger", async () => {
     const target = join(project, "elsewhere.jsonl");
     writeFileSync(target, "");
-    symlinkSync(target, join(project, ".cortex", "cli-events.jsonl"));
-    const result = await cortex(["pack", "--task", "x", "--budget", "5"]);
+    symlinkSync(target, join(project, ".agenthead", "cli-events.jsonl"));
+    const result = await agenthead(["pack", "--task", "x", "--budget", "5"]);
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("symbolic link");
     expect(readFileSync(target, "utf8")).toBe("");
   });
 });
 
-describe("cortex ledger", () => {
+describe("agenthead ledger", () => {
   beforeEach(async () => {
-    await cortex(["init"]);
+    await agenthead(["init"]);
   });
 
   interface Entry {
@@ -996,7 +1010,7 @@ describe("cortex ledger", () => {
     expect(fact).toMatchObject({
       kind: "fact",
       provenance: "observed",
-      produced_by: "cortex-cli",
+      produced_by: "agenthead-cli",
     });
     expect(change).toMatchObject({ kind: "change", diff: "-a\n+b\n" });
     expect(check).toMatchObject({ kind: "check", provenance: "executed" });
@@ -1011,16 +1025,16 @@ describe("cortex ledger", () => {
     ]);
     expect(shown[4]!.check_ids).toEqual([check.id]);
 
-    const text = await cortex(["ledger", "show", "--task", "t"]);
+    const text = await agenthead(["ledger", "show", "--task", "t"]);
     expect(text.stdout).toContain("#4 check (executed) npm test exited 0");
     expect(text.stdout).toContain(`#5 claim (inferred) done [checks #4]`);
   });
 
   it("archives check output so it can be recovered", async () => {
     const check = await addCheck(1, "2 failed");
-    const recovered = await cortex(["recover", check.evidence_handle!]);
+    const recovered = await agenthead(["recover", check.evidence_handle!]);
     expect(recovered.stdout).toBe("2 failed");
-    const text = await cortex(
+    const text = await agenthead(
       [
         "ledger",
         "add",
@@ -1036,7 +1050,7 @@ describe("cortex ledger", () => {
       ],
       "ok",
     );
-    expect(text.stdout).toContain("Recover with: cortex recover sha256:");
+    expect(text.stdout).toContain("Recover with: agenthead recover sha256:");
   });
 
   it("reads a diff and output from files inside the project", async () => {
@@ -1054,7 +1068,7 @@ describe("cortex ledger", () => {
     ]);
     expect(change.diff).toBe("-x\n+y\n");
     expect(check.output_hash).toMatch(/^[a-f0-9]{64}$/);
-    const outside = await cortex([
+    const outside = await agenthead([
       "ledger",
       "add",
       "change",
@@ -1064,7 +1078,7 @@ describe("cortex ledger", () => {
       "../outside.diff",
     ]);
     expect(outside.code).toBe(1);
-    const missing = await cortex([
+    const missing = await agenthead([
       "ledger",
       "add",
       "change",
@@ -1109,7 +1123,7 @@ describe("cortex ledger", () => {
     expect(result.unverified_claims.map((c) => c.text)).toEqual([
       "the task is done",
     ]);
-    const text = await cortex(["ledger", "status", "--task", "t"]);
+    const text = await agenthead(["ledger", "status", "--task", "t"]);
     expect(text.code).toBe(0);
     expect(text.stdout).toContain("Task t: NOT VERIFIED");
     expect(text.stdout).toContain("Unverified claims:");
@@ -1123,7 +1137,7 @@ describe("cortex ledger", () => {
     const ok = await status();
     expect(ok).toMatchObject({ verified: true, unverified_claims: [] });
     expect(
-      (await cortex(["ledger", "status", "--task", "t"])).stdout,
+      (await agenthead(["ledger", "status", "--task", "t"])).stdout,
     ).toContain("VERIFIED");
 
     await addCheck(1);
@@ -1131,14 +1145,14 @@ describe("cortex ledger", () => {
     expect(failed.verified).toBe(false);
     expect(failed.checks).toMatchObject([{ exit_code: 1, passed: false }]);
     expect(failed.unverified_claims).toHaveLength(1);
-    const text = await cortex(["ledger", "status", "--task", "t"]);
+    const text = await agenthead(["ledger", "status", "--task", "t"]);
     expect(text.stdout).toContain("FAIL");
   });
 
   it("exits 0 from status by default and 1 with --require until verified", async () => {
-    const bare = await cortex(["ledger", "status", "--task", "t"]);
+    const bare = await agenthead(["ledger", "status", "--task", "t"]);
     expect(bare.code).toBe(0);
-    const unmet = await cortex([
+    const unmet = await agenthead([
       "ledger",
       "status",
       "--task",
@@ -1148,7 +1162,7 @@ describe("cortex ledger", () => {
     expect(unmet.code).toBe(1);
     expect(unmet.stdout).toContain("Task t: NOT VERIFIED");
     expect(unmet.stderr).toContain("Task t is not verified");
-    const asJson = await cortex([
+    const asJson = await agenthead([
       "ledger",
       "status",
       "--task",
@@ -1161,13 +1175,19 @@ describe("cortex ledger", () => {
 
     await addChange();
     await addCheck(0);
-    const met = await cortex(["ledger", "status", "--task", "t", "--require"]);
+    const met = await agenthead([
+      "ledger",
+      "status",
+      "--task",
+      "t",
+      "--require",
+    ]);
     expect(met.code).toBe(0);
     expect(met.stdout).toContain("Task t: VERIFIED");
     expect(met.stderr).toBe("");
 
     await addCheck(1);
-    const failed = await cortex([
+    const failed = await agenthead([
       "ledger",
       "status",
       "--task",
@@ -1175,16 +1195,16 @@ describe("cortex ledger", () => {
       "--require",
     ]);
     expect(failed.code).toBe(1);
-    expect((await cortex(["ledger", "status", "--task", "t"])).code).toBe(0);
+    expect((await agenthead(["ledger", "status", "--task", "t"])).code).toBe(0);
   });
 
   it("redacts secrets before storing", async () => {
     await add(["fact", "--text", `key ${awsKey}`]);
     await addCheck(0, `token ${awsKey}`, `deploy ${awsKey}`);
-    const shown = await cortex(["ledger", "show", "--task", "t", "--json"]);
+    const shown = await agenthead(["ledger", "show", "--task", "t", "--json"]);
     expect(shown.stdout).not.toContain(awsKey);
     expect(shown.stdout).toContain("[REDACTED:aws-access-key]");
-    const db = readFileSync(join(project, ".cortex", "cortex.db"));
+    const db = readFileSync(join(project, ".agenthead", "agenthead.db"));
     expect(db.includes(awsKey)).toBe(false);
   });
 
@@ -1277,13 +1297,13 @@ describe("cortex ledger", () => {
     [["ledger", "show"], /--task <id> is required/],
     [["ledger", "status", "extra", "--task", "t"], /takes no arguments/],
   ])("rejects bad usage %#", async (args, message) => {
-    const result = await cortex(args);
+    const result = await agenthead(args);
     expect(result.code).toBe(2);
     expect(result.stderr).toMatch(message);
   });
 
   it("reports a refused entry as a command error", async () => {
-    const result = await cortex([
+    const result = await agenthead([
       "ledger",
       "add",
       "claim",
@@ -1300,32 +1320,32 @@ describe("cortex ledger", () => {
 
   it("needs a store, and shows an empty task", async () => {
     expect(
-      (await cortex(["ledger", "show", "--task", "none"])).stdout,
+      (await agenthead(["ledger", "show", "--task", "none"])).stdout,
     ).toContain("No ledger entries");
-    const bare = mkdtempSync(join(tmpdir(), "cortex-bare-"));
+    const bare = mkdtempSync(join(tmpdir(), "agenthead-bare-"));
     try {
-      const result = await cortex(
+      const result = await agenthead(
         ["ledger", "status", "--task", "t"],
         undefined,
         bare,
       );
       expect(result.code).toBe(1);
-      expect(result.stderr).toContain("cortex init");
+      expect(result.stderr).toContain("agenthead init");
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }
   });
 
   it("is listed in the help", async () => {
-    const help = (await cortex(["--help"])).stdout;
+    const help = (await agenthead(["--help"])).stdout;
     expect(help).toContain("ledger status");
     expect(help).toContain("--require");
   });
 });
 
-describe("cortex decision and cortex task", () => {
+describe("agenthead decision and agenthead task", () => {
   beforeEach(async () => {
-    await cortex(["init"]);
+    await agenthead(["init"]);
   });
 
   interface DecisionJson {
@@ -1348,11 +1368,11 @@ describe("cortex decision and cortex task", () => {
     updated_at: string;
   }
 
-  /** Every file under .cortex, the live WAL included. */
+  /** Every file under .agenthead, the live WAL included. */
   function storeBytes(root = project): string {
-    const cortexDir = join(root, ".cortex");
+    const agentheadDir = join(root, ".agenthead");
     return fs
-      .readdirSync(cortexDir, { recursive: true, withFileTypes: true })
+      .readdirSync(agentheadDir, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .map((entry) =>
         readFileSync(join(entry.parentPath, entry.name), "latin1"),
@@ -1382,7 +1402,7 @@ describe("cortex decision and cortex task", () => {
       supersedes: null,
       links: [evidence],
     });
-    const second = await cortex([
+    const second = await agenthead([
       "decision",
       "add",
       "Use SQLite with WAL",
@@ -1396,7 +1416,7 @@ describe("cortex decision and cortex task", () => {
       "Recorded D2 [proposed] Use SQLite with WAL\nSupersedes: D1\n",
     );
 
-    expect((await cortex(["decision", "list"])).stdout).toBe(
+    expect((await agenthead(["decision", "list"])).stdout).toBe(
       "D1 [superseded] Use SQLite\nD2 [proposed] Use SQLite with WAL\n",
     );
     expect(
@@ -1410,7 +1430,7 @@ describe("cortex decision and cortex task", () => {
     expect(await json(["decision", "list", "--status", "rejected"])).toEqual(
       [],
     );
-    expect((await cortex(["decision", "show", "d1"])).stdout).toBe(
+    expect((await agenthead(["decision", "show", "d1"])).stdout).toBe(
       [
         "D1 [superseded] Use SQLite",
         "Superseded by: D2",
@@ -1464,7 +1484,7 @@ describe("cortex decision and cortex task", () => {
       links: [evidence],
       created_at: added.created_at,
     });
-    const renamed = await cortex([
+    const renamed = await agenthead([
       "task",
       "update",
       "t1",
@@ -1473,8 +1493,15 @@ describe("cortex decision and cortex task", () => {
     ]);
     expect(renamed.stdout).toMatch(/^Updated T1 \[done\] Write migration 4\n/);
     expect(
-      (await cortex(["task", "add", "Wait for review", "--status", "blocked"]))
-        .code,
+      (
+        await agenthead([
+          "task",
+          "add",
+          "Wait for review",
+          "--status",
+          "blocked",
+        ])
+      ).code,
     ).toBe(0);
 
     const tasks = await json<TaskJson[]>(["task", "list"]);
@@ -1482,7 +1509,7 @@ describe("cortex decision and cortex task", () => {
       ["T1", "done"],
       ["T2", "blocked"],
     ]);
-    expect((await cortex(["task", "list"])).stdout).toBe(
+    expect((await agenthead(["task", "list"])).stdout).toBe(
       [
         "T1 [done] Write migration 4",
         `  Links: ${evidence}`,
@@ -1497,13 +1524,13 @@ describe("cortex decision and cortex task", () => {
     expect(await json(["task", "list", "--status", "done"])).toEqual([
       tasks[0],
     ]);
-    expect((await cortex(["task", "list", "--status", "open"])).stdout).toBe(
+    expect((await agenthead(["task", "list", "--status", "open"])).stdout).toBe(
       "No tasks recorded.\n",
     );
   });
 
   it("shares memory with the core API", async () => {
-    await cortex(["decision", "add", "From the CLI"]);
+    await agenthead(["decision", "add", "From the CLI"]);
     const store = new EvidenceStore(project);
     try {
       expect(store.memory.getDecision("D1")?.title).toBe("From the CLI");
@@ -1527,16 +1554,16 @@ describe("cortex decision and cortex task", () => {
       ["task", "add", "Cache", "--notes", "Thought: add a cache"],
     ];
     for (const args of cases) {
-      const result = await cortex(args);
+      const result = await agenthead(args);
       expect(result.code, args.join(" ")).toBe(1);
       expect(result.stderr).toMatch(
-        /^cortex: Refusing to store (title|body|notes): it looks like (a credential|model reasoning)/,
+        /^agenthead: Refusing to store (title|body|notes): it looks like (a credential|model reasoning)/,
       );
       expect(result.stderr).not.toContain(awsKey);
       expect(result.stdout).toBe("");
     }
-    await cortex(["task", "add", "Rotate keys"]);
-    const update = await cortex(["task", "update", "T1", "--notes", awsKey]);
+    await agenthead(["task", "add", "Rotate keys"]);
+    const update = await agenthead(["task", "update", "T1", "--notes", awsKey]);
     expect(update.code).toBe(1);
     expect(update.stderr).not.toContain(awsKey);
     expect(await json(["decision", "list"])).toEqual([]);
@@ -1545,16 +1572,16 @@ describe("cortex decision and cortex task", () => {
   });
 
   it("keeps each project's memory to itself, including through a symlinked root", async () => {
-    await cortex(["decision", "add", "Only in the first project"]);
-    await cortex(["task", "add", "First project task"]);
-    const other = mkdtempSync(join(tmpdir(), "cortex-other-"));
+    await agenthead(["decision", "add", "Only in the first project"]);
+    await agenthead(["task", "add", "First project task"]);
+    const other = mkdtempSync(join(tmpdir(), "agenthead-other-"));
     try {
       // The second project holds a link to the first; its memory stays its own.
       const link = join(other, "first");
       symlinkSync(project, link);
-      expect((await cortex(["init"], undefined, other)).code).toBe(0);
+      expect((await agenthead(["init"], undefined, other)).code).toBe(0);
       for (const group of ["decision", "task"]) {
-        const listed = await cortex(
+        const listed = await agenthead(
           [group, "list", "--json"],
           undefined,
           other,
@@ -1562,11 +1589,11 @@ describe("cortex decision and cortex task", () => {
         expect(listed.stdout).toBe("[]\n");
       }
       expect(
-        (await cortex(["decision", "show", "D1"], undefined, other)).code,
+        (await agenthead(["decision", "show", "D1"], undefined, other)).code,
       ).toBe(1);
       expect(
         (
-          await cortex(
+          await agenthead(
             ["task", "update", "T1", "--status", "done"],
             undefined,
             other,
@@ -1576,9 +1603,9 @@ describe("cortex decision and cortex task", () => {
       expect(storeBytes(other)).not.toContain("Only in the first project");
 
       // Opened through the link, the first project is itself.
-      const viaLink = await cortex(["decision", "list"], undefined, link);
+      const viaLink = await agenthead(["decision", "list"], undefined, link);
       expect(viaLink.stdout).toBe("D1 [accepted] Only in the first project\n");
-      await cortex(
+      await agenthead(
         ["task", "update", "T1", "--status", "done"],
         undefined,
         link,
@@ -1591,16 +1618,16 @@ describe("cortex decision and cortex task", () => {
     }
   });
 
-  it("refuses a .cortex directory that links to another project's store", async () => {
-    await cortex(["decision", "add", "Private to this project"]);
-    const thief = mkdtempSync(join(tmpdir(), "cortex-thief-"));
+  it("refuses a .agenthead directory that links to another project's store", async () => {
+    await agenthead(["decision", "add", "Private to this project"]);
+    const thief = mkdtempSync(join(tmpdir(), "agenthead-thief-"));
     try {
-      symlinkSync(join(project, ".cortex"), join(thief, ".cortex"));
+      symlinkSync(join(project, ".agenthead"), join(thief, ".agenthead"));
       for (const args of [
         ["decision", "list"],
         ["task", "add", "Intruder"],
       ]) {
-        const result = await cortex(args, undefined, thief);
+        const result = await agenthead(args, undefined, thief);
         expect(result.code).toBe(1);
         expect(result.stderr).toContain("symbolic link");
         expect(result.stdout).toBe("");
@@ -1638,15 +1665,15 @@ describe("cortex decision and cortex task", () => {
       /Invalid task/,
     ],
   ])("rejects bad usage %#", async (args, message) => {
-    const result = await cortex(args);
+    const result = await agenthead(args);
     expect(result.code).toBe(2);
     expect(result.stderr).toMatch(message);
     expect(result.stdout).toBe("");
   });
 
   it("reports ids and text the project cannot take as command errors", async () => {
-    await cortex(["decision", "add", "First"]);
-    await cortex(["decision", "add", "Second", "--supersedes", "D1"]);
+    await agenthead(["decision", "add", "First"]);
+    await agenthead(["decision", "add", "Second", "--supersedes", "D1"]);
     for (const [args, message] of [
       [["decision", "show", "D9"], 'No decision "D9" in this project'],
       [["decision", "add", "x", "--supersedes", "D9"], 'No decision "D9"'],
@@ -1656,7 +1683,7 @@ describe("cortex decision and cortex task", () => {
       [["task", "add", "x".repeat(201)], "longer than 200 characters"],
       [["task", "add", "x", "--notes", "a\u0007b"], "control characters"],
     ] as const) {
-      const result = await cortex([...args]);
+      const result = await agenthead([...args]);
       expect(result.code, args.join(" ")).toBe(1);
       expect(result.stderr).toContain(message);
     }
@@ -1668,11 +1695,11 @@ describe("cortex decision and cortex task", () => {
     write("schema.sql", "CREATE TABLE a (b);\n");
     const { id: file } = await json<{ id: string }>(["ingest", "schema.sql"]);
     const { id: log } = await json<{ id: string }>(["ingest", "-"], "ok\n");
-    await cortex(["decision", "add", "Keep one table", "--link", file]);
-    await cortex(["task", "add", "Index it", "--link", log, "--link", file]);
-    await cortex(["task", "add", "Unrelated", "--link", log]);
+    await agenthead(["decision", "add", "Keep one table", "--link", file]);
+    await agenthead(["task", "add", "Index it", "--link", log, "--link", file]);
+    await agenthead(["task", "add", "Unrelated", "--link", log]);
 
-    expect((await cortex(["links", "citing", file])).stdout).toBe(
+    expect((await agenthead(["links", "citing", file])).stdout).toBe(
       "D1 [accepted] Keep one table\nT1 [open] Index it\n",
     );
     const citing = await json<{ decisions: DecisionJson[]; tasks: TaskJson[] }>(
@@ -1682,15 +1709,15 @@ describe("cortex decision and cortex task", () => {
     expect(citing.tasks.map(({ id }) => id)).toEqual(["T1", "T2"]);
     expect(citing.tasks[0]).toMatchObject({ links: [log, file] });
     const { id: lone } = await json<{ id: string }>(["ingest", "-"], "lone\n");
-    expect((await cortex(["links", "citing", lone])).stdout).toBe(
+    expect((await agenthead(["links", "citing", lone])).stdout).toBe(
       "No decision or task links to this evidence.\n",
     );
 
-    expect((await cortex(["links", "stale"])).stdout).toBe(
+    expect((await agenthead(["links", "stale"])).stdout).toBe(
       "No links to stale or missing evidence.\n",
     );
     write("schema.sql", "CREATE TABLE a (c);\n");
-    expect((await cortex(["links", "stale"])).stdout).toBe(
+    expect((await agenthead(["links", "stale"])).stdout).toBe(
       `D1 -> ${file} [stale]\nT1 -> ${file} [stale]\n`,
     );
     expect(await json(["links", "stale"])).toEqual([
@@ -1705,17 +1732,21 @@ describe("cortex decision and cortex task", () => {
       [["links", "cited"], 2, 'Unknown links subcommand "cited"'],
       [["links", "citing"], 2, "Give one evidence id"],
       [["links", "citing", "a", "b"], 2, "Give one evidence id"],
-      [["links", "stale", "now"], 2, "cortex links stale takes no arguments"],
+      [
+        ["links", "stale", "now"],
+        2,
+        "agenthead links stale takes no arguments",
+      ],
       [["links", "citing", "nope"], 1, 'No evidence "nope" in this project'],
     ] as const) {
-      const result = await cortex([...args]);
+      const result = await agenthead([...args]);
       expect(result.code, args.join(" ")).toBe(code);
       expect(result.stderr).toContain(message);
     }
   });
 
   it("is listed in the help", async () => {
-    const { stdout } = await cortex(["--help"]);
+    const { stdout } = await agenthead(["--help"]);
     for (const usage of [
       "decision add",
       "decision show",
@@ -1729,7 +1760,7 @@ describe("cortex decision and cortex task", () => {
   });
 });
 
-describe("cortex graph, definitions and references", () => {
+describe("agenthead graph, definitions and references", () => {
   beforeEach(() => {
     write(
       "math.ts",
@@ -1753,7 +1784,7 @@ describe("cortex graph, definitions and references", () => {
     endColumn: column + 6,
   });
   const graphSource =
-    "Source: graph name matches (language servers are off; CORTEX_LSP=on turns them on)";
+    "Source: graph name matches (language servers are off; AGENTHEAD_LSP=on turns them on)";
 
   it("indexes the code graph without a store and reports what changed", async () => {
     expect(await json(["graph", "index"])).toMatchObject({
@@ -1762,17 +1793,17 @@ describe("cortex graph, definitions and references", () => {
       reusedFiles: 0,
       changes: { added: ["main.ts", "math.ts"], changed: [], removed: [] },
     });
-    expect(existsSync(join(project, ".cortex/graph.db"))).toBe(true);
-    expect(existsSync(join(project, ".cortex/cortex.db"))).toBe(false);
+    expect(existsSync(join(project, ".agenthead/graph.db"))).toBe(true);
+    expect(existsSync(join(project, ".agenthead/agenthead.db"))).toBe(false);
     write("broken.py", Buffer.from("# café\n", "latin1"));
-    expect((await cortex(["graph", "index"])).stdout).toBe(
+    expect((await agenthead(["graph", "index"])).stdout).toBe(
       "Indexed 3 files: 0 parsed, 2 reused, 0 removed.\n" +
         "Files with errors: broken.py\n",
     );
   });
 
   it("answers from the graph, updated first, by default", async () => {
-    vi.stubEnv("CORTEX_LSP", "");
+    vi.stubEnv("AGENTHEAD_LSP", "");
     expect(await json(["definitions", usage])).toEqual({
       source: "graph",
       reason: "disabled",
@@ -1784,16 +1815,16 @@ describe("cortex graph, definitions and references", () => {
       locations: [at("main.ts", 2, 13)],
     });
     write("math.ts", "// moved\n" + readFileSync(join(project, "math.ts")));
-    expect((await cortex(["definitions", usage])).stdout).toBe(
+    expect((await agenthead(["definitions", usage])).stdout).toBe(
       `math.ts:2:17\n${graphSource}\n`,
     );
-    expect((await cortex(["references", "main.ts:1:1"])).stdout).toBe(
+    expect((await agenthead(["references", "main.ts:1:1"])).stdout).toBe(
       `No references found.\n${graphSource}\n`,
     );
   });
 
-  it("asks a language server on PATH only with CORTEX_LSP=on", async () => {
-    const tools = mkdtempSync(join(tmpdir(), "cortex-cli-tools-"));
+  it("asks a language server on PATH only with AGENTHEAD_LSP=on", async () => {
+    const tools = mkdtempSync(join(tmpdir(), "agenthead-cli-tools-"));
     try {
       const log = join(tools, "server.log");
       const responses = join(tools, "responses.json");
@@ -1824,18 +1855,18 @@ describe("cortex graph, definitions and references", () => {
           .map((line) => JSON.parse(line) as Record<string, unknown>);
       vi.stubEnv("PATH", tools);
       // Off by default: the server on PATH is never started.
-      vi.stubEnv("CORTEX_LSP", "");
+      vi.stubEnv("AGENTHEAD_LSP", "");
       expect(await json(["definitions", usage])).toMatchObject({
         source: "graph",
         reason: "disabled",
       });
       expect(existsSync(log)).toBe(false);
-      vi.stubEnv("CORTEX_LSP", "on");
+      vi.stubEnv("AGENTHEAD_LSP", "on");
       expect(await json(["definitions", usage])).toEqual({
         source: "lsp",
         locations: [at("math.ts", 1, 17)],
       });
-      expect((await cortex(["definitions", usage])).stdout).toBe(
+      expect((await agenthead(["definitions", usage])).stdout).toBe(
         "math.ts:1:17\nSource: language server\n",
       );
       // Each run stopped its server, which removed its temporary directory.
@@ -1843,7 +1874,7 @@ describe("cortex graph, definitions and references", () => {
       expect(starts).toHaveLength(2);
       for (const { tmpdir: temporary } of starts)
         expect(existsSync(temporary as string)).toBe(false);
-      vi.stubEnv("CORTEX_LSP", "off");
+      vi.stubEnv("AGENTHEAD_LSP", "off");
       expect(await json(["definitions", usage])).toEqual({
         source: "graph",
         reason: "disabled",
@@ -1851,15 +1882,15 @@ describe("cortex graph, definitions and references", () => {
       });
       expect(received().filter((line) => "pid" in line)).toHaveLength(2);
       // On, but with no server on PATH.
-      vi.stubEnv("CORTEX_LSP", "on");
+      vi.stubEnv("AGENTHEAD_LSP", "on");
       vi.stubEnv("PATH", "");
-      expect((await cortex(["definitions", usage])).stdout).toBe(
+      expect((await agenthead(["definitions", usage])).stdout).toBe(
         "math.ts:1:17\nSource: graph name matches (no language server was available)\n",
       );
-      vi.stubEnv("CORTEX_LSP", "yes");
-      const refused = await cortex(["definitions", usage]);
+      vi.stubEnv("AGENTHEAD_LSP", "yes");
+      const refused = await agenthead(["definitions", usage]);
       expect(refused.code).toBe(1);
-      expect(refused.stderr).toContain("CORTEX_LSP must be on or off");
+      expect(refused.stderr).toContain("AGENTHEAD_LSP must be on or off");
     } finally {
       rmSync(tools, { recursive: true, force: true });
     }
@@ -1878,24 +1909,28 @@ describe("cortex graph, definitions and references", () => {
       ["graph", "rebuild"],
       ["graph", "index", "now"],
     ]) {
-      const result = await cortex(args);
+      const result = await agenthead(args);
       expect(result.code, args.join(" ")).toBe(2);
     }
-    const outside = await cortex(["definitions", "../outside.ts:1:1"]);
+    const outside = await agenthead(["definitions", "../outside.ts:1:1"]);
     expect(outside.code).toBe(1);
     expect(outside.stderr).toContain("outside the project");
   });
 
   it("is listed in the help", async () => {
-    const { stdout } = await cortex(["--help"]);
-    for (const usage of ["graph index", "definitions <file>", "CORTEX_LSP=on"])
+    const { stdout } = await agenthead(["--help"]);
+    for (const usage of [
+      "graph index",
+      "definitions <file>",
+      "AGENTHEAD_LSP=on",
+    ])
       expect(stdout).toContain(usage);
   });
 });
 
 describe("the command line", () => {
   it("aligns the setup cursor help description at column 43", async () => {
-    const { stdout } = await cortex(["--help"]);
+    const { stdout } = await agenthead(["--help"]);
     const line = stdout
       .split("\n")
       .find((line) => line.startsWith("  setup cursor"))!;
@@ -1904,9 +1939,9 @@ describe("the command line", () => {
 
   it("prints help and exits 0", async () => {
     for (const args of [["--help"], ["help"], ["pack", "--help"]]) {
-      const result = await cortex(args);
+      const result = await agenthead(args);
       expect(result.code).toBe(0);
-      expect(result.stdout).toContain("Usage: cortex <command>");
+      expect(result.stdout).toContain("Usage: agenthead <command>");
       expect(result.stdout).toContain("The budget counts evidence text only");
       expect(result.stdout).toContain(
         "Binary evidence is not searchable or packed",
@@ -1915,37 +1950,37 @@ describe("the command line", () => {
   });
 
   it("rejects a missing or unknown command", async () => {
-    const none = await cortex([]);
+    const none = await agenthead([]);
     expect(none.code).toBe(2);
     expect(none.stderr).toContain("Missing command");
-    const unknown = await cortex(["frobnicate"]);
+    const unknown = await agenthead(["frobnicate"]);
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain('Unknown command "frobnicate"');
     // Prototype names are not commands.
-    expect((await cortex(["constructor"])).code).toBe(2);
+    expect((await agenthead(["constructor"])).code).toBe(2);
   });
 
   it("rejects an unknown option", async () => {
-    await cortex(["init"]);
-    const result = await cortex(["stats", "--bogus"]);
+    await agenthead(["init"]);
+    const result = await agenthead(["stats", "--bogus"]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("--bogus");
   });
 
   it("reports errors as JSON on stderr with --json", async () => {
-    const result = await cortex(["stats", "--json"]);
+    const result = await agenthead(["stats", "--json"]);
     expect(result.code).toBe(1);
     expect(result.stdout).toBe("");
     expect(JSON.parse(result.stderr)).toEqual({
-      error: expect.stringContaining("cortex init"),
+      error: expect.stringContaining("agenthead init"),
     });
-    const usage = await cortex(["bogus", "--json"]);
+    const usage = await agenthead(["bogus", "--json"]);
     expect(usage.code).toBe(2);
     expect(JSON.parse(usage.stderr)).toHaveProperty("error");
   });
 });
 
-describe("the cortex binary", () => {
+describe("the agenthead binary", () => {
   it("runs every command as a child process", async () => {
     expect((await spawnBin(["init"])).code).toBe(0);
     const stored = await spawnBin(["ingest", "--json"], `log ${awsKey}\n`);
@@ -1972,7 +2007,7 @@ describe("the cortex binary", () => {
     const failed = await spawnBin(["stats"]);
     expect(failed.code).toBe(1);
     expect(failed.stdout).toBe("");
-    expect(failed.stderr).toContain("cortex init");
+    expect(failed.stderr).toContain("agenthead init");
     expect((await spawnBin(["nope"])).code).toBe(2);
     expect((await spawnBin(["init"], undefined)).code).toBe(0);
     const empty = await spawnBin(["ingest", "-"], "");
@@ -1984,11 +2019,11 @@ describe("the cortex binary", () => {
     expect((await spawnBin(["graph", "index"])).stdout).toBe(
       "Indexed 1 file: 1 parsed, 0 reused, 0 removed.\n",
     );
-    // CORTEX_LSP is unset here: no language server starts.
+    // AGENTHEAD_LSP is unset here: no language server starts.
     const found = await spawnBin(["definitions", "math.ts:1:14"]);
     expect([found.code, found.stdout]).toEqual([
       0,
-      "math.ts:1:14\nSource: graph name matches (language servers are off; CORTEX_LSP=on turns them on)\n",
+      "math.ts:1:14\nSource: graph name matches (language servers are off; AGENTHEAD_LSP=on turns them on)\n",
     ]);
   });
 

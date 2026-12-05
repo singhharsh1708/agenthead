@@ -11,9 +11,9 @@ stale records; MCP accepts explicit `ids` or finds candidates by search. Graph
 signals rank those candidates without ingesting more files.
 
 ```sh
-cortex ingest src/parser.ts
-cortex ingest test.log --kind test_result
-cortex pack --task "Fix the parser test failure" --budget 2000 --json
+agenthead ingest src/parser.ts
+agenthead ingest test.log --kind test_result
+agenthead pack --task "Fix the parser test failure" --budget 2000 --json
 ```
 
 ## Selection and compression
@@ -43,7 +43,7 @@ outline, a reserved implementation file whose compressed view cannot fit falls
 back to a line excerpt around task matches, with line numbers and a recovery
 handle. Other files use ordinary compression or omission. Packs never read extra
 source files.
-Run `cortex graph index` after changes to refresh outlines.
+Run `agenthead graph index` after changes to refresh outlines.
 
 Compressors recognize test reports, unified diffs, logs and stack traces; other
 text uses duplicate folding. A view normally needs to save at least 16 tokens
@@ -62,7 +62,7 @@ Concise output is brief, normal adds essential context, and detailed output
 explains findings, tradeoffs or teaching steps as needed.
 
 The Claude Code skill, Codex `AGENTS.md` block and Cursor rule written by
-`cortex setup` state these defaults. They ask agents to use small targeted
+`agenthead setup` state these defaults. They ask agents to use small targeted
 replacements instead of rewriting whole files, recover omitted or compressed
 context only when needed, and stop once the requested work is complete, the
 project's required checks pass and the ledger reports verified. Closing summaries
@@ -72,7 +72,7 @@ settings, and they do not relax the project's checks.
 For editing tasks, request edit context:
 
 ```sh
-cortex pack --task "Fix src/parser.ts" --budget 2000 --edit-context
+agenthead pack --task "Fix src/parser.ts" --budget 2000 --edit-context
 ```
 
 Library callers pass `includeEditContext: true` to `buildPack`; MCP callers set
@@ -82,7 +82,7 @@ file items. Each source item includes `source.path`, `source.start_line` and
 `source.end_line`; the CLI prints `likely edit: path:start-end` in its header.
 These are the exact one-based, inclusive ranges recorded at ingestion, used as
 likely edit locations. Ingest a focused source range for a precise hint; a
-whole-file record still describes the whole file. Cortex does not invent ranges
+whole-file record still describes the whole file. AgentHead does not invent ranges
 from failure messages or inspect additional files to predict changes.
 Adaptive line hints need a pinned failing test/error or an explicit budget.
 

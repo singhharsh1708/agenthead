@@ -15,7 +15,7 @@ export interface EvidenceRowsSnapshot {
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
-// Only Cortex's documented task updates may rewrite existing memory fields.
+// Only AgentHead's documented task updates may rewrite existing memory fields.
 // Keep unknown columns, identity fields and every other table hashed.
 const mutableTaskColumns = new Set([
   "title",

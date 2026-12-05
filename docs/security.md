@@ -5,7 +5,7 @@ nav_order: 20
 
 # Security
 
-Cortex's evidence store is local to a project. Secret filtering and workspace
+AgentHead's evidence store is local to a project. Secret filtering and workspace
 boundaries reduce accidental exposure, but stored evidence is still untrusted.
 The [threat model](threat-model.md) maps each control to
 its implementation, tests and limits; planned controls are labelled there.
@@ -28,7 +28,7 @@ its implementation, tests and limits; planned controls are labelled there.
   files; `links_stale` rechecks linked files. MCP searches may return stale
   records, and command/URL sources have no automatic freshness check.
 
-Keep `.cortex/` out of version control. It contains filtered evidence and project
+Keep `.agenthead/` out of version control. It contains filtered evidence and project
 history, not a guarantee that all sensitive information has been removed. A
 stricter policy filters reads and new writes but does not erase historical SQLite
 rows, index terms or blobs on disk.
@@ -37,7 +37,7 @@ rows, index terms or blobs on disk.
 
 The evidence layer makes no model API calls and has no telemetry. Your MCP client
 may send retrieved content to its model. Optional language servers are separate
-programs that can run project code; they are disabled unless `CORTEX_LSP=on`.
+programs that can run project code; they are disabled unless `AGENTHEAD_LSP=on`.
 Enable them only on trusted projects.
 
 Claude Code's optional hooks ingest Bash output through the secret filter.
@@ -53,5 +53,5 @@ in an isolated environment without other credentials. See
 ## Report a vulnerability
 
 Use the repository's
-[private vulnerability reporting](https://github.com/singhharsh1708/cortex/security/advisories/new).
+[private vulnerability reporting](https://github.com/singhharsh1708/agenthead/security/advisories/new).
 Do not post security problems in public issues or pull requests.

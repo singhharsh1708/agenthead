@@ -1,10 +1,10 @@
-# Third-party notices — @singhharsh1708/cortex-conductor
+# Third-party notices — @agenthead/conductor
 
-Offline audit: 2026-12-05, Cortex revision `5518959e6339d078322254ad9c9ab0a529b661e1`. These notices accompany this package and its complete third-party runtime dependency closure. Exact versions are from the shared root package-lock.json and were matched to installed package metadata and supplied legal files. Dependencies remain separately installed npm packages; these notices also preserve the applicable terms for redistributed copies.
+Offline audit: 2026-12-05, AgentHead revision `5518959e6339d078322254ad9c9ab0a529b661e1`. These notices accompany this package and its complete third-party runtime dependency closure. Exact versions are from the shared root package-lock.json and were matched to installed package metadata and supplied legal files. Dependencies remain separately installed npm packages; these notices also preserve the applicable terms for redistributed copies.
 
-## Cortex and fixture terms
+## AgentHead and fixture terms
 
-Cortex workspace packages are first-party code at version `0.0.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
+AgentHead workspace packages are first-party code at version `0.0.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
 
 ## Runtime inventory
 
@@ -180,7 +180,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Cortex Apache-2.0 licence
+## AgentHead Apache-2.0 licence
 
 Source: `LICENSE`.
 

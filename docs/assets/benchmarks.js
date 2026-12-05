@@ -15,10 +15,14 @@ const escape = (value) =>
 
 const money = (value) =>
   Number.isFinite(value) ? `$${value.toFixed(4)}` : "n/a";
-const change = (baseline, cortex) => {
-  if (!Number.isFinite(baseline) || !Number.isFinite(cortex) || baseline === 0)
+const change = (baseline, agenthead) => {
+  if (
+    !Number.isFinite(baseline) ||
+    !Number.isFinite(agenthead) ||
+    baseline === 0
+  )
     return "n/a";
-  const percent = (cortex / baseline - 1) * 100;
+  const percent = (agenthead / baseline - 1) * 100;
   return `${percent > 0 ? "+" : ""}${percent.toFixed(1)}%`;
 };
 const success = (side) => `${side.successes}/${side.attempts}`;
@@ -38,10 +42,26 @@ async function json(url, request) {
   return response.json();
 }
 
+// Reports saved before the rename to AgentHead name the treatment arm "cortex";
+// read that as "agenthead" so the saved files can stay as they were written.
+const renameArm = (object) => {
+  if (object && typeof object === "object" && "cortex" in object) {
+    object.agenthead = object.cortex;
+    delete object.cortex;
+  }
+};
+function normalize(report) {
+  for (const part of [report?.team, report?.single, report]) {
+    renameArm(part?.summary);
+    if (Array.isArray(part?.tasks)) part.tasks.forEach(renameArm);
+  }
+  return report;
+}
+
 const isReport = (report) =>
   typeof report?.config?.model === "string" &&
   report.summary?.baseline &&
-  report.summary?.cortex &&
+  report.summary?.agenthead &&
   Array.isArray(report.tasks);
 const isComparison = (report) => report?.kind === "routed-team-vs-single";
 
@@ -73,7 +93,7 @@ export async function loadReports(
     paths.map(async (path) => {
       const encoded = path.split("/").map(encodeURIComponent).join("/");
       const url = `https://raw.githubusercontent.com/${repository}/${revision}/${encoded}`;
-      const report = await json(url, request);
+      const report = normalize(await json(url, request));
       if (
         !(isComparison(report)
           ? isReport(report.team) &&
@@ -116,52 +136,56 @@ export function renderReports(runs) {
           "Run / context budget / repeats",
           "Cache / loop settings",
           "Success baseline",
-          "Success Cortex",
+          "Success AgentHead",
           "Baseline USD/success",
-          "Cortex USD/success",
+          "AgentHead USD/success",
           "Cost change",
           "Total USD",
         ],
         matching.map(({ path, report: { config, summary, costBasis } }) => {
-          const { baseline, cortex } = summary;
+          const { baseline, agenthead } = summary;
           const basis = costBasis === "estimated" ? " (estimated USD)" : "";
           return [
             `${path.slice("bench-results/".length)} / ${config.contextBudget} / ${config.repeats}${basis}`,
             `${config.coldCache === true ? "cold task cache" : config.coldCache === false ? "warm repeats" : "legacy cache defaults"}; stop-on-pass=${config.stopOnPass ?? false}; edit-tool=${config.editTool ?? false}; prefix-cache=${config.prefixCache ?? false}`,
             success(baseline),
-            success(cortex),
+            success(agenthead),
             money(baseline.costPerSuccess),
-            money(cortex.costPerSuccess),
-            change(baseline.costPerSuccess, cortex.costPerSuccess),
-            money(baseline.totalCost + cortex.totalCost),
+            money(agenthead.costPerSuccess),
+            change(baseline.costPerSuccess, agenthead.costPerSuccess),
+            money(baseline.totalCost + agenthead.totalCost),
           ];
         }),
       );
       const details = matching
         .map(({ path, url, markdownUrl, report }) => {
-          const { baseline, cortex } = report.summary;
+          const { baseline, agenthead } = report.summary;
           const metrics = table(
-            ["Metric", "Baseline", "Cortex", "Change"],
+            ["Metric", "Baseline", "AgentHead", "Change"],
             [
-              ["Input tokens", baseline.inputTokens, cortex.inputTokens],
-              ["Output tokens", baseline.outputTokens, cortex.outputTokens],
-              ["Cache-read tokens", baseline.cachedTokens, cortex.cachedTokens],
+              ["Input tokens", baseline.inputTokens, agenthead.inputTokens],
+              ["Output tokens", baseline.outputTokens, agenthead.outputTokens],
+              [
+                "Cache-read tokens",
+                baseline.cachedTokens,
+                agenthead.cachedTokens,
+              ],
               [
                 "Cache-write tokens",
                 baseline.cacheWriteTokens,
-                cortex.cacheWriteTokens,
+                agenthead.cacheWriteTokens,
               ],
-              ["Wall time (ms)", baseline.wallTimeMs, cortex.wallTimeMs],
-              ["Recoveries", baseline.recoveries, cortex.recoveries],
+              ["Wall time (ms)", baseline.wallTimeMs, agenthead.wallTimeMs],
+              ["Recoveries", baseline.recoveries, agenthead.recoveries],
               [
                 "Noop attempts",
                 baseline.noopAttempts ?? 0,
-                cortex.noopAttempts ?? 0,
+                agenthead.noopAttempts ?? 0,
               ],
               [
                 "Unreported cost (USD)",
                 baseline.unreportedCost ?? 0,
-                cortex.unreportedCost ?? 0,
+                agenthead.unreportedCost ?? 0,
               ],
             ].map(([name, before, after]) => [
               name,
@@ -175,21 +199,21 @@ export function renderReports(runs) {
               "Task",
               "Group",
               "Success baseline",
-              "Success Cortex",
+              "Success AgentHead",
               "Baseline USD/success",
-              "Cortex USD/success",
+              "AgentHead USD/success",
               "Cost change",
-              "Cortex recoveries",
+              "AgentHead recoveries",
             ],
-            report.tasks.map(({ taskId, group, baseline, cortex }) => [
+            report.tasks.map(({ taskId, group, baseline, agenthead }) => [
               taskId,
               group,
               success(baseline),
-              success(cortex),
+              success(agenthead),
               money(baseline.costPerSuccess),
-              money(cortex.costPerSuccess),
-              change(baseline.costPerSuccess, cortex.costPerSuccess),
-              cortex.recoveries,
+              money(agenthead.costPerSuccess),
+              change(baseline.costPerSuccess, agenthead.costPerSuccess),
+              agenthead.recoveries,
             ]),
           );
           const stopped = report.stopped
@@ -230,7 +254,7 @@ function renderRoutedComparison({ path, url, markdownUrl, report }) {
     metrics.fixRounds ?? 0,
   ];
   const rows = [];
-  for (const context of ["baseline", "cortex"]) {
+  for (const context of ["baseline", "agenthead"]) {
     rows.push([
       "Overall",
       context,
@@ -284,7 +308,7 @@ export async function mountBenchmarks(document, request = globalThis.fetch) {
     const { repository, revision } = results.dataset;
     const runs = await loadReports(repository, revision, request);
     results.innerHTML = renderReports(runs);
-    status.textContent = `Loaded ${runs.length} committed reports at ${revision}. Within ordinary reports, changes compare Cortex with baseline; negative means less. Routed comparisons keep team and single side by side within each context configuration. See the cold-cache intervals and historical caching caveats on this page.`;
+    status.textContent = `Loaded ${runs.length} committed reports at ${revision}. Within ordinary reports, changes compare AgentHead with baseline; negative means less. Routed comparisons keep team and single side by side within each context configuration. See the cold-cache intervals and historical caching caveats on this page.`;
   } catch {
     status.textContent =
       "Could not load committed reports from GitHub (unavailable or rate-limited). Showing the historical 2026-12-05 snapshot; follow the raw-results links for newer runs.";

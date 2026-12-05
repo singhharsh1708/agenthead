@@ -34,7 +34,7 @@ describe("documentation site", () => {
     const config = read(join(docs, "_config.yml"));
     expect(config).toMatch(/^remote_theme: just-the-docs\/just-the-docs@/m);
     expect(config).toContain("jekyll-remote-theme");
-    expect(config).toContain("baseurl: /cortex");
+    expect(config).toContain("baseurl: /agenthead");
     const reachable = new Set<string>();
     const visit = (page: string) => {
       if (reachable.has(page)) return;
@@ -70,7 +70,7 @@ describe("documentation site", () => {
         if (!target) continue;
         let path: string;
         const repositoryPath = target.match(
-          /^https:\/\/github\.com\/singhharsh1708\/cortex\/(?:blob|tree)\/main\/(.+)$/,
+          /^https:\/\/github\.com\/singhharsh1708\/agenthead\/(?:blob|tree)\/main\/(.+)$/,
         )?.[1];
         if (repositoryPath) path = join(root, repositoryPath);
         else if (/^[a-z]+:/i.test(target)) continue;
@@ -99,10 +99,10 @@ describe("documentation site", () => {
     );
     const cli = read(join(docs, "cli.md"));
     for (const command of new Set(commands))
-      expect(cli).toMatch(new RegExp(`\\bcortex ${command}\\b`));
-    const documented = [...cli.matchAll(/(?:^|\| `)cortex ([a-z]+)\b/gm)].map(
-      (match) => match[1]!,
-    );
+      expect(cli).toMatch(new RegExp(`\\bagenthead ${command}\\b`));
+    const documented = [
+      ...cli.matchAll(/(?:^|\| `)agenthead ([a-z]+)\b/gm),
+    ].map((match) => match[1]!);
     expect([...new Set(documented)].sort()).toEqual(
       [...new Set(commands.map((command) => command.split(" ")[0]!))].sort(),
     );
@@ -142,7 +142,7 @@ const benchmarks: BenchmarkPage = await import(
   pathToFileURL(join(docs, "assets/benchmarks.js")).href
 );
 const revision = "a".repeat(40);
-const repository = "singhharsh1708/cortex";
+const repository = "singhharsh1708/agenthead";
 const reportFiles = files(join(root, "bench-results")).map((path) =>
   relative(root, path),
 );
@@ -251,8 +251,13 @@ describe("benchmark page data", () => {
   it("discovers future models without an inventory, escapes report text and keeps stops/failures visible", async () => {
     const report = fixture("bench-results/2026-12-05/adaptive.json");
     report.config = { ...report.config, model: '<img src=x onerror="bad()">' };
-    report.summary.cortex.costPerSuccess = "n/a";
-    report.summary.cortex.successes = 0;
+    // The saved report predates the rename and still names the arm "cortex".
+    const saved = report.summary as unknown as Record<
+      string,
+      Record<string, unknown>
+    >;
+    saved.cortex!.costPerSuccess = "n/a";
+    saved.cortex!.successes = 0;
     report.stopped = {
       reason: "Budget exhausted <script>",
       plannedAttempts: 60,

@@ -1,5 +1,5 @@
 {
-  "name": "@singhharsh1708/cortex-graph",
+  "name": "@agenthead/graph",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -21,7 +21,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@singhharsh1708/cortex-core": "0.0.0",
+    "@agenthead/core": "0.0.0",
     "@vscode/tree-sitter-wasm": "0.3.1",
     "better-sqlite3": "^13.2.0",
     "@types/better-sqlite3": "9.6.0",

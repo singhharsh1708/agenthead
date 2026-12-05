@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Read the [benchmark guide](https://github.com/singhharsh1708/cortex/blob/main/packages/bench/README.md) and [published results and limitations](https://github.com/singhharsh1708/cortex/blob/main/bench-results/README.md) first. The fake agent runs offline without API keys; its synthetic results do not measure real coding-agent effectiveness. You do not need to make paid model calls to file a report. Only run task sets you have read and trust: their checks execute code with your user's permissions.
+        Read the [benchmark guide](https://github.com/singhharsh1708/agenthead/blob/main/packages/bench/README.md) and [published results and limitations](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/README.md) first. The fake agent runs offline without API keys; its synthetic results do not measure real coding-agent effectiveness. You do not need to make paid model calls to file a report. Only run task sets you have read and trust: their checks execute code with your user's permissions.
 
-        **Report vulnerabilities privately through [GitHub security advisories](https://github.com/singhharsh1708/cortex/security/advisories/new), as described in [SECURITY.md](https://github.com/singhharsh1708/cortex/blob/main/SECURITY.md).** Sanitize reports and logs before sharing them; omit API keys, private source, prompts containing private data, and `.cortex/` stores.
+        **Report vulnerabilities privately through [GitHub security advisories](https://github.com/singhharsh1708/agenthead/security/advisories/new), as described in [SECURITY.md](https://github.com/singhharsh1708/agenthead/blob/main/SECURITY.md).** Sanitize reports and logs before sharing them; omit API keys, private source, prompts containing private data, and `.agenthead/` stores.
   - type: checkboxes
     id: checks
     attributes:
@@ -20,7 +20,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Cortex commit
+      label: AgentHead commit
       description: Include git rev-parse HEAD for the run, and both commits if comparing revisions.
     validations:
       required: true
@@ -50,7 +50,7 @@ body:
     id: tasks
     attributes:
       label: Task set and checks
-      description: Identify the task set path or revision, affected task IDs and configurations (baseline or cortex), check commands, timeouts, and fixture changes. Include a minimal sanitized fixture if it is not bundled.
+      description: Identify the task set path or revision, affected task IDs and configurations (baseline or agenthead), check commands, timeouts, and fixture changes. Include a minimal sanitized fixture if it is not bundled.
     validations:
       required: true
   - type: textarea
@@ -64,6 +64,6 @@ body:
     id: results
     attributes:
       label: Sanitized results and logs
-      description: Paste or attach the relevant JSON report and Markdown summary, or the error and exit code if no report was written. Include baseline and Cortex attempts, successes, total cost, cost per success, tokens, wall time, recoveries, noops, and any budget stop or adapter errors. Include failed attempts in cost totals.
+      description: Paste or attach the relevant JSON report and Markdown summary, or the error and exit code if no report was written. Include baseline and AgentHead attempts, successes, total cost, cost per success, tokens, wall time, recoveries, noops, and any budget stop or adapter errors. Include failed attempts in cost totals.
     validations:
       required: true

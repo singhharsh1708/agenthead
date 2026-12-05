@@ -16,10 +16,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  ExcludedPathError,
-  OutsideProjectError,
-} from "@singhharsh1708/cortex-core";
+import { ExcludedPathError, OutsideProjectError } from "@agenthead/core";
 import { GraphStore, type Location } from "./index.js";
 import {
   LspBridge,
@@ -66,7 +63,7 @@ describe("LSP bridge", () => {
   let bridges: LspBridge[];
 
   beforeEach(async () => {
-    directory = realpathSync(mkdtempSync(join(tmpdir(), "cortex-lsp-")));
+    directory = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-lsp-")));
     project = join(directory, "repo");
     cpSync(fixture, project, { recursive: true });
     graph = new GraphStore(project);
@@ -650,7 +647,7 @@ describe("LSP bridge", () => {
           { uri: "ROOT/.env.local", range: name },
           { uri: "ROOT/private/keys.ts", range: name },
           { uri: "ROOT/node_modules/pkg/index.d.ts", range: name },
-          { uri: "ROOT/.cortex/graph.db", range: name },
+          { uri: "ROOT/.agenthead/graph.db", range: name },
           { uri: "ROOT", range: name },
           { uri: "untitled:Untitled-1", range: name },
           { uri: "https://example.com/ts/math.ts", range: name },
@@ -747,26 +744,24 @@ describe("LSP bridge", () => {
     expect(existsSync(two)).toBe(false);
   });
 
-  it("reads CORTEX_LSP: servers only when it is on", () => {
+  it("reads AGENTHEAD_LSP: servers only when it is on", () => {
     const off = { typescript: false, python: false };
     expect(lspOptionsFromEnv({})).toEqual(off);
-    expect(lspOptionsFromEnv({ CORTEX_LSP: "" })).toEqual(off);
-    expect(lspOptionsFromEnv({ CORTEX_LSP: "off" })).toEqual(off);
-    expect(lspOptionsFromEnv({ CORTEX_LSP: "on" })).toEqual({});
+    expect(lspOptionsFromEnv({ AGENTHEAD_LSP: "" })).toEqual(off);
+    expect(lspOptionsFromEnv({ AGENTHEAD_LSP: "off" })).toEqual(off);
+    expect(lspOptionsFromEnv({ AGENTHEAD_LSP: "on" })).toEqual({});
     for (const value of ["ON", "1", "yes", "of"])
-      expect(() => lspOptionsFromEnv({ CORTEX_LSP: value })).toThrow(
-        "CORTEX_LSP must be on or off",
+      expect(() => lspOptionsFromEnv({ AGENTHEAD_LSP: value })).toThrow(
+        "AGENTHEAD_LSP must be on or off",
       );
   });
 
   it("is exported from the lsp entry point, not the package root", async () => {
-    expect((await import("@singhharsh1708/cortex-graph/lsp")).LspBridge).toBe(
+    expect((await import("@agenthead/graph/lsp")).LspBridge).toBe(
       (await import(new URL("../dist/lsp-bridge.js", import.meta.url).href))
         .LspBridge,
     );
-    expect(await import("@singhharsh1708/cortex-graph")).not.toHaveProperty(
-      "LspBridge",
-    );
+    expect(await import("@agenthead/graph")).not.toHaveProperty("LspBridge");
   });
 });
 
@@ -782,7 +777,7 @@ describe.runIf(
 )("LSP bridge with installed servers", () => {
   it("answers cross-file questions on the first request and after edits", async () => {
     const directory = realpathSync(
-      mkdtempSync(join(tmpdir(), "cortex-lsp-real-")),
+      mkdtempSync(join(tmpdir(), "agenthead-lsp-real-")),
     );
     const project = join(directory, "repo");
     cpSync(fixture, project, { recursive: true });

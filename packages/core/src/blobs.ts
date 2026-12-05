@@ -70,7 +70,7 @@ function writeBlob(
 }
 
 function blobPath(hash: string): string {
-  return join(".cortex", "blobs", hash.slice(0, 2), hash);
+  return join(".agenthead", "blobs", hash.slice(0, 2), hash);
 }
 
 function readBlob(boundary: WorkspaceBoundary, hash: string): Buffer {

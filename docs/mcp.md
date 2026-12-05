@@ -5,18 +5,18 @@ nav_order: 10
 
 # MCP tool reference
 
-Start `cortex-mcp <project-root>` over stdio, or set `CORTEX_PROJECT` and omit the
+Start `agenthead-mcp <project-root>` over stdio, or set `AGENTHEAD_PROJECT` and omit the
 argument. In either form, exactly `.` or `./` starts an upward
-search for the nearest `.cortex` entry. The search checks the first directory with
+search for the nearest `.agenthead` entry. The search checks the first directory with
 a `.git` entry, including a worktree's `.git` file, then stops. All other relative
 and absolute roots stay pinned, even if their store is missing or an absolute path
-equals the working directory (as `cortex setup codex` and `generic` write); relative spellings
+equals the working directory (as `agenthead setup codex` and `generic` write); relative spellings
 such as `./.` and `../app` stay pinned even when they resolve to cwd. If a search
 finds no store, the server keeps its starting directory. It creates a store in the
-selected directory when needed. Omitting both the argument and `CORTEX_PROJECT`
+selected directory when needed. Omitting both the argument and `AGENTHEAD_PROJECT`
 is a usage error.
 These are the 17 tools registered in
-[`packages/mcp/src/server.ts`](https://github.com/singhharsh1708/cortex/blob/main/packages/mcp/src/server.ts).
+[`packages/mcp/src/server.ts`](https://github.com/singhharsh1708/agenthead/blob/main/packages/mcp/src/server.ts).
 Tool names below are the protocol names; clients may add a server prefix.
 
 ## Evidence tools
@@ -100,7 +100,7 @@ for immutable decisions and the credential/reasoning policy.
 
 Both update the graph before answering. Lines and UTF-16 columns are one-based.
 `source` is `graph` or `lsp`; graph results include `reason`, such as `disabled`.
-Language servers are off unless `CORTEX_LSP=on`; enable them only on trusted
+Language servers are off unless `AGENTHEAD_LSP=on`; enable them only on trusted
 projects. See [graph](graph.md).
 
 Stored content and code-navigation paths are wrapped in a `STORED_EVIDENCE`

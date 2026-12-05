@@ -1,5 +1,5 @@
 {
-  "name": "@singhharsh1708/cortex-cli",
+  "name": "@agenthead/cli",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     }
   },
   "bin": {
-    "cortex": "./bin/cortex.js"
+    "agenthead": "./bin/agenthead.js"
   },
   "files": [
     "bin",
@@ -21,9 +21,9 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@singhharsh1708/cortex-conductor": "0.0.0",
-    "@singhharsh1708/cortex-core": "0.0.0",
-    "@singhharsh1708/cortex-graph": "0.0.0",
+    "@agenthead/conductor": "0.0.0",
+    "@agenthead/core": "0.0.0",
+    "@agenthead/graph": "0.0.0",
     "@types/node": "^22.20.7"
   },
   "license": "Apache-2.0",

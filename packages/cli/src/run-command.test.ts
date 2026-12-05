@@ -12,11 +12,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EvidenceStore, type RoutingConfig } from "@singhharsh1708/cortex-core";
-import type { RunSummary } from "@singhharsh1708/cortex-conductor";
+import { EvidenceStore, type RoutingConfig } from "@agenthead/core";
+import type { RunSummary } from "@agenthead/conductor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const bin = fileURLToPath(new URL("../bin/cortex.js", import.meta.url));
+const bin = fileURLToPath(new URL("../bin/agenthead.js", import.meta.url));
 const fixture = fileURLToPath(
   new URL("../../conductor/test-fixtures/fake-agents.mjs", import.meta.url),
 );
@@ -24,18 +24,18 @@ let project: string;
 let tools: string;
 
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(join(tmpdir(), "cortex-run-project-")));
-  tools = mkdtempSync(join(tmpdir(), "cortex-run-agents-"));
+  project = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-run-project-")));
+  tools = mkdtempSync(join(tmpdir(), "agenthead-run-agents-"));
   expect(spawnSync("git", ["init", "--quiet"], { cwd: project }).status).toBe(
     0,
   );
-  writeFileSync(join(project, ".gitignore"), ".cortex/\n");
+  writeFileSync(join(project, ".gitignore"), ".agenthead/\n");
   writeFileSync(join(project, "existing.txt"), "pre-existing dirty file\n");
   copyFileSync(fixture, join(tools, "agents.mjs"));
   new EvidenceStore(project).close();
 });
 
-describe("cortex run with native adapters and the real router", () => {
+describe("agenthead run with native adapters and the real router", () => {
   function native(
     config?: RoutingConfig,
     loggedIn = true,
@@ -62,7 +62,7 @@ describe("cortex run with native adapters and the real router", () => {
       );
     if (config)
       writeFileSync(
-        join(project, ".cortex/routing.json"),
+        join(project, ".agenthead/routing.json"),
         JSON.stringify(config),
       );
     const result = spawnSync(
@@ -74,7 +74,7 @@ describe("cortex run with native adapters and the real router", () => {
         env: {
           PATH: `${tools}:${process.env.PATH}`,
           HOME: home,
-          CORTEX_TEST_CALLS: callsFile,
+          AGENTHEAD_TEST_CALLS: callsFile,
           ...overrides,
         },
       },
@@ -144,8 +144,8 @@ describe("cortex run with native adapters and the real router", () => {
           config,
           true,
           {
-            CORTEX_TEST_PLAN_SIZE: String(size),
-            CORTEX_TEST_REVIEW_SIZE: String(size),
+            AGENTHEAD_TEST_PLAN_SIZE: String(size),
+            AGENTHEAD_TEST_REVIEW_SIZE: String(size),
           },
           ["--max-rounds", "0"],
         );
@@ -187,7 +187,7 @@ describe("cortex run with native adapters and the real router", () => {
       };
       for (const role of ["plan", "verify"]) {
         const { summary } = native(config, true, {
-          CORTEX_TEST_NO_ASSISTANT: role,
+          AGENTHEAD_TEST_NO_ASSISTANT: role,
         });
         expect(summary.status).toBe("failed");
         expect(summary.reason).toContain(
@@ -263,7 +263,7 @@ interface Call {
   model: string;
   effort: string;
   timeoutMs: number;
-  env: { CORTEX_TASK: string };
+  env: { AGENTHEAD_TASK: string };
 }
 
 function invoke(args: string[], config: Record<string, unknown> = {}) {
@@ -308,7 +308,7 @@ function entries(taskId: string) {
   }
 }
 
-describe("cortex run end to end with fake adapters", () => {
+describe("agenthead run end to end with fake adapters", () => {
   it("keeps project branches and refs unchanged when a verifier commits and pushes", () => {
     const git = (...args: string[]) => {
       const result = spawnSync("git", args, { cwd: project, encoding: "utf8" });
@@ -380,7 +380,7 @@ describe("cortex run end to end with fake adapters", () => {
         effort: call.role === "verify" ? "high" : "low",
         permissions: call.role === "plan" ? "read-only" : "workspace-write",
         timeoutMs: 300_000,
-        env: { CORTEX_TASK: summary.taskId },
+        env: { AGENTHEAD_TASK: summary.taskId },
       });
     const ledger = entries(summary.taskId);
     expect(ledger.find((entry) => entry.kind === "change")?.diff).toContain(

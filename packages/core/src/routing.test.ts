@@ -483,20 +483,20 @@ afterEach(() =>
     .forEach((path) => rmSync(path, { recursive: true, force: true })),
 );
 function project(): string {
-  const path = mkdtempSync(join(tmpdir(), "cortex-routing-"));
+  const path = mkdtempSync(join(tmpdir(), "agenthead-routing-"));
   projects.push(path);
   return path;
 }
 function configFile(root: string, name: string, content: string): void {
-  mkdirSync(join(root, ".cortex"), { recursive: true });
-  writeFileSync(join(root, ".cortex", name), content);
+  mkdirSync(join(root, ".agenthead"), { recursive: true });
+  writeFileSync(join(root, ".agenthead", name), content);
 }
 
 describe("loadRoutingConfig", () => {
   it("needs no initialized store and writes nothing", () => {
     const root = project();
     expect(loadRoutingConfig(root)).toEqual({});
-    expect(existsSync(join(root, ".cortex"))).toBe(false);
+    expect(existsSync(join(root, ".agenthead"))).toBe(false);
   });
 
   it("loads and validates JSON, preferring it over unsupported YAML", () => {
@@ -516,7 +516,9 @@ describe("loadRoutingConfig", () => {
     (name) => {
       const root = project();
       configFile(root, name, "profiles: {}");
-      expect(() => loadRoutingConfig(root)).toThrow("use .cortex/routing.json");
+      expect(() => loadRoutingConfig(root)).toThrow(
+        "use .agenthead/routing.json",
+      );
     },
   );
 
@@ -524,10 +526,10 @@ describe("loadRoutingConfig", () => {
     const root = project();
     const outside = project();
     configFile(outside, "routing.json", "{}");
-    symlinkSync(join(outside, ".cortex"), join(root, ".cortex"));
+    symlinkSync(join(outside, ".agenthead"), join(root, ".agenthead"));
     expect(() => loadRoutingConfig(root)).toThrow(/symbolic link/i);
     const other = project();
-    mkdirSync(join(other, ".cortex", "routing.json"), { recursive: true });
+    mkdirSync(join(other, ".agenthead", "routing.json"), { recursive: true });
     expect(() => loadRoutingConfig(other)).toThrow();
   });
 });

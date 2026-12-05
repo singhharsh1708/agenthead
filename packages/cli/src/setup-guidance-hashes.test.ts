@@ -38,7 +38,7 @@ describe("setup guidance hashes", () => {
   });
 
   it("merges hashes across skill and conversion changes without relying on checkout history", () => {
-    const directory = mkdtempSync(join(tmpdir(), "cortex-guidance-hashes-"));
+    const directory = mkdtempSync(join(tmpdir(), "agenthead-guidance-hashes-"));
     const root = fileURLToPath(new URL("../../../", import.meta.url));
     const read = (path: string) => readFileSync(join(directory, path), "utf8");
     const write = (path: string, text: string) => {

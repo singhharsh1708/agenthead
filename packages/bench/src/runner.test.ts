@@ -10,7 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { approximateTokenCounter } from "@singhharsh1708/cortex-core";
+import { approximateTokenCounter } from "@agenthead/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fakeAgent } from "./fake.js";
 import { buildReport, renderMarkdown, serializeReport } from "./report.js";
@@ -104,7 +104,7 @@ it.each([0, 128])(
             outputTokens: 8,
             cachedTokens: 0,
           });
-          if (configuration === "cortex" && repeat === 2)
+          if (configuration === "agenthead" && repeat === 2)
             throw new Error("spent before error");
           return result;
         },
@@ -124,9 +124,9 @@ it.each([0, 128])(
         ]),
       ).toEqual([
         ["baseline", 1, 0, true],
-        ["cortex", 1, 2, true],
+        ["agenthead", 1, 2, true],
         ["baseline", 2, 0, true],
-        ["cortex", 2, 2, false],
+        ["agenthead", 2, 2, false],
       ]);
       expect(attempts[3]).toMatchObject({
         reason: "agent_error",
@@ -135,7 +135,7 @@ it.each([0, 128])(
       });
       expect(attempts[3]!.cost).toBeGreaterThan(0);
 
-      const [baseline, cortex] = await runTasks(
+      const [baseline, agenthead] = await runTasks(
         [{ ...task, fixture }],
         fakeAgent,
         {
@@ -143,11 +143,11 @@ it.each([0, 128])(
           contextBudget,
         },
       );
-      expect(baseline!.inputTokens).toBeGreaterThan(cortex!.inputTokens);
-      expect(baseline!.cost).toBeGreaterThan(cortex!.cost);
+      expect(baseline!.inputTokens).toBeGreaterThan(agenthead!.inputTokens);
+      expect(baseline!.cost).toBeGreaterThan(agenthead!.cost);
       expect(baseline!.passed).toBe(true);
-      expect(cortex!.passed).toBe(true);
-      expect(cortex!.recoveries).toBe(0);
+      expect(agenthead!.passed).toBe(true);
+      expect(agenthead!.recoveries).toBe(0);
     } finally {
       await rm(fixture, { recursive: true, force: true });
     }
@@ -377,7 +377,7 @@ it.each([-1, 1.5, NaN, Infinity, "Adaptive" as "adaptive"])(
   },
 );
 
-it("gives a noop Cortex attempt baseline's input and records the noop", async () => {
+it("gives a noop AgentHead attempt baseline's input and records the noop", async () => {
   const inputs: string[] = [];
   const agent: Agent = {
     name: "noop-agent",
@@ -396,7 +396,7 @@ it("gives a noop Cortex attempt baseline's input and records the noop", async ()
         cachedTokens: 0,
         outputTokens: 1,
       });
-      if (configuration === "cortex" && repeat === 2)
+      if (configuration === "agenthead" && repeat === 2)
         throw new Error("after finish");
       return result;
     },
@@ -410,9 +410,9 @@ it("gives a noop Cortex attempt baseline's input and records the noop", async ()
   expect(new Set(inputs).size).toBe(1);
   expect(attempts.map((a) => [a.configuration, a.noop, a.reason])).toEqual([
     ["baseline", false, undefined],
-    ["cortex", true, undefined],
+    ["agenthead", true, undefined],
     ["baseline", false, undefined],
-    ["cortex", true, "agent_error"],
+    ["agenthead", true, "agent_error"],
   ]);
 });
 
@@ -475,7 +475,7 @@ it("preserves the stub's not configured message in the serialized report", async
   const attempts = await runTasks([task], stub, settings);
   const report = JSON.parse(serializeReport(buildReport(settings, attempts)));
   expect(renderMarkdown(buildReport(settings, attempts))).toContain(
-    "| files | copy | cortex | 1 | Coding agent adapter not configured: implement AgentAdapter.run() and pass it to runTasks(). |",
+    "| files | copy | agenthead | 1 | Coding agent adapter not configured: implement AgentAdapter.run() and pass it to runTasks(). |",
   );
   expect(report.attempts).toHaveLength(2);
   for (const attempt of report.attempts) {
@@ -579,10 +579,10 @@ it("stops the run when an adapter's next call could exceed the run budget", asyn
     repeats: 3,
     runBudget: 1,
   });
-  expect(calls).toEqual(["baseline:1", "cortex:1"]);
+  expect(calls).toEqual(["baseline:1", "agenthead:1"]);
   expect(attempts).toHaveLength(2);
   expect(attempts[1]).toMatchObject({
-    configuration: "cortex",
+    configuration: "agenthead",
     passed: false,
     reason: "budget",
     error: "next call could exceed the cap",

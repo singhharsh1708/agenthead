@@ -11,7 +11,7 @@ const json = (file: string) =>
 describe("Claude Code plugin packaging", () => {
   it("resolves the marketplace entry to the plugin and its bundled skill and server", () => {
     const marketplace = json(".claude-plugin/marketplace.json");
-    expect(marketplace.name).toBe("cortex-local");
+    expect(marketplace.name).toBe("agenthead-local");
     expect(marketplace.owner.name).toBe("singhharsh1708");
     expect(marketplace.plugins).toHaveLength(1);
     const entry = marketplace.plugins[0];
@@ -23,12 +23,12 @@ describe("Claude Code plugin packaging", () => {
     expect(plugin.name).toBe(entry.name);
     expect(plugin.version).toBe(entry.version);
     expect(plugin.mcpServers).toEqual({
-      cortex: { command: "cortex-mcp", args: ["."] },
+      agenthead: { command: "agenthead-mcp", args: ["."] },
     });
     expect(existsSync(resolve(root, "packages/mcp/dist/bin.js"))).toBe(true);
     expect(
       readFileSync(
-        resolve(pluginRoot, plugin.skills, "cortex/SKILL.md"),
+        resolve(pluginRoot, plugin.skills, "agenthead/SKILL.md"),
         "utf8",
       ),
     ).toBe(skill);

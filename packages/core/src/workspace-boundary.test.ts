@@ -23,7 +23,7 @@ describe("workspace boundary", () => {
     outside: string,
     boundary: WorkspaceBoundary;
   beforeEach(() => {
-    temp = mkdtempSync(join(tmpdir(), "cortex-boundary-"));
+    temp = mkdtempSync(join(tmpdir(), "agenthead-boundary-"));
     project = join(temp, "root");
     outside = join(temp, "root-backup");
     mkdirSync(project);
@@ -202,12 +202,12 @@ describe("workspace boundary", () => {
   });
 
   it("allows missing storage paths and refuses redirected directories and leaves", () => {
-    expect(boundary.resolveStorage(".cortex/blobs/new")).toBe(
-      join(realpathSync(project), ".cortex", "blobs", "new"),
+    expect(boundary.resolveStorage(".agenthead/blobs/new")).toBe(
+      join(realpathSync(project), ".agenthead", "blobs", "new"),
     );
-    symlinkSync(outside, join(project, ".cortex"));
+    symlinkSync(outside, join(project, ".agenthead"));
     symlinkSync("missing", join(project, "leaf"));
-    for (const path of [".cortex/blobs/new", "leaf"]) {
+    for (const path of [".agenthead/blobs/new", "leaf"]) {
       expect(() => boundary.resolveStorage(path)).toThrow(StorageSymlinkError);
     }
   });
@@ -215,10 +215,10 @@ describe("workspace boundary", () => {
   it("reads and enumerates sources through the same exclusions and canonical paths", () => {
     mkdirSync(join(project, "src"));
     mkdirSync(join(project, ".env.private"));
-    mkdirSync(join(project, ".cortex"));
+    mkdirSync(join(project, ".agenthead"));
     writeFileSync(join(project, "src", "code.ts"), "export const x = 1;");
     writeFileSync(join(project, ".env.private", "hidden.ts"), "private");
-    writeFileSync(join(project, ".cortex", "cache.ts"), "cache");
+    writeFileSync(join(project, ".agenthead", "cache.ts"), "cache");
     writeFileSync(join(outside, "outside.ts"), "outside");
     symlinkSync("src/code.ts", join(project, "alias.ts"));
     symlinkSync("src", join(project, "directory-alias"));

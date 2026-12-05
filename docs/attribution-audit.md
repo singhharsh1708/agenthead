@@ -5,7 +5,7 @@ nav_order: 25
 
 # Offline source and attribution audit
 
-The [root inventory](https://github.com/singhharsh1708/cortex/blob/main/THIRD_PARTY_NOTICES.md) records the licence, exact
+The [root inventory](https://github.com/singhharsh1708/agenthead/blob/main/THIRD_PARTY_NOTICES.md) records the licence, exact
 installed version or Git object, use and decision for the runtime dependency
 closure, embedded code, grammar binaries, fixtures and reference solutions.
 Each workspace ships a self-contained `THIRD_PARTY_NOTICES.md`, selected through
@@ -17,7 +17,7 @@ full legal texts, including the repository's Apache-2.0 licence.
 1. Read the root and all six workspace manifests and the shared
    `package-lock.json`. Traverse dependencies, optional dependencies and installed
    peers from each workspace, following workspace links and nested `node_modules`
-   resolution. Include the entire runtime closure even when Cortex uses only a
+   resolution. Include the entire runtime closure even when AgentHead uses only a
    subset of an SDK's exports. Build-only dependencies are separate; the bundled
    benchmark harness declares its TypeScript compiler as a runtime dependency.
 2. Match each lock entry's exact name/version and licence to the installed
@@ -42,7 +42,7 @@ full legal texts, including the repository's Apache-2.0 licence.
 5. Inventory each fixture directory and any reference project or solution.
    Record a full Git revision and its tree/blob object. Inspect nested manifests
    and Git history before treating a project name as an external package. Preserve
-   explicit fixture licence declarations; otherwise Cortex-owned fixtures inherit
+   explicit fixture licence declarations; otherwise AgentHead-owned fixtures inherit
    the repository licence. Include sample data, logs, documentation and hidden
    check/reference files in the decision. Example server names, URLs and output
    formats are data, not extra dependencies.

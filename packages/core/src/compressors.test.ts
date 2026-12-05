@@ -84,7 +84,7 @@ describe("compressor registry", () => {
   let store: EvidenceStore;
   let registry: CompressorRegistry;
   beforeEach(() => {
-    project = mkdtempSync(join(tmpdir(), "cortex-compression-"));
+    project = mkdtempSync(join(tmpdir(), "agenthead-compression-"));
     store = new EvidenceStore(project);
     registry = new CompressorRegistry(store);
   });

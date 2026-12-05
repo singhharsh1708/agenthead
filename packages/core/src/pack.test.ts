@@ -1383,7 +1383,7 @@ describe("noop decision and adaptive budget", () => {
         pinnedOverflow: 0,
       });
       expect(spy).not.toHaveBeenCalled();
-      // At the threshold, Cortex packs within the adaptive budget.
+      // At the threshold, AgentHead packs within the adaptive budget.
       const pack = buildPack({
         task: "Fix the parser",
         candidates: [...candidates, file("c.ts", "c")],
@@ -1651,7 +1651,7 @@ describe("stored context packs", () => {
   let project: string;
   let store: EvidenceStore;
   beforeEach(() => {
-    project = mkdtempSync(join(tmpdir(), "cortex-pack-"));
+    project = mkdtempSync(join(tmpdir(), "agenthead-pack-"));
     store = new EvidenceStore(project);
   });
   afterEach(() => {

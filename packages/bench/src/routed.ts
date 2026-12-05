@@ -11,7 +11,7 @@ import {
   type AgentAdapter as NativeAdapter,
   type RunAttempt,
   type RunSummary,
-} from "@singhharsh1708/cortex-conductor";
+} from "@agenthead/conductor";
 import { renderTaskPrompt } from "./agent-context.js";
 import { CODEX_DEFAULT_TIMEOUT_MS } from "./codex-config.js";
 import { calculateCost, type Usage } from "./pricing.js";
@@ -39,15 +39,17 @@ export interface RoutedTelemetry {
 
 /** Fresh login-only Codex homes, sharing neither conversations nor personal config. */
 function nativeCodex(): NativeAdapter {
-  const binary = executable(process.env.CORTEX_BENCH_CODEX_BIN || "codex");
-  const mcp = executable(process.env.CORTEX_BENCH_MCP_BIN || "cortex-mcp");
+  const binary = executable(process.env.AGENTHEAD_BENCH_CODEX_BIN || "codex");
+  const mcp = executable(
+    process.env.AGENTHEAD_BENCH_MCP_BIN || "agenthead-mcp",
+  );
   return {
     name: "codex",
     async run(options) {
       // These overrides are supplied by the benchmark, never by task content.
       const {
-        CORTEX_BENCH_STORE: store,
-        CORTEX_BENCH_CONTEXT: context,
+        AGENTHEAD_BENCH_STORE: store,
+        AGENTHEAD_BENCH_CONTEXT: context,
         ...env
       } = options.env ?? {};
       const home = await mkdtemp(join(dirname(store!), "codex-role-"));
@@ -60,10 +62,10 @@ function nativeCodex(): NativeAdapter {
             "Routed Codex requires file-backed credentials; run codex login before benchmarking",
           );
         }
-        if (context === "cortex") {
+        if (context === "agenthead") {
           await writeFile(
             join(home, "config.toml"),
-            `[mcp_servers.cortex]\ncommand = ${JSON.stringify(mcp)}\nargs = ${JSON.stringify([store])}\n`,
+            `[mcp_servers.agenthead]\ncommand = ${JSON.stringify(mcp)}\nargs = ${JSON.stringify([store])}\n`,
           );
         }
         return await new CodexAgentAdapter({ binary, env: auth.env }).run({
@@ -134,7 +136,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
     git("add", "--all");
     git(
       "-c",
-      "user.name=Cortex benchmark",
+      "user.name=AgentHead benchmark",
       "-c",
       "user.email=bench@localhost",
       "-c",
@@ -177,8 +179,8 @@ export class RoutedAgentAdapter implements AgentAdapter {
                 : options.permissions,
             env: {
               ...options.env,
-              CORTEX_BENCH_STORE: dirname(context.workspace),
-              CORTEX_BENCH_CONTEXT: context.configuration,
+              AGENTHEAD_BENCH_STORE: dirname(context.workspace),
+              AGENTHEAD_BENCH_CONTEXT: context.configuration,
             },
           });
           timedOut ||= result.timedOut;

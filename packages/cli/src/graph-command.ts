@@ -1,15 +1,15 @@
-import { GraphStore, type IndexReport } from "@singhharsh1708/cortex-graph";
+import { GraphStore, type IndexReport } from "@agenthead/graph";
 import {
   LspBridge,
   lspOptionsFromEnv,
   type LspFailure,
   type LspPosition,
   type LspResult,
-} from "@singhharsh1708/cortex-graph/lsp";
+} from "@agenthead/graph/lsp";
 import { UsageError, emit, parse, type Context } from "./context.js";
 
 const reasons: Record<LspFailure, string> = {
-  disabled: "language servers are off; CORTEX_LSP=on turns them on",
+  disabled: "language servers are off; AGENTHEAD_LSP=on turns them on",
   unavailable: "no language server was available",
   timeout: "the language server did not answer in time",
   crashed: "the language server stopped",
@@ -29,7 +29,7 @@ function describeIndex(report: IndexReport): string {
 async function index(args: string[], ctx: Context): Promise<void> {
   const { values, positionals } = parse(args, {});
   if (positionals.length > 0)
-    throw new UsageError("cortex graph index takes no arguments");
+    throw new UsageError("agenthead graph index takes no arguments");
   const graph = new GraphStore(ctx.cwd);
   try {
     const report = await graph.index();
@@ -60,7 +60,7 @@ function position(positionals: string[], command: string): LspPosition {
   const [line, column] = [Number(match?.[2]), Number(match?.[3])];
   if (!match || !(line < 2 ** 31) || !(column < 2 ** 31))
     throw new UsageError(
-      `cortex ${command} takes one position: <file>:<line>:<column>, one-based`,
+      `agenthead ${command} takes one position: <file>:<line>:<column>, one-based`,
     );
   return { file: match[1]!, line, column };
 }

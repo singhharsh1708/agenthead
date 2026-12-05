@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, delimiter, extname, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { WorkspaceBoundary } from "@singhharsh1708/cortex-core";
+import type { WorkspaceBoundary } from "@agenthead/core";
 import type { GraphStore } from "./graph-store.js";
 import {
   LspClient,
@@ -178,7 +178,7 @@ function serverEnvironment(temporary: string): NodeJS.ProcessEnv {
 }
 
 /**
- * Bridge options from `CORTEX_LSP`, the switch the CLI and the MCP server read.
+ * Bridge options from `AGENTHEAD_LSP`, the switch the CLI and the MCP server read.
  * Language servers can run code from the project, so they are off unless it is
  * `on`. Unset, empty or `off` turns both off; any other value throws, so a
  * misspelt setting is noticed rather than read either way.
@@ -186,12 +186,12 @@ function serverEnvironment(temporary: string): NodeJS.ProcessEnv {
 export function lspOptionsFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): LspBridgeOptions {
-  const setting = env.CORTEX_LSP ?? "";
+  const setting = env.AGENTHEAD_LSP ?? "";
   if (setting === "on") return {};
   if (setting === "" || setting === "off")
     return { typescript: false, python: false };
   throw new Error(
-    `CORTEX_LSP must be on or off, got ${JSON.stringify(setting)}`,
+    `AGENTHEAD_LSP must be on or off, got ${JSON.stringify(setting)}`,
   );
 }
 
@@ -422,7 +422,7 @@ export class LspBridge {
     try {
       // Private to the user, outside the project, and gone after close(),
       // with whatever a killed server left in it.
-      this.temporary ??= mkdtempSync(join(tmpdir(), "cortex-lsp-servers-"));
+      this.temporary ??= mkdtempSync(join(tmpdir(), "agenthead-lsp-servers-"));
       client = new LspClient(
         command,
         config.args ?? [],
@@ -434,7 +434,7 @@ export class LspBridge {
         "initialize",
         {
           processId: process.pid,
-          clientInfo: { name: "cortex" },
+          clientInfo: { name: "agenthead" },
           rootUri,
           // pyright reads its workspace from these, not from rootUri.
           workspaceFolders: [{ uri: rootUri, name: basename(root) }],

@@ -129,7 +129,7 @@ export class EvidenceStore {
     mkdirSync(project, { recursive: true });
     this.boundary = new WorkspaceBoundary(project, options);
     this.archive = new BlobArchive(this.boundary, this.filter);
-    const dbPath = join(".cortex", "cortex.db");
+    const dbPath = join(".agenthead", "agenthead.db");
     const database = this.boundary.resolveStorage(dbPath);
     for (const suffix of ["-journal", "-wal", "-shm"]) {
       this.boundary.resolveStorage(dbPath + suffix);
@@ -138,7 +138,7 @@ export class EvidenceStore {
     this.db = new Database(database);
     try {
       this.db.function(
-        "cortex_id_hash",
+        "agenthead_id_hash",
         { deterministic: true, directOnly: true },
         sha256,
       );
@@ -454,7 +454,7 @@ export class EvidenceStore {
     if (!digest) return undefined;
     return this.db
       .prepare<[string], EvidenceRow>(
-        `SELECT ${columns} FROM evidence WHERE cortex_id_hash(id) = ?`,
+        `SELECT ${columns} FROM evidence WHERE agenthead_id_hash(id) = ?`,
       )
       .get(digest);
   }

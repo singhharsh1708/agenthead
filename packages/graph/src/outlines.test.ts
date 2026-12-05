@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { buildPack, EvidenceStore } from "@singhharsh1708/cortex-core";
+import { buildPack, EvidenceStore } from "@agenthead/core";
 import { GraphStore, loadGraphSignals } from "./index.js";
 
 const projects: string[] = [];
 function project() {
-  const path = mkdtempSync(join(tmpdir(), "cortex-outlines-"));
+  const path = mkdtempSync(join(tmpdir(), "agenthead-outlines-"));
   projects.push(path);
   mkdirSync(join(path, "src"));
   return path;

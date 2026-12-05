@@ -13,8 +13,8 @@ import {
   approximateTokenCounter,
   EvidenceStore,
   tokenContentKind,
-} from "@singhharsh1708/cortex-core";
-import { GraphStore } from "@singhharsh1708/cortex-graph";
+} from "@agenthead/core";
+import { GraphStore } from "@agenthead/graph";
 import { expect, it } from "vitest";
 import { prepareContext } from "./context.js";
 
@@ -38,7 +38,7 @@ it.each([
       const task = JSON.parse(
         readFileSync(join(taskDir, "task.json"), "utf8"),
       ) as { id: string; prompt: string };
-      const project = mkdtempSync(join(tmpdir(), "cortex-target-eval-"));
+      const project = mkdtempSync(join(tmpdir(), "agenthead-target-eval-"));
       const workspace = join(project, "workspace");
       // Only fixture files are visible to selection. Solution paths are labels;
       // their contents, checks and task IDs never enter the ranking prompt.
@@ -57,7 +57,7 @@ it.each([
           store,
           workspace,
           task,
-          "cortex",
+          "agenthead",
           "adaptive",
         );
         expect(pack?.noop).toBe(false);
@@ -76,7 +76,9 @@ it.each([
             0,
           ),
         );
-        expect(existsSync(join(workspace, ".cortex/graph.db"))).toBe(indexed);
+        expect(existsSync(join(workspace, ".agenthead/graph.db"))).toBe(
+          indexed,
+        );
         const targets = readdirSync(join(taskDir, "solution"), {
           recursive: true,
           withFileTypes: true,

@@ -19,7 +19,7 @@ const role = prompt.startsWith("Plan ")
     ? "verify"
     : "implement";
 appendFileSync(
-  process.env.CORTEX_TEST_CALLS,
+  process.env.AGENTHEAD_TEST_CALLS,
   JSON.stringify({ name, model, role, args, prompt, cwd: process.cwd() }) +
     "\n",
 );
@@ -42,7 +42,7 @@ if (role === "verify") {
 }
 const size = Number(
   process.env[
-    role === "plan" ? "CORTEX_TEST_PLAN_SIZE" : "CORTEX_TEST_REVIEW_SIZE"
+    role === "plan" ? "AGENTHEAD_TEST_PLAN_SIZE" : "AGENTHEAD_TEST_REVIEW_SIZE"
   ],
 );
 if (size && role === "plan") text = "p".repeat(size);
@@ -51,7 +51,7 @@ if (size && role === "verify") {
     '\nCHECK: {"command":"node check-result","exitCode":0,"output":"passed"}\nVERDICT: SHIP';
   text = "r".repeat(size - suffix.length) + suffix;
 }
-if (process.env.CORTEX_TEST_NO_ASSISTANT === role) text = undefined;
+if (process.env.AGENTHEAD_TEST_NO_ASSISTANT === role) text = undefined;
 if (name === "codex") {
   if (text !== undefined)
     console.log(

@@ -1,5 +1,5 @@
 {
-  "name": "@singhharsh1708/cortex-mcp",
+  "name": "@agenthead/mcp",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -17,13 +17,13 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@singhharsh1708/cortex-core": "0.0.0",
-    "@singhharsh1708/cortex-graph": "0.0.0",
+    "@agenthead/core": "0.0.0",
+    "@agenthead/graph": "0.0.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "4.6.7"
   },
   "bin": {
-    "cortex-mcp": "./dist/bin.js"
+    "agenthead-mcp": "./dist/bin.js"
   },
   "license": "Apache-2.0",
   "engines": {

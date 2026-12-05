@@ -1,6 +1,6 @@
 # Code of conduct
 
-Cortex welcomes contributors and users of all backgrounds and experience levels.
+AgentHead welcomes contributors and users of all backgrounds and experience levels.
 Everyone participating in the project is expected to help keep it respectful,
 safe and open to learning.
 
@@ -22,7 +22,7 @@ safe and open to learning.
 ## Scope
 
 This policy applies in project issues, pull requests, discussions and other
-community spaces, and when someone represents Cortex in public. Maintainers
+community spaces, and when someone represents AgentHead in public. Maintainers
 are also bound by it.
 
 ## Reporting and enforcement

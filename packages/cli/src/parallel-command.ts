@@ -8,8 +8,8 @@ import {
   validateOwnership,
   type ParallelPart,
   type ParallelReport,
-} from "@singhharsh1708/cortex-conductor";
-import type { RoutingEffort } from "@singhharsh1708/cortex-core";
+} from "@agenthead/conductor";
+import type { RoutingEffort } from "@agenthead/core";
 import {
   CommandError,
   UsageError,
@@ -116,7 +116,7 @@ function describe(report: ParallelReport): string {
 export async function parallel(args: string[], ctx: Context): Promise<void> {
   const { positionals, values } = parse(args, {});
   if (positionals.length !== 1)
-    throw new UsageError("cortex parallel takes one plan: <plan.json>");
+    throw new UsageError("agenthead parallel takes one plan: <plan.json>");
   const text = await readFile(resolve(ctx.cwd, positionals[0]!), "utf8");
   let value: unknown;
   try {
@@ -155,7 +155,7 @@ export async function parallel(args: string[], ctx: Context): Promise<void> {
         reason: "Explicit parallel plan",
         fallbacks: [],
       },
-      env: { CORTEX_MODEL: plan.model, CORTEX_EFFORT: effort },
+      env: { AGENTHEAD_MODEL: plan.model, AGENTHEAD_EFFORT: effort },
       concurrency: plan.concurrency,
       timeoutMs: plan.timeoutMs,
       signal: controller.signal,

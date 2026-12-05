@@ -14,10 +14,10 @@ describe("project root discovery", () => {
   let root: string;
   let sub: string;
   beforeEach(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "cortex-root-")));
+    root = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-root-")));
     sub = join(root, "packages", "app");
     mkdirSync(sub, { recursive: true });
-    mkdirSync(join(root, ".cortex"));
+    mkdirSync(join(root, ".agenthead"));
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -55,9 +55,9 @@ describe("project root discovery", () => {
     expect(resolveProjectRoot(undefined, sub)).toBe(sub);
   });
 
-  it("keeps the nearest .cortex entry even when it is a broken link", () => {
+  it("keeps the nearest .agenthead entry even when it is a broken link", () => {
     const nested = join(root, "packages");
-    symlinkSync("missing", join(nested, ".cortex"));
+    symlinkSync("missing", join(nested, ".agenthead"));
     expect(resolveProjectRoot(undefined, sub)).toBe(nested);
   });
 });

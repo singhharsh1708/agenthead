@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EvidenceStore } from "@singhharsh1708/cortex-core";
+import { EvidenceStore } from "@agenthead/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prepareContext } from "./context.js";
 import { checkWorkspace, digestTree, loadTasks, type Task } from "./tasks.js";
@@ -238,7 +238,7 @@ describe("coding tasks", () => {
   });
 
   it.each(["adaptive", 4000] as const)(
-    "gives Cortex more context than a %s budget, so the pack must select",
+    "gives AgentHead more context than a %s budget, so the pack must select",
     async (budget) => {
       for (const task of await loadTasks(coding)) {
         const project = join(scratch, `${task.id}-pack-${budget}`);
@@ -250,7 +250,7 @@ describe("coding tasks", () => {
             store,
             workspace,
             task,
-            "cortex",
+            "agenthead",
             budget,
           );
           // Every repository holds over 6,000 tokens, and no task names a file.
@@ -331,7 +331,7 @@ writeFileSync(script, "// overwritten by agent code\\n");
       PATH: [join(repo, "node_modules", ".bin"), process.env.PATH].join(
         delimiter,
       ),
-      CORTEX_TASKS: set,
+      AGENTHEAD_TASKS: set,
       ANTHROPIC_API_KEY: "sk-ant-test-not-for-checks",
       KEEP_ME: "kept",
     });
@@ -357,7 +357,7 @@ writeFileSync(script, "// overwritten by agent code\\n");
     expect(seen.env).not.toHaveProperty("PWD");
     expect(seen.env).not.toHaveProperty("INIT_CWD");
     expect(seen.env).not.toHaveProperty("npm_package_json");
-    expect(seen.env).not.toHaveProperty("CORTEX_TASKS");
+    expect(seen.env).not.toHaveProperty("AGENTHEAD_TASKS");
     expect(seen.env.KEEP_ME).toBe("kept");
     expect(seen.env.PATH.split(delimiter)).toEqual(
       String(saved.PATH)

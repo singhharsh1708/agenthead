@@ -7,7 +7,7 @@ import {
   WorkspaceBoundary,
   type EvidenceKind,
   type EvidenceSource,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 import {
   CommandError,
   UsageError,
@@ -19,7 +19,7 @@ import {
 } from "./context.js";
 import { directorySize, readTotals, recordEvent } from "./ledger.js";
 import { packEvidence } from "./pack-adapter.js";
-import { loadGraphSignals } from "@singhharsh1708/cortex-graph";
+import { loadGraphSignals } from "@agenthead/graph";
 
 const kinds = [
   "source",
@@ -34,7 +34,7 @@ const kinds = [
 function noExtraArguments(positionals: string[], command: string): void {
   if (positionals.length > 0) {
     throw new UsageError(
-      `cortex ${command} takes no arguments, got ${JSON.stringify(positionals[0])}`,
+      `agenthead ${command} takes no arguments, got ${JSON.stringify(positionals[0])}`,
     );
   }
 }
@@ -44,13 +44,13 @@ export async function init(args: string[], ctx: Context): Promise<void> {
   noExtraArguments(positionals, "init");
   const created = !statSafe(join(ctx.cwd, databaseFile));
   new EvidenceStore(ctx.cwd).close();
-  const path = join(ctx.cwd, ".cortex");
+  const path = join(ctx.cwd, ".agenthead");
   emit(
     ctx,
     values.json,
     { path, created },
     created
-      ? `Initialized cortex store in ${path}`
+      ? `Initialized agenthead store in ${path}`
       : `Already initialized: ${path}`,
   );
 }
@@ -77,7 +77,7 @@ function lineCount(text: string): number {
 export async function ingest(args: string[], ctx: Context): Promise<void> {
   const { values, positionals } = parse(args, { kind: { type: "string" } });
   if (positionals.length > 1) {
-    throw new UsageError("cortex ingest takes one file, or '-' for stdin");
+    throw new UsageError("agenthead ingest takes one file, or '-' for stdin");
   }
   const kind = (values.kind ?? undefined) as EvidenceKind | undefined;
   if (kind !== undefined && !kinds.includes(kind)) {
@@ -95,7 +95,7 @@ export async function ingest(args: string[], ctx: Context): Promise<void> {
     if (target === undefined || target === "-") {
       if (ctx.stdin.isTTY) {
         throw new UsageError(
-          "Nothing to ingest: pass a file, or pipe output in (command | cortex ingest -)",
+          "Nothing to ingest: pass a file, or pipe output in (command | agenthead ingest -)",
         );
       }
       input = await readStdin(ctx);
@@ -125,7 +125,7 @@ export async function ingest(args: string[], ctx: Context): Promise<void> {
     const meta = {
       source,
       provenance: "observed",
-      produced_by: "cortex-cli",
+      produced_by: "agenthead-cli",
       task_id: "cli",
     } as const;
     const stored = kind ?? defaultKind;
@@ -150,7 +150,7 @@ export async function ingest(args: string[], ctx: Context): Promise<void> {
         redacted,
       },
       `Stored ${record.id} (${record.kind}, ${original.bytes.length} bytes)\n` +
-        `Recover with: cortex recover ${original.handle}` +
+        `Recover with: agenthead recover ${original.handle}` +
         (redacted ? "\nSecrets were redacted before storing." : ""),
     );
   } finally {
@@ -236,7 +236,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     );
     if (skippedStale > 0 && !values.json) {
       ctx.stderr.write(
-        `cortex: skipped ${skippedStale} stale evidence record${skippedStale === 1 ? "" : "s"}\n`,
+        `agenthead: skipped ${skippedStale} stale evidence record${skippedStale === 1 ? "" : "s"}\n`,
       );
     }
     recordEvent(ctx.cwd, {
@@ -249,14 +249,14 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     for (const item of packed.items) {
       if (item.mode === "omitted") {
         lines.push(
-          `[omitted over budget: ${item.id}; full text: cortex recover ${item.handle}]`,
+          `[omitted over budget: ${item.id}; full text: agenthead recover ${item.handle}]`,
           "",
         );
         continue;
       }
       const how =
         item.mode === "view"
-          ? `compressed view; full text: cortex recover ${item.handle}`
+          ? `compressed view; full text: agenthead recover ${item.handle}`
           : "full";
       const location =
         item.mode === "full" && item.source
@@ -272,7 +272,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     if (packed.noop && matched > 0) {
       lines.push(
         packed.noopReason === "named_files"
-          ? "No pack: all Cortex would keep in full is files the task names, so read those directly, or pass --budget to pack the evidence anyway."
+          ? "No pack: all AgentHead would keep in full is files the task names, so read those directly, or pass --budget to pack the evidence anyway."
           : `No pack: the matching files hold ${packed.candidateTokens} tokens, under the ${DEFAULT_NOOP_BELOW_TOKENS}-token threshold, so read them directly, or pass --budget to pack them anyway.`,
       );
     } else if (packed.items.length === 0) {
@@ -285,7 +285,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     );
     if (packed.pinnedOverflow > 0) {
       ctx.stderr.write(
-        `cortex: warning: pinned evidence alone exceeds the budget by ${packed.pinnedOverflow} tokens\n`,
+        `agenthead: warning: pinned evidence alone exceeds the budget by ${packed.pinnedOverflow} tokens\n`,
       );
     }
     emit(
@@ -319,7 +319,7 @@ export async function recover(args: string[], ctx: Context): Promise<void> {
   const { values, positionals } = parse(args, {});
   const [handle, ...extra] = positionals;
   if (handle === undefined || extra.length > 0) {
-    throw new UsageError("cortex recover takes exactly one handle");
+    throw new UsageError("agenthead recover takes exactly one handle");
   }
   if (!handlePattern.test(handle)) {
     throw new UsageError(
@@ -369,7 +369,7 @@ export async function stats(args: string[], ctx: Context): Promise<void> {
     kinds.map((kind) => [kind, counts.byKind[kind] ?? 0]),
   );
   const { total, stale } = counts;
-  const sizeBytes = directorySize(join(ctx.cwd, ".cortex"));
+  const sizeBytes = directorySize(join(ctx.cwd, ".agenthead"));
   const totals = readTotals(ctx.cwd);
   emit(
     ctx,

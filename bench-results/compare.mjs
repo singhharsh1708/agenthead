@@ -37,7 +37,7 @@ function summarize(attempts) {
 
 function compare(attempts) {
   return Object.fromEntries(
-    ["baseline", "cortex"].map((side) => [
+    ["baseline", "agenthead"].map((side) => [
       side,
       summarize(attempts.filter((attempt) => attempt.configuration === side)),
     ]),
@@ -56,9 +56,28 @@ function checkMetrics(actual, saved, source) {
   }
 }
 
+// Reports saved before the rename to AgentHead (everything under
+// bench-results/2026-12-05*) name the treatment arm "cortex". The saved files
+// stay untouched; this maps the old arm name onto the current one on read.
+export function readReport(file) {
+  const report = JSON.parse(readFileSync(file, "utf8"));
+  const rename = (object) => {
+    if (object && "cortex" in object) {
+      object.agenthead = object.cortex;
+      delete object.cortex;
+    }
+  };
+  rename(report.summary);
+  report.tasks?.forEach(rename);
+  for (const attempt of report.attempts ?? []) {
+    if (attempt.configuration === "cortex") attempt.configuration = "agenthead";
+  }
+  return report;
+}
+
 export function recomputeReport(report) {
   const summary = compare(report.attempts);
-  for (const side of ["baseline", "cortex"])
+  for (const side of ["baseline", "agenthead"])
     checkMetrics(summary[side], report.summary[side], `summary.${side}`);
   // Preserve report.tasks order, including all repeats and failures in a task.
   const tasks = report.tasks.map((task) => {
@@ -66,14 +85,14 @@ export function recomputeReport(report) {
       taskId: task.taskId,
       ...compare(report.attempts.filter((a) => a.taskId === task.taskId)),
     };
-    for (const side of ["baseline", "cortex"])
+    for (const side of ["baseline", "agenthead"])
       checkMetrics(result[side], task[side], `tasks[${task.taskId}].${side}`);
     return result;
   });
   assert.equal(new Set(tasks.map((task) => task.taskId)).size, tasks.length);
   assert.equal(
     tasks.reduce(
-      (sum, task) => sum + task.baseline.attempts + task.cortex.attempts,
+      (sum, task) => sum + task.baseline.attempts + task.agenthead.attempts,
       0,
     ),
     report.attempts.length,
@@ -82,15 +101,16 @@ export function recomputeReport(report) {
   return { summary, tasks };
 }
 
-const percentChange = (cortex, baseline) =>
-  Number.isFinite(cortex) && Number.isFinite(baseline) && baseline > 0
-    ? (cortex / baseline - 1) * 100
+const percentChange = (agenthead, baseline) =>
+  Number.isFinite(agenthead) && Number.isFinite(baseline) && baseline > 0
+    ? (agenthead / baseline - 1) * 100
     : null;
 const percent = (value) =>
   value === null
     ? "n/a"
     : `${value >= 0 ? "+" : "-"}${Math.abs(value).toFixed(1)}%`;
-const pct = (cortex, baseline) => percent(percentChange(cortex, baseline));
+const pct = (agenthead, baseline) =>
+  percent(percentChange(agenthead, baseline));
 
 // Mulberry32: explicit unsigned 32-bit arithmetic, fresh seed per report.
 function randomGenerator(seed) {
@@ -112,7 +132,7 @@ export function taskPairedBootstrap(
   assert.ok(Number.isInteger(seed) && seed >= 0 && seed < 2 ** 32);
   assert.ok(
     tasks.every(
-      (task) => task.baseline.attempts > 0 && task.cortex.attempts > 0,
+      (task) => task.baseline.attempts > 0 && task.agenthead.attempts > 0,
     ),
     "Each task must have attempts in both configurations",
   );
@@ -120,21 +140,21 @@ export function taskPairedBootstrap(
   const changes = [];
   for (let sample = 0; sample < resamples; sample++) {
     let baselineCost = 0;
-    let cortexCost = 0;
+    let agentheadCost = 0;
     let baselineSuccesses = 0;
-    let cortexSuccesses = 0;
+    let agentheadSuccesses = 0;
     for (let draw = 0; draw < tasks.length; draw++) {
       const task = tasks[Math.floor(random() * tasks.length)];
       baselineCost += task.baseline.totalCost;
-      cortexCost += task.cortex.totalCost;
+      agentheadCost += task.agenthead.totalCost;
       baselineSuccesses += task.baseline.successes;
-      cortexSuccesses += task.cortex.successes;
+      agentheadSuccesses += task.agenthead.successes;
     }
     // Undefined cost/success is visible; never drop inconvenient resamples.
-    if (!baselineSuccesses || !cortexSuccesses || !baselineCost) return null;
+    if (!baselineSuccesses || !agentheadSuccesses || !baselineCost) return null;
     changes.push(
       percentChange(
-        cortexCost / cortexSuccesses,
+        agentheadCost / agentheadSuccesses,
         baselineCost / baselineSuccesses,
       ),
     );
@@ -152,9 +172,9 @@ export function taskPairedBootstrap(
 }
 
 export function printReport(file) {
-  const report = JSON.parse(readFileSync(file, "utf8"));
+  const report = readReport(file);
   const { summary, tasks } = recomputeReport(report);
-  const { baseline: b, cortex: c } = summary;
+  const { baseline: b, agenthead: c } = summary;
   const ci = taskPairedBootstrap(tasks);
   log(`\n${file}`);
   log(`config ${JSON.stringify(report.config)}`);
@@ -163,10 +183,10 @@ export function printReport(file) {
     `attempts ${b.attempts}/${c.attempts}  successes ${b.successes}/${c.successes}  recoveries ${c.recoveries}  noop ${c.noopAttempts}`,
   );
   log(
-    `total cost  baseline ${b.totalCost.toFixed(7)}  cortex ${c.totalCost.toFixed(7)}  run ${(b.totalCost + c.totalCost).toFixed(7)}`,
+    `total cost  baseline ${b.totalCost.toFixed(7)}  agenthead ${c.totalCost.toFixed(7)}  run ${(b.totalCost + c.totalCost).toFixed(7)}`,
   );
   log(
-    `cost/success baseline ${b.costPerSuccess}  cortex ${c.costPerSuccess}  ${pct(c.costPerSuccess, b.costPerSuccess)}`,
+    `cost/success baseline ${b.costPerSuccess}  agenthead ${c.costPerSuccess}  ${pct(c.costPerSuccess, b.costPerSuccess)}`,
   );
   log(
     `95% task-paired bootstrap CI ${ci ? ci.map(percent).join(" to ") : "n/a (undefined cost/success)"}  (20000 resamples, seed 1, Mulberry32, report task order, type-7 percentiles)`,
@@ -181,17 +201,17 @@ export function printReport(file) {
     `output tokens ${pct(c.outputTokens, b.outputTokens)}  (${b.outputTokens} vs ${c.outputTokens})`,
   );
   log(
-    `cortex cheaper on ${tasks.filter((t) => t.cortex.costPerSuccess < t.baseline.costPerSuccess).length}/${tasks.length} tasks`,
+    `agenthead cheaper on ${tasks.filter((t) => t.agenthead.costPerSuccess < t.baseline.costPerSuccess).length}/${tasks.length} tasks`,
   );
   if (report.stopped) log(`stopped ${JSON.stringify(report.stopped)}`);
   log(
-    `unreported cost baseline ${b.unreportedCost}  cortex ${c.unreportedCost}`,
+    `unreported cost baseline ${b.unreportedCost}  agenthead ${c.unreportedCost}`,
   );
-  log("task | baseline $/success | cortex $/success | change | recoveries");
+  log("task | baseline $/success | agenthead $/success | change | recoveries");
   for (const t of tasks) {
     const cost = (value) => (Number.isFinite(value) ? value.toFixed(4) : "n/a");
     log(
-      `${t.taskId} | ${cost(t.baseline.costPerSuccess)} | ${cost(t.cortex.costPerSuccess)} | ${pct(t.cortex.costPerSuccess, t.baseline.costPerSuccess)} | ${t.cortex.recoveries}`,
+      `${t.taskId} | ${cost(t.baseline.costPerSuccess)} | ${cost(t.agenthead.costPerSuccess)} | ${pct(t.agenthead.costPerSuccess, t.baseline.costPerSuccess)} | ${t.agenthead.recoveries}`,
     );
   }
 }

@@ -16,7 +16,7 @@ import {
   WorkspaceBoundary,
   snapshotEvidenceRows,
   type EvidenceRowsSnapshot,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 
 interface FileState {
   bytes: Buffer;
@@ -30,7 +30,7 @@ interface StorageSnapshot {
   cliEventsSize?: number;
 }
 
-const cliEvents = ".cortex/cli-events.jsonl";
+const cliEvents = ".agenthead/cli-events.jsonl";
 
 /** Audit ignored storage too, without following links or diffing private data. */
 export function snapshotStorage(
@@ -43,10 +43,10 @@ export function snapshotStorage(
     const absolute = join(cwd, path);
     const stat = lstatSync(absolute, { throwIfNoEntry: false });
     if (!stat) return;
-    if (path === ".cortex" && !stat.isDirectory())
-      throw new Error("Not a storage directory: .cortex");
-    if (/^\.cortex\/graph\.db[^/]*$/.test(path)) return;
-    if (/^\.cortex\/cortex\.db(?:-wal|-shm)?$/.test(path)) {
+    if (path === ".agenthead" && !stat.isDirectory())
+      throw new Error("Not a storage directory: .agenthead");
+    if (/^\.agenthead\/graph\.db[^/]*$/.test(path)) return;
+    if (/^\.agenthead\/agenthead\.db(?:-wal|-shm)?$/.test(path)) {
       if (!stat.isFile())
         throw new Error(`Not a regular storage file: ${path}`);
       return;
@@ -66,19 +66,22 @@ export function snapshotStorage(
     if (stat.isDirectory())
       for (const name of readdirSync(absolute)) visit(`${path}/${name}`);
   };
-  visit(".cortex");
+  visit(".agenthead");
   return {
     files,
     cliEventsSize,
-    database: lstatSync(join(cwd, ".cortex/cortex.db"), {
+    database: lstatSync(join(cwd, ".agenthead/agenthead.db"), {
       throwIfNoEntry: false,
     })
-      ? snapshotEvidenceRows(join(cwd, ".cortex/cortex.db"), baseline?.database)
+      ? snapshotEvidenceRows(
+          join(cwd, ".agenthead/agenthead.db"),
+          baseline?.database,
+        )
       : undefined,
   };
 }
 
-/** Allow Cortex appends and explicit mutable fields; protect all other state. */
+/** Allow AgentHead appends and explicit mutable fields; protect all other state. */
 export function storageChanges(cwd: string, before: StorageSnapshot): string[] {
   const after = snapshotStorage(cwd, before);
   const paths = [
@@ -93,9 +96,9 @@ export function storageChanges(cwd: string, before: StorageSnapshot): string[] {
         return true;
     }
     if (
-      (path === ".cortex" ||
-        path === ".cortex/blobs" ||
-        path.startsWith(".cortex/blobs/")) &&
+      (path === ".agenthead" ||
+        path === ".agenthead/blobs" ||
+        path.startsWith(".agenthead/blobs/")) &&
       !before.files.has(path)
     )
       return false;
@@ -110,7 +113,7 @@ export function storageChanges(cwd: string, before: StorageSnapshot): string[] {
         ([name, table]) => rows.tables.get(name)?.hash !== table.hash,
       ))
   )
-    paths.push(".cortex/cortex.db");
+    paths.push(".agenthead/agenthead.db");
   return paths;
 }
 
@@ -129,7 +132,7 @@ export function snapshot(cwd: string): Snapshot {
   const boundary = new WorkspaceBoundary(cwd);
   const files: Snapshot = new Map();
   for (const path of new Set(paths.split("\0").filter(Boolean))) {
-    if (path === ".cortex" || path.startsWith(".cortex/")) continue;
+    if (path === ".agenthead" || path.startsWith(".agenthead/")) continue;
     try {
       const { absolutePath } = boundary.resolveSource(path);
       const stat = statSync(absolutePath);

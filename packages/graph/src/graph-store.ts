@@ -10,7 +10,7 @@ import {
   WorkspaceBoundary,
   type GraphSignals,
   type WorkspaceBoundaryOptions,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 import { migrate, schemaVersion } from "./migrations.js";
 import { createGraphSignals } from "./graph-signals.js";
 import { languageFor, parseFile } from "./parser.js";
@@ -52,7 +52,7 @@ export class GraphStore {
     this.boundary = new WorkspaceBoundary(project, {
       excludedPaths: [ignored, ...(options.excludedPaths ?? [])],
     });
-    const database = ".cortex/graph.db";
+    const database = ".agenthead/graph.db";
     const path = this.boundary.resolveStorage(database);
     for (const suffix of ["-journal", "-wal", "-shm"])
       this.boundary.resolveStorage(database + suffix);

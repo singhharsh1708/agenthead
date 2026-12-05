@@ -11,7 +11,7 @@ import {
   type GraphSignals,
   type PackItem,
   type TaskClass,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 
 export type PackedItem = PackItem & { kind: EvidenceKind };
 

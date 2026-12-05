@@ -16,11 +16,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import {
-  approximateTokenCounter,
-  EvidenceStore,
-} from "@singhharsh1708/cortex-core";
-import { GraphStore } from "@singhharsh1708/cortex-graph";
+import { approximateTokenCounter, EvidenceStore } from "@agenthead/core";
+import { GraphStore } from "@agenthead/graph";
 import {
   afterAll,
   afterEach,
@@ -47,7 +44,7 @@ async function connect(
   project: string,
   env?: Record<string, string>,
 ): Promise<Client> {
-  const client = new Client({ name: "cortex-test", version: "0.0.0" });
+  const client = new Client({ name: "agenthead-test", version: "0.0.0" });
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
@@ -105,7 +102,7 @@ const doc = {
 function serverFixture(each: boolean) {
   const fixture = {} as { root: string; project: string; client: Client };
   const open = async () => {
-    fixture.root = realpathSync(mkdtempSync(join(tmpdir(), "cortex-mcp-")));
+    fixture.root = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-mcp-")));
     fixture.project = join(fixture.root, "project");
     mkdirSync(fixture.project);
     fixture.client = await connect(fixture.project);
@@ -124,7 +121,7 @@ function serverFixture(each: boolean) {
   return fixture;
 }
 
-describe("cortex-mcp over stdio", () => {
+describe("agenthead-mcp over stdio", () => {
   const shared = serverFixture(false);
   const fresh = serverFixture(true);
   // `root`, `project` and `client` below refer to whichever fixture a group uses.
@@ -397,7 +394,7 @@ describe("cortex-mcp over stdio", () => {
         const fallback = enveloped(without.text).data;
         expect(fallback.noop).toBe(false);
         expect(fallback.omitted).toHaveLength(1);
-        const path = join(project, ".cortex/graph.db");
+        const path = join(project, ".agenthead/graph.db");
         const target = join(root, "graph.db");
         if (corruption === "directory") mkdirSync(path);
         else if (corruption === "outside symlink") {
@@ -998,7 +995,7 @@ describe("cortex-mcp over stdio", () => {
       await reply("decision_add", { title: "Private" });
       const thief = join(root, "thief");
       mkdirSync(thief);
-      symlinkSync(join(project, ".cortex"), join(thief, ".cortex"));
+      symlinkSync(join(project, ".agenthead"), join(thief, ".agenthead"));
       const result = spawnSync(process.execPath, [bin, thief], {
         encoding: "utf8",
         input: "",
@@ -1168,7 +1165,7 @@ describe("cortex-mcp over stdio", () => {
 
     it("refuses credential files and the store's own directory", async () => {
       writeFileSync(join(project, ".env"), "TOKEN=abc\n");
-      for (const path of [".env", ".cortex/cortex.db"]) {
+      for (const path of [".env", ".agenthead/agenthead.db"]) {
         const result = await call(client, "ingest", fileSource(path));
         expect(result.isError, path).toBe(true);
       }
@@ -1192,12 +1189,12 @@ describe("cortex-mcp over stdio", () => {
   });
 });
 
-describe("cortex-mcp code navigation", () => {
+describe("agenthead-mcp code navigation", () => {
   let root: string;
   let project: string;
   const clients: Client[] = [];
   beforeEach(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "cortex-mcp-code-")));
+    root = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-mcp-code-")));
     project = join(root, "project");
     mkdirSync(project);
     writeFileSync(
@@ -1264,7 +1261,7 @@ describe("cortex-mcp code navigation", () => {
     expect(outside.text).not.toContain(root);
   });
 
-  it("asks a language server on PATH with CORTEX_LSP=on, keeps it and tells it what changed", async () => {
+  it("asks a language server on PATH with AGENTHEAD_LSP=on, keeps it and tells it what changed", async () => {
     const tools = join(root, "bin");
     mkdirSync(tools);
     const log = join(root, "server.log");
@@ -1289,13 +1286,13 @@ describe("cortex-mcp code navigation", () => {
       `#!/bin/sh\nexec "${process.execPath}" "${fakeServer}" ok "${log}" "${responses}"\n`,
     );
     chmodSync(script, 0o755);
-    // Without CORTEX_LSP=on the server on PATH is never started.
+    // Without AGENTHEAD_LSP=on the server on PATH is never started.
     const off = await open({ PATH: tools });
     expect(
       enveloped((await call(off, "definitions", usage)).text).data,
     ).toMatchObject({ source: "graph", reason: "disabled" });
     expect(existsSync(log)).toBe(false);
-    const client = await open({ PATH: tools, CORTEX_LSP: "on" });
+    const client = await open({ PATH: tools, AGENTHEAD_LSP: "on" });
     const received = () =>
       readFileSync(log, "utf8")
         .trim()
@@ -1333,15 +1330,17 @@ describe("cortex-mcp code navigation", () => {
   });
 });
 
-describe("cortex-mcp error scrubbing", () => {
+describe("agenthead-mcp error scrubbing", () => {
   it("scrubs both project roots containing spaces before general absolute paths", async () => {
-    const directory = realpathSync(mkdtempSync(join(tmpdir(), "cortex-mcp-")));
+    const directory = realpathSync(
+      mkdtempSync(join(tmpdir(), "agenthead-mcp-")),
+    );
     const realProject = join(directory, "First Last", "Work", "x");
     const project = join(directory, "Alias Name");
     mkdirSync(realProject, { recursive: true });
     symlinkSync(realProject, project);
     const { server, store } = createServer(project);
-    const client = new Client({ name: "cortex-test", version: "0.0.0" });
+    const client = new Client({ name: "agenthead-test", version: "0.0.0" });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
     try {
@@ -1394,14 +1393,14 @@ describe("cortex-mcp error scrubbing", () => {
     "scrubs roots that error text escapes because of quotes or backslashes",
     async () => {
       const directory = realpathSync(
-        mkdtempSync(join(tmpdir(), "cortex-mcp-")),
+        mkdtempSync(join(tmpdir(), "agenthead-mcp-")),
       );
       const realProject = join(directory, 'First "Quoted" Last', "Back\\slash");
       const project = join(directory, "Alias 'Name'");
       mkdirSync(realProject, { recursive: true });
       symlinkSync(realProject, project);
       const { server, store } = createServer(project);
-      const client = new Client({ name: "cortex-test", version: "0.0.0" });
+      const client = new Client({ name: "agenthead-test", version: "0.0.0" });
       const [clientTransport, serverTransport] =
         InMemoryTransport.createLinkedPair();
       const ingest = (path: string) =>
@@ -1453,21 +1452,21 @@ describe("cortex-mcp error scrubbing", () => {
   );
 });
 
-describe("cortex-mcp storage", () => {
+describe("agenthead-mcp storage", () => {
   const fresh = serverFixture(true);
   it("keeps its database inside the project root", async () => {
     await call(fresh.client, "ingest", doc);
     const check = spawnSync("ls", ["-A", fresh.root]);
     expect(check.stdout.toString().trim()).toBe("project");
-    const inside = spawnSync("ls", ["-A", join(fresh.project, ".cortex")]);
-    expect(inside.stdout.toString()).toContain("cortex.db");
+    const inside = spawnSync("ls", ["-A", join(fresh.project, ".agenthead")]);
+    expect(inside.stdout.toString()).toContain("agenthead.db");
   });
 });
 
-describe("cortex-mcp startup", () => {
+describe("agenthead-mcp startup", () => {
   let dir: string;
   beforeEach(() => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), "cortex-mcp-start-")));
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-mcp-start-")));
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -1482,7 +1481,7 @@ describe("cortex-mcp startup", () => {
   it("exits with usage when no project is given", () => {
     const result = run([]);
     expect(result.status).toBe(1);
-    expect(result.stderr).toMatch(/Usage: cortex-mcp/);
+    expect(result.stderr).toMatch(/Usage: agenthead-mcp/);
     expect(result.stdout).toBe("");
   });
 
@@ -1501,19 +1500,19 @@ describe("cortex-mcp startup", () => {
     expect(run(["--help"]).status).toBe(1);
   });
 
-  it("exits when CORTEX_LSP is neither on nor off", () => {
-    const result = run([dir], { CORTEX_LSP: "maybe" });
+  it("exits when AGENTHEAD_LSP is neither on nor off", () => {
+    const result = run([dir], { AGENTHEAD_LSP: "maybe" });
     expect(result.status).toBe(1);
-    expect(result.stderr).toMatch(/CORTEX_LSP must be on or off/);
+    expect(result.stderr).toMatch(/AGENTHEAD_LSP must be on or off/);
   });
 
-  it("takes the project root from CORTEX_PROJECT", async () => {
-    const client = new Client({ name: "cortex-test", version: "0.0.0" });
+  it("takes the project root from AGENTHEAD_PROJECT", async () => {
+    const client = new Client({ name: "agenthead-test", version: "0.0.0" });
     await client.connect(
       new StdioClientTransport({
         command: process.execPath,
         args: [bin],
-        env: { PATH: process.env["PATH"] ?? "", CORTEX_PROJECT: dir },
+        env: { PATH: process.env["PATH"] ?? "", AGENTHEAD_PROJECT: dir },
       }),
     );
     try {
@@ -1522,7 +1521,7 @@ describe("cortex-mcp startup", () => {
     } finally {
       await client.close();
     }
-    const again = run([], { CORTEX_PROJECT: dir });
+    const again = run([], { AGENTHEAD_PROJECT: dir });
     expect(again.status).toBe(0);
   });
 
@@ -1538,7 +1537,7 @@ describe("cortex-mcp startup", () => {
       const sub = join(dir, "packages", "app");
       mkdirSync(sub, { recursive: true });
       const given = spelling;
-      const client = new Client({ name: "cortex-test", version: "0.0.0" });
+      const client = new Client({ name: "agenthead-test", version: "0.0.0" });
       try {
         await client.connect(
           new StdioClientTransport({
@@ -1547,7 +1546,7 @@ describe("cortex-mcp startup", () => {
             cwd: sub,
             env: {
               PATH: process.env["PATH"] ?? "",
-              ...(via === "environment" ? { CORTEX_PROJECT: given } : {}),
+              ...(via === "environment" ? { AGENTHEAD_PROJECT: given } : {}),
             },
           }),
         );
@@ -1555,7 +1554,7 @@ describe("cortex-mcp startup", () => {
       } finally {
         await client.close();
       }
-      expect(existsSync(join(sub, ".cortex"))).toBe(false);
+      expect(existsSync(join(sub, ".agenthead"))).toBe(false);
       const store = new EvidenceStore(dir);
       try {
         expect(store.stats().total).toBe(1);
@@ -1574,7 +1573,7 @@ describe("cortex-mcp startup", () => {
         content: "parent-only evidence",
         source: { type: "url", url: "https://example.org/parent" },
         provenance: "observed",
-        produced_by: "cortex-test",
+        produced_by: "agenthead-test",
         task_id: "parent",
       });
       parent.close();
@@ -1582,7 +1581,7 @@ describe("cortex-mcp startup", () => {
       mkdirSync(sub);
       const outside = join(dir, "outside.txt");
       writeFileSync(outside, "outside the explicit project");
-      const client = new Client({ name: "cortex-test", version: "0.0.0" });
+      const client = new Client({ name: "agenthead-test", version: "0.0.0" });
       try {
         await client.connect(
           new StdioClientTransport({
@@ -1591,7 +1590,7 @@ describe("cortex-mcp startup", () => {
             cwd: sub,
             env: {
               PATH: process.env["PATH"] ?? "",
-              ...(via === "environment" ? { CORTEX_PROJECT: sub } : {}),
+              ...(via === "environment" ? { AGENTHEAD_PROJECT: sub } : {}),
             },
           }),
         );
@@ -1609,7 +1608,7 @@ describe("cortex-mcp startup", () => {
       } finally {
         await client.close();
       }
-      expect(existsSync(join(sub, ".cortex/cortex.db"))).toBe(true);
+      expect(existsSync(join(sub, ".agenthead/agenthead.db"))).toBe(true);
       const store = new EvidenceStore(dir);
       try {
         expect(store.stats().total).toBe(1);
@@ -1630,8 +1629,8 @@ describe("cortex-mcp startup", () => {
       if (kind === "directory") mkdirSync(join(nested, ".git"));
       else writeFileSync(join(nested, ".git"), "gitdir: /other/worktree");
       expect(run(["."], {}, sub).status).toBe(0);
-      expect(existsSync(join(sub, ".cortex/cortex.db"))).toBe(true);
-      expect(existsSync(join(nested, ".cortex"))).toBe(false);
+      expect(existsSync(join(sub, ".agenthead/agenthead.db"))).toBe(true);
+      expect(existsSync(join(nested, ".agenthead"))).toBe(false);
     },
   );
 
@@ -1640,12 +1639,12 @@ describe("cortex-mcp startup", () => {
     const nested = join(dir, "nested");
     const sub = join(nested, "src");
     mkdirSync(sub, { recursive: true });
-    mkdirSync(join(nested, ".cortex"));
+    mkdirSync(join(nested, ".agenthead"));
     expect(run(["."], {}, sub).status).toBe(0);
-    expect(existsSync(join(nested, ".cortex/cortex.db"))).toBe(true);
-    expect(existsSync(join(sub, ".cortex"))).toBe(false);
-    rmSync(join(nested, ".cortex"), { recursive: true });
-    symlinkSync(join(dir, ".cortex"), join(nested, ".cortex"));
+    expect(existsSync(join(nested, ".agenthead/agenthead.db"))).toBe(true);
+    expect(existsSync(join(sub, ".agenthead"))).toBe(false);
+    rmSync(join(nested, ".agenthead"), { recursive: true });
+    symlinkSync(join(dir, ".agenthead"), join(nested, ".agenthead"));
     expect(run(["."], {}, sub).status).toBe(1);
   });
 });

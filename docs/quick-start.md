@@ -14,12 +14,12 @@ changing the client's working directory cannot select another store.
 From the project root:
 
 ```sh
-cortex setup claude-code
+agenthead setup claude-code
 ```
 
-Start Claude Code in that same root and approve the `cortex` server when asked.
-The command registers `cortex-mcp .` in `.mcp.json` and adds the Cortex skill.
-Use `cortex setup claude-code --hooks` for optional Bash-output and stop hooks.
+Start Claude Code in that same root and approve the `agenthead` server when asked.
+The command registers `agenthead-mcp .` in `.mcp.json` and adds the AgentHead skill.
+Use `agenthead setup claude-code --hooks` for optional Bash-output and stop hooks.
 See the [full integration guide](integrations/claude-code.md)
 for checks, backups, task selection and removal.
 
@@ -28,11 +28,11 @@ for checks, backups, task selection and removal.
 From the project root:
 
 ```sh
-cortex setup codex
+agenthead setup codex
 ```
 
-This merges a `cortex` server into the project's `.codex/config.toml` and adds a
-Cortex section to `AGENTS.md`. Codex reads project configuration only for
+This merges a `agenthead` server into the project's `.codex/config.toml` and adds a
+AgentHead section to `AGENTS.md`. Codex reads project configuration only for
 trusted projects. See the [Codex CLI integration](integrations/codex.md) for
 trust, `--force` and removal.
 
@@ -41,7 +41,7 @@ trust, `--force` and removal.
 From the project root:
 
 ```sh
-cortex setup cursor
+agenthead setup cursor
 ```
 
 This writes `.cursor/mcp.json` with `${workspaceFolder}` as the project, so the
@@ -50,28 +50,28 @@ Cursor and enable the server. See the [Cursor integration](integrations/cursor.m
 
 ## Any MCP client
 
-`cortex setup generic` prints the MCP JSON for any client; see the
+`agenthead setup generic` prints the MCP JSON for any client; see the
 [generic integration](integrations/generic.md). Otherwise configure a **stdio**
-server with executable `cortex-mcp` and one argument: the existing project
+server with executable `agenthead-mcp` and one argument: the existing project
 directory. The generic process invocation is:
 
 ```sh
-cortex-mcp /absolute/path/to/your/project
+agenthead-mcp /absolute/path/to/your/project
 ```
 
 Clients have different configuration formats; use their stdio-server settings.
-Keep stdout reserved for MCP messages. `CORTEX_PROJECT` can supply the directory
-when no argument is given. Leave `CORTEX_LSP` unset to use graph navigation only.
+Keep stdout reserved for MCP messages. `AGENTHEAD_PROJECT` can supply the directory
+when no argument is given. Leave `AGENTHEAD_LSP` unset to use graph navigation only.
 
 ## First evidence and pack
 
 From the project root, ingest a real file and request a small explicit pack:
 
 ```sh
-cortex init
-cortex ingest README.md --kind doc
-cortex pack --task "Explain the README" --budget 1000
-cortex stats --json
+agenthead init
+agenthead ingest README.md --kind doc
+agenthead pack --task "Explain the README" --budget 1000
+agenthead stats --json
 ```
 
 In your client, ask the agent to call `search` with `{"query":"README"}`, then

@@ -1,14 +1,14 @@
-# Cortex
+# AgentHead
 
-A local context layer for coding agents. Cortex decides what your agent sees for
+A local context layer for coding agents. AgentHead decides what your agent sees for
 each task, keeps everything it leaves out recoverable, and records what was
 actually verified. It ships as a CLI and an MCP server.
 
-Cortex runs on your machine and never calls a model, so **no API key is needed**.
+AgentHead runs on your machine and never calls a model, so **no API key is needed**.
 Your agent (Claude Code on any plan, Codex, Cursor or any MCP client) uses its own
 account.
 
-**[Documentation](https://singhharsh1708.github.io/cortex/)** · Early development
+**[Documentation](https://singhharsh1708.github.io/agenthead/)** · Early development
 
 ## What it does
 
@@ -25,16 +25,16 @@ account.
 
 ## Quick start
 
-Requires Node 22. Cortex is not on npm yet, so build it from source; see
+Requires Node 22. AgentHead is not on npm yet, so build it from source; see
 [Install](docs/install.md). Then, in your project:
 
-| Agent              | Setup                      | Guide                                             |
-| ------------------ | -------------------------- | ------------------------------------------------- |
-| Claude Code        | `cortex setup claude-code` | [Claude Code](docs/integrations/claude-code.md)   |
-| Claude Code plugin | see the guide              | [Plugin](docs/integrations/claude-code-plugin.md) |
-| Codex CLI          | `cortex setup codex`       | [Codex](docs/integrations/codex.md)               |
-| Cursor             | `cortex setup cursor`      | [Cursor](docs/integrations/cursor.md)             |
-| Any MCP client     | `cortex setup generic`     | [Generic MCP](docs/integrations/generic.md)       |
+| Agent              | Setup                         | Guide                                             |
+| ------------------ | ----------------------------- | ------------------------------------------------- |
+| Claude Code        | `agenthead setup claude-code` | [Claude Code](docs/integrations/claude-code.md)   |
+| Claude Code plugin | see the guide                 | [Plugin](docs/integrations/claude-code-plugin.md) |
+| Codex CLI          | `agenthead setup codex`       | [Codex](docs/integrations/codex.md)               |
+| Cursor             | `agenthead setup cursor`      | [Cursor](docs/integrations/cursor.md)             |
+| Any MCP client     | `agenthead setup generic`     | [Generic MCP](docs/integrations/generic.md)       |
 
 The Claude Code, Codex and Cursor setups merge with existing configuration, keep
 a backup and support `--remove`; generic setup only prints JSON. See the
@@ -50,7 +50,7 @@ cache. Both sides solved every task.
 | Default, 3 repeats                      | -4.0%            | -10.9% to +3.9% | -22%      |
 | With stop-on-pass and edit tool, 5 reps | -7.3%            | -15.7% to +2.4% | -33%      |
 
-Cortex was cheaper and faster in all three cold runs (a third, 3-repeat loop run
+AgentHead was cheaper and faster in all three cold runs (a third, 3-repeat loop run
 gave -15.9%), but every cost interval still crosses zero: the saving is
 suggestive, not yet proven. The tasks are small; Claude Sonnet 5.5 and Codex
 `gpt-6.1-sol` (est. -5.9%, interval also crossing zero) have been measured. Method, raw reports, earlier runs and limitations:
@@ -59,7 +59,7 @@ suggestive, not yet proven. The tasks are small; Claude Sonnet 5.5 and Codex
 
 ## Documentation
 
-- [What Cortex is](docs/index.md) · [Install](docs/install.md) ·
+- [What AgentHead is](docs/index.md) · [Install](docs/install.md) ·
   [Quick start](docs/quick-start.md) · [FAQ](docs/faq.md)
 - Reference: [CLI](docs/cli.md) · [MCP tools](docs/mcp.md)
 - How it works: [Packing](docs/packing.md) · [Recovery](docs/recovery.md) ·

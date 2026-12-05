@@ -12,7 +12,7 @@ describe("verification ledger", () => {
   let project: string;
   let store: EvidenceStore;
   beforeEach(() => {
-    project = mkdtempSync(join(tmpdir(), "cortex-ledger-"));
+    project = mkdtempSync(join(tmpdir(), "agenthead-ledger-"));
     store = new EvidenceStore(project);
   });
   afterEach(() => {
@@ -424,7 +424,7 @@ describe("verification ledger", () => {
       expect(store.recover(entry.evidence_handle!).toString()).not.toContain(
         awsKey,
       );
-      const db = new Database(join(project, ".cortex", "cortex.db"), {
+      const db = new Database(join(project, ".agenthead", "agenthead.db"), {
         readonly: true,
       });
       try {

@@ -5,7 +5,7 @@ nav_order: 13
 
 # Verification ledger
 
-Each task has an append-only ledger in `.cortex/cortex.db`. Facts record source
+Each task has an append-only ledger in `.agenthead/agenthead.db`. Facts record source
 observations, inferences record conclusions, changes record diffs, checks record
 commands and outcomes, and claims can link the checks that back them.
 
@@ -13,18 +13,18 @@ From an initialized project's root, after making a change:
 
 ```sh
 git diff > change.diff
-cortex ledger add change --task fix-42 --diff-file change.diff
+agenthead ledger add change --task fix-42 --diff-file change.diff
 npm test > test.log 2>&1; code=$?
-cortex ledger add check --task fix-42 --command "npm test" --exit-code "$code" --output-file test.log
-cortex ledger show --task fix-42
-cortex ledger status --task fix-42 --require
+agenthead ledger add check --task fix-42 --command "npm test" --exit-code "$code" --output-file test.log
+agenthead ledger show --task fix-42
+agenthead ledger status --task fix-42 --require
 ```
 
 The ledger records what its caller reports and runs nothing itself. `executed`
 is the caller's attestation, not independent proof. Record the real exit code,
 including failures. Use `reported` provenance for another agent's command
 reports. Reported checks can neither verify nor un-verify a task.
-They are retained with their output but cannot back claims. `cortex run` uses
+They are retained with their output but cannot back claims. `agenthead run` uses
 this provenance for verifier reports; its SHIP
 decision is separate from ledger verification and may leave the ledger unverified.
 Output and diffs are secret-filtered before archiving/hashing.
@@ -36,7 +36,7 @@ last change last passed as an executed check**. A later change invalidates
 earlier checks. A failed command stays failed until that same command passes
 again. Entries are ordered by ID rather than timestamp.
 
-`cortex ledger status --task fix-42` exits 0 whether verified or not. Add
+`agenthead ledger status --task fix-42` exits 0 whether verified or not. Add
 `--require` to exit 1 when unverified and use it as a script gate. MCP exposes
 the same semantics through `ledger_record` and `ledger_status`.
 

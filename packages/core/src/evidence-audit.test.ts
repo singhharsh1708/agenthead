@@ -9,8 +9,8 @@ let directory: string;
 let path: string;
 let db: Database.Database;
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "cortex-row-audit-"));
-  path = join(directory, "cortex.db");
+  directory = mkdtempSync(join(tmpdir(), "agenthead-row-audit-"));
+  path = join(directory, "agenthead.db");
   db = new Database(path);
   db.pragma("journal_mode = WAL");
   db.exec(`
@@ -83,7 +83,7 @@ it("detects binary edits, insertions below the old maximum and dropped tables", 
   expect(snapshotEvidenceRows(path, before).schema).not.toBe(before.schema);
 });
 
-it("allows only Cortex's mutable task fields, fresh-to-stale marking and appended memory links", () => {
+it("allows only AgentHead's mutable task fields, fresh-to-stale marking and appended memory links", () => {
   const before = snapshotEvidenceRows(path);
   db.exec(`
     UPDATE evidence SET stale = 1 WHERE id = 'fresh';

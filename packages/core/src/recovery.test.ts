@@ -22,7 +22,7 @@ describe("evidence recovery", () => {
   let project: string;
   let store: EvidenceStore;
   beforeEach(() => {
-    project = mkdtempSync(join(tmpdir(), "cortex-recovery-"));
+    project = mkdtempSync(join(tmpdir(), "agenthead-recovery-"));
     store = new EvidenceStore(project);
   });
   afterEach(() => {
@@ -32,7 +32,7 @@ describe("evidence recovery", () => {
   });
 
   function recoveryLog() {
-    const db = new Database(join(project, ".cortex", "cortex.db"), {
+    const db = new Database(join(project, ".agenthead", "agenthead.db"), {
       readonly: true,
     });
     try {
@@ -88,12 +88,12 @@ describe("evidence recovery", () => {
         store.recover(`sha256:${record.content_hash}:${range}`),
       ).toThrow();
     }
-    expect(() => store.recover("../cortex.db")).toThrow(
+    expect(() => store.recover("../agenthead.db")).toThrow(
       "Invalid recovery handle",
     );
     const hash = record.content_hash;
     writeFileSync(
-      join(project, ".cortex", "blobs", hash.slice(0, 2), hash),
+      join(project, ".agenthead", "blobs", hash.slice(0, 2), hash),
       "statUs",
     );
     expect(() => store.recover(handle.replace(/:6$/, ":2"))).toThrow(
@@ -113,7 +113,7 @@ describe("evidence recovery", () => {
     rmSync(
       join(
         project,
-        ".cortex",
+        ".agenthead",
         "blobs",
         record.content_hash.slice(0, 2),
         record.content_hash,

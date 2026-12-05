@@ -5,20 +5,20 @@ nav_order: 16
 
 # Conductor agents
 
-`@singhharsh1708/cortex-conductor` is a private package that can be
+`@agenthead/conductor` is a private package that can be
 [installed from a local tarball](install.md). Its public name and scope are
 undecided. It runs installed coding agents through their own CLIs using the user's existing account;
-Cortex supplies no API key. Running an adapter submits work to that agent and
+AgentHead supplies no API key. Running an adapter submits work to that agent and
 consumes its account's allowance. Discovery itself is offline.
 
 ## Discover agents
 
 ```sh
-cortex agents
-cortex agents --json
+agenthead agents
+agenthead agents --json
 ```
 
-No `.cortex` store is required. Discovery looks for executable files on `PATH`
+No `.agenthead` store is required. Discovery looks for executable files on `PATH`
 and reads small local auth/config files. It never launches an agent, runs a
 prompt or calls a model. The output includes all three registered agents:
 
@@ -50,7 +50,7 @@ JSON includes `id`, `name`, `binary`, `installed`, `loggedIn` and `status`;
 After installing the local tarballs, a project can use the package:
 
 ```ts
-import { CodexAgentAdapter } from "@singhharsh1708/cortex-conductor";
+import { CodexAgentAdapter } from "@agenthead/conductor";
 
 const adapter = new CodexAgentAdapter();
 const result = await adapter.run({
@@ -152,7 +152,7 @@ tails can still contain task text and code. Raw agent output is not persisted.
 ## Generic commands
 
 ```ts
-import { CommandAgentAdapter } from "@singhharsh1708/cortex-conductor";
+import { CommandAgentAdapter } from "@agenthead/conductor";
 
 const adapter = new CommandAgentAdapter({
   name: "local-agent",

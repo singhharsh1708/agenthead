@@ -3,8 +3,8 @@ import { constants } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, sep } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { WorkspaceBoundary } from "@singhharsh1708/cortex-core";
-import { parseClaudeUsage } from "@singhharsh1708/cortex-conductor";
+import { WorkspaceBoundary } from "@agenthead/core";
+import { parseClaudeUsage } from "@agenthead/conductor";
 import { renderTaskPrompt, sentPack } from "./agent-context.js";
 import { calculateCost, type Rates, type Usage } from "./pricing.js";
 import {
@@ -394,7 +394,7 @@ const checkReports = {
 /**
  * Drives a Claude model through the Messages API with a small tool loop.
  * Baseline attempts start from the task prompt alone and explore with the
- * file tools; Cortex attempts also get the attempt's pack and a recover tool,
+ * file tools; AgentHead attempts also get the attempt's pack and a recover tool,
  * unless the pack is a noop: then they send exactly what baseline sends.
  * Everything else (system prompt, tools, limits, caching) is the same.
  */

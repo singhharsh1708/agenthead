@@ -24,7 +24,7 @@ export interface LedgerTotals {
   tokensSaved: number;
 }
 
-const ledgerFile = ".cortex/cli-events.jsonl";
+const ledgerFile = ".agenthead/cli-events.jsonl";
 
 function refuseSymlink(path: string): void {
   if (existsSync(path) && lstatSync(path).isSymbolicLink()) {
@@ -34,7 +34,7 @@ function refuseSymlink(path: string): void {
 
 export function recordEvent(cwd: string, event: LedgerEvent): void {
   const path = join(cwd, ledgerFile);
-  refuseSymlink(join(cwd, ".cortex"));
+  refuseSymlink(join(cwd, ".agenthead"));
   refuseSymlink(path);
   appendFileSync(
     path,

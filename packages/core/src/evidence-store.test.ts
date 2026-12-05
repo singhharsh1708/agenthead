@@ -45,7 +45,7 @@ describe("EvidenceStore", () => {
   let project: string;
   let store: EvidenceStore;
   beforeEach(() => {
-    project = mkdtempSync(join(tmpdir(), "cortex-project-"));
+    project = mkdtempSync(join(tmpdir(), "agenthead-project-"));
     store = new EvidenceStore(project);
   });
   afterEach(() => {
@@ -78,7 +78,9 @@ describe("EvidenceStore", () => {
 
   it("persists complete evidence across reopens and keeps projects independent", () => {
     const record = store.put(doc);
-    expect(statSync(join(project, ".cortex", "cortex.db")).isFile()).toBe(true);
+    expect(statSync(join(project, ".agenthead", "agenthead.db")).isFile()).toBe(
+      true,
+    );
     expect(record).toEqual({
       ...doc,
       id: expect.stringMatching(/^[a-f0-9-]{36}$/i),
@@ -109,7 +111,7 @@ describe("EvidenceStore", () => {
 
   it("runs the database in WAL mode", () => {
     // The journal mode is stored in the database file, so a fresh connection sees it.
-    const probe = new Database(join(project, ".cortex", "cortex.db"), {
+    const probe = new Database(join(project, ".agenthead", "agenthead.db"), {
       readonly: true,
     });
     try {
@@ -252,7 +254,7 @@ describe("EvidenceStore", () => {
   describe("file sources outside the project", () => {
     let outside: string;
     beforeEach(() => {
-      outside = mkdtempSync(join(tmpdir(), "cortex-outside-"));
+      outside = mkdtempSync(join(tmpdir(), "agenthead-outside-"));
       writeFileSync(join(outside, "secret.txt"), "outside secret");
       mkdirSync(join(project, "sub"));
       writeFileSync(join(project, "inside.txt"), "inside");
@@ -307,7 +309,7 @@ describe("EvidenceStore", () => {
     });
   });
 
-  describe("sources inside .cortex", () => {
+  describe("sources inside .agenthead", () => {
     const fromFile = (path: string) =>
       ({
         ...doc,
@@ -316,16 +318,16 @@ describe("EvidenceStore", () => {
       }) as const;
 
     it.each([
-      ".cortex/cortex.db",
-      "./.cortex/blobs",
-      "sub/../.cortex/cortex.db",
-      ".CORTEX/cortex.db",
-      "via-link/cortex.db",
+      ".agenthead/agenthead.db",
+      "./.agenthead/blobs",
+      "sub/../.agenthead/agenthead.db",
+      ".AGENTHEAD/agenthead.db",
+      "via-link/agenthead.db",
       "link-to-db",
     ])("rejects %s", (path) => {
-      symlinkSync(join(project, ".cortex"), join(project, "via-link"));
+      symlinkSync(join(project, ".agenthead"), join(project, "via-link"));
       symlinkSync(
-        join(project, ".cortex", "cortex.db"),
+        join(project, ".agenthead", "agenthead.db"),
         join(project, "link-to-db"),
       );
       mkdirSync(join(project, "sub"));
@@ -338,16 +340,16 @@ describe("EvidenceStore", () => {
     });
 
     it("reports the offending path and still accepts lookalike names", () => {
-      expect(() => store.put(fromFile(".cortex/cortex.db"))).toThrow(
+      expect(() => store.put(fromFile(".agenthead/agenthead.db"))).toThrow(
         expect.objectContaining({
           name: "StoreSourceError",
-          path: ".cortex/cortex.db",
+          path: ".agenthead/agenthead.db",
         }),
       );
-      mkdirSync(join(project, "pkg", ".cortex"), { recursive: true });
-      writeFileSync(join(project, "pkg", ".cortex", "note.txt"), "x");
-      writeFileSync(join(project, ".cortex-notes.md"), "x");
-      for (const path of ["pkg/.cortex/note.txt", ".cortex-notes.md"]) {
+      mkdirSync(join(project, "pkg", ".agenthead"), { recursive: true });
+      writeFileSync(join(project, "pkg", ".agenthead", "note.txt"), "x");
+      writeFileSync(join(project, ".agenthead-notes.md"), "x");
+      for (const path of ["pkg/.agenthead/note.txt", ".agenthead-notes.md"]) {
         expect(() => store.put(fromFile(path))).not.toThrow();
       }
     });
@@ -453,7 +455,7 @@ describe("EvidenceStore", () => {
     ])("still marks rows stored under the requested path (%s)", (_, key) => {
       const record = store.put(fromFile("link.ts"));
       store.close();
-      const raw = new Database(join(project, ".cortex", "cortex.db"));
+      const raw = new Database(join(project, ".agenthead", "agenthead.db"));
       raw
         .prepare("UPDATE evidence SET source_path = ? WHERE id = ?")
         .run(key("link.ts"), record.id);

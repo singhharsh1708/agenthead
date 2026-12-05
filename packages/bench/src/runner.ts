@@ -7,7 +7,7 @@ import {
   EvidenceStore,
   type ContextPack,
   type RecoveryHandle,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 import {
   CODEX_DEFAULT_TIMEOUT_MS,
   CODEX_MAX_ATTEMPTS,
@@ -65,7 +65,7 @@ export interface RunConfig {
   /** Default time a check may run before it is killed; a task can override it. */
   readonly checkTimeoutMs: number;
   /**
-   * Token budget for Cortex evidence text, excluding prompt and metadata, or
+   * Token budget for AgentHead evidence text, excluding prompt and metadata, or
    * "adaptive" for core's adaptive budget and its decision to send no pack.
    */
   readonly contextBudget: number | "adaptive";
@@ -104,7 +104,7 @@ export function withRunDefaults(config: RunConfig): RunConfig {
   };
 }
 
-export const configurations = ["baseline", "cortex"] as const;
+export const configurations = ["baseline", "agenthead"] as const;
 export type Configuration = (typeof configurations)[number];
 
 export interface RequestUsage extends CompleteUsage {
@@ -136,7 +136,7 @@ export interface Attempt extends AttemptResult {
   configuration: Configuration;
   /** Core recoveries plus read_file calls for omitted files, including failed reads. */
   recoveries: number;
-  /** Cortex decided to send no pack, so the attempt got baseline's input. */
+  /** AgentHead decided to send no pack, so the attempt got baseline's input. */
   noop: boolean;
   reason?: FailureReason;
   /** Adapter failure or budget stop details, alongside the machine-readable reason. */
@@ -156,8 +156,8 @@ export interface AttemptContext {
   /** Complete initial input: task prompt and raw or packed fixture evidence. */
   readonly input: string;
   /**
-   * Present for Cortex; view and omitted items expose recoverable handles.
-   * When it is a noop, Cortex sends nothing extra and input is baseline's.
+   * Present for AgentHead; view and omitted items expose recoverable handles.
+   * When it is a noop, AgentHead sends nothing extra and input is baseline's.
    */
   readonly pack?: ContextPack;
   /** USD left under the run's cap when this attempt started; Infinity without one. */
@@ -244,7 +244,7 @@ async function runAttempt(
   remainingRunBudget: number,
   taskFingerprint?: string,
 ): Promise<{ attempt?: Attempt; stopRun: boolean }> {
-  const directory = await mkdtemp(join(tmpdir(), "cortex-bench-"));
+  const directory = await mkdtemp(join(tmpdir(), "agenthead-bench-"));
   const workspace = join(directory, "workspace");
   activeWorkspaces.add(directory);
   let store: EvidenceStore | undefined;
@@ -347,7 +347,7 @@ async function runAttempt(
           recover: (handle) => evidenceStore.recover(handle, { taskId: id }),
           recordFileRead: (path) => {
             if (
-              configuration === "cortex" &&
+              configuration === "agenthead" &&
               !noop &&
               prepared.pack?.items.some(
                 (item) => item.id === path && item.mode === "omitted",

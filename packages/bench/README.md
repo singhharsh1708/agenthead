@@ -1,4 +1,4 @@
-# Cortex benchmark harness
+# AgentHead benchmark harness
 
 ## Offline dry run
 
@@ -8,23 +8,23 @@ From the repository root:
 npm run bench -- run --tasks packages/bench/tasks/dry-run --agent fake --fake-recover --repeats 3 --out report.json
 ```
 
-This builds the harness and runs the local fake agent with no network access or API keys. It writes JSON to `report.json` and prints a side-by-side Markdown table. After `npm run build`, the same CLI is available as `npx cortex-bench`; redirect its stdout to `report.md` to save the table. The seven bundled tasks produce 21 attempts per configuration, 42 total, with 9 successes per configuration. These synthetic results exercise the harness and do not measure a real coding agent's effectiveness.
+This builds the harness and runs the local fake agent with no network access or API keys. It writes JSON to `report.json` and prints a side-by-side Markdown table. After `npm run build`, the same CLI is available as `npx agenthead-bench`; redirect its stdout to `report.md` to save the table. The seven bundled tasks produce 21 attempts per configuration, 42 total, with 9 successes per configuration. These synthetic results exercise the harness and do not measure a real coding agent's effectiveness.
 
 The `incident-summary` fixture includes ten minutes of gateway and worker logs,
 service configuration, operations notes and a short handoff, about 41,000
 tokens in all. Two tasks share it. `incident-summary` copies the handoff in
-`input.txt`; the task names that file, the only one Cortex would keep in full,
-so Cortex sends no pack (a noop) and the fake gets baseline's input.
+`input.txt`; the task names that file, the only one AgentHead would keep in full,
+so AgentHead sends no pack (a noop) and the fake gets baseline's input.
 `incident-trace` asks for a line that exists only in the worker log and names
-no file, so Cortex packs the fixture within its adaptive budget and omits both
-logs. With `--fake-recover`, each Cortex `incident-trace` attempt recovers that
+no file, so AgentHead packs the fixture within its adaptive budget and omits both
+logs. With `--fake-recover`, each AgentHead `incident-trace` attempt recovers that
 log, three recoveries across three repeats, and still sends about half of
 baseline's input tokens, since baseline carries both logs. Without the option,
-Cortex fails all three `incident-trace` attempts: 6 successes against
+AgentHead fails all three `incident-trace` attempts: 6 successes against
 baseline's 9, and 2 of 7 tasks solved against 3. Its cost per success stays
 lower because the fake's failed attempts are cheap, so read the success columns
 too. The five small tasks hold a few tokens each, under the noop threshold, so
-18 of the 21 Cortex attempts are noops; the report counts them.
+18 of the 21 AgentHead attempts are noops; the report counts them.
 
 ## Running Claude
 
@@ -44,16 +44,16 @@ npm run bench -- run --agent claude --budget-usd 5 --repeats 3 --cold-cache --st
 - `--edit-tool` offers `edit_file` alongside `write_file`. It takes `path`, `old_string` and `new_string`, replacing exactly one literal occurrence. Empty, absent or ambiguous `old_string` values are errors; an empty `new_string` deletes the match. It edits the full UTF-8 file, including text beyond the tool-output limit, with the same workspace and permission checks as `write_file`.
 - `--prefix-cache` adds explicit 5-minute cache breakpoints to the final tool and the system prompt, alongside automatic conversation caching. The static prefix may be shared across attempts even with cold task content. Reservations include the prefix at the cache-write price on every request, including retries.
 
-All four options apply equally to baseline and Cortex, including Cortex noops. Only cold cache is enabled by default; the other three flags are opt-in. The corresponding optional `RunConfig` fields are `coldCache`, `stopOnPass`, `editTool` and `prefixCache`; reports include their resolved values. These are Claude loop options; the offline fake has no API requests or real prompt cache.
+All four options apply equally to baseline and AgentHead, including AgentHead noops. Only cold cache is enabled by default; the other three flags are opt-in. The corresponding optional `RunConfig` fields are `coldCache`, `stopOnPass`, `editTool` and `prefixCache`; reports include their resolved values. These are Claude loop options; the offline fake has no API requests or real prompt cache.
 
-Before each call the agent reserves the most the call could cost: its prompt bounded at one token per byte (the previous prompt's exact count plus everything added since), all billed as cache writes, plus the full output allowance and 10% for US-only inference. On the bundled tasks with `claude-sonnet-5-5`, a first call reserves about $0.18 in baseline and $0.20 in cortex, which also sends the pack ($0.23 with `--context-budget 4000`), mostly for the output allowance; later calls reserve more as the conversation grows. Leave room for that in both budgets. Dearer models need more: on `claude-fable-5-2` a first call reserves $0.74 to $0.80 ($0.93 with `--context-budget 4000`), so raise `--budget` above its default of 1 USD.
+Before each call the agent reserves the most the call could cost: its prompt bounded at one token per byte (the previous prompt's exact count plus everything added since), all billed as cache writes, plus the full output allowance and 10% for US-only inference. On the bundled tasks with `claude-sonnet-5-5`, a first call reserves about $0.18 in baseline and $0.20 in agenthead, which also sends the pack ($0.23 with `--context-budget 4000`), mostly for the output allowance; later calls reserve more as the conversation grows. Leave room for that in both budgets. Dearer models need more: on `claude-fable-5-2` a first call reserves $0.74 to $0.80 ($0.93 with `--context-budget 4000`), so raise `--budget` above its default of 1 USD.
 
 ### What the agent gets
 
 Both configurations get the same system prompt, the tools `list_files`, `read_file`, `write_file` and `run_check`, at most 30 model turns per attempt (retries share a turn), 16,000 output tokens per call, effort `medium`, the model's default adaptive thinking, and automatic prompt caching with the default 5-minute lifetime. They differ only in the first message and one tool:
 
 - `baseline` sends the task prompt alone, and the agent explores the repository with the file tools.
-- `cortex` sends the prompt followed by the attempt's pack, from core `buildPack` with the attempt's store: each file in full or as a view, and one line listing the omitted paths. It shows no recovery handles, as each would add dozens of tokens to every turn. Instead it adds a `recover` tool that takes a path the pack shows as a view or lists as omitted, and reads the original behind its handle through core, counted as a recovery; a path the pack does not hold, or shows in full, is an error and not a recovery. When the pack is a noop (see "Context configurations"), a Cortex attempt sends the same task content and tools as baseline: the prompt alone, and no `recover` tool. In cold-cache mode, each still has its own attempt nonce.
+- `agenthead` sends the prompt followed by the attempt's pack, from core `buildPack` with the attempt's store: each file in full or as a view, and one line listing the omitted paths. It shows no recovery handles, as each would add dozens of tokens to every turn. Instead it adds a `recover` tool that takes a path the pack shows as a view or lists as omitted, and reads the original behind its handle through core, counted as a recovery; a path the pack does not hold, or shows in full, is an error and not a recovery. When the pack is a noop (see "Context configurations"), an AgentHead attempt sends the same task content and tools as baseline: the prompt alone, and no `recover` tool. In cold-cache mode, each still has its own attempt nonce.
 
 `run_check` runs the task's hidden check on a throwaway copy of the workspace and reports only whether it passed, failed or timed out; nothing the check writes reaches the agent. The file tools are confined to the attempt's workspace with core's `WorkspaceBoundary`: absolute paths, `..` and symbolic links cannot lead outside it, writes refuse symbolic links, `--permissions read-only` refuses writes, and tool output is cut at 100 KB.
 
@@ -91,7 +91,7 @@ mocked executable and require no login or network:
 npm test -- packages/bench/src/codex.test.ts
 ```
 
-Build and make `cortex-mcp` available, then choose the exact model and reasoning
+Build and make `agenthead-mcp` available, then choose the exact model and reasoning
 effort supported by your Codex account:
 
 ```sh
@@ -102,8 +102,8 @@ npm run bench -- run --agent codex --model YOUR_MODEL --effort medium --pricing 
 ```
 
 The coding task set is the default. `--tasks` selects another trusted task set.
-`CORTEX_BENCH_CODEX_BIN` overrides the `codex` executable, and
-`CORTEX_BENCH_MCP_BIN` overrides `cortex-mcp`; either accepts an absolute path,
+`AGENTHEAD_BENCH_CODEX_BIN` overrides the `codex` executable, and
+`AGENTHEAD_BENCH_MCP_BIN` overrides `agenthead-mcp`; either accepts an absolute path,
 including paths with spaces. Relative paths containing a separator are resolved
 before entering the attempt workspace. Bare names are resolved through `PATH`.
 
@@ -121,25 +121,25 @@ Both configurations use exactly the same model, effort, sandbox mode, task
 prompt, cold-cache setting, timeout and stop-on-pass policy. `--permissions
 read-only` selects Codex's read-only sandbox on both sides instead. The
 fairness test compares the actual captured argument arrays, stdin and initial
-workspace contents. Baseline has no MCP registrations. Cortex adds only these
+workspace contents. Baseline has no MCP registrations. AgentHead adds only these
 configuration overrides before the
 final `-` argument:
 
 ```text
--c mcp_servers.cortex.command="/path/to/cortex-mcp"
--c mcp_servers.cortex.args=["/path/to/attempt"]
+-c mcp_servers.agenthead.command="/path/to/agenthead-mcp"
+-c mcp_servers.agenthead.args=["/path/to/attempt"]
 ```
 
-Cortex appends the same pack rendering as Claude: full files, compressed views
+AgentHead appends the same pack rendering as Claude: full files, compressed views
 and an omitted-path list, without long recovery handles. A noop adds no pack.
-Cortex still registers MCP for a noop. The attempt's `.cortex` store lives
+AgentHead still registers MCP for a noop. The attempt's `.agenthead` store lives
 outside the agent workspace on both sides and contains the evidence and
 archives used to build that pack. MCP serves the attempt directory, with file
 sources prefixed by `workspace/`, so it can search that original evidence and
 recover its handles; the runner counts those recoveries.
 MCP's `recover` accepts the file path as its evidence `id`, or a handle from
 `pack`. Codex can also read the workspace using its native tools; native shell
-reads are not counted as Cortex recoveries.
+reads are not counted as AgentHead recoveries.
 
 The adapter creates a separate `CODEX_HOME` for every attempt and copies only
 `auth.json` from your configured `CODEX_HOME` (default `~/.codex`). This requires
@@ -155,7 +155,7 @@ valid JSON credentials are written back atomically to the original file,
 preserving its permissions, including after failure, timeout or CLI SIGINT /
 SIGTERM. This preserves rotated refresh tokens for subsequent attempts and
 your next Codex session. Host-managed Codex policies still apply: use a machine
-whose policies allow the selected sandbox and the Cortex MCP server.
+whose policies allow the selected sandbox and the AgentHead MCP server.
 
 `--cold-cache` prepends a fresh attempt nonce with the same shared helper as
 Claude; `--no-cold-cache` explicitly allows task cache reuse. Codex may cache
@@ -249,7 +249,7 @@ npm test -- packages/bench/src/routed.test.ts packages/bench/src/routed-docs.tes
 
 Pass `--routing <file>` with exactly three role targets. This benchmark format
 fixes the assignments for every task; it is distinct from core's project
-`.cortex/routing.json` profiles/classes format. Targets use core's existing
+`.agenthead/routing.json` profiles/classes format. Targets use core's existing
 validation (`agent`, `model`, `effort`); verifier effort must be medium or high.
 The shipped files are:
 
@@ -271,14 +271,14 @@ and fix loop.
 Each role starts a new ephemeral Codex process and login-only `CODEX_HOME`.
 Personal config, sessions and skills are not copied. Rotated credentials are
 preserved before deleting the copy, including on failure and interruption.
-The existing binary overrides `CORTEX_BENCH_CODEX_BIN` and
-`CORTEX_BENCH_MCP_BIN` apply. Baseline has no MCP registration; Cortex gets the
+The existing binary overrides `AGENTHEAD_BENCH_CODEX_BIN` and
+`AGENTHEAD_BENCH_MCP_BIN` apply. Baseline has no MCP registration; AgentHead gets the
 same initial pack and MCP recovery store as the existing Codex benchmark,
 including noops. Fixture `.codex` configuration is rejected. Temporary Git
 metadata replaces any fixture metadata so conductor can snapshot changes and
 create disposable reviews. All evidence remains outside the agent workspace.
 
-First build and expose `cortex-mcp` as in "Running Codex". Create a single
+First build and expose `agenthead-mcp` as in "Running Codex". Create a single
 `codex-prices.json` containing **both** model IDs, in the model-keyed format
 under "Estimated API-equivalent cost"; record the applicable pricing source
 and date alongside it. There are no assumed current prices. Then run the
@@ -290,7 +290,7 @@ npm run bench -- run --agent single --routing bench-results/routing/single.json 
 npm run bench -- compare --team team.json --single single.json --out comparison.json > comparison.md
 ```
 
-Every run retains the existing `baseline` and `cortex` context configurations.
+Every run retains the existing `baseline` and `agenthead` context configurations.
 `compare` places **team vs single side by side within each context**, overall
 and per task, with estimated cost per success, successes/attempts, success
 rate, total and mean wall time, rounds and fix rounds. Cost per success counts
@@ -351,7 +351,7 @@ Commit the unedited `team.json`, `single.json`, `comparison.json` and their
 Markdown companions under a dated `bench-results/YYYY-MM-DD-team/` directory,
 with commands, source revision, pricing provenance and limitations. The docs
 site discovers the comparison JSON at its build revision and renders team and
-single columns without mixing them with the earlier baseline/Cortex studies.
+single columns without mixing them with the earlier baseline/AgentHead studies.
 See [the site method](../../docs/benchmarks.md#routed-team-vs-single-model-method).
 This section specifies the method only; it claims no measured routed-team
 or large-repository results.
@@ -380,18 +380,18 @@ artifacts without executing agents.
 | `rate-limit-refill`      | API gateway           | continuous token refill, capped                |
 | `markdown-toc`           | documentation builder | no code-block headings, unique anchors         |
 
-Each repository also holds docs, other modules, sample data and a changelog that the task does not need, from about 6,000 to 15,000 tokens in all. That is above the noop threshold and no prompt names a file, so Cortex packs every task, and the pack has to choose, both at the adaptive budget (1,000 tokens for all ten) and at `--context-budget 4000`. A hidden `check.mjs` or `check.py` beside each fixture decides success. It is not in the workspace, and the agent learns only its outcome through `run_check`. TypeScript checks transpile the workspace into a temporary directory (`ts-harness.mjs`) with the `typescript` package, which their manifests list in `checkModules`, and Python checks run `python3 -I -B`, so checks are offline and deterministic, and leave no files behind; they need Node and Python 3. Each check runs from a private copy, away from the task set (see "Task sets are trusted code"). Each task's `solution/` holds a reference fix, which the tests apply to confirm the task fails as shipped and passes once fixed.
+Each repository also holds docs, other modules, sample data and a changelog that the task does not need, from about 6,000 to 15,000 tokens in all. That is above the noop threshold and no prompt names a file, so AgentHead packs every task, and the pack has to choose, both at the adaptive budget (1,000 tokens for all ten) and at `--context-budget 4000`. A hidden `check.mjs` or `check.py` beside each fixture decides success. It is not in the workspace, and the agent learns only its outcome through `run_check`. TypeScript checks transpile the workspace into a temporary directory (`ts-harness.mjs`) with the `typescript` package, which their manifests list in `checkModules`, and Python checks run `python3 -I -B`, so checks are offline and deterministic, and leave no files behind; they need Node and Python 3. Each check runs from a private copy, away from the task set (see "Task sets are trusted code"). Each task's `solution/` holds a reference fix, which the tests apply to confirm the task fails as shipped and passes once fixed.
 
 ## Context configurations
 
 Every task/repeat runs twice with fresh fixture copies and independent core `EvidenceStore` instances:
 
 - `baseline` sends the prompt and raw fixture text, without packing. The Claude and Codex agents send the prompt alone and explore instead (see their running sections).
-- `cortex` sends the prompt and the result of core `buildPack`, always passing the attempt's store. Compressed and omitted items carry durable recovery handles. When the pack is a noop, it sends baseline's input instead.
+- `agenthead` sends the prompt and the result of core `buildPack`, always passing the attempt's store. Compressed and omitted items carry durable recovery handles. When the pack is a noop, it sends baseline's input instead.
 
-Both configurations snapshot UTF-8 fixture files without NUL bytes in stable path order, using core's secret filtering and path exclusions. `.git`, `.cortex`, `node_modules`, and binary files are skipped. Expected answers and check scripts outside the fixture are not input context. For all agents, the store lives outside the agent's workspace. Codex Cortex serves that external store through MCP. All stores are removed with the attempt.
+Both configurations snapshot UTF-8 fixture files without NUL bytes in stable path order, using core's secret filtering and path exclusions. `.git`, `.agenthead`, `node_modules`, and binary files are skipped. Expected answers and check scripts outside the fixture are not input context. For all agents, the store lives outside the agent's workspace. Codex AgentHead serves that external store through MCP. All stores are removed with the attempt.
 
-`--context-budget` sets the Cortex evidence-text budget. The default, `adaptive`, gives `buildPack` no budget, so core sizes it from the candidates (one token in twenty, from 1,000 to 4,000) and decides when a pack would not pay: candidates that are all files under 6,000 tokens, or a task that names every file the pack would keep in full, get no pack (see the [core README](../core/README.md)). A number, zero included, packs to that budget every time, with no noop, as before this option existed. The budget is separate from the USD `--budget`. Core can exceed the context budget for pinned evidence; the prompt, file labels, the omitted list and other metadata are outside core's evidence budget. Tiny fixtures are noops under `adaptive` and may fit entirely under a number, so both configurations can have identical usage. The bundled `incident-trace` task exercises packing. The fake estimates tokens from the complete prepared input, including metadata, with a fixed cached prefix and output. It copies `input.txt` to `answer.txt`, unless the prompt quotes text in backticks: then it writes the first line containing that text from the files the prompt names ("the worker log" names `logs/worker.log`), reading only its prepared input. `--fake-recover` (or `RunConfig.fakeRecover: true`) lets it first recover each such file that Cortex shows as a view or omits, adding the recovered text's estimated tokens to usage. It recovers nothing else, so copy tasks and named files that fit whole cost no recoveries. Baseline attempts have no packed handles to recover.
+`--context-budget` sets the AgentHead evidence-text budget. The default, `adaptive`, gives `buildPack` no budget, so core sizes it from the candidates (one token in twenty, from 1,000 to 4,000) and decides when a pack would not pay: candidates that are all files under 6,000 tokens, or a task that names every file the pack would keep in full, get no pack (see the [core README](../core/README.md)). A number, zero included, packs to that budget every time, with no noop, as before this option existed. The budget is separate from the USD `--budget`. Core can exceed the context budget for pinned evidence; the prompt, file labels, the omitted list and other metadata are outside core's evidence budget. Tiny fixtures are noops under `adaptive` and may fit entirely under a number, so both configurations can have identical usage. The bundled `incident-trace` task exercises packing. The fake estimates tokens from the complete prepared input, including metadata, with a fixed cached prefix and output. It copies `input.txt` to `answer.txt`, unless the prompt quotes text in backticks: then it writes the first line containing that text from the files the prompt names ("the worker log" names `logs/worker.log`), reading only its prepared input. `--fake-recover` (or `RunConfig.fakeRecover: true`) lets it first recover each such file that AgentHead shows as a view or omits, adding the recovered text's estimated tokens to usage. It recovers nothing else, so copy tasks and named files that fit whole cost no recoveries. Baseline attempts have no packed handles to recover.
 
 ## Offline target-selection check
 
@@ -401,7 +401,7 @@ task's prompt and fixture, then compares included file paths with the paths unde
 `solution/`; solution contents never enter the pack. It reports each target as
 `full`, `view` or `omitted`, and requires at least 8 of 10 tasks to include their
 targets. The test runs both without a graph and with an existing Tree-sitter
-index. Context preparation reads an existing workspace `.cortex/graph.db` without
+index. Context preparation reads an existing workspace `.agenthead/graph.db` without
 creating or refreshing it.
 
 The calibrated adaptive pack includes 8/10 targets in both modes: seven full
@@ -414,13 +414,13 @@ budget, with pinned evidence the only allowed overflow.
 
 ## Reading the report
 
-The JSON report records the run settings as `config`, every attempt as `attempts`, and summaries for the run (`summary`), each group (`groups`) and each task (`tasks`). Each summary has adjacent `baseline` and `cortex` objects containing `attempts`, `successes`, `successRate`, `totalCost`, `costPerSuccess`, `inputTokens`, `outputTokens`, `cachedTokens`, `cacheWriteTokens`, `unreportedCost`, `recoveries`, `noopAttempts` (attempts in which Cortex sent no pack, always 0 for baseline) and `wallTimeMs`. `unreportedCost` is the part of the cost charged for calls that reported no usage (see "Cost"). Token, recovery and wall time totals include failed attempts. The Markdown table places baseline and Cortex metrics side by side at each level, with wall time in seconds, and a line under it says in how many attempts Cortex sent no pack.
+The JSON report records the run settings as `config`, every attempt as `attempts`, and summaries for the run (`summary`), each group (`groups`) and each task (`tasks`). Each summary has adjacent `baseline` and `agenthead` objects containing `attempts`, `successes`, `successRate`, `totalCost`, `costPerSuccess`, `inputTokens`, `outputTokens`, `cachedTokens`, `cacheWriteTokens`, `unreportedCost`, `recoveries`, `noopAttempts` (attempts in which AgentHead sent no pack, always 0 for baseline) and `wallTimeMs`. `unreportedCost` is the part of the cost charged for calls that reported no usage (see "Cost"). Token, recovery and wall time totals include failed attempts. The Markdown table places baseline and AgentHead metrics side by side at each level, with wall time in seconds, and a line under it says in how many attempts AgentHead sent no pack.
 
 Each Claude or Codex attempt also records `turns` and a `requests` array in API request order. Each request records `turn` (starting at 1), `inputTokens` (total input, including both cache subsets), `cachedTokens` (cache reads), `cacheWriteTokens`, `outputTokens`, `unreportedCost` and `usageReported`. Retries share the same logical turn and have separate entries, so `requests.length` can exceed `turns`. A request that fails without usage has `usageReported: false` and zero token fields, which mean unknown usage rather than a measured zero; connection failures retain their full reservation in `unreportedCost`. Logs and turn counts survive adapter errors and budget stops. An attempt stopped before its first request has zero turns and an empty log; attempts for adapters that record no API requests, including the fake, also have zero turns and an empty log.
 
-Each attempt records `configuration` (`baseline` or `cortex`), task ID, group, repeat number (starting at 1), input/output/cache-read/cache-write tokens, `recoveries`, `noop` (Cortex sent no pack, so the attempt got baseline's input), cost in USD, elapsed milliseconds and the check outcome. An adapter failure or budget stop also retains its message in `error`, alongside `reason: "agent_error"` or `reason: "budget"`, in the JSON report, and the Markdown lists each such attempt with its message under "Adapter errors" after the summary lines. Elapsed time covers the agent and its check. Recoveries include core `recoveryStats()` for that attempt's store; adapters call `context.recover(handle)`, which delegates to core `recover`. The Claude loop also counts each `read_file` call for a path the sent pack omitted, including normalized spellings such as `./src/file.ts` and failed reads. These reads return current workspace content, while `recover` returns the archived original. Reads of full files, views, newly created files, baseline files and noop context do not add recoveries. Successful reads and failed recovery calls both count, including when the agent later fails. Packing or creating a handle does not count as a recovery.
+Each attempt records `configuration` (`baseline` or `agenthead`), task ID, group, repeat number (starting at 1), input/output/cache-read/cache-write tokens, `recoveries`, `noop` (AgentHead sent no pack, so the attempt got baseline's input), cost in USD, elapsed milliseconds and the check outcome. An adapter failure or budget stop also retains its message in `error`, alongside `reason: "agent_error"` or `reason: "budget"`, in the JSON report, and the Markdown lists each such attempt with its message under "Adapter errors" after the summary lines. Elapsed time covers the agent and its check. Recoveries include core `recoveryStats()` for that attempt's store; adapters call `context.recover(handle)`, which delegates to core `recover`. The Claude loop also counts each `read_file` call for a path the sent pack omitted, including normalized spellings such as `./src/file.ts` and failed reads. These reads return current workspace content, while `recover` returns the archived original. Reads of full files, views, newly created files, baseline files and noop context do not add recoveries. Successful reads and failed recovery calls both count, including when the agent later fails. Packing or creating a handle does not count as a recovery.
 
-Each passing task repeat counts as one success. Within each configuration, success rate is successes divided by attempts. **Cost per success = total cost of all attempts, including failures, divided by successful task attempts.** The JSON field is `costPerSuccess` and the Markdown columns are "baseline Cost per success (USD)" and "cortex Cost per success (USD)". Both formats show `n/a` when there are zero successes. Empty configurations have zero counts, a success rate of zero and `n/a` cost per success.
+Each passing task repeat counts as one success. Within each configuration, success rate is successes divided by attempts. **Cost per success = total cost of all attempts, including failures, divided by successful task attempts.** The JSON field is `costPerSuccess` and the Markdown columns are "baseline Cost per success (USD)" and "agenthead Cost per success (USD)". Both formats show `n/a` when there are zero successes. Empty configurations have zero counts, a success rate of zero and `n/a` cost per success.
 
 In the JSON, `cost`, `totalCost` and `costPerSuccess` are rounded to 12 significant digits so that float noise (such as `0.30000000000000004`) does not show up in diffs. The Markdown table uses 8 significant digits. Token counts are exact.
 
@@ -485,7 +485,7 @@ interface AgentAdapter {
 }
 ```
 
-`context` provides the fresh `workspace`, `repeat`, `configuration`, fixed `config`, complete initial `input`, optional Cortex `pack`, `remainingRunBudget`, `recover(handle)`, `recordFileRead(path)`, `recordRequest(usage)`, `runCheck()` and `finish(usage)`. `recordFileRead` counts a read of a normalized workspace path omitted by the sent pack; `recordRequest` appends one `RequestUsage` entry for each provider request, retries and failures included. `runCheck()` runs the task's check on a throwaway copy of the workspace as it stands and resolves to `"passed"`, `"failed"` or `"timeout"`; it can run any number of times, does not end the attempt, and leaves the workspace as it was. Send `context.input` to the agent so the selected context configuration is measured. The prompt is already included. When `context.pack.noop` is true, Cortex decided to send nothing: `input` is then baseline's, and an adapter that sends the pack its own way, as the Claude adapter does, sends what it sends for baseline. Expose `context.recover` as an agent tool to fetch the original bytes behind view/omitted handles from `context.pack` or the serialized input. Report actual provider usage for all agent turns, including recovered text sent back to the model and tool responses; do not add `pack.usedTokens` to provider totals. Recovery counts come from the runner, not adapter-supplied telemetry.
+`context` provides the fresh `workspace`, `repeat`, `configuration`, fixed `config`, complete initial `input`, optional AgentHead `pack`, `remainingRunBudget`, `recover(handle)`, `recordFileRead(path)`, `recordRequest(usage)`, `runCheck()` and `finish(usage)`. `recordFileRead` counts a read of a normalized workspace path omitted by the sent pack; `recordRequest` appends one `RequestUsage` entry for each provider request, retries and failures included. `runCheck()` runs the task's check on a throwaway copy of the workspace as it stands and resolves to `"passed"`, `"failed"` or `"timeout"`; it can run any number of times, does not end the attempt, and leaves the workspace as it was. Send `context.input` to the agent so the selected context configuration is measured. The prompt is already included. When `context.pack.noop` is true, AgentHead decided to send nothing: `input` is then baseline's, and an adapter that sends the pack its own way, as the Claude adapter does, sends what it sends for baseline. Expose `context.recover` as an agent tool to fetch the original bytes behind view/omitted handles from `context.pack` or the serialized input. Report actual provider usage for all agent turns, including recovered text sent back to the model and tool responses; do not add `pack.usedTokens` to provider totals. Recovery counts come from the runner, not adapter-supplied telemetry.
 
 Return cumulative `{ inputTokens, outputTokens, cachedTokens, cacheWriteTokens }`, where `inputTokens` includes the cache-read and cache-write subsets; `cacheWriteTokens` may be left out when there are none. The runner independently prices usage, runs the check, enforces the reported cost budget and records recoveries. The adapter implements the selected permissions and spend limits in its own tools. It must start a fresh agent session for each invocation and avoid carrying context across configurations or repeats.
 
@@ -498,7 +498,7 @@ import {
   type AgentAdapter,
   type RunConfig,
   type Task,
-} from "@singhharsh1708/cortex-bench";
+} from "@agenthead/bench";
 
 async function measure(tasks: Task[], config: RunConfig) {
   const adapter: AgentAdapter = new StubAgentAdapter();

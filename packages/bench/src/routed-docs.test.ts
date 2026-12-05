@@ -73,14 +73,14 @@ it("discovers routed comparisons on the docs site without treating routing files
       return buildReport(config, attempts);
     }),
   );
-  reports[1]!.summary.cortex.costPerSuccess = "n/a";
-  reports[1]!.summary.cortex.successes = 0;
+  reports[1]!.summary.agenthead.costPerSuccess = "n/a";
+  reports[1]!.summary.agenthead.successes = 0;
   reports[1]!.stopped = { plannedAttempts: 100, reason: "stopped <script>" };
   const comparison = buildRoutedComparison(reports[0]!, reports[1]!);
   const path = "bench-results/2026-12-06-team/comparison.json";
   const fetched: string[] = [];
   const runs = await benchmarks.loadReports(
-    "singhharsh1708/cortex",
+    "singhharsh1708/agenthead",
     "main",
     async (url) => {
       fetched.push(url);
@@ -112,7 +112,7 @@ it("discovers routed comparisons on the docs site without treating routing files
     "Single Wall time (ms)",
     "Team Rounds",
     "baseline",
-    "cortex",
+    "agenthead",
     "self-verification",
     "gpt-6.1-sol",
     "gpt-6.2-astra",

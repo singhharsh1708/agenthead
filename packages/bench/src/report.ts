@@ -24,7 +24,7 @@ export interface Metrics {
   /** USD charged at worst case for calls that reported no usage; part of totalCost. */
   unreportedCost: number;
   recoveries: number;
-  /** Attempts in which Cortex sent no pack; always 0 for baseline. */
+  /** Attempts in which AgentHead sent no pack; always 0 for baseline. */
   noopAttempts: number;
   /** Elapsed time of all attempts, each covering its agent and check. */
   wallTimeMs: number;
@@ -131,7 +131,7 @@ function summarize(attempts: readonly Attempt[]): Metrics {
 }
 
 function compare<T>(build: (configuration: Configuration) => T): Comparison<T> {
-  return { baseline: build("baseline"), cortex: build("cortex") };
+  return { baseline: build("baseline"), agenthead: build("agenthead") };
 }
 
 function groupBy(attempts: Attempt[], key: "group" | "taskId") {
@@ -320,7 +320,7 @@ export function renderMarkdown(report: Report): string {
       "Group",
       "Task",
       ...headings.map((heading) => `baseline ${heading}`),
-      ...headings.map((heading) => `cortex ${heading}`),
+      ...headings.map((heading) => `agenthead ${heading}`),
     ]),
     row([
       "---",
@@ -333,7 +333,7 @@ export function renderMarkdown(report: Report): string {
       "",
       "",
       ...cells(report.summary.baseline, codex, routed),
-      ...cells(report.summary.cortex, codex, routed),
+      ...cells(report.summary.agenthead, codex, routed),
     ]),
     ...report.groups.map((group) =>
       row([
@@ -341,7 +341,7 @@ export function renderMarkdown(report: Report): string {
         group.group,
         "",
         ...cells(group.baseline, codex, routed),
-        ...cells(group.cortex, codex, routed),
+        ...cells(group.agenthead, codex, routed),
       ]),
     ),
     ...report.tasks.map((task) =>
@@ -350,7 +350,7 @@ export function renderMarkdown(report: Report): string {
         task.group,
         task.taskId,
         ...cells(task.baseline, codex, routed),
-        ...cells(task.cortex, codex, routed),
+        ...cells(task.agenthead, codex, routed),
       ]),
     ),
     "",
@@ -368,14 +368,14 @@ export function renderMarkdown(report: Report): string {
       : []),
     "Cost per success = total cost of all attempts / successful attempts, separately for each configuration.",
     "",
-    `Cortex sent no pack (noop) in ${report.summary.cortex.noopAttempts} of ${report.summary.cortex.attempts} attempts; those attempts got baseline's input.`,
+    `AgentHead sent no pack (noop) in ${report.summary.agenthead.noopAttempts} of ${report.summary.agenthead.attempts} attempts; those attempts got baseline's input.`,
     "",
-    `Tasks solved at least once: baseline ${report.summary.baseline.tasksSolved} of ${report.summary.baseline.tasks}; cortex ${report.summary.cortex.tasksSolved} of ${report.summary.cortex.tasks}.`,
+    `Tasks solved at least once: baseline ${report.summary.baseline.tasksSolved} of ${report.summary.baseline.tasks}; agenthead ${report.summary.agenthead.tasksSolved} of ${report.summary.agenthead.tasks}.`,
     "",
     ...(report.config.runBudget === undefined
       ? []
       : [
-          `Run budget: spent ${dollars.format(report.summary.baseline.totalCost + report.summary.cortex.totalCost)} of ${dollars.format(report.config.runBudget)} USD.`,
+          `Run budget: spent ${dollars.format(report.summary.baseline.totalCost + report.summary.agenthead.totalCost)} of ${dollars.format(report.config.runBudget)} USD.`,
           "",
         ]),
     ...(report.stopped
@@ -419,7 +419,7 @@ export function buildRoutedComparison(
       !Array.isArray(report.attempts) ||
       !Array.isArray(report.tasks) ||
       !report.summary?.baseline ||
-      !report.summary.cortex
+      !report.summary.agenthead
     )
       throw new Error(
         "Invalid routed report: missing attempts, tasks or summary",
@@ -496,7 +496,7 @@ export function renderRoutedComparison(report: RoutedComparison): string {
     m.fixRounds ?? 0,
   ];
   const rows: string[] = [];
-  for (const configuration of ["baseline", "cortex"] as const) {
+  for (const configuration of ["baseline", "agenthead"] as const) {
     rows.push(
       row([
         "Overall",

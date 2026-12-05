@@ -5,7 +5,7 @@ import {
   routeTask,
   type ChangeRisk,
   type ChangeSize,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 import { emit, parse, UsageError, type Context } from "./context.js";
 
 export async function route(args: string[], ctx: Context): Promise<void> {
@@ -16,7 +16,7 @@ export async function route(args: string[], ctx: Context): Promise<void> {
   const [task] = positionals;
   if (positionals.length !== 1 || !task?.trim()) {
     throw new UsageError(
-      'cortex route takes exactly one nonblank task: cortex route "<task>"',
+      'agenthead route takes exactly one nonblank task: agenthead route "<task>"',
     );
   }
   if (
@@ -45,7 +45,7 @@ export async function route(args: string[], ctx: Context): Promise<void> {
   );
   const source =
     Object.keys(config).length > 0
-      ? "project overrides (.cortex/routing.json)"
+      ? "project overrides (.agenthead/routing.json)"
       : "defaults";
   const lines = [
     `Task class: ${classification.class} (confidence ${classification.confidence}); ${source}.`,

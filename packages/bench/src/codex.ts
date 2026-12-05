@@ -9,7 +9,7 @@ import {
   parseCodexUsage,
   startAgentProcess,
   scrubOutputTail,
-} from "@singhharsh1708/cortex-conductor";
+} from "@agenthead/conductor";
 import { renderTaskPrompt } from "./agent-context.js";
 import {
   CODEX_DEFAULT_TIMEOUT_MS,
@@ -31,7 +31,7 @@ export {
 } from "./codex-config.js";
 
 export interface CodexAgentOptions {
-  /** Defaults to process.env, including CORTEX_BENCH_CODEX_BIN and CODEX_HOME. */
+  /** Defaults to process.env, including AGENTHEAD_BENCH_CODEX_BIN and CODEX_HOME. */
   env?: Readonly<NodeJS.ProcessEnv>;
 }
 
@@ -103,20 +103,20 @@ export class CodexAgentAdapter implements AgentAdapter {
       "-c",
       `model_reasoning_effort=${context.config.effort}`,
     ];
-    if (context.configuration === "cortex") {
+    if (context.configuration === "agenthead") {
       const command = executable(
-        this.#env.CORTEX_BENCH_MCP_BIN || "cortex-mcp",
+        this.#env.AGENTHEAD_BENCH_MCP_BIN || "agenthead-mcp",
       );
       args.push(
         "-c",
-        `mcp_servers.cortex.command=${JSON.stringify(command)}`,
+        `mcp_servers.agenthead.command=${JSON.stringify(command)}`,
         "-c",
-        `mcp_servers.cortex.args=${JSON.stringify([dirname(context.workspace)])}`,
+        `mcp_servers.agenthead.args=${JSON.stringify([dirname(context.workspace)])}`,
       );
     }
     args.push("-");
     const { child, closed, stdinError } = startAgentProcess(
-      this.#env.CORTEX_BENCH_CODEX_BIN || "codex",
+      this.#env.AGENTHEAD_BENCH_CODEX_BIN || "codex",
       args,
       {
         cwd: context.workspace,
@@ -231,7 +231,7 @@ export class CodexAgentAdapter implements AgentAdapter {
       const result = await closed;
       if (result.error)
         throw new StopRunError(
-          "Cannot start the Codex binary; check CORTEX_BENCH_CODEX_BIN",
+          "Cannot start the Codex binary; check AGENTHEAD_BENCH_CODEX_BIN",
         );
       if (!stoppedOnPass && result.code !== 0)
         throw new Error(

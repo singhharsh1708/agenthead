@@ -68,7 +68,7 @@ describe("SecretFilter", () => {
       'import { createHash } from "node:crypto";',
       'const lookupWorkspaceConfiguration = () => "résumé";',
       "function findQuickBrownFoxWithLazyDogsJumpingOverBoxes() {}",
-      'const source = "/private/var/folders/l2/4j1xv7ht1xj64l5lxp6lrhd40000gn/T/cortex-project-AbC123/source.txt";',
+      'const source = "/private/var/folders/l2/4j1xv7ht1xj64l5lxp6lrhd40000gn/T/agenthead-project-AbC123/source.txt";',
       'const path = "packages/core/src/01234567-89ab-cdef-0123-456789abcdef/sources";',
       'const tool = "https://docs.invalid.test/packages/Configuration/Index/FindEntries";',
       'const digest = "' + "0123456789abcdef".repeat(4) + '";',

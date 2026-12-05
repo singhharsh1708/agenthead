@@ -18,7 +18,7 @@ import {
   EvidenceStore,
   StorageSymlinkError,
   WorkspaceBoundary,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 import { GraphStore } from "./index.js";
 import { parseFile } from "./parser.js";
 
@@ -42,11 +42,11 @@ describe("project code graph", () => {
     return store;
   };
   beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), "cortex-graph-"));
+    directory = mkdtempSync(join(tmpdir(), "agenthead-graph-"));
     project = join(directory, "repo");
     cpSync(fixture, project, {
       recursive: true,
-      filter: (path) => !path.includes(".cortex"),
+      filter: (path) => !path.includes(".agenthead"),
     });
     stores = [];
   });
@@ -161,7 +161,7 @@ describe("project code graph", () => {
     const store = open();
     await store.index();
     const snapshot = store.snapshot();
-    const db = new Database(join(project, ".cortex/graph.db"));
+    const db = new Database(join(project, ".agenthead/graph.db"));
     const changes = db.prepare("SELECT * FROM graph_entries ORDER BY id").all();
     store.close();
     stores.pop();
@@ -304,14 +304,14 @@ describe("project code graph", () => {
   });
 
   it("refuses storage redirects, including SQLite sidecars", () => {
-    mkdirSync(join(project, ".cortex"));
+    mkdirSync(join(project, ".agenthead"));
     symlinkSync(
       join(directory, "target"),
-      join(project, ".cortex/graph.db-wal"),
+      join(project, ".agenthead/graph.db-wal"),
     );
     expect(() => open()).toThrow(StorageSymlinkError);
-    rmSync(join(project, ".cortex"), { recursive: true });
-    symlinkSync(directory, join(project, ".cortex"));
+    rmSync(join(project, ".agenthead"), { recursive: true });
+    symlinkSync(directory, join(project, ".agenthead"));
     expect(() => open()).toThrow(StorageSymlinkError);
   });
 
@@ -442,7 +442,7 @@ describe("project code graph", () => {
   it("invalidates cached extraction when its version changes", async () => {
     const store = open();
     await store.index();
-    const db = new Database(join(project, ".cortex/graph.db"));
+    const db = new Database(join(project, ".agenthead/graph.db"));
     db.prepare(
       "UPDATE graph_files SET parser_version = 'older-extractor'",
     ).run();

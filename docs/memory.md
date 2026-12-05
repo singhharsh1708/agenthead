@@ -10,12 +10,12 @@ Every client serving the same project reads the same records; IDs count per
 project. Store explicit outcomes and brief rationale for other agents to use.
 
 ```sh
-cortex decision add "Use SQLite for local state" --body "A local database needs no server."
-cortex decision list
-cortex decision show D1
-cortex task add "Document recovery" --notes "Include a binary example."
-cortex task update T1 --status in_progress
-cortex task list --status in_progress
+agenthead decision add "Use SQLite for local state" --body "A local database needs no server."
+agenthead decision list
+agenthead decision show D1
+agenthead task add "Document recovery" --notes "Include a binary example."
+agenthead task update T1 --status in_progress
+agenthead task list --status in_progress
 ```
 
 These example IDs assume a fresh store; use the IDs returned by your commands.
@@ -29,13 +29,13 @@ status; new links are added.
 
 Use repeatable `--link <evidence-id>` on decision/task creation or task update,
 with evidence already in this project. MCP uses the `links` array. Inspect links
-with `cortex links citing <evidence-id>` and `cortex links stale`, or MCP
+with `agenthead links citing <evidence-id>` and `agenthead links stale`, or MCP
 `links_citing` and `links_stale`.
 
 The stale report rehashes linked files and identifies stale or missing evidence.
 Revisit the decision or task before relying on it. File evidence does not become
 fresh again if a file is reverted; ingest a new snapshot. A missing link generally
-means the database was changed or restored outside Cortex.
+means the database was changed or restored outside AgentHead.
 
 ## Field policy
 
