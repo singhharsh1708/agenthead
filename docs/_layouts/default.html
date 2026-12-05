@@ -15,12 +15,36 @@
     = summary | slice: -1 %}{% unless last == '.' %}{% assign summary = summary
     | append: '…' %}{% endunless %}{% endif %}{% endif %}{% endunless %}
     <meta name="description" content="{{ summary | escape_once }}" />
-    <meta name="theme-color" content="#f5f6f3" />
-    <meta name="color-scheme" content="light" />
+    <meta
+      name="theme-color"
+      content="#f5f6f3"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#0f1510"
+      media="(prefers-color-scheme: dark)"
+    />
+    <meta name="color-scheme" content="light dark" />
     <script>
       // Before first paint: scripted controls reserve their space (no layout
-      // shift) and the one-time reveals start hidden only when JS can run them.
-      document.documentElement.classList.add("js");
+      // shift), the one-time reveals start hidden only when JS can run them,
+      // and the saved theme (or else the system one) is on <html>, so the
+      // page never flashes the wrong colours. Without JS the stylesheet
+      // follows prefers-color-scheme by itself.
+      (function () {
+        var root = document.documentElement;
+        root.classList.add("js");
+        var theme;
+        try {
+          theme = localStorage.getItem("agenthead-theme");
+        } catch (error) {}
+        if (theme !== "light" && theme !== "dark")
+          theme = matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
+        root.dataset.theme = theme;
+      })();
     </script>
     <title>{{ page.title | escape }} — {{ site.title | escape }}</title>
     <link
@@ -78,73 +102,169 @@
     class="{% if page.layout == 'home' %}landing{% else %}documentation{% endif %}"
   >
     <a class="skip-link" href="#main">Skip to content</a>
-    <div class="site-wrap">
-      <header class="site-header">
+    <header class="site-header">
+      <div class="bar">
         <a
           class="brand"
           href="{{ '/' | relative_url }}"
           aria-label="AgentHead home"
         >
-          <img
-            class="headmark"
-            src="{{ '/assets/brand/mark.svg' | relative_url }}"
-            alt=""
-            width="24"
-            height="24"
-          />
-          AgentHead
+          <svg
+            class="headmark mark"
+            viewBox="0 0 64 64"
+            width="26"
+            height="26"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <circle class="mark-head" cx="32" cy="14" r="14" />
+            <path
+              class="mark-body"
+              d="M16 32h32v8H16zM8 44h48v8H8zM0 56h64v8H0z"
+            />
+          </svg>
+          <span class="brand-name">Agent<span>Head</span></span>
         </a>
-        <div class="site-search" role="search">
-          <label class="visually-hidden" for="site-search-input"
-            >Search the documentation</label
+        <button
+          class="menu-button"
+          type="button"
+          aria-label="Menu"
+          aria-expanded="false"
+          aria-controls="site-menu"
+        >
+          <svg
+            viewBox="0 0 16 16"
+            width="18"
+            height="18"
+            aria-hidden="true"
+            focusable="false"
           >
-          <input
-            id="site-search-input"
-            type="search"
-            placeholder="Search the docs"
-            autocomplete="off"
-            data-search-index="{{ '/search.json' | relative_url }}"
-            aria-controls="site-search-results"
-            aria-keyshortcuts="/"
-          />
-          <kbd class="search-key" aria-hidden="true">/</kbd>
-          <ul id="site-search-results" class="search-results" hidden></ul>
-          <span
-            id="site-search-status"
-            class="visually-hidden"
-            role="status"
-          ></span>
-        </div>
-        <nav class="header-nav" aria-label="Main navigation">
-          <a
-            href="{{ '/quick-start.html' | relative_url }}"
-            aria-current="{% if page.layout != 'home' and page.url != '/benchmarks.html' %}true{% else %}false{% endif %}"
-            >Docs</a
-          >
-          <a
-            href="{{ '/benchmarks.html' | relative_url }}"
-            aria-current="{% if page.url == '/benchmarks.html' %}page{% else %}false{% endif %}"
-            >Benchmarks</a
-          >
-          <a href="https://github.com/{{ site.repository }}">GitHub</a>
-          <a
-            class="sponsor-link"
-            href="https://github.com/sponsors/singhharsh1708"
-            ><svg
-              class="heart"
+            <path class="menu-open-icon" d="M2 4.5h12M2 8h12M2 11.5h12" />
+            <path class="menu-close-icon" d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+          </svg>
+        </button>
+        <div class="site-menu" id="site-menu">
+          <nav class="header-nav" aria-label="Main navigation">
+            <a
+              href="{{ '/quick-start.html' | relative_url }}"
+              aria-current="{% if page.layout != 'home' and page.url != '/benchmarks.html' %}true{% else %}false{% endif %}"
+              >Docs</a
+            >
+            <a
+              href="{{ '/benchmarks.html' | relative_url }}"
+              aria-current="{% if page.url == '/benchmarks.html' %}page{% else %}false{% endif %}"
+              >Benchmarks</a
+            >
+            <a
+              class="github-link"
+              href="https://github.com/{{ site.repository }}"
+              >GitHub{% assign stars = site.github.stargazers_count %}{% if
+              stars and stars > 0 %}{% if stars >= 1000 %}{% assign stars_text =
+              stars | divided_by: 100.0 | round | divided_by: 10.0 | append: 'k'
+              %}{% else %}{% assign stars_text = stars %}{% endif %}<span
+                class="stars"
+                ><svg
+                  viewBox="0 0 16 16"
+                  width="12"
+                  height="12"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path
+                    d="M8 1.6l1.9 4 4.4.5-3.3 3 .9 4.3L8 11.1l-3.9 2.3.9-4.3-3.3-3 4.4-.5L8 1.6Z"
+                  /></svg
+                >{{ stars_text }}<span class="visually-hidden">
+                  stars</span
+                ></span
+              >{% endif %}</a
+            >
+          </nav>
+          <div class="site-search" role="search">
+            <svg
+              class="search-icon"
               viewBox="0 0 16 16"
               width="14"
               height="14"
               aria-hidden="true"
               focusable="false"
             >
-              <path
-                d="M8 13.6S2 9.9 2 5.9c0-2 1.5-3.3 3.2-3.3 1.2 0 2.2.7 2.8 1.7.6-1 1.6-1.7 2.8-1.7 1.7 0 3.2 1.3 3.2 3.3 0 4-6 7.7-6 7.7Z"
-              /></svg
-            >Sponsor</a
-          >
-        </nav>
-      </header>
+              <circle cx="7" cy="7" r="4.5" />
+              <path d="M10.5 10.5L14 14" />
+            </svg>
+            <label class="visually-hidden" for="site-search-input"
+              >Search the documentation</label
+            >
+            <input
+              id="site-search-input"
+              type="search"
+              placeholder="Search the docs"
+              autocomplete="off"
+              data-search-index="{{ '/search.json' | relative_url }}"
+              aria-controls="site-search-results"
+              aria-keyshortcuts="/"
+            />
+            <kbd class="search-key" aria-hidden="true">/</kbd>
+            <ul id="site-search-results" class="search-results" hidden></ul>
+            <span
+              id="site-search-status"
+              class="visually-hidden"
+              role="status"
+            ></span>
+          </div>
+          <div class="header-actions">
+            <a
+              class="sponsor-link"
+              href="https://github.com/sponsors/singhharsh1708"
+              ><svg
+                class="heart"
+                viewBox="0 0 16 16"
+                width="14"
+                height="14"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  d="M8 13.6S2 9.9 2 5.9c0-2 1.5-3.3 3.2-3.3 1.2 0 2.2.7 2.8 1.7.6-1 1.6-1.7 2.8-1.7 1.7 0 3.2 1.3 3.2 3.3 0 4-6 7.7-6 7.7Z"
+                /></svg
+              >Sponsor</a
+            >
+            <button
+              class="theme-toggle"
+              type="button"
+              aria-label="Dark mode"
+              aria-pressed="false"
+            >
+              <svg
+                class="icon-moon"
+                viewBox="0 0 16 16"
+                width="16"
+                height="16"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  d="M13.5 9.6A5.7 5.7 0 0 1 6.4 2.5a5.7 5.7 0 1 0 7.1 7.1Z"
+                />
+              </svg>
+              <svg
+                class="icon-sun"
+                viewBox="0 0 16 16"
+                width="16"
+                height="16"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <circle cx="8" cy="8" r="2.9" />
+                <path
+                  d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M3.2 12.8l1.1-1.1M11.7 4.3l1.1-1.1"
+                />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <div class="site-wrap">
       {% if page.layout == 'home' %}
       <main id="main" tabindex="-1">{{ content }}</main>
       {% else %}
@@ -158,12 +278,20 @@
       {% endif %}
       <footer class="site-footer">
         <p class="footer-brand">
-          <img
-            src="{{ '/assets/brand/mark.svg' | relative_url }}"
-            alt=""
+          <svg
+            class="footer-mark mark"
+            viewBox="0 0 64 64"
             width="16"
             height="16"
-          />
+            aria-hidden="true"
+            focusable="false"
+          >
+            <circle class="mark-head" cx="32" cy="14" r="14" />
+            <path
+              class="mark-body"
+              d="M16 32h32v8H16zM8 44h48v8H8zM0 56h64v8H0z"
+            />
+          </svg>
           AgentHead 0.1.0
         </p>
         <nav class="footer-nav" aria-label="Project">

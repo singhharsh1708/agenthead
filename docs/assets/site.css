@@ -1,16 +1,33 @@
 :root {
-  color-scheme: light;
-  --paper: #f5f6f3;
-  --ink: #20271f;
-  --muted: #5d655b;
-  --rule: #cbd0c6;
-  --grid: #dfe2da;
-  --green: #3c5937;
-  --green-underline: rgb(60 89 55 / 0.4);
-  --code: #e9ece5;
+  /* Light and dark values sit side by side, so each is defined once. Without
+     JavaScript, "light dark" follows prefers-color-scheme; the header toggle
+     (site.js) pins data-theme on <html>, and the inline script in <head> sets
+     it before first paint. */
+  color-scheme: light dark;
+  --paper: light-dark(#f5f6f3, #0f1510);
+  --ink: light-dark(#20271f, #e7ece1);
+  --muted: light-dark(#5d655b, #a3ae9b);
+  --rule: light-dark(#cbd0c6, #333d30);
+  --grid: light-dark(#dfe2da, #222c20);
+  --green: light-dark(#3c5937, #9cc48f);
+  --green-underline: light-dark(rgb(60 89 55 / 0.4), rgb(156 196 143 / 0.4));
+  --code: light-dark(#e9ece5, #19211a);
+  /* Omitted items in the pack diagram; 3:1 against the page in dark. */
+  --faint: light-dark(#cbd0c6, #5a6855);
+  --selection: light-dark(#d3dccd, #2b3d28);
+  /* Text on a solid ink or green fill (buttons, the skip link). */
+  --on-solid: light-dark(#ffffff, #0f1510);
+  /* The terminal and chart tooltips stay dark in both themes; in dark mode
+     they sit below the page colour and take a visible edge. */
+  --terminal-bg: light-dark(#20271f, #060906);
+  --terminal-border: light-dark(#20271f, #46543f);
   --terminal-text: #e7ece1;
   --terminal-muted: #bdc7b5;
   --terminal-green: #9cc48f;
+  /* Edge shading on scrolling code blocks and tables. */
+  --shade-pre: light-dark(rgb(32 39 31 / 0.14), rgb(0 0 0 / 0.5));
+  --shade-table: light-dark(rgb(32 39 31 / 0.12), rgb(0 0 0 / 0.5));
+  --shade-clear: light-dark(rgb(32 39 31 / 0), rgb(0 0 0 / 0));
   --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   /* Chrome ignores ui-monospace and has no SF Mono by name; without Menlo it
      falls back to Courier on macOS. */
@@ -26,7 +43,23 @@
   --text-2xl: 2rem;
   --text-3xl: 2.25rem;
   --measure: 64ch;
+  /* Corners: inputs and buttons, inline code, code blocks and the terminal,
+     cards and figures. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  --header-h: 4rem;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 * {
@@ -34,7 +67,7 @@
 }
 
 html {
-  scroll-padding-top: 1.5rem;
+  scroll-padding-top: calc(var(--header-h) + 1.5rem);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -78,22 +111,23 @@ main:focus {
 }
 
 ::selection {
-  background: #d3dccd;
+  background: var(--selection);
   color: var(--ink);
 }
 
 .skip-link {
   position: absolute;
+  border-radius: var(--radius-sm);
   left: 1.5rem;
   top: -8rem;
-  z-index: 10;
+  z-index: 40;
   padding: 0.75rem 1rem;
   background: var(--ink);
-  color: white;
+  color: var(--on-solid);
 }
 
 .skip-link:hover {
-  color: white;
+  color: var(--on-solid);
 }
 
 .skip-link:focus {
@@ -106,75 +140,181 @@ main:focus {
   padding-inline: 40px;
 }
 
-/* Header */
+/* Header: sticky. At the top of the page it is just the logo, links and tools
+   above a rule; once the page scrolls (site.js sets .is-scrolled) it gets a
+   translucent paper background, a blur and a hairline border. */
 
 .site-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  border-bottom: 1px solid transparent;
+  transition:
+    background-color 0.2s var(--ease),
+    border-color 0.2s var(--ease);
+}
+
+.site-header.is-scrolled {
+  border-bottom-color: var(--rule);
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .site-header.is-scrolled {
+    background: var(--paper);
+  }
+}
+
+.bar {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 1.5rem;
-  padding-block: 1.5rem;
+  max-width: 1200px;
+  min-height: 4rem;
+  margin-inline: auto;
+  padding-inline: 40px;
+}
+
+/* The page's top rule runs along the content width and gives way to the
+   header's own border once the header is pinned. */
+.bar::after {
+  content: "";
+  position: absolute;
+  inset: auto 40px 0;
   border-bottom: 1px solid var(--ink);
+  transition: border-color 0.2s var(--ease);
+}
+
+.is-scrolled .bar::after {
+  border-bottom-color: transparent;
 }
 
 .brand {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.55rem;
   padding-block: 0.25rem;
-  font-size: 1rem;
+  border-radius: var(--radius-sm);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   text-decoration: none;
   color: var(--ink);
 }
 
+.brand:hover {
+  color: var(--ink);
+}
+
+.brand-name span {
+  color: var(--green);
+}
+
 .headmark {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   flex: none;
+}
+
+.site-menu {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 1.5rem;
+  min-width: 0;
 }
 
 .header-nav {
   display: flex;
   align-items: center;
-  gap: 1.75rem;
+  gap: 0.25rem;
+  margin-left: 0.5rem;
   font-size: var(--text-sm);
 }
 
 .header-nav a {
-  padding-block: 0.5rem;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.4rem 0.7rem;
+  border-radius: var(--radius-sm);
   color: var(--ink);
-  text-decoration-color: transparent;
-  text-underline-offset: 0.45em;
+  text-decoration: none;
+  transition:
+    background-color 0.16s var(--ease),
+    color 0.16s var(--ease);
 }
 
 .header-nav a:hover {
-  text-decoration-color: currentColor;
+  background: var(--code);
+  color: var(--ink);
 }
 
+/* Current page: heavier text and a green bar under the label. */
 .header-nav [aria-current="page"],
 .header-nav [aria-current="true"] {
-  text-decoration-color: var(--green);
-  text-decoration-thickness: 2px;
+  font-weight: 500;
+}
+
+.header-nav [aria-current="page"]::after,
+.header-nav [aria-current="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.7rem 0.1rem;
+  height: 2px;
+  background: var(--green);
+}
+
+.stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.stars svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+
+.header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 /* Sponsor: a quiet outlined link; the heart fills on hover. */
-.sponsor-link,
-.header-nav .sponsor-link,
-.sidebar .menu-sponsor a {
+.sponsor-link {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.3rem 0.75rem;
+  height: 2.25rem;
+  padding: 0 0.8rem;
   border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
   color: var(--ink);
+  font-size: var(--text-sm);
   text-decoration: none;
   transition:
     border-color 0.16s var(--ease),
     color 0.16s var(--ease);
 }
 
-.sponsor-link:hover,
-.sidebar .menu-sponsor a:hover {
+.sponsor-link:hover {
   border-color: var(--ink);
   color: var(--ink);
 }
@@ -192,14 +332,81 @@ main:focus {
   fill: var(--green);
 }
 
-/* Phones keep the header to one row: the docs menu and footer carry it. */
-.menu-sponsor {
+/* Theme toggle and phone menu button: square icon buttons. The toggle needs
+   JS, which sets data-theme and aria-pressed; its icon shows the theme a
+   click switches to. */
+html:not(.js) .theme-toggle,
+.menu-button {
   display: none;
 }
 
+.theme-toggle,
+.menu-button {
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    border-color 0.16s var(--ease),
+    color 0.16s var(--ease);
+}
+
+.theme-toggle {
+  display: inline-flex;
+}
+
+.theme-toggle:hover,
+.menu-button:hover {
+  border-color: var(--ink);
+}
+
+.theme-toggle svg,
+.menu-button svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.theme-toggle .icon-sun,
+:root[data-theme="dark"] .theme-toggle .icon-moon {
+  display: none;
+}
+
+:root[data-theme="dark"] .theme-toggle .icon-sun {
+  display: block;
+}
+
+.menu-close-icon,
+.menu-open .menu-open-icon {
+  display: none;
+}
+
+.menu-open .menu-close-icon {
+  display: inline;
+}
+
+.mark-head {
+  fill: var(--green);
+}
+
+.mark-body {
+  fill: var(--ink);
+}
+
+/* Search: a compact pill with a "/" key hint. */
 .site-search {
+  --search-h: 2.25rem;
   position: relative;
-  flex: 0 1 18rem;
+  flex: 0 1 15rem;
   margin-left: auto;
   font-size: var(--text-sm);
 }
@@ -211,16 +418,41 @@ html:not(.js) .copy {
   display: none;
 }
 
+.search-icon {
+  position: absolute;
+  top: calc(var(--search-h) / 2);
+  left: 0.8rem;
+  transform: translateY(-50%);
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
 .site-search input {
   width: 100%;
-  padding: 0.45rem 2rem 0.45rem 0.6rem;
-  border: 1px solid var(--ink);
-  border-radius: 0;
-  background: var(--paper);
+  height: var(--search-h);
+  padding: 0 2.25rem 0 2.15rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
+  background: var(--code);
   color: var(--ink);
   font: inherit;
   -webkit-appearance: none;
   appearance: none;
+  transition:
+    border-color 0.16s var(--ease),
+    background-color 0.16s var(--ease);
+}
+
+.site-search input:hover,
+.site-search input:focus {
+  border-color: var(--muted);
+}
+
+.site-search input:focus {
+  background: var(--paper);
 }
 
 .site-search input::placeholder {
@@ -230,14 +462,16 @@ html:not(.js) .copy {
 
 .search-key {
   position: absolute;
-  top: 50%;
-  right: 0.5rem;
+  top: calc(var(--search-h) / 2);
+  right: 0.55rem;
   min-width: 1.25rem;
-  padding: 0 0.25rem;
+  padding: 0 0.3rem;
   transform: translateY(-50%);
   border: 1px solid var(--rule);
+  border-radius: var(--radius-xs);
+  background: var(--paper);
   color: var(--muted);
-  font: var(--text-xs) / 1.5 var(--mono);
+  font: var(--text-xs) / 1.4 var(--mono);
   text-align: center;
   pointer-events: none;
   transition: opacity 0.16s var(--ease);
@@ -254,7 +488,7 @@ html:not(.js) .copy {
   }
 
   .site-search input {
-    padding-right: 0.6rem;
+    padding-right: 0.8rem;
   }
 }
 
@@ -270,6 +504,7 @@ html:not(.js) .copy {
   overflow-y: auto;
   list-style: none;
   border: 1px solid var(--ink);
+  border-radius: var(--radius-md);
   background: var(--paper);
 }
 
@@ -381,6 +616,7 @@ pre {
   margin: 1.5rem 0;
   padding: 1.1rem 1.25rem;
   border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
   font-size: var(--text-xs);
   line-height: 1.7;
   overflow-x: auto;
@@ -392,10 +628,10 @@ pre {
       no-repeat local,
     linear-gradient(to left, var(--code), var(--code)) 100% 0 / 1.5rem 100%
       no-repeat local,
-    linear-gradient(to right, rgb(32 39 31 / 0.14), rgb(32 39 31 / 0)) 0 0 /
-      1rem 100% no-repeat scroll,
-    linear-gradient(to left, rgb(32 39 31 / 0.14), rgb(32 39 31 / 0)) 100% 0 /
-      1rem 100% no-repeat scroll,
+    linear-gradient(to right, var(--shade-pre), var(--shade-clear)) 0 0 / 1rem
+      100% no-repeat scroll,
+    linear-gradient(to left, var(--shade-pre), var(--shade-clear)) 100% 0 / 1rem
+      100% no-repeat scroll,
     var(--code);
 }
 
@@ -498,9 +734,11 @@ summary:hover {
 
 .source-install,
 .terminal {
-  background: var(--ink);
+  background: var(--terminal-bg);
   color: var(--terminal-text);
-  border: 1px solid var(--ink);
+  border: 1px solid var(--terminal-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 
 .code-heading,
@@ -520,7 +758,7 @@ summary:hover {
   background: transparent;
   color: var(--terminal-text);
   border: 1px solid #8b9784;
-  border-radius: 0;
+  border-radius: var(--radius-sm);
   padding: 0.4rem 0.75rem;
   font: inherit;
   cursor: pointer;
@@ -602,6 +840,7 @@ summary:hover {
 
 .install-note code {
   background: var(--code);
+  border-radius: var(--radius-xs);
   padding: 0.1em 0.25em;
   overflow-wrap: anywhere;
 }
@@ -637,8 +876,9 @@ summary:hover {
   display: inline-block;
   padding: 0.6rem 1.1rem;
   background: var(--green);
-  color: white;
+  color: var(--on-solid);
   border: 1px solid var(--green);
+  border-radius: var(--radius-sm);
   font-size: 0.9375rem;
   text-decoration: none;
   transition:
@@ -649,7 +889,7 @@ summary:hover {
 .download-link:hover {
   background: var(--ink);
   border-color: var(--ink);
-  color: white;
+  color: var(--on-solid);
 }
 
 .hero-links {
@@ -860,8 +1100,8 @@ summary:hover {
 .sidebar {
   align-self: start;
   position: sticky;
-  top: 1.5rem;
-  max-height: calc(100vh - 3rem);
+  top: calc(var(--header-h) + 1.5rem);
+  max-height: calc(100vh - var(--header-h) - 3rem);
   overflow-y: auto;
   padding-right: 1.5rem;
   border-right: 1px solid var(--rule);
@@ -912,6 +1152,10 @@ summary:hover {
   color: var(--green);
 }
 
+.sidebar nav a {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
 .sidebar [aria-current="page"],
 .sidebar [aria-current="page"]:hover {
   color: var(--green);
@@ -956,6 +1200,7 @@ summary:hover {
 
 .prose :not(pre) > code {
   background: var(--code);
+  border-radius: var(--radius-xs);
   padding: 0.1em 0.3em;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
@@ -964,8 +1209,11 @@ summary:hover {
 .prose blockquote,
 .callout {
   margin: 1.5rem 0;
-  padding: 0.1rem 0 0.1rem 1.25rem;
-  border-left: 3px solid var(--green);
+  padding: 0.1rem 1.25rem 0.1rem 1.5rem;
+  border-radius: var(--radius-md);
+  background: var(--code);
+  /* The green bar is inset, so the corner radius trims it. */
+  box-shadow: inset 3px 0 0 var(--green);
   color: var(--muted);
 }
 
@@ -987,14 +1235,17 @@ summary:hover {
   max-width: 100%;
   overflow-x: auto;
   margin-block: 1.5rem;
+  padding-inline: 1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
   background:
     linear-gradient(to right, var(--paper), var(--paper)) 0 0 / 2rem 100%
       no-repeat local,
     linear-gradient(to left, var(--paper), var(--paper)) 100% 0 / 2rem 100%
       no-repeat local,
-    linear-gradient(to right, rgb(32 39 31 / 0.12), rgb(32 39 31 / 0)) 0 0 /
-      2rem 100% no-repeat scroll,
-    linear-gradient(to left, rgb(32 39 31 / 0.12), rgb(32 39 31 / 0)) 100% 0 /
+    linear-gradient(to right, var(--shade-table), var(--shade-clear)) 0 0 / 2rem
+      100% no-repeat scroll,
+    linear-gradient(to left, var(--shade-table), var(--shade-clear)) 100% 0 /
       2rem 100% no-repeat scroll;
 }
 
@@ -1024,6 +1275,11 @@ summary:hover {
 .table-wrapper table {
   display: table;
   overflow: visible;
+}
+
+/* The frame closes the table, so its last row needs no rule. */
+.table-wrapper tbody tr:last-child > * {
+  border-bottom: 0;
 }
 
 table {
@@ -1128,8 +1384,10 @@ td.num {
 }
 
 #benchmark-status {
-  border-left: 3px solid var(--green);
-  padding-left: 1rem;
+  padding: 0.6rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--code);
+  box-shadow: inset 3px 0 0 var(--green);
   color: var(--muted);
   font-size: var(--text-sm);
 }
@@ -1161,6 +1419,13 @@ td.num {
 
 /* Interval plot: label, track and numbers per run. Each track's SVG fills the
    row, so grid lines run unbroken from row to row. */
+.plot,
+.bars-panel {
+  padding: 0.5rem 1.25rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+}
+
 .plot {
   font-size: var(--text-sm);
 }
@@ -1278,7 +1543,9 @@ td.num {
   max-width: 90vw;
   padding: 0.7rem 0.85rem;
   transform: translateX(-50%);
-  background: var(--ink);
+  background: var(--terminal-bg);
+  border: 1px solid var(--terminal-border);
+  border-radius: var(--radius-sm);
   color: var(--terminal-text);
   font-size: var(--text-xs);
   line-height: 1.45;
@@ -1593,7 +1860,7 @@ td.num {
 }
 
 .pk-over {
-  fill: var(--rule);
+  fill: var(--faint);
 }
 
 .pk-view {
@@ -1756,6 +2023,7 @@ td.num {
 
 .routing-figure code {
   padding: 0.1em 0.3em;
+  border-radius: var(--radius-xs);
   background: var(--code);
   color: var(--ink);
   font-size: 0.875em;
@@ -2181,14 +2449,105 @@ td.num {
     max-width: 50ch;
   }
 
-  .site-header {
+  /* Phones: the logo and a menu button; links, search, Sponsor and the theme
+     toggle open as a sheet under the header. Without JS the sheet is simply
+     shown below the logo. */
+  .bar {
     flex-wrap: wrap;
-    row-gap: 0.75rem;
+    gap: 0;
+  }
+
+  .menu-button {
+    display: inline-flex;
+    margin-left: auto;
+  }
+
+  html:not(.js) .menu-button {
+    display: none;
+  }
+
+  .site-menu {
+    flex: 1 0 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+    padding-block: 0.25rem 1rem;
+  }
+
+  .js .site-menu {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: calc(100dvh - var(--header-h));
+    overflow-y: auto;
+    padding: 1rem 40px 1.25rem;
+    border-bottom: 1px solid var(--rule);
+    background: var(--paper);
+  }
+
+  .js .menu-open .site-menu {
+    display: flex;
   }
 
   .site-search {
-    flex-basis: 100%;
-    order: 3;
+    order: -1;
+    flex: none;
+    margin: 0;
+  }
+
+  .site-search {
+    --search-h: 2.75rem;
+  }
+
+  .site-search input {
+    font-size: 1rem;
+  }
+
+  .search-results {
+    position: static;
+    width: auto;
+    max-height: 50vh;
+    margin-top: 0.5rem;
+  }
+
+  .header-nav {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.125rem;
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  .header-nav a {
+    min-height: 2.75rem;
+    padding-inline: 0.75rem;
+  }
+
+  .header-nav [aria-current="page"],
+  .header-nav [aria-current="true"] {
+    background: var(--code);
+  }
+
+  .header-nav [aria-current="page"]::after,
+  .header-nav [aria-current="true"]::after {
+    content: none;
+  }
+
+  .header-actions {
+    gap: 0.75rem;
+  }
+
+  .sponsor-link {
+    flex: 1;
+    justify-content: center;
+    height: 2.75rem;
+  }
+
+  .theme-toggle {
+    width: 2.75rem;
+    height: 2.75rem;
   }
 }
 
@@ -2197,39 +2556,20 @@ td.num {
     padding-inline: 21px;
   }
 
-  .site-header {
-    gap: 0.75rem;
-    padding-block: 1rem;
+  .bar {
+    padding-inline: 21px;
   }
 
-  .header-nav {
-    gap: 1.25rem;
+  .bar::after {
+    inset-inline: 21px;
   }
 
-  .header-nav .sponsor-link {
-    display: none;
-  }
-
-  .menu-sponsor {
-    display: block;
-    margin: 0;
-    padding-top: 1.25rem;
-    border-top: 1px solid var(--rule);
-  }
-
-  .site-search input {
-    padding-block: 0.6rem;
-    font-size: 1rem;
+  .js .site-menu {
+    padding-inline: 21px;
   }
 
   .brand {
-    font-size: 0.9375rem;
-    gap: 0.4rem;
-  }
-
-  .headmark {
-    width: 20px;
-    height: 20px;
+    font-size: 1rem;
   }
 
   .hero {
@@ -2284,6 +2624,22 @@ td.num {
   }
 }
 
+/* The toggle adds .theme-fade for a moment, so only a switch (not page load)
+   eases the colours. Reduced motion skips it entirely. */
+@media (prefers-reduced-motion: no-preference) {
+  .theme-fade,
+  .theme-fade *,
+  .theme-fade ::before,
+  .theme-fade ::after {
+    transition:
+      background-color 0.2s linear,
+      color 0.2s linear,
+      border-color 0.2s linear,
+      fill 0.2s linear,
+      stroke 0.2s linear;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -2298,6 +2654,12 @@ td.num {
 }
 
 @media print {
+  /* Paper is light whatever the screen theme. */
+  :root,
+  :root[data-theme] {
+    color-scheme: light;
+  }
+
   body {
     background: white;
   }
@@ -2307,9 +2669,8 @@ td.num {
     padding: 0;
   }
 
+  .site-header,
   .sidebar,
-  .header-nav,
-  .site-search,
   .copy,
   .page-pagination,
   .edit-page,

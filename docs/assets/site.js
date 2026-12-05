@@ -3,6 +3,89 @@
   const document = globalThis.document;
   const matches = (query) => globalThis.matchMedia(query).matches;
 
+  // Theme: the <head> script has already set data-theme (saved choice, else
+  // the system's). The toggle flips it and saves the choice; until a choice
+  // is saved, a change of the system theme is followed.
+  const root = document.documentElement;
+  const toggle = document.querySelector(".theme-toggle");
+  const dark = globalThis.matchMedia("(prefers-color-scheme: dark)");
+  const colors = { light: "#f5f6f3", dark: "#0f1510" };
+  const saved = () => {
+    try {
+      const value = globalThis.localStorage.getItem("agenthead-theme");
+      return value === "light" || value === "dark" ? value : null;
+    } catch {
+      return null;
+    }
+  };
+  const applyTheme = (theme) => {
+    root.dataset.theme = theme;
+    toggle?.setAttribute("aria-pressed", String(theme === "dark"));
+    // An explicit choice also sets the browser chrome colour.
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+      meta.removeAttribute("media");
+      meta.content = colors[theme];
+    }
+  };
+  applyTheme(saved() ?? (dark.matches ? "dark" : "light"));
+  dark.addEventListener("change", () => {
+    if (!saved()) applyTheme(dark.matches ? "dark" : "light");
+  });
+  globalThis.addEventListener("storage", (event) => {
+    if (event.key === "agenthead-theme")
+      applyTheme(saved() ?? (dark.matches ? "dark" : "light"));
+  });
+  if (toggle) {
+    let fade;
+    toggle.addEventListener("click", () => {
+      const theme = root.dataset.theme === "dark" ? "light" : "dark";
+      root.classList.add("theme-fade");
+      globalThis.clearTimeout(fade);
+      fade = globalThis.setTimeout(
+        () => root.classList.remove("theme-fade"),
+        300,
+      );
+      try {
+        globalThis.localStorage.setItem("agenthead-theme", theme);
+      } catch {
+        // Storage can be blocked; the choice then lasts for this page only.
+      }
+      applyTheme(theme);
+    });
+  }
+
+  // Header: pinned at the top, it gains its background and border once the
+  // page has scrolled. On phones the menu button opens the sheet of links,
+  // search and tools; Escape, a link or a wider window closes it.
+  const header = document.querySelector(".site-header");
+  if (header) {
+    const scrolled = () =>
+      header.classList.toggle("is-scrolled", globalThis.scrollY > 4);
+    scrolled();
+    globalThis.addEventListener("scroll", scrolled, { passive: true });
+
+    const button = header.querySelector(".menu-button");
+    const sheet = header.querySelector(".site-menu");
+    const narrowHeader = globalThis.matchMedia("(max-width: 800px)");
+    const setMenu = (open) => {
+      header.classList.toggle("menu-open", open);
+      button?.setAttribute("aria-expanded", String(open));
+    };
+    button?.addEventListener("click", () =>
+      setMenu(button.getAttribute("aria-expanded") !== "true"),
+    );
+    sheet?.addEventListener("click", (event) => {
+      if (event.target.closest?.(".header-nav a")) setMenu(false);
+    });
+    header.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !header.classList.contains("menu-open"))
+        return;
+      setMenu(false);
+      button?.focus();
+    });
+    narrowHeader.addEventListener("change", () => setMenu(false));
+  }
+
   // Kramdown leaves ordinary Markdown tables unwrapped. Keep wide CLI/reference
   // tables inside the text column, while retaining native table semantics.
   for (const table of document.querySelectorAll(".prose table")) {

@@ -190,6 +190,8 @@
       /^(?:INPUT|TEXTAREA|SELECT)$/.test(active?.tagName)
     )
       return;
+    // On phones the search sits in the closed menu sheet; open it first.
+    if (!input.offsetParent) document.querySelector(".menu-button")?.click();
     input.focus();
     event.preventDefault();
   });

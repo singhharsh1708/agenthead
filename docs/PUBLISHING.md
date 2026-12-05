@@ -32,6 +32,10 @@ labels its historical fallback and links to raw results; it never silently
 labels the fallback as current. With JavaScript disabled, the fallback and its
 caveats remain visible. The site needs no authentication or embedded API token.
 
+The header's GitHub link shows the star count from `site.github.stargazers_count`,
+which GitHub's Pages build fills in at build time; the link omits the count when
+it is missing. The site never calls the GitHub API for it.
+
 The figures are inline SVG drawn at build time, with no charting library. The
 interval plot and the cost and wall-time bars read `_data/intervals.yml`; the
 routing figure reads `_data/routing.json`. The pack and run-loop diagrams are
