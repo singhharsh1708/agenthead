@@ -35,6 +35,7 @@ export {
   UnknownRecordError,
 } from "./errors.js";
 export { EvidenceStore } from "./evidence-store.js";
+export { resolveProjectRoot } from "./project-root.js";
 export {
   decisionStatuses,
   memoryLimits,

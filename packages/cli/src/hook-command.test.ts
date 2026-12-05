@@ -163,20 +163,52 @@ describe("cortex hook post-tool", () => {
     expect(total()).toBe(1);
   });
 
-  it.each([false, true])(
-    "finds the store above a subdirectory (project env: %s)",
-    async (useEnv) => {
-      const sub = join(project, "packages", "app");
+  it("finds the repo-root store from a monorepo subdirectory", async () => {
+    const sub = join(project, "packages", "app");
+    mkdirSync(sub, { recursive: true });
+    mkdirSync(join(project, ".git"));
+    expect(
+      await cortex(
+        ["hook", "post-tool"],
+        fixture("post-tool-use-bash.json"),
+        sub,
+      ),
+    ).toEqual({ code: 0, stdout: "", stderr: "" });
+    expect(total()).toBe(1);
+    expect(existsSync(join(sub, ".cortex"))).toBe(false);
+  });
+
+  it("keeps an explicit project root under a parent store", async () => {
+    const sub = join(project, "nested");
+    mkdirSync(sub);
+    vi.stubEnv("CLAUDE_PROJECT_DIR", sub);
+    const result = await cortex(
+      ["hook", "post-tool"],
+      fixture("post-tool-use-bash.json"),
+      sub,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toContain("cortex init");
+    expect(total()).toBe(0);
+    expect(existsSync(join(sub, ".cortex"))).toBe(false);
+  });
+
+  it.each(["directory", "file"])(
+    "does not reach a parent store across a nested .git %s",
+    async (kind) => {
+      const nested = join(project, "nested");
+      const sub = join(nested, "src");
       mkdirSync(sub, { recursive: true });
-      if (useEnv) vi.stubEnv("CLAUDE_PROJECT_DIR", sub);
-      expect(
-        await cortex(
-          ["hook", "post-tool"],
-          fixture("post-tool-use-bash.json"),
-          sub,
-        ),
-      ).toEqual({ code: 0, stdout: "", stderr: "" });
-      expect(total()).toBe(1);
+      if (kind === "directory") mkdirSync(join(nested, ".git"));
+      else writeFileSync(join(nested, ".git"), "gitdir: /other/worktree");
+      const result = await cortex(
+        ["hook", "post-tool"],
+        fixture("post-tool-use-bash.json"),
+        sub,
+      );
+      expect(result.code).toBe(0);
+      expect(result.stderr).toContain("cortex init");
+      expect(total()).toBe(0);
       expect(existsSync(join(sub, ".cortex"))).toBe(false);
     },
   );
@@ -234,6 +266,25 @@ describe("cortex hook post-tool", () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  it("caps persisted output at 32 MiB and stores a truncation marker", async () => {
+    const limit = 32 * 1024 * 1024;
+    const prefix = "bounded output\n";
+    const output = prefix + ".".repeat(limit - prefix.length);
+    const path = join(project, "output.txt");
+    writeFileSync(path, output + "beyond the read limit");
+    const event = fixtureJson("post-tool-use-bash.json");
+    event.tool_response.persistedOutputPath = path;
+    expect(await cortex(["hook", "post-tool"], JSON.stringify(event))).toEqual({
+      code: 0,
+      stdout: "",
+      stderr: "",
+    });
+    expect(total()).toBe(1);
+    expect(records('"bounded"')[0]!.text).toBe(
+      output + "\n[Cortex: persisted output truncated at 32 MiB]\n",
+    );
+  }, 20_000);
 
   it.each(["missing", "directory", "link", "truncated", "timed out"])(
     "skips %s persisted output without saving its preview",
@@ -369,9 +420,7 @@ describe("cortex hook post-tool", () => {
       tool_response: { stdout: "Exit code 1\nno matches" },
     };
     await cortex(["hook", "post-tool"], JSON.stringify(event));
-    expect(records('"matches"')[0]!.record.source).toMatchObject({
-      exit_code: 1,
-    });
+    expect(total()).toBe(0);
   });
 
   it("fails open on input it cannot read, without echoing it", async () => {
@@ -504,7 +553,7 @@ describe("cortex hook stop", () => {
     verify("fix-42");
     const sub = join(project, "src");
     mkdirSync(sub);
-    vi.stubEnv("CLAUDE_PROJECT_DIR", sub);
+    mkdirSync(join(project, ".git"));
     expect(
       await cortex(["hook", "stop", "--task", "fix-42"], stopInput, sub),
     ).toEqual({ code: 0, stdout: "", stderr: "" });

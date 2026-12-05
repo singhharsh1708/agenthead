@@ -39,7 +39,14 @@ args = ["/absolute/path/to/project"]
 ```
 
 Setup uses the canonical absolute project path so starting the server from a
-subdirectory still serves this project's `.cortex/` store. It does not edit
+subdirectory still serves this project's `.cortex/` store. An explicit root stays
+pinned to that directory, even when it has no `.cortex/` yet and a parent does;
+the server creates its store there and refuses file sources outside that root.
+With `cortex-mcp .` (or `CORTEX_PROJECT=.`), discovery starts at the working
+directory and uses the nearest `.cortex/`, checking the first directory with a
+`.git` entry before stopping. This reaches a monorepo's root store without
+crossing a nested repository or worktree boundary. If no store is found, the
+working directory is used. It does not edit
 `~/.codex/config.toml`. You can commit the project config, but after copying,
 moving or cloning the project, or creating a worktree, run
 `cortex setup codex --force` to regenerate the absolute path. Plain setup keeps

@@ -214,6 +214,17 @@ describe("cortex setup claude-code", () => {
     expect(existsSync(path(join(".claude", "skills")))).toBe(false);
   });
 
+  it("reports an existing backup kept when removal writes no new backup", async () => {
+    place(mcpFile, fixture("mcp.json"));
+    const setup = await cortex(["setup", "claude-code"]);
+    expect(setup.stdout).toContain(`original version saved as ${mcpFile}.bak`);
+    const result = await cortex(["setup", "claude-code", "--remove"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(`existing backup kept at ${mcpFile}.bak`);
+    expect(result.stdout).not.toContain("original version saved");
+    expect(read(mcpFile + ".bak")).toBe(fixture("mcp.json"));
+  });
+
   it("--remove after a setup in an empty project leaves nothing behind", async () => {
     await cortex(["setup", "claude-code", "--hooks"]);
     const result = await cortex(["setup", "claude-code", "--remove"]);

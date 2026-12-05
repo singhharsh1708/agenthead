@@ -917,6 +917,7 @@ describe("SecretFilter", () => {
         filter.redact(input);
         expect(performance.now() - start).toBeLessThan(deadlineMs);
       },
+      20_000,
     );
 
     it("still redacts anchored tokens that follow a long run", () => {

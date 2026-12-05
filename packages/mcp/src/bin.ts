@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { lstatSync, realpathSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { statSync } from "node:fs";
 import process from "node:process";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { resolveProjectRoot } from "@atelyohq/cortex-core";
 import { lspOptionsFromEnv } from "@atelyohq/cortex-graph/lsp";
 import { createServer } from "./server.js";
 
@@ -17,14 +17,7 @@ function projectRoot(): string {
   if (!statSync(given, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error(`Project root is not a directory: ${given}`);
   }
-  const start = realpathSync(given);
-  for (let root = start; ; root = dirname(root)) {
-    // Let the store validate the nearest .cortex, including malformed entries
-    // and links, rather than falling through to a different project's store.
-    if (lstatSync(join(root, ".cortex"), { throwIfNoEntry: false }))
-      return root;
-    if (dirname(root) === root) return start;
-  }
+  return resolveProjectRoot(given);
 }
 
 try {

@@ -1,15 +1,7 @@
 import process from "node:process";
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-} from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import type { TaskStatus } from "@atelyohq/cortex-core";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { resolve } from "node:path";
+import { resolveProjectRoot, type TaskStatus } from "@atelyohq/cortex-core";
 import { readStdin } from "./commands.js";
 import { CommandError, openStore, parse, type Context } from "./context.js";
 
@@ -55,6 +47,7 @@ async function readInput(ctx: Context): Promise<Input> {
 const truncated = /\[\d+ characters truncated\]/;
 const incomplete =
   /Command timed out after|Command killed:|output may be cut short|Command running in background with ID:/;
+const persistedOutputLimit = 32 * 1024 * 1024;
 
 /** Saved command output can live outside the project, in Claude Code's temp directory. */
 function persistedOutput(path: string, cwd: string): string | undefined {
@@ -65,7 +58,19 @@ function persistedOutput(path: string, cwd: string): string | undefined {
       resolve(cwd, path),
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
     );
-    return fstatSync(fd).isFile() ? readFileSync(fd, "utf8") : undefined;
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) return undefined;
+    const buffer = Buffer.alloc(Math.min(stat.size, persistedOutputLimit));
+    let length = 0;
+    while (length < buffer.length) {
+      const read = readSync(fd, buffer, length, buffer.length - length, null);
+      if (read === 0) break;
+      length += read;
+    }
+    const output = buffer.subarray(0, length).toString("utf8");
+    return stat.size > persistedOutputLimit
+      ? output + "\n[Cortex: persisted output truncated at 32 MiB]\n"
+      : output;
   } catch {
     // Missing/unreadable output is not evidence; never echo its path or contents.
     return undefined;
@@ -143,21 +148,18 @@ function bashRun(input: Input, cwd: string): BashRun | undefined {
   )
     return undefined;
   if (/^(?:Error: )?Exit code -?\d+(?:\r?\n|$)/.test(output)) {
-    return failedRun(command, output);
+    // stdout can imitate a failure marker; it is not an exit status.
+    return undefined;
   }
   return { command, exitCode: 0, output };
 }
 
 /** The directory the session started in; a Bash `cd` can move the hook's cwd. */
 function projectRoot(ctx: Context): string {
-  const start = realpathSync(process.env["CLAUDE_PROJECT_DIR"] || ctx.cwd);
-  for (let root = start; ; root = dirname(root)) {
-    // Stop at the nearest entry, even a broken link: openStore must reject it
-    // rather than silently using another project's store farther up.
-    if (lstatSync(join(root, ".cortex"), { throwIfNoEntry: false }))
-      return root;
-    if (dirname(root) === root) return start;
-  }
+  return resolveProjectRoot(
+    process.env["CLAUDE_PROJECT_DIR"] || undefined,
+    ctx.cwd,
+  );
 }
 
 function postTool(input: Input, ctx: Context, task: string | undefined): void {
