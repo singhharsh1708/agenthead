@@ -109,14 +109,16 @@ afterEach(async () => {
 });
 
 async function fake(body: string) {
+  // Real Codex consumes the prompt before completing. An immediate fake exit
+  // races the parent's stdin write and can report EPIPE even for a short prompt.
   await writeFile(
     binary,
-    `#!${process.execPath}\nconst fs = require('node:fs');\n${body}`,
+    `#!${process.execPath}\nconst fs = require('node:fs');\nconst prompt = fs.readFileSync(0, 'utf8');\n${body}`,
   );
   await chmod(binary, 0o755);
 }
 const solve = `fs.copyFileSync('input.txt', 'answer.txt');\n`;
-const record = `fs.appendFileSync(${JSON.stringify("RECORD")}, JSON.stringify({args: process.argv.slice(2), cwd: process.cwd(), stdin: fs.readFileSync(0, 'utf8'), home: process.env.CODEX_HOME, files: fs.readdirSync(process.env.CODEX_HOME), auth: fs.readFileSync(process.env.CODEX_HOME + '/auth.json', 'utf8'), key: process.env.OPENAI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY}) + '\\n');\n`;
+const record = `fs.appendFileSync(${JSON.stringify("RECORD")}, JSON.stringify({args: process.argv.slice(2), cwd: process.cwd(), stdin: prompt, home: process.env.CODEX_HOME, files: fs.readdirSync(process.env.CODEX_HOME), auth: fs.readFileSync(process.env.CODEX_HOME + '/auth.json', 'utf8'), key: process.env.OPENAI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY}) + '\\n');\n`;
 async function recordings() {
   return (await readFile(join(root, "record"), "utf8"))
     .trim()
@@ -323,6 +325,18 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     expect(
       agenthead!.args.every((arg) => Buffer.byteLength(arg) < 128 * 1024),
     ).toBe(true);
+  });
+
+  it("drains stdin before a short-lived fake completes, even beyond pipe capacity", async () => {
+    await fake(solve + completed());
+    const attempts = await runTasks(
+      [{ ...task, prompt: "p".repeat(2 * 1024 * 1024) }],
+      adapter(),
+      { ...config, contextBudget: "adaptive", effort: "xhigh" },
+    );
+    expect(attempts).toHaveLength(2);
+    for (const attempt of attempts)
+      expect(attempt).toMatchObject({ passed: true, turns: 1 });
   });
 
   it("atomically preserves rotated auth with the source mode and reuses it on the next attempt", async () => {

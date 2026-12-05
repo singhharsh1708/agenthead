@@ -12,7 +12,8 @@ to a coding agent for an imperative install checklist. After installation, run
 
 > **Not on npm yet.** Install the v0.1.0 release tarballs, or build from source.
 
-Use Node 22 (the repository's `.nvmrc`) or newer and npm. The packages are
+Use Node 22 (the repository's `.nvmrc`), 24 or 26, with npm. The supported
+engine range is `^22.0.0 || ^24.0.0 || ^26.0.0`, matching the CI matrix. The packages are
 `@agenthead/core`, `@agenthead/graph`, `@agenthead/conductor`, `@agenthead/cli`
 and `@agenthead/mcp`. They are not on npm yet (`private: true`), so install them
 from the tarballs attached to the
@@ -25,6 +26,23 @@ make no model calls. Your agent
 (Claude Code on any plan or API account, Codex, Cursor or any MCP client) uses its own
 account, including when invoked by the optional conductor commands. Only the
 optional real-model benchmark needs `ANTHROPIC_API_KEY`.
+
+## Platform coverage
+
+CI runs build, tests and packed installs on Linux, macOS and Windows with Node
+22, 24 and 26, including native SQLite, graph WASM and MCP stdio. Windows results
+are advisory until proven green; track validation in
+[issue #70](https://github.com/singhharsh1708/agenthead/issues/70).
+
+LSP is optional and off by default. CI uses fake servers; it does not certify
+installed TypeScript or Python language servers on any platform. On Windows,
+configure a native executable, or `node` with the server's JavaScript entry
+as an argument; automatic npm `.cmd` LSP launchers are not supported yet.
+
+The offline fake benchmark smoke runs on Linux. The benchmark sandbox and
+routed Python launchers use POSIX process and shell behavior; Windows sandbox
+support is still unverified. See the [benchmark method](benchmarks.md) for its
+isolation limits.
 
 ## Download the release
 

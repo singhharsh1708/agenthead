@@ -26,5 +26,8 @@
     "@agenthead/graph": "0.1.0",
     "@agenthead/conductor": "0.1.0",
     "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": "^22.0.0 || ^24.0.0 || ^26.0.0"
   }
 }

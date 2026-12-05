@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   DEFAULT_ROUTING_AGENTS,
@@ -23,7 +23,7 @@ const files = (directory: string): string[] =>
     return entry.isDirectory() ? files(path) : [path];
   });
 const pages = files(docs).filter(
-  (path) => path.endsWith(".md") && !path.endsWith("/PUBLISHING.md"),
+  (path) => path.endsWith(".md") && basename(path) !== "PUBLISHING.md",
 );
 
 function links(content: string): string[] {
@@ -81,7 +81,7 @@ describe("documentation site", () => {
     ].map((match) => match[1]!);
     expect(new Set(listed).size).toBe(listed.length);
     expect(listed.sort()).toEqual(
-      pages.map((page) => relative(docs, page)).sort(),
+      pages.map((page) => relative(docs, page).replaceAll("\\", "/")).sort(),
     );
   });
 
@@ -171,7 +171,7 @@ const benchmarks: BenchmarkPage = await import(
 const revision = "a".repeat(40);
 const repository = "singhharsh1708/agenthead";
 const reportFiles = files(join(root, "bench-results")).map((path) =>
-  relative(root, path),
+  relative(root, path).replaceAll("\\", "/"),
 );
 // Reports live in dated folders; other JSON (such as price tables) is not a report.
 const reportPaths = reportFiles.filter((path) =>

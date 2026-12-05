@@ -53,6 +53,8 @@ export interface RunDependencies {
   routeTask?: typeof defaultRouteTask;
   /** The caller retains ownership. Otherwise runTask opens and closes a store. */
   store?: EvidenceStore;
+  /** Root containing a caller-owned store when it differs from the execution copy. */
+  storageAuditRoot?: string;
   /** Benchmark control only: permit the author's model in a fresh review call.
    * Core routing still requires independence; self callers must supply a route.
    */
@@ -241,7 +243,7 @@ export async function runTask(
     const adapter = adapters.get(step.agent)!;
     const before = snapshot(cwd);
     trustedLedger = store.taskStatus(taskId);
-    const storageBefore = snapshotStorage(cwd);
+    const storageBefore = snapshotStorage(dependencies.storageAuditRoot ?? cwd);
     const attempt: RunAttempt = {
       role: step.role,
       agent: step.agent,
@@ -331,7 +333,10 @@ export async function runTask(
     tokensUsed += attempt.tokens;
     let protectedPaths: string[];
     try {
-      protectedPaths = storageChanges(cwd, storageBefore);
+      protectedPaths = storageChanges(
+        dependencies.storageAuditRoot ?? cwd,
+        storageBefore,
+      );
       if (protectedPaths.length)
         storageFailure = `Agent modified protected .agenthead storage: ${protectedPaths.join(", ")}`;
     } catch (error) {

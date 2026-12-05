@@ -24,11 +24,12 @@
     "@agenthead/conductor": "0.1.0",
     "@agenthead/core": "0.1.0",
     "@agenthead/graph": "0.1.0",
-    "@types/node": "^22.20.7"
+    "@types/node": "^22.20.7",
+    "@agenthead/security": "0.1.0"
   },
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=22"
+    "node": "^22.0.0 || ^24.0.0 || ^26.0.0"
   },
   "scripts": {
     "prepack": "tsc -b --force && node ../../scripts/prepare-package.mjs"

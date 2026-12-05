@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         This issue is public. Do not include secrets, customer data or anything confidential.
-        Describe what you need, and we will reply here to arrange the details.
+        Describe what you need, and we will reply here. For anything private, email singhharsha1708@gmail.com instead.
   - type: input
     id: company
     attributes:

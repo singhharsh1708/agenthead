@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
+import { agentLaunch } from "./windows-launch.js";
 
 export function killProcessGroup(
   child: ChildProcess,
@@ -36,11 +37,19 @@ export function startAgentProcess(
   args: readonly string[],
   options: { cwd: string; env: NodeJS.ProcessEnv; prompt: string },
 ) {
-  const child = spawn(executable(binary), args, {
+  const launch = agentLaunch(
+    executable(binary),
+    args,
+    options.env,
+    options.cwd,
+  );
+  const child = spawn(launch.command, launch.args, {
+    ...launch.options,
     cwd: options.cwd,
     env: options.env,
     stdio: ["pipe", "pipe", "pipe"],
     detached: true,
+    shell: false,
   });
   activeAgents.add(child);
   let stdinError: Error | undefined;

@@ -9,6 +9,10 @@ This document describes what AgentHead protects, where the trust boundaries are,
 
 `packages/core` holds the evidence store, the secret filter, the workspace boundary, the verification ledger and project memory. `packages/cli` (the `agenthead` command) and `packages/mcp` (the `agenthead-mcp` stdio server) call into it and add no evidence storage of their own; the CLI also appends pack counts to `.agenthead/cli-events.jsonl`. `packages/graph` (the code graph) and `packages/bench` (the benchmark harness) are not covered by this model, except the code graph's optional LSP bridge (`@agenthead/graph/lsp`), which starts language server processes and appears under threats 3, 4, 5 and 8. The CLI's `definitions` and `references` commands and the MCP tools of the same names use it.
 
+`packages/security` reuses core evidence, filtering and boundaries and the
+conductor run loop. Its CLI/MCP entry points are covered by the controls and
+limits below.
+
 ## Scope and assets
 
 AgentHead keeps its state inside the project it serves: a SQLite database at `.agenthead/agenthead.db` and a blob archive under `.agenthead/blobs/`.
@@ -221,3 +225,75 @@ Root-discovery regressions: `packages/core/src/project-root.test.ts` covers impl
 | Cross-project leakage         | Yes                                  | Yes           |
 | Data collection               | None to defend (no network code)     | Planned       |
 | Regex denial of service       | Yes (built-in detectors)             | Yes           |
+
+## Defensive security module boundaries
+
+The [defensive security module](security-module.md) validates
+`.agenthead/security/scope.json`, with legacy scope compatibility. No file means
+project-root static reads only, no network targets and no samples. Expiry blocks
+work; exclusions and the core workspace boundary remain authoritative. Escaping
+symlinks, paths outside the project and `..` paths in scope entries raise errors;
+unsafe scanner result locations are dropped. Non-loopback network targets are hard-coded
+refusals even when listed. Phase 1 exposes no dynamic, sample or PoC execution.
+
+Scanners run on host copies of permitted regular files, without a shell,
+credentials, Git metadata, node_modules or discovered scanner configuration.
+Each shipped adapter constructs fixed argv; callers cannot add arguments.
+Semgrep uses local rules, SARIF and metrics off; Gitleaks redacts; OSV is always
+offline. Online OSV, Semgrep registry rulesets and all remote configs are refused
+outright in phase 1, through both CLI and MCP. Approval cannot enable them. Timeouts and output
+caps terminate the process group. Reports are filtered and archived before
+finding parsing, including unsuccessful reports. Gitleaks-detected secret values
+also filter diagnostics; malformed secret reports withhold diagnostics.
+
+This is input isolation, not a kernel sandbox or firewall. Installed binaries,
+agent adapters, override modules and project tests run as trusted local code.
+Agent service connections remain the agent's responsibility. Concurrent
+directory swaps, hard links and a hostile direct store writer remain outside
+core's boundary assumptions.
+
+Security audit and finding records are append-only SQLite tables, with triggers
+rejecting UPDATE, DELETE and replacement. Existing append-boundary storage audits
+cover their rows and schema. Audit events also appear in the verification
+ledger. Approval IDs bind exact argv or patch/input digests plus exact scope and
+tool-config bytes, expire after 15 minutes and are consumed once. The CLI's
+`agenthead security approve <id>` requires interactive TTYs on both stdin and
+stdout and opens `/dev/tty` directly to show the operation, scope hash and argv
+or patch summary. It prints a random 6-character `crypto.randomInt` confirmation
+code only to `/dev/tty` and reads the reply there. The CLI writes authorisation
+only on an exact match within 60 seconds, after rechecking request validity;
+wrong input, EOF, terminal errors and timeout fail closed. The code never goes
+to the audit, stdout, stderr or a file. `security deny` uses the same terminal
+requirements and confirmation. Consumption requires its matching `approval_authorised`
+audit event after the request; submitting a printed ID alone is refused.
+Requests fail closed with exit 3 and direct the user to authorise in their own
+terminal. Remediation execution and stored-patch application each require this
+flow, including resumed fixes. IDs do not establish cryptographic human identity.
+
+**Database write access equals approval authority.** Anyone who can write
+`.agenthead/agenthead.db` can INSERT forged approval audit rows; triggers prevent
+UPDATE and DELETE of existing rows, not forged inserts. Agents must not be given
+direct write access to `.agenthead`. During `agenthead run`, the conductor's
+storage audit detects protected file writes, schema changes and changes to
+existing database rows. Its append boundary permits new rows and cannot
+authenticate forged inserts. Restricting storage access remains necessary.
+
+An agent running as the same OS user can drive a pseudo-terminal, read the
+confirmation code and type it back. Interactive confirmation is friction
+against accidental or naive self-approval, not authentication. Real separation
+requires a different OS user with restricted storage access or an out-of-band
+approval channel. A TTY does not establish human identity.
+
+Finding state is computed from immutable observations, later applied changes,
+covering scans and accepted non-stale memory decisions. Fingerprints exclude
+line numbers. Findings, scanner messages and report contents remain untrusted
+input and do not prove exploitability; MCP uses its existing envelopes.
+
+Security remediation preserves the conductor's independent review in a temporary
+copy. AgentHead requires SHIP, the original scanner fingerprint absent, no new
+findings of equal or higher severity in touched files, executed passing tests
+and verified ledger checks. Reported passes alone cannot override host failures.
+The exact immutable patch needs a separate approval before application; changed
+inputs or scope block it. No automatic project merge or commit occurs. Binary
+and secret-filter-altered replacements are refused. Checks run on the candidate,
+not the main tree. No fix or approval-grant MCP tool exists.

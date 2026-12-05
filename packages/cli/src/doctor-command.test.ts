@@ -106,8 +106,9 @@ it("checks every item in the documented order, gives commands, and returns all-o
     "routing.implement",
     "routing.verify",
     "routing.independent",
+    "security.tools",
   ]);
-  expect(result.summary).toEqual({ ok: 22, warn: 0, fail: 0, skip: 0 });
+  expect(result.summary).toEqual({ ok: 23, warn: 0, fail: 0, skip: 0 });
   for (const check of result.checks)
     expect(check.fix.trim().length).toBeGreaterThan(0);
   const text = renderDoctor({
@@ -116,7 +117,7 @@ it("checks every item in the documented order, gives commands, and returns all-o
     before: null,
     fixes: [],
   });
-  expect(text.split("\n")).toHaveLength(22);
+  expect(text.split("\n")).toHaveLength(23);
   expect(text.split("\n").every((line) => line.startsWith("ok "))).toBe(true);
   expect(text).not.toContain("| fix:");
 });
@@ -147,7 +148,7 @@ it.each([false, true])(
       ...doctorActions,
       setup,
     });
-    expect(report.summary).toEqual({ ok: 19, warn: 0, fail: 0, skip: 3 });
+    expect(report.summary).toEqual({ ok: 20, warn: 0, fail: 0, skip: 3 });
     expect(report.exitCode).toBe(0);
     expect(report.fixes).toEqual([]);
     expect(config).not.toHaveBeenCalled();
@@ -208,7 +209,7 @@ it.each<Partial<DoctorProbes>>([
       result.checks.find((check) => check.id === "binaries"),
     ).toMatchObject({
       status: "fail",
-      fix: `npm install --global /absolute/path/to/artifacts/agenthead-{core,graph,conductor,cli,mcp}-${version}.tgz`,
+      fix: `npm install --global /absolute/path/to/artifacts/agenthead-{core,graph,conductor,security,cli,mcp}-${version}.tgz`,
     });
   },
 );
@@ -326,7 +327,7 @@ describe("individual diagnostics with fakes", () => {
   ])("reports %s on an unhealthy probe", async (id, overrides, status) => {
     const result = await checkDoctor(root, fakes(overrides));
     expect(result.checks.find((check) => check.id === id)?.status).toBe(status);
-    expect(result.checks).toHaveLength(22);
+    expect(result.checks).toHaveLength(23);
     expect(result.exitCode).toBe(result.summary.fail ? 1 : 2);
   });
 });
@@ -615,4 +616,38 @@ it("reports eligible roles and the lack of independence when only one model is a
   expect(
     result.checks.find((check) => check.id === "routing.independent"),
   ).toMatchObject({ status: "warn", details: { independent: false } });
+});
+
+it("lists installed optional security tools and skips when none or discovery fails", async () => {
+  for (const result of [undefined, "throw"] as const) {
+    const report = await checkDoctor(
+      root,
+      fakes({
+        findBinary: async (name) => {
+          if (["semgrep", "gitleaks", "osv-scanner", "syft"].includes(name)) {
+            if (result === "throw") throw new Error("optional probe failure");
+            return undefined;
+          }
+          return `/bin/${name}`;
+        },
+      }),
+    );
+    expect(report.checks.find((c) => c.id === "security.tools")).toMatchObject({
+      status: "skip",
+      details: { tools: [] },
+    });
+    expect(report.exitCode).toBe(0);
+  }
+  const report = await checkDoctor(root, fakes());
+  expect(report.checks.find((c) => c.id === "security.tools")).toMatchObject({
+    status: "ok",
+    details: {
+      tools: [
+        { tool: "semgrep", binary: "/bin/semgrep" },
+        { tool: "gitleaks", binary: "/bin/gitleaks" },
+        { tool: "osv-scanner", binary: "/bin/osv-scanner" },
+        { tool: "syft", binary: "/bin/syft" },
+      ],
+    },
+  });
 });

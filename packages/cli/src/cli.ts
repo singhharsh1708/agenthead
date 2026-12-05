@@ -9,12 +9,24 @@ import { decision, links, task } from "./memory-command.js";
 import { setup } from "./setup-command.js";
 import { route } from "./route-command.js";
 import { conductorRun } from "./run-command.js";
+import { security } from "./security-command.js";
 import { parallel } from "./parallel-command.js";
 import { doctor } from "./doctor-command.js";
 import { version } from "./version.js";
 
 export const help = `Usage: agenthead <command> [options]
 
+  security scope init | show              Initialize or view defensive security scope
+  security scan                           Run installed static security scanners (--tools a,b)
+  security findings                       List recorded findings (--severity high)
+  security sbom                           Store a Syft CycloneDX SBOM as evidence
+  security show <finding-id-or-fingerprint> Show a finding and its evidence recovery handle
+  security ingest <report.sarif>           Archive and ingest a scoped SARIF report
+  security suppress <finding-id>           Propose suppression (--reason required)
+  security audit                           List append-only security audit events
+  security approve <request-id>            Review and confirm a code on /dev/tty; stdin/stdout must be TTYs
+  security deny <request-id>               Revoke with confirmation on /dev/tty; stdin/stdout must be TTYs
+  security fix <finding-id>                Verify a patch; --approve consumes prior TTY authorisation
   agents                                  List installed coding agents and local login status
   doctor [--fix]                          Check installation, clients, MCP, graph and routing
   init                                    Create .agenthead/ in the current directory
@@ -108,7 +120,7 @@ export const help = `Usage: agenthead <command> [options]
 Recoveries count core recovery calls from all clients, including failed attempts.
 
 Every command accepts --json for machine-readable output. Errors exit non-zero
-(2 for a usage error, 1 otherwise) and print to stderr.
+(2 for usage, 3 for security approval required/denied, 1 otherwise) and print to stderr.
 Doctor exits 0 for all ok, 1 for failures, 2 for warnings only. Setup accepts --dry-run.
 Use agenthead --version to print the installed CLI version.
 AgentHead runs locally and needs no API key. Only the real-agent benchmark needs one.
@@ -116,6 +128,7 @@ AgentHead runs locally and needs no API key. Only the real-agent benchmark needs
 
 const commands = {
   agents,
+  security,
   doctor,
   init,
   ingest,
@@ -172,7 +185,11 @@ export async function run(argv: string[], ctx: Context): Promise<number> {
         : `agenthead: ${message}\n` +
             (usage ? "Run `agenthead --help` for usage.\n" : ""),
     );
-    return usage ? 2 : 1;
+    return error instanceof Error && error.name === "ApprovalRequired"
+      ? 3
+      : usage
+        ? 2
+        : 1;
   }
 }
 

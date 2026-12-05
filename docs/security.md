@@ -50,6 +50,15 @@ hide expected answers; they are not process isolation. Run real-model benchmarks
 in an isolated environment without other credentials. See
 [benchmark limitations](benchmarks.md).
 
+The optional [defensive security module](security-module.md) adds scoped offline
+scanner adapters and approved remediation through the existing conductor. Online
+scanner modes and remote rule configs are refused in phase 1. Remediation and
+patch application each require a single-use, expiring approval authorised by
+`agenthead security approve <id>` in the user's terminal, with stdin and stdout
+both on TTYs. A printed request ID alone grants nothing. Network
+targets are restricted to loopback; dynamic scanning is unavailable. Its
+isolated copies are input isolation, not an OS sandbox.
+
 ## Report a vulnerability
 
 Use the repository's

@@ -618,6 +618,58 @@ export class EvidenceStore {
     }
   }
 
+  /** Extend the in-memory policy shared by evidence, blobs, memory and ledger. */
+  addSecretPatterns(
+    patterns: readonly import("./secret-filter.js").SecretPattern[],
+  ): void {
+    this.filter.addPatterns(patterns);
+  }
+
+  redact(text: string): string {
+    return this.filter.redact(text);
+  }
+
+  /** Security records share the evidence database and its append-boundary audit. */
+  securityAuditAppend(event: Record<string, unknown>): void {
+    const payload = this.filter.redact(JSON.stringify(event));
+    this.db
+      .prepare("INSERT INTO security_audit (at, payload_json) VALUES (?, ?)")
+      .run(new Date().toISOString(), payload);
+  }
+
+  securityAuditEntries(): Record<string, unknown>[] {
+    return this.db
+      .prepare<[], { payload_json: string }>(
+        "SELECT payload_json FROM security_audit ORDER BY id",
+      )
+      .all()
+      .map(
+        (row) =>
+          JSON.parse(this.filter.redact(row.payload_json)) as Record<
+            string,
+            unknown
+          >,
+      );
+  }
+
+  securityFindingAppend(
+    scanId: string,
+    fingerprint: string,
+    finding: object,
+    evidenceId: string,
+  ): void {
+    this.db
+      .prepare(
+        "INSERT INTO security_findings (scan_id, fingerprint, record_json, evidence_id) VALUES (?, ?, ?, ?)",
+      )
+      .run(
+        this.filter.redact(scanId),
+        fingerprint,
+        this.filter.redact(JSON.stringify(finding)),
+        evidenceId,
+      );
+  }
+
   /** Append an entry to a task's verification ledger. Everything stored is secret-filtered. */
   ledgerAdd(input: LedgerInput): LedgerEntry {
     return this.ledger.add(input);

@@ -16,6 +16,9 @@
     },
     {
       "path": "../conductor"
+    },
+    {
+      "path": "../security"
     }
   ]
 }

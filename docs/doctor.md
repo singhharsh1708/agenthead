@@ -112,3 +112,6 @@ mcp, graph, routing.plan, routing.implement, routing.verify, routing.independent
 
 See [agent instructions](https://github.com/singhharsh1708/agenthead/blob/main/AGENT_SETUP.md)
 for handing setup to a coding agent, and [CLI reference](cli.md) for other commands.
+
+The optional `security.tools` check lists installed Semgrep, Gitleaks, OSV-Scanner
+and Syft paths. It skips when none are found, never fails and runs no scanners.

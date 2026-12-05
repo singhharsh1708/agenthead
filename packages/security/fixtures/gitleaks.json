@@ -1,0 +1,12 @@
+[
+  {
+    "RuleID": "aws-access-token",
+    "Description": "AWS Access Key",
+    "StartLine": 2,
+    "EndLine": 2,
+    "File": "packages/bench/tasks/security/fake-secret/app.py",
+    "Secret": "AKIAFAKEFAKEFAKEFAKE",
+    "Match": "api_key = \"AKIAFAKEFAKEFAKEFAKE\"",
+    "Fingerprint": "fake-secret:2"
+  }
+]

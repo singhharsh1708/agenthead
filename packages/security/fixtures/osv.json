@@ -1,0 +1,30 @@
+{
+  "results": [
+    {
+      "source": {
+        "path": "package-lock.json",
+        "type": "lockfile"
+      },
+      "packages": [
+        {
+          "package": {
+            "name": "test-only-dependency",
+            "version": "0.0.1",
+            "ecosystem": "npm"
+          },
+          "vulnerabilities": [
+            {
+              "id": "GHSA-test-fixture-only",
+              "summary": "Synthetic vulnerable dependency for parser tests",
+              "aliases": ["CVE-2026-00001"],
+              "database_specific": {
+                "severity": "HIGH",
+                "cwe_ids": ["CWE-89"]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

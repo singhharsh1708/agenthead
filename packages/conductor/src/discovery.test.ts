@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentRegistry, discoverAgents } from "./discovery.js";
+import { agentRegistry, discoverAgents, findBinary } from "./discovery.js";
 
 let root: string;
 let env: NodeJS.ProcessEnv;
@@ -262,4 +262,44 @@ describe("agent discovery", () => {
       });
     },
   );
+});
+
+it("uses PATHEXT rather than selecting npm's extensionless POSIX shim on Windows", async () => {
+  await writeFile(join(env.PATH!, "agenthead"), "#!/bin/sh\n");
+  await chmod(join(env.PATH!, "agenthead"), 0o755);
+  const shim = join(env.PATH!, "agenthead.cmd");
+  await writeFile(shim, "@echo off\n");
+  await chmod(shim, 0o755);
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    const windowsEnv = { ...env, PATHEXT: ".cmd;.exe" };
+    expect(await findBinary("agenthead", windowsEnv)).toBe(shim);
+    expect(await findBinary(shim, windowsEnv)).toBe(shim);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+  }
+});
+
+it("tries PATHEXT for dotted names unless their extension is already in PATHEXT", async () => {
+  await fake("python3.11");
+  await fake("python3.11.cmd");
+  await fake("python3.11.cmd.cmd");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    const windowsEnv = { ...env, PATHEXT: ".cmd;.exe" };
+    // Use the fixture's case on POSIX; PATHEXT matching itself is case-insensitive.
+    expect(await findBinary("python3.11", windowsEnv)).toBe(
+      join(env.PATH!, "python3.11.cmd"),
+    );
+    windowsEnv.PATHEXT = ".CMD;.exe";
+    expect(await findBinary("python3.11.cmd", windowsEnv)).toBe(
+      join(env.PATH!, "python3.11.cmd"),
+    );
+    await rm(join(env.PATH!, "python3.11.cmd"));
+    expect(await findBinary("python3.11.cmd", windowsEnv)).toBeUndefined();
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+  }
 });
