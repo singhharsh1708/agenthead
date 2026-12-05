@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/wordmark-dark.svg">
+  <img src="docs/assets/brand/wordmark.svg" alt="AgentHead" height="44">
+</picture>
+
 # AgentHead
 
 A local context layer for coding agents. AgentHead decides what your agent sees for

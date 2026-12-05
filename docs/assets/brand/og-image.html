@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>AgentHead social preview</title>
+    <style>
+      :root {
+        --paper: #f5f6f3;
+        --ink: #20271f;
+        --muted: #5d655b;
+        --green: #3c5937;
+        --terminal-text: #e7ece1;
+        --terminal-muted: #bdc7b5;
+        --mono:
+          ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1280px;
+        height: 640px;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        overflow: hidden;
+      }
+      .card {
+        display: grid;
+        grid-template-columns: 500px 1fr;
+        grid-template-rows: auto 1fr;
+        column-gap: 64px;
+        height: 640px;
+        padding: 0 72px 56px;
+      }
+      .top {
+        grid-column: 1 / -1;
+        padding: 48px 0 32px;
+        border-bottom: 1px solid var(--ink);
+      }
+      .top img {
+        display: block;
+        height: 52px;
+      }
+      .copy {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding-top: 48px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 50px;
+        font-weight: 500;
+        line-height: 1.14;
+        letter-spacing: -0.03em;
+      }
+      .url {
+        margin: 0;
+        line-height: 1;
+        font-size: 24px;
+        color: var(--green);
+        letter-spacing: -0.005em;
+      }
+      .terminal {
+        align-self: end;
+        margin-top: 40px;
+        background: var(--ink);
+        color: var(--terminal-text);
+      }
+      .terminal-bar {
+        display: flex;
+        justify-content: space-between;
+        padding: 14px 24px;
+        border-bottom: 1px solid #64705d;
+        font-size: 16px;
+        color: var(--terminal-muted);
+      }
+      pre {
+        margin: 0;
+        padding: 22px 24px 26px;
+        font-family: var(--mono);
+        font-size: 17px;
+        line-height: 1.55;
+      }
+      .command {
+        color: white;
+      }
+      .dim {
+        color: var(--terminal-muted);
+      }
+      .phase {
+        text-decoration: underline;
+        text-decoration-color: #8b9784;
+        text-underline-offset: 0.2em;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="top"><img src="wordmark.svg" alt="AgentHead" /></div>
+      <div class="copy">
+        <h1>Local context and a conductor for your coding agents</h1>
+        <p class="url">singhharsh1708.github.io/agenthead</p>
+      </div>
+      <div class="terminal">
+        <div class="terminal-bar">
+          <span>~/code/api</span><span>Route</span>
+        </div>
+        <pre><span class="command">$ agenthead route "Implement CSV export"</span>
+<span class="dim">Task class: feature (confidence 0.95); defaults.</span>
+<span class="phase">plan:</span> claude-code / claude-sonnet-5-5 / high
+<span class="dim">  fallback: codex / gpt-6.1-sol / high</span>
+<span class="phase">implement:</span> claude-code / claude-sonnet-5-5 / high
+<span class="dim">  fallback: codex / gpt-6.1-sol / high</span>
+<span class="phase">verify:</span> codex / gpt-6.2-astra / high
+<span class="dim">  fallback: claude-code / claude-opus-5-5 / high</span></pre>
+      </div>
+    </div>
+  </body>
+</html>
