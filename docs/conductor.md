@@ -5,8 +5,9 @@ nav_order: 16
 
 # Conductor agents
 
-`@atelyohq/cortex-conductor` is a private workspace package that runs installed
-coding agents through their own CLIs. It uses the user's existing account;
+`@atelyohq/cortex-conductor` is a private package that can be
+[installed from a local tarball](install.md). Its public name and scope are
+undecided. It runs installed coding agents through their own CLIs using the user's existing account;
 Cortex supplies no API key. Running an adapter submits work to that agent and
 consumes its account's allowance. Discovery itself is offline.
 
@@ -45,7 +46,7 @@ JSON includes `id`, `name`, `binary`, `installed`, `loggedIn` and `status`;
 
 ## Run an adapter
 
-After building the monorepo, another workspace can use the package:
+After installing the local tarballs, a project can use the package:
 
 ```ts
 import { CodexAgentAdapter } from "@atelyohq/cortex-conductor";

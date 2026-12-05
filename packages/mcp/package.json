@@ -1,6 +1,7 @@
 {
   "name": "@atelyohq/cortex-mcp",
   "version": "0.0.0",
+  "private": true,
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -28,10 +29,7 @@
   "engines": {
     "node": ">=22"
   },
-  "publishConfig": {
-    "access": "public"
-  },
   "scripts": {
-    "prepack": "tsc -b && node ../../scripts/prepare-package.mjs"
+    "prepack": "tsc -b --force && node ../../scripts/prepare-package.mjs"
   }
 }

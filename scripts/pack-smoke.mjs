@@ -46,6 +46,8 @@ const env = {
   npm_config_cache: join(temp, "cache"),
   npm_config_userconfig: join(temp, "npmrc"),
   npm_config_globalconfig: join(temp, "global-npmrc"),
+  // Discovery falls back to USERPROFILE with HOME absent; keep credentials local.
+  USERPROFILE: join(temp, "home"),
   CORTEX_LSP: "off",
 };
 
@@ -146,6 +148,7 @@ try {
   mkdirSync(project);
   mkdirSync(tarballs);
   mkdirSync(stage);
+  mkdirSync(env.USERPROFILE);
   writeFileSync(env.npm_config_userconfig, "");
   writeFileSync(env.npm_config_globalconfig, "");
   assert.equal(readJson(join(root, "package.json")).private, true);
@@ -158,11 +161,14 @@ try {
   const packages = {};
   const cortexTarballs = [];
   for (const { location, manifest } of workspaces) {
-    assert.notEqual(manifest.private, true, manifest.name);
+    assert.equal(manifest.private, true, manifest.name);
+    assert.equal(manifest.publishConfig, undefined, manifest.name);
     for (const [name, version] of Object.entries(manifest.dependencies ?? {})) {
       if (!name.startsWith("@atelyohq/")) continue;
       assert.equal(version, byName.get(name)?.manifest.version, name);
     }
+    // Keep tsbuildinfo while removing output: prepack must rebuild missing dist.
+    rmSync(join(root, location, "dist"), { recursive: true, force: true });
     const [packed] = JSON.parse(
       run(
         "npm",
@@ -335,6 +341,14 @@ store.close();
 
   const bin = (name) => join(project, "node_modules/.bin", name);
   const cortex = (...args) => run(bin("cortex"), args);
+  const agents = cortex("agents");
+  for (const id of ["claude", "codex", "cursor"]) {
+    assert.match(agents, new RegExp(`^${id}: `, "m"));
+  }
+  const route = cortex("route", "x", "--size", "tiny", "--risk", "low");
+  for (const role of ["plan", "implement", "verify"]) {
+    assert.match(route, new RegExp(`^${role}: `, "m"));
+  }
   const content =
     "The smoke fixture keeps the retry budget at three attempts.\n";
   writeFileSync(join(project, "evidence.txt"), content);
@@ -375,7 +389,7 @@ store.close();
   );
   await handshake(bin("cortex-mcp"));
   process.stdout.write(
-    "Packed install passed: types, exports, init, ingest, pack, recover, graph and MCP initialize (offline, no API key).\n",
+    "Packed install passed: types, exports, agents, route, init, ingest, pack, recover, graph and MCP initialize (offline, no API key).\n",
   );
 } finally {
   rmSync(temp, { recursive: true, force: true });

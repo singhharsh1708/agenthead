@@ -1,6 +1,7 @@
 {
   "name": "ledgerline",
   "version": "2.4.1",
+  "private": true,
   "description": "Invoice and credit note generation for small merchants",
   "type": "module",
   "main": "dist/index.js",
