@@ -18,26 +18,105 @@ const decode = (value) =>
     ];
   });
 
-// Inspect attributes of actual tags, excluding comments and inline JS/CSS.
+// Tokenize tags without rewriting HTML. Quoted values may contain '<' or '>',
+// and raw script/style text ends only at its matching, case-insensitive end tag.
 function attributes(html) {
-  const clean = html
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(
-      /(<(?:script|style)\b[^>]*>)[\s\S]*?(<\/(?:script|style)>)/gi,
-      "$1$2",
-    );
-  return [...clean.matchAll(/<[a-z][^>]*>/gi)].flatMap(([tag]) =>
-    [
-      ...tag.matchAll(
-        /\s(href|src|id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
-      ),
-    ]
-      .filter(([, key]) => key.toLowerCase() !== "name" || /^<a\b/i.test(tag))
-      .map(([, key, double, single, bare]) => [
-        key.toLowerCase(),
-        decode(double ?? single ?? bare),
-      ]),
-  );
+  const result = [];
+  const space = (char) => char !== undefined && /[\t\n\f\r ]/.test(char);
+  let position = 0;
+  let raw;
+  while (position < html.length) {
+    const start = html.indexOf("<", position);
+    if (start === -1) break;
+    position = start + 1;
+    if (raw) {
+      const end = html.slice(position, position + raw.length + 1);
+      const boundary = html[position + raw.length + 1];
+      if (
+        end.toLowerCase() !== `/${raw}` ||
+        !(space(boundary) || boundary === ">" || boundary === "/")
+      )
+        continue;
+    } else if (html.startsWith("!--", position)) {
+      const end = html.indexOf("-->", position + 3);
+      position = end === -1 ? html.length : end + 3;
+      continue;
+    } else if (html[position] === "!" || html[position] === "?") {
+      let quote;
+      while (position < html.length) {
+        const char = html[position++];
+        if (quote) {
+          if (char === quote) quote = undefined;
+        } else if (char === '"' || char === "'") quote = char;
+        else if (char === ">") break;
+      }
+      continue;
+    }
+    const closing = html[position] === "/";
+    if (closing) position++;
+    const nameStart = position;
+    if (!/[a-z]/i.test(html[position] ?? "")) continue;
+    while (
+      position < html.length &&
+      !space(html[position]) &&
+      html[position] !== "/" &&
+      html[position] !== ">"
+    )
+      position++;
+    const tag = html.slice(nameStart, position).toLowerCase();
+    const found = [];
+    const seen = new Set();
+    while (position < html.length && html[position] !== ">") {
+      if (space(html[position]) || html[position] === "/") {
+        position++;
+        continue;
+      }
+      const keyStart = position;
+      while (
+        position < html.length &&
+        !space(html[position]) &&
+        !"=/>".includes(html[position])
+      )
+        position++;
+      const key = html.slice(keyStart, position).toLowerCase();
+      while (space(html[position])) position++;
+      let value = "";
+      if (html[position] === "=") {
+        position++;
+        while (space(html[position])) position++;
+        const quote = html[position];
+        if (quote === '"' || quote === "'") {
+          const valueStart = ++position;
+          while (position < html.length && html[position] !== quote) position++;
+          value = html.slice(valueStart, position);
+          if (position < html.length) position++;
+        } else {
+          const valueStart = position;
+          while (
+            position < html.length &&
+            !space(html[position]) &&
+            html[position] !== ">"
+          )
+            position++;
+          value = html.slice(valueStart, position);
+        }
+      }
+      if (
+        !seen.has(key) &&
+        (["href", "src", "id"].includes(key) || (key === "name" && tag === "a"))
+      )
+        found.push([key, decode(value)]);
+      seen.add(key);
+    }
+    if (position === html.length) break;
+    position++;
+    if (closing) raw = undefined;
+    else {
+      result.push(...found);
+      if (tag === "script" || tag === "style") raw = tag;
+    }
+  }
+  return result;
 }
 
 /** Check the rendered project site offline, including relative and fragment-only links. */

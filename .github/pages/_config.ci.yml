@@ -1,0 +1,15 @@
+# GitHub Pages enables these plugins automatically; plain Jekyll does not.
+# Keep this overlay CI-only so docs/_config.yml still controls the live site.
+plugins:
+  - jekyll-relative-links
+  - jekyll-optional-front-matter
+  - jekyll-titles-from-headings
+  - jekyll-readme-index
+  - jekyll-default-layout
+  - jekyll-coffeescript
+  - jekyll-gist
+  - jekyll-github-metadata
+  - jekyll-paginate
+relative_links:
+  enabled: true
+  collections: true

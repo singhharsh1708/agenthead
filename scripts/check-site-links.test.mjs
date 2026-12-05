@@ -33,6 +33,44 @@ it("resolves baseurl, directory indexes, relative URLs, assets, encoded anchors 
 });
 
 it.each([
+  '<!-- <a href="missing"> <!-- nested opener -->',
+  '<ScRiPt src="image.svg">const html = \'<a href="missing">\';</sCrIpT >',
+  "<STYLE>body::after { content: '<img src=\"missing\">'; }</style\n >",
+  '<script>"</scripture><a href=missing>"</script >',
+  '<style>"</stylesheet><a href=missing>"</STYLE >',
+  '<script>"<script></style><a href=missing>"</script>',
+  "<!DOCTYPE html PUBLIC '<a href=\"missing\">'>",
+  '<div title=\'<a href="missing">\' data-example="x > y"></div>',
+])("ignores non-link HTML content without stripping it: %s", (html) => {
+  writeFileSync(
+    join(root, "index.html"),
+    `${html}<A title="x > y" HREF = 'guide/#legacy'>Guide</A>`,
+  );
+  expect(checkSiteLinks(root)).toEqual({
+    pages: 2,
+    checked: html.startsWith("<ScRiPt") ? 2 : 1,
+  });
+});
+
+it.each([
+  '<!-- <a href="missing">',
+  '<SCRIPT>"<a href=missing>"',
+  '<style>"<a href=missing>"',
+])("ignores unterminated comments and raw text: %s", (html) => {
+  writeFileSync(join(root, "index.html"), `<a href="guide/">Guide</a>${html}`);
+  expect(checkSiteLinks(root)).toEqual({ pages: 2, checked: 1 });
+});
+
+it("does not synthesize tags across removed comments or raw text", () => {
+  writeFileSync(
+    join(root, "index.html"),
+    '<!-- <a href="missing" --><a href="guide/">Guide</a>' +
+      '<script>"<a id=hidden>"</script ><a href="#hidden">Broken</a>',
+  );
+  expect(() => checkSiteLinks(root)).toThrow("missing anchor #hidden");
+});
+
+it.each([
   ['<a href="/agenthead/missing.html">Broken</a>', "missing.html"],
   ['<img src="/agenthead/missing.png">', "missing.png"],
   [
