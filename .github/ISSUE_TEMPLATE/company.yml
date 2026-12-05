@@ -1,0 +1,42 @@
+name: Custom setup for a company
+description: Ask about a custom AgentHead setup, integration or support for your team.
+title: "Company: "
+labels: ["company"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Do not include secrets, customer data or anything confidential.
+        Describe what you need, and we will reply here to arrange the details.
+  - type: input
+    id: company
+    attributes:
+      label: Company or team
+    validations:
+      required: true
+  - type: dropdown
+    id: need
+    attributes:
+      label: What do you need?
+      multiple: true
+      options:
+        - Help deploying AgentHead for a team
+        - Custom routing or agent integrations
+        - Custom benchmarks on our repositories
+        - Security module setup or policy
+        - Training or onboarding
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Team size, agents you use (Claude Code, Codex, Cursor, others), repository size, timeline.
+    validations:
+      required: true
+  - type: input
+    id: contact
+    attributes:
+      label: How should we reach you?
+      description: A work email or another contact you are happy to share publicly. Leave blank to continue in this issue.
