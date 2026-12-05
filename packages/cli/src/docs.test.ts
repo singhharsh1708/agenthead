@@ -215,6 +215,8 @@ describe("benchmark page data", () => {
       "-7.3%",
       "50/50",
       "cold task cache; stop-on-pass=true; edit-tool=true; prefix-cache=false",
+      "(estimated USD)",
+      "gpt-6.1-sol",
       "30/30",
       "Raw JSON",
       "Markdown report",

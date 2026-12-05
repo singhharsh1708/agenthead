@@ -1,6 +1,6 @@
 # Benchmark results
 
-Raw reports from five real-model runs of `cortex-bench` on 2026-12-05. The
+Raw reports from seven real-model runs (five Claude, two Codex) of `cortex-bench` on 2026-12-05. The
 JSON files are the evidence. The Markdown files are the same data as the tables
 `cortex-bench` prints. The summary is in the
 [root README](../README.md#benchmarks); the full tables, including per task, are
@@ -59,18 +59,19 @@ Both ran on **2026-12-05** with the Codex CLI 0.166.0 as the agent, model
 **`47f468aa07f7c44c32e6525120be11114c6912ec`** (main after PR #87, the Codex
 adapter). Codex ran on a subscription login, so there is no per-call bill: cost
 is an **API-equivalent estimate** from [`prices/codex-gpt-6.1-sol.json`](prices/codex-gpt-6.1-sol.json)
-($2 input, $0.10 cached input, $10 output per million tokens, as widely reported
-for `gpt-6.1-sol`), and the reports record `costBasis: "estimated"`.
+($2 input, $0.10 cached input, $10 output per million tokens, an assumed table based on
+third-party reports of `gpt-6.1-sol` pricing, not an official quote), and the reports record `costBasis: "estimated"`.
 
 | Run         | Files                                                                                  | Repeats | Successes      | Est. cost/success | 95% task-paired CI | Wall time |
 | ----------- | -------------------------------------------------------------------------------------- | ------- | -------------- | ----------------- | ------------------ | --------- |
-| codex-pilot | [JSON](2026-12-05-codex/codex-pilot.json), [Markdown](2026-12-05-codex/codex-pilot.md) | 1       | 10/10 vs 10/10 | -14.3%            | (1 repeat)         | +32.1%    |
+| codex-pilot | [JSON](2026-12-05-codex/codex-pilot.json), [Markdown](2026-12-05-codex/codex-pilot.md) | 1       | 10/10 vs 10/10 | -14.3%            | -30.2% to +5.0%    | +32.1%    |
 | codex-3x    | [JSON](2026-12-05-codex/codex-3x.json), [Markdown](2026-12-05-codex/codex-3x.md)       | 3       | 30/30 vs 30/30 | -5.9%             | -19.6% to +11.6%   | -3.4%     |
 
 The 3-repeat run supersedes the pilot. Its cost interval crosses zero, the same
 picture as the Claude cold runs; the pilot's wall-time slowdown did not hold up.
 
 ```sh
+npm run bench -- run --agent codex --model gpt-6.1-sol --effort medium --pricing bench-results/prices/codex-gpt-6.1-sol.json --repeats 1 --max-attempts 40 --attempt-timeout 600 --out codex-pilot.json > codex-pilot.md
 npm run bench -- run --agent codex --model gpt-6.1-sol --effort medium --pricing bench-results/prices/codex-gpt-6.1-sol.json --repeats 3 --max-attempts 80 --attempt-timeout 600 --out codex-3x.json > codex-3x.md
 ```
 

@@ -30,12 +30,15 @@ claim about future models.
   paths. On a noop it receives exactly baseline's input and tools.
 - Every attempt gets a fresh fixture workspace and evidence store. Fresh files
   do not imply a cold model prompt cache. Attempts include their check time.
-- All recorded runs had a $5 whole-run cap and $1 per-attempt cap. Usage-based
+- The Claude runs had a $5 whole-run cap and $1 per-attempt cap. Usage-based
   costs include cache reads and writes at the harness's recorded prices. No
   model call starts that could exceed the remaining budget.
+- The Codex runs ran on a subscription login with no USD cap. Their dollar
+  figures are API-equivalent estimates from an assumed price table, labelled
+  "estimated USD" in the tables below; they are not bills.
 
 The [harness documentation](https://github.com/singhharsh1708/cortex/blob/main/packages/bench/README.md)
-defines report fields, pricing, adapters and checks. API list prices in these
+defines report fields, pricing, adapters and checks. Claude API list prices in these
 reports were recorded on 2026-12-04; they are not a current price quotation.
 
 ## Cold-cache runs
@@ -196,8 +199,8 @@ node bench-results/compare.mjs
   the adaptive run's three further limits comparison.
 - Adaptive input tokens **increased 5.5%**. Lower output tokens and shorter wall
   time accompany the saving; it did not come from sending less input.
-- The five 2026-12-05 runs measure only one model. Other models have different
-  prices and exploration behavior. Keep future per-model and per-method rows separate.
+- The Claude runs measure one model, and the Codex runs one more. Other models
+  have different prices and exploration behavior. Keep future per-model and per-method rows separate.
 - Hidden checks are not sandboxed ([issue #58](https://github.com/singhharsh1708/cortex/issues/58)).
   They run trusted task code from private copies with the user's access. See
   [security](security.md).

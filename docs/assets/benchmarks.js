@@ -105,10 +105,11 @@ export function renderReports(runs) {
           "Cost change",
           "Total USD",
         ],
-        matching.map(({ path, report: { config, summary } }) => {
+        matching.map(({ path, report: { config, summary, costBasis } }) => {
           const { baseline, cortex } = summary;
+          const basis = costBasis === "estimated" ? " (estimated USD)" : "";
           return [
-            `${path.slice("bench-results/".length)} / ${config.contextBudget} / ${config.repeats}`,
+            `${path.slice("bench-results/".length)} / ${config.contextBudget} / ${config.repeats}${basis}`,
             `${config.coldCache === true ? "cold task cache" : config.coldCache === false ? "warm repeats" : "legacy cache defaults"}; stop-on-pass=${config.stopOnPass ?? false}; edit-tool=${config.editTool ?? false}; prefix-cache=${config.prefixCache ?? false}`,
             success(baseline),
             success(cortex),

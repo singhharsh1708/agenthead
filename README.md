@@ -52,8 +52,8 @@ cache. Both sides solved every task.
 
 Cortex was cheaper and faster in all three cold runs (a third, 3-repeat loop run
 gave -15.9%), but every cost interval still crosses zero: the saving is
-suggestive, not yet proven. The tasks are small and only one model has been
-measured. Method, raw reports, earlier runs and limitations:
+suggestive, not yet proven. The tasks are small; Claude Sonnet 5.5 and Codex
+`gpt-6.1-sol` (est. -5.9%, interval also crossing zero) have been measured. Method, raw reports, earlier runs and limitations:
 [Benchmarks](docs/benchmarks.md) and
 [bench-results](bench-results/README.md).
 
