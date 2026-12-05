@@ -184,6 +184,14 @@ describe("routed conductor benchmark", () => {
         expect(
           attempt.conductor!.calls.map((call) => call.verdict).filter(Boolean),
         ).toEqual(["BLOCK", "SHIP"]);
+        expect(
+          attempt
+            .conductor!.calls.filter((call) => call.role === "verify")
+            .map((call) => call.finalMessage),
+        ).toEqual([
+          'Inspected the value.\nCHECK: {"command":"local check","exitCode":1,"output":"fake result"}\nVERDICT: BLOCK',
+          'Inspected the value.\nCHECK: {"command":"local check","exitCode":0,"output":"fake result"}\nVERDICT: SHIP',
+        ]);
         const expected = attempt.conductor!.calls.reduce(
           (sum, call) => sum + calculateCost(usage, pricing[call.model]!),
           0,
@@ -226,6 +234,7 @@ describe("routed conductor benchmark", () => {
         successes: 2,
         rounds: 4,
         fixRounds: 2,
+        checksPassedWhileBlocked: 0,
       });
       expect(renderMarkdown(report)).toContain("estimated API-equivalent USD");
     }
@@ -254,6 +263,16 @@ describe("routed conductor benchmark", () => {
         (attempt) => attempt.passed && attempt.conductor?.status === "block",
       ),
     ).toBe(true);
+    const report = buildReport(config("single", { maxRounds: 0 }), passed);
+    for (const scope of [report.summary, ...report.groups, ...report.tasks]) {
+      expect(scope.baseline.checksPassedWhileBlocked).toBe(1);
+      expect(scope.agenthead.checksPassedWhileBlocked).toBe(1);
+    }
+    expect(renderMarkdown(report)).toContain("Checks passed while BLOCK");
+    const saved = JSON.parse(serializeReport(report)) as Report;
+    expect(saved.attempts[0]!.conductor!.calls.at(-1)!.finalMessage).toContain(
+      "Inspected the value.",
+    );
   });
 
   it("retains cost on failures, timeouts, token stops, and estimates missing usage", async () => {
@@ -415,6 +434,9 @@ describe("routed conductor benchmark", () => {
         fixRounds: 2,
         rounds: 3,
       });
+    const report = buildReport(config("team"), attempts);
+    expect(report.summary.baseline.checksPassedWhileBlocked).toBe(1);
+    expect(report.summary.agenthead.checksPassedWhileBlocked).toBe(1);
     const limited = fake();
     const stopped = await runTasks(
       tasks,
@@ -479,6 +501,8 @@ describe("routed conductor benchmark", () => {
       "team Success rate",
       "single Wall time (s)",
       "single Fix rounds",
+      "team Checks passed while BLOCK",
+      "single Checks passed while BLOCK",
       "self-verification",
       "baseline",
       "agenthead",

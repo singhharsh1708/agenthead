@@ -27,9 +27,12 @@ import {
 } from "./changes.js";
 import { parseReview, type Review } from "./review.js";
 import { responseText } from "./response.js";
+import { messageTail, scrubFinalMessage } from "./output.js";
 import { verificationWorkspace } from "./verification-workspace.js";
 
 export const DEFAULT_BUDGET_TOKENS = 100_000;
+/** Verify findings kept per attempt; bench results store every attempt. */
+export const VERIFY_FINDINGS_BYTES = 8 * 1024;
 /** Fix rounds, after the initial implementation. Never more than two. */
 export const DEFAULT_MAX_ROUNDS = 2;
 
@@ -66,6 +69,8 @@ export interface RunAttempt {
   estimated: boolean;
   usage: TokenUsage;
   verdict?: "SHIP" | "BLOCK";
+  /** Verifier's final response, scrubbed and capped to its last 8 KiB. */
+  finalMessage?: string;
   changedFiles: string[];
   error?: string;
   notes?: string[];
@@ -268,6 +273,13 @@ export async function runTask(
       });
       if (typeof result?.finalMessage !== "string")
         throw new Error(`adapter ${adapter.name} did not return finalMessage`);
+      if (step.role === "verify")
+        attempt.finalMessage = scrubFinalMessage(
+          responseText(result.finalMessage),
+          process.env,
+          [],
+          (text) => messageTail(text, VERIFY_FINDINGS_BYTES),
+        );
       attempt.exitCode = result.exitCode;
       const usage = result.usage;
       if (

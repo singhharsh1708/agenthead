@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildReport, renderMarkdown, serializeReport } from "./report.js";
 import type { Attempt, Configuration, RunConfig } from "./runner.js";
+import type { RoutedTelemetry } from "./routed.js";
 
 const config: RunConfig = {
   agent: "fake",
@@ -293,6 +294,66 @@ describe("benchmark report", () => {
 });
 
 describe("report JSON", () => {
+  it("counts passing attempts with a final BLOCK once, excluding failed checks and resolved BLOCKs", () => {
+    const routedAttempt = (
+      passed: boolean,
+      status: RoutedTelemetry["status"],
+      configuration: Configuration = "baseline",
+    ): Attempt => ({
+      ...attempt("g", "t", 1, 1, passed, configuration),
+      conductor: {
+        status,
+        reason: "test",
+        rounds: 3,
+        fixRounds: 2,
+        tokensByRole: { plan: 0, implement: 0, verify: 0 },
+        estimatedUsage: false,
+        verification: "independent",
+        calls: [],
+      },
+    });
+    const entries = [
+      routedAttempt(true, "block"),
+      routedAttempt(false, "block"),
+      routedAttempt(true, "ship"),
+      routedAttempt(false, "failed"),
+      routedAttempt(false, "budget"),
+      routedAttempt(true, "block", "agenthead"),
+      routedAttempt(true, "block", "agenthead"),
+    ];
+    const report = buildReport({ ...config, agent: "team" }, entries);
+    for (const scope of [report.summary, ...report.groups, ...report.tasks]) {
+      expect(scope.baseline.checksPassedWhileBlocked).toBe(1);
+      expect(scope.agenthead.checksPassedWhileBlocked).toBe(2);
+    }
+    const json = JSON.parse(serializeReport(report)) as typeof report;
+    expect(json.summary.agenthead.checksPassedWhileBlocked).toBe(2);
+    const lines = renderMarkdown(json).split("\n");
+    const headings = lines[0]!.split("|").map((cell) => cell.trim());
+    const values = lines[2]!.split("|").map((cell) => cell.trim());
+    const baselineColumn = headings.indexOf(
+      "baseline Checks passed while BLOCK",
+    );
+    const agentheadColumn = headings.indexOf(
+      "agenthead Checks passed while BLOCK",
+    );
+    expect(values[baselineColumn]).toBe("1");
+    expect(values[agentheadColumn]).toBe("2");
+    // Older JSON has neither the optional aggregate nor verifier finalMessage.
+    for (const scope of [json.summary, ...json.groups, ...json.tasks])
+      for (const side of ["baseline", "agenthead"] as const)
+        delete scope[side].checksPassedWhileBlocked;
+    const oldValues = renderMarkdown(json)
+      .split("\n")[2]!
+      .split("|")
+      .map((cell) => cell.trim());
+    expect(oldValues[baselineColumn]).toBe("n/a");
+    expect(oldValues[agentheadColumn]).toBe("n/a");
+    expect(
+      buildReport(config, [attempt("g", "t", 1, 1, true)]).summary.baseline,
+    ).not.toHaveProperty("checksPassedWhileBlocked");
+  });
+
   it("rounds all configurations' cost fields to 12 significant digits and preserves counts", () => {
     const noisy = [
       attempt("g", "t", 1, 0.1 + 0.2, true),

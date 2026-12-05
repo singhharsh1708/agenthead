@@ -34,16 +34,30 @@ export function messagePrefix(text: string): string {
   return bytes.subarray(0, end).toString("utf8") + TRUNCATION_MARKER;
 }
 
+/** Keep the findings and verdict at the end, within a UTF-8 byte cap. */
+export function messageTail(
+  text: string,
+  limit: number = FINAL_MESSAGE_BYTES,
+): string {
+  const bytes = Buffer.from(text);
+  if (bytes.length <= limit) return text;
+  const marker = `[truncated to the last ${Math.round(limit / 1024)} KiB]\n`;
+  let start = bytes.length - limit + Buffer.byteLength(marker);
+  while ((bytes[start]! & 0xc0) === 0x80) start++;
+  return marker + bytes.subarray(start).toString("utf8");
+}
+
 export function scrubFinalMessage(
   text: string,
   env: Readonly<NodeJS.ProcessEnv>,
   secrets: readonly string[],
+  cap: (text: string) => string = messagePrefix,
 ): string {
   for (const secret of [...secrets, ...environmentSecrets(env)].sort(
     (a, b) => b.length - a.length,
   ))
     text = text.replaceAll(secret, "[REDACTED]");
-  return messagePrefix(filter.redact(text));
+  return cap(filter.redact(text));
 }
 
 /** Bounded diagnostics. Drop a cut first line before scrubbing partial secrets. */

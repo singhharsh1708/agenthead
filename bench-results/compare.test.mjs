@@ -1,6 +1,11 @@
 import { URL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { describe, expect, it, vi } from "vitest";
 import {
+  printReport,
   readReport,
   recomputeReport,
   taskPairedBootstrap,
@@ -8,6 +13,90 @@ import {
 
 const load = (name) =>
   readReport(new URL(`2026-12-05-cold/${name}.json`, import.meta.url));
+
+function routedReport() {
+  const report = load("cold-default");
+  report.config.agent = "team";
+  for (const side of ["baseline", "agenthead"]) {
+    const attempts = report.attempts.filter((a) => a.configuration === side);
+    for (const attempt of attempts)
+      attempt.conductor = {
+        status: "ship",
+        calls: [
+          { role: "verify", verdict: "BLOCK" },
+          { role: "verify", verdict: "SHIP" },
+        ],
+      };
+    attempts[0].conductor = {
+      status: "block",
+      calls: Array.from({ length: 3 }, () => ({
+        role: "verify",
+        verdict: "BLOCK",
+      })),
+    };
+  }
+  return report;
+}
+
+describe("routed report metrics", () => {
+  it("recomputes final BLOCK disagreements from old JSON with no findings or new aggregates", () => {
+    const { summary, tasks } = recomputeReport(routedReport());
+    for (const side of ["baseline", "agenthead"]) {
+      expect(summary[side].checksPassedWhileBlocked).toBe(1);
+      expect(
+        tasks.reduce(
+          (sum, task) => sum + task[side].checksPassedWhileBlocked,
+          0,
+        ),
+      ).toBe(1);
+    }
+    expect(
+      recomputeReport(load("cold-default")).summary.baseline,
+    ).not.toHaveProperty("checksPassedWhileBlocked");
+  });
+
+  it("checks new saved disagreement totals at summary and task levels", () => {
+    const report = routedReport();
+    report.summary.baseline.checksPassedWhileBlocked = 1;
+    report.summary.agenthead.checksPassedWhileBlocked = 1;
+    expect(() => recomputeReport(report)).not.toThrow();
+    report.summary.baseline.checksPassedWhileBlocked = 2;
+    expect(() => recomputeReport(report)).toThrow(
+      "summary.baseline.checksPassedWhileBlocked",
+    );
+    report.summary.baseline.checksPassedWhileBlocked = 1;
+    report.tasks[0].baseline.checksPassedWhileBlocked = 99;
+    expect(() => recomputeReport(report)).toThrow(
+      `tasks[${report.tasks[0].taskId}].baseline.checksPassedWhileBlocked`,
+    );
+  });
+
+  it("prints disagreements only when conductor data is present", () => {
+    const directory = mkdtempSync(join(tmpdir(), "bench-compare-"));
+    const output = [];
+    const spy = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation((chunk) => {
+        output.push(String(chunk));
+        return true;
+      });
+    try {
+      const path = join(directory, "report.json");
+      writeFileSync(path, JSON.stringify(routedReport()));
+      printReport(path);
+      expect(output.join("")).toContain(
+        "checks passed while BLOCK  baseline 1/30  agenthead 1/30",
+      );
+      output.length = 0;
+      writeFileSync(path, JSON.stringify(load("cold-default")));
+      printReport(path);
+      expect(output.join("")).not.toContain("checks passed while BLOCK");
+    } finally {
+      spy.mockRestore();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("task-paired bootstrap", () => {
   it("keeps task pairs together and includes failure costs in the ratio of pooled costs per success", () => {
