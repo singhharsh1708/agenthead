@@ -374,18 +374,24 @@ describe("verification ledger", () => {
       expect(status().verified).toBe(true);
     });
 
-    it("counts only executed checks", () => {
-      change();
-      store.ledgerAdd({
-        kind: "check",
-        task_id: "t",
-        command: "npm test",
-        exit_code: 0,
-        output: "ok",
-        provenance: "inferred",
-      });
-      expect(status().verified).toBe(false);
-    });
+    it.each(["inferred", "reported"] as const)(
+      "does not verify with %s checks or back claims with them",
+      (provenance) => {
+        change();
+        const reported = store.ledgerAdd({
+          kind: "check",
+          task_id: "t",
+          command: "npm test",
+          exit_code: 0,
+          output: "ok",
+          provenance,
+        });
+        claim("tests passed", [reported.id]);
+        expect(status().verified).toBe(false);
+        expect(status().checks).toEqual([]);
+        expect(status().unverified_claims).toHaveLength(1);
+      },
+    );
 
     it("is scoped to its own task", () => {
       change("a");

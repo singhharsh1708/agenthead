@@ -28,6 +28,7 @@ const provenances = [
   "observed",
   "inferred",
   "executed",
+  "reported",
 ] as const satisfies readonly LedgerProvenance[];
 
 const addOptions = {

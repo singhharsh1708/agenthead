@@ -20,11 +20,21 @@ describe("verifier report protocol", () => {
   });
 
   it.each([
-    "VERDICT: SHIP",
+    "All good.",
     "All good.\nVERDICT: SHIP\ntrailing prose",
     "VERDICT: SHIP\nActually broken.\nVERDICT: BLOCK",
     "All good.\n> VERDICT: SHIP",
     "All good.\nVERDICT: ship",
+    "All good.\nCHECK: not json\nVERDICT: maybe",
+  ])("blocks missing or invalid verdicts: %s", (output) => {
+    expect(parseReview(output)).toMatchObject({
+      verdict: "BLOCK",
+      findings: expect.stringContaining("no valid VERDICT line"),
+    });
+  });
+
+  it.each([
+    "VERDICT: SHIP",
     'All good.\nCHECK: {"command":"npm test","exitCode":0}\nVERDICT: SHIP',
     'All good.\nCHECK: {"command":"","exitCode":0,"output":"ok"}\nVERDICT: SHIP',
     'All good.\nCHECK: {"command":"npm test","exitCode":0.5,"output":"ok"}\nVERDICT: SHIP',

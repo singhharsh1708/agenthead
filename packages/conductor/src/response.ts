@@ -1,6 +1,6 @@
 import { object } from "./usage.js";
 
-/** Extract final assistant text from native JSON/JSONL tails or plain commands. */
+/** Unwrap Cursor/command JSON when present; native adapters already extract text. */
 export function responseText(stdout: string): string {
   const text = (value: unknown): string | undefined => {
     const record = object(value);
@@ -22,12 +22,15 @@ export function responseText(stdout: string): string {
     /* JSONL or a plain command response. */
   }
   let last: string | undefined;
+  let events = false;
   for (const line of stdout.split("\n")) {
     try {
-      last = text(JSON.parse(line)) ?? last;
+      const value: unknown = JSON.parse(line);
+      events ||= typeof object(value)?.type === "string";
+      last = text(value) ?? last;
     } catch {
       /* Ignore non-JSON diagnostic lines. */
     }
   }
-  return last ?? stdout;
+  return last ?? (events || /^\s*\{\s*"type"\s*:/.test(stdout) ? "" : stdout);
 }

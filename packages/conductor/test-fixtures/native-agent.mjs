@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import process from "node:process";
 import console from "node:console";
 
 // Fake native CLIs for the real adapter/router integration tests; never a model call.
-const prompt = readFileSync(0, "utf8");
+let prompt = "";
+process.stdin.setEncoding("utf8");
+for await (const chunk of process.stdin) prompt += chunk;
 const args = process.argv.slice(2);
 const name = basename(process.argv[1]);
 const model =
@@ -18,7 +20,8 @@ const role = prompt.startsWith("Plan ")
     : "implement";
 appendFileSync(
   process.env.CORTEX_TEST_CALLS,
-  JSON.stringify({ name, model, role, args, prompt }) + "\n",
+  JSON.stringify({ name, model, role, args, prompt, cwd: process.cwd() }) +
+    "\n",
 );
 let text = "Inspect result.txt, implement the task, and run the check.";
 if (role === "implement") {
@@ -37,13 +40,26 @@ if (role === "verify") {
   );
   text = `The result matches the task.\nCHECK: ${JSON.stringify({ command: "node check-result", exitCode: checked.status, output: checked.stdout + checked.stderr })}\nVERDICT: ${checked.status === 0 ? "SHIP" : "BLOCK"}`;
 }
+const size = Number(
+  process.env[
+    role === "plan" ? "CORTEX_TEST_PLAN_SIZE" : "CORTEX_TEST_REVIEW_SIZE"
+  ],
+);
+if (size && role === "plan") text = "p".repeat(size);
+if (size && role === "verify") {
+  const suffix =
+    '\nCHECK: {"command":"node check-result","exitCode":0,"output":"passed"}\nVERDICT: SHIP';
+  text = "r".repeat(size - suffix.length) + suffix;
+}
+if (process.env.CORTEX_TEST_NO_ASSISTANT === role) text = undefined;
 if (name === "codex") {
-  console.log(
-    JSON.stringify({
-      type: "item.completed",
-      item: { type: "agent_message", text },
-    }),
-  );
+  if (text !== undefined)
+    console.log(
+      JSON.stringify({
+        type: "item.completed",
+        item: { type: "agent_message", text },
+      }),
+    );
   console.log(
     JSON.stringify({
       type: "turn.completed",

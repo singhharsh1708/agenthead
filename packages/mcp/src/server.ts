@@ -349,11 +349,13 @@ export function createServer(
       description:
         "Record one entry in a task's verification ledger: a fact read from source, an inference, a change (give diff, or diff_hash with evidence_handle), " +
         "a check that was actually run (give command, exit_code and output, or output_hash), or a claim (optionally with the check_ids that back it). " +
-        "A task is verified only by a change followed by a passing check that was really executed; record a check only for a command you ran.",
+        "A task is verified only by a change followed by passing executed checks. Use reported provenance for another agent's command reports; those cannot verify a task.",
       inputSchema: {
         task_id: z.string().min(1).max(200),
         kind: z.enum(ledgerKinds),
-        provenance: z.enum(["observed", "inferred", "executed"]).optional(),
+        provenance: z
+          .enum(["observed", "inferred", "executed", "reported"])
+          .optional(),
         produced_by: z.string().min(1).max(200).default("mcp"),
         text: z.string().min(1).max(maxContentChars).optional(),
         diff: z.string().min(1).max(maxContentChars).optional(),

@@ -40,7 +40,7 @@ export const help = `Usage: cortex <command> [options]
   run "<task>"                           Plan, implement and independently verify a task
       --budget-tokens <tokens>            Dispatch budget (default 100000; usage may be estimated)
       --max-rounds <0|1|2>                Fix rounds after implementation (default 2)
-      --agents <module>                  Override native adapters with a trusted local module;
+      --agents <module>                   Override native adapters with a trusted local module;
                                           CORTEX_AGENTS_MODULE also sets it. See docs/conductor-run.md.
   ledger add <kind> --task <id> ...       Record a fact, inference, change, check or claim for
                                           a task. Secrets are redacted first.
@@ -48,7 +48,7 @@ export const help = `Usage: cortex <command> [options]
       change   --diff-file <path|->  or  --diff-hash <h> --handle <handle>
       check    --command <c> --exit-code <n>
                --output-file <path|->  or  --output-hash <h> [--handle <handle>]
-      --provenance <observed|inferred|executed>   Default by kind; only an executed
+      --provenance <observed|inferred|executed|reported>   Default by kind; only an executed
                                           check can verify a task
   ledger show --task <id>                 List a task's ledger entries
   ledger status --task <id> [--require]   Verified only if the task has a change and every

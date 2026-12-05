@@ -77,7 +77,7 @@ cortex ledger status --task <id> [--require]
 ```
 
 `--check` is repeatable for claims. Hash-based checks may also take `--handle`.
-`ledger add` accepts `--provenance observed|inferred|executed`; defaults depend
+`ledger add` accepts `--provenance observed|inferred|executed|reported`; defaults depend
 on kind, with `executed` for checks. Only an executed check can verify a task.
 `ledger status` exits 0 for an unverified task unless `--require` is given.
 The [ledger guide](ledger.md) explains verification.

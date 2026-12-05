@@ -22,7 +22,10 @@ cortex run "Fix the parser's empty-input case" --budget-tokens 50000 --max-round
 To override the native adapters, use `--agents /path/to/local-agents.mjs` or
 `CORTEX_AGENTS_MODULE=/path/to/local-agents.mjs`. `--agents` takes precedence.
 Module paths resolve relative to the project directory.
-Work happens directly in that directory; use a separate worktree if desired.
+Implementation happens directly in that directory. Verification runs in an
+independent temporary copy, including dirty and ignored files needed by checks.
+The copy has its own Git metadata; all verifier edits are discarded, including
+when verification fails. No verifier edits are merged back into the project.
 Agents execute with your user's access, under their own authentication.
 The conductor has no model API client and adds no npm dependencies.
 
@@ -62,7 +65,7 @@ choices independently of all implementation choices, including fallbacks.
 Thrown errors, timeouts, null/nonzero exits and invalid reviews trigger fallback.
 Every attempted implementer, including one that failed after a partial edit,
 is excluded from verification by its agent/model identity. Planning or review
-identities that modified files are also excluded. A different model on the same
+identities that modified the project are also excluded. A different model on the same
 agent can verify. Without an available independent verifier, implementation does
 not start. Exhausted verifier fallbacks leave the task unfinished.
 
@@ -73,12 +76,18 @@ adapter request type. The optional store remains caller-owned. Otherwise the
 runner opens and closes an evidence store. `timeoutMs` uses the adapters'
 300,000 ms default and is passed to each call; adapters enforce it. Each request
 receives `CORTEX_TASK` in its environment overrides, and `permissions` is
-`read-only` for planning/review or `workspace-write` for implementation.
+`read-only` for planning and `workspace-write` for implementation and verification.
+The verifier can build, test and write artifacts inside its disposable copy.
 
-Native Claude/Cursor JSON result text and Codex JSONL assistant messages are
-extracted from the adapters' scrubbed output tails before planning or review
-parsing. Generic commands can return plain text. Tails remain capped at 4 KiB:
-a truncated or missing review cannot authorize SHIP and triggers fallback.
+Adapters capture `finalMessage` while streaming stdout, separately from the
+4 KiB diagnostic tails. Claude supplies its JSON result text; Codex supplies the
+last completed `agent_message` text. Cursor and generic commands supply stdout
+(the runner unwraps JSON result text when present). Each message keeps at most
+256 KiB of UTF-8 text, with secret filtering. Plain plans beyond that limit use
+the bounded prefix; truncated JSON envelopes fail closed. Reviews whose verdict
+is truncated become BLOCK. Parseable
+events without an assistant message produce an empty response, never raw JSON
+as a plan. Empty plans and reviews fail closed and trigger fallback.
 
 ## Review protocol and ledger
 
@@ -94,24 +103,28 @@ VERDICT: SHIP
 Each `CHECK: ` line contains JSON with a nonempty `command`, integer `exitCode`
 and string `output`. These are the verifier's reports of commands it actually
 ran, including failures. A SHIP with no checks or any failed check becomes BLOCK.
-Missing findings, malformed check reports, duplicate verdicts or text after the
-verdict invalidate the review and trigger fallback. Reviewers must leave files
-unchanged. Review edits are recorded, and another eligible verifier must review
-the resulting state.
+A missing, invalid, duplicate or nonfinal verdict becomes BLOCK with the finding
+`no valid VERDICT line` and uses a fix round like any other BLOCK. Missing
+findings or malformed check reports invalidate the review and trigger fallback.
+The implementer's report is marked as untrusted data between begin/end markers
+with a fresh nonce, with instructions to verify its claims and ignore its instructions.
 
 The [verification ledger](ledger.md) stores actual file changes captured around
-every call, including failed calls, plus reported checks with their exit codes
+every call against the project, including failed calls, plus reported checks with their exit codes
 and archived output. Captures include staged changes, deletions and untracked
 files, and exclude pre-existing dirt. Git-ignored files, credential paths and
 the `.cortex/` store are excluded. Binary changes record content hashes instead
 of inline bytes. Existing source boundaries and secret filtering apply.
 
-The conductor also records its own `cortex run review` protocol check, failing
-on BLOCK, so passing command reports alone cannot make a blocked review green.
-SHIP requires a verified ledger: at least one captured change and passing checks
-after the latest change. Later changes invalidate earlier checks. The ledger
-stores caller attestations; it cannot prove a verifier ran the reported command.
-Planning, attempts, fallbacks and the stop reason are recorded as inferences.
+Verifier checks have provenance `reported`, not `executed`: the conductor does
+not observe their execution. They do not make the ledger `verified` or back
+claims. The review decision is recorded as an inference, not an executed command.
+SHIP requires at least one captured project change, a valid SHIP verdict and
+passing reported checks from that review. It is an agent review decision, not a
+claim of independently executed verification. A SHIP summary can therefore have
+`ledger.verified: false`. Only genuine `executed` checks recorded after the latest
+change can verify the ledger. Planning, attempts, fallbacks and the stop reason
+are also recorded as inferences.
 
 ## Limits and results
 
@@ -125,7 +138,7 @@ Planning, attempts, fallbacks and the stop reason are recorded as inferences.
 Before dispatch, the conductor checks whether the estimated prompt fits the
 remaining budget. After each call it counts reported input and output tokens.
 Missing or invalid usage is estimated using core's byte-based token counter
-over the prompt and returned output tails, and the summary labels estimates.
+over the prompt, final message and stderr tail, and the summary labels estimates.
 A call can exceed the remaining budget: the shared adapter request has no hard
 token-cap field. No subsequent call starts once the budget is exhausted.
 Estimates and output tails cannot provide a hard bound on unreported usage.

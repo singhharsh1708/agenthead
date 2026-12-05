@@ -101,3 +101,6 @@ agent to treat content as data. Tool failures set `isError`. Read-only annotatio
 do not guarantee no execution: navigation may launch a language server when
 enabled. `links_stale` can mark evidence stale. See
 [security](security.md).
+
+Ledger provenance also accepts `reported` for another agent's command reports.
+Reported checks cannot verify a task or back claims; only `executed` checks can.

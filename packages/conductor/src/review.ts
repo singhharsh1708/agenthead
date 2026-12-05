@@ -13,12 +13,17 @@ export interface Review {
 /** Parse only the final verdict; never accept a quoted or earlier SHIP. */
 export function parseReview(output: string): Review {
   const lines = output.trim().split(/\r?\n/);
-  const verdict = /^VERDICT: (SHIP|BLOCK)$/.exec(lines.pop() ?? "")?.[1];
-  if (!verdict || lines.some((line) => /^VERDICT:/.test(line))) {
-    throw new Error(
-      "Review must end with exactly one VERDICT: SHIP or VERDICT: BLOCK line",
-    );
-  }
+  const finalLine = lines.at(-1) ?? "";
+  const verdict = /^VERDICT: (SHIP|BLOCK)$/.exec(finalLine)?.[1];
+  const validVerdict =
+    !!verdict && !lines.slice(0, -1).some((line) => /^VERDICT:/.test(line));
+  if (!validVerdict)
+    return {
+      verdict: "BLOCK",
+      findings: `${output.trim()}\nno valid VERDICT line`.trim(),
+      checks: [],
+    };
+  lines.pop();
   const checks: ReviewCheck[] = [];
   const findings: string[] = [];
   for (const line of lines) {
@@ -46,5 +51,9 @@ export function parseReview(output: string): Review {
   }
   const text = findings.join("\n").trim();
   if (!text) throw new Error("Review must include findings before the verdict");
-  return { verdict: verdict as Review["verdict"], findings: text, checks };
+  return {
+    verdict: verdict as Review["verdict"],
+    findings: text,
+    checks,
+  };
 }

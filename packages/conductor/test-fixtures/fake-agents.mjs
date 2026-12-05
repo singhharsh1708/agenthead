@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import process from "node:process";
@@ -67,7 +67,7 @@ export const adapters = ["worker", "backup", "reviewer", "reviewer2"].map(
         },
         timedOut: false,
         changedFiles: [],
-        stdoutTail:
+        finalMessage:
           "Inspect result.txt, implement the task, and run the check.",
         stderrTail: "",
       };
@@ -83,7 +83,7 @@ export const adapters = ["worker", "backup", "reviewer", "reviewer2"].map(
             broken ? "broken\n" : "ready\n",
           );
         result.changedFiles = ["result.txt"];
-        result.stdoutTail = "Updated result.txt";
+        result.finalMessage = "Updated result.txt";
         if (config.implementTokens)
           result.usage.inputTokens = config.implementTokens;
         if (config.missingUsage) delete result.usage;
@@ -108,6 +108,10 @@ export const adapters = ["worker", "backup", "reviewer", "reviewer2"].map(
           cwd: request.cwd,
           encoding: "utf8",
         });
+        if (config.mutateReviewer && name === "reviewer") {
+          writeFileSync(join(request.cwd, "result.txt"), "verifier edit\n");
+          rmSync(join(request.cwd, "existing.txt"));
+        }
         const check = {
           command: "node check-result",
           exitCode: checked.status,
@@ -115,14 +119,19 @@ export const adapters = ["worker", "backup", "reviewer", "reviewer2"].map(
         };
         const verdict =
           checked.status === 0 || config.falseShip ? "SHIP" : "BLOCK";
-        result.stdoutTail = `${checked.status === 0 ? "The result matches the task." : "Fix result.txt: expected ready."}\nCHECK: ${JSON.stringify(check)}\nVERDICT: ${verdict}`;
+        result.finalMessage = `${checked.status === 0 ? "The result matches the task." : "Fix result.txt: expected ready."}\nCHECK: ${JSON.stringify(check)}\nVERDICT: ${verdict}`;
+        if (config.missingVerdict)
+          result.finalMessage = "The result matches the task.";
+        if (config.invalidVerdict)
+          result.finalMessage = "The result matches the task.\nVERDICT: MAYBE";
         if (config.malformed && name === "reviewer")
-          result.stdoutTail += "\ntrailing text";
+          result.finalMessage += "\ntrailing text";
         if (config.noChecks)
-          result.stdoutTail = "No commands were run.\nVERDICT: SHIP";
+          result.finalMessage = "No commands were run.\nVERDICT: SHIP";
         if (config.reviewerFailure && name === "reviewer") result.exitCode = 1;
         if (config.verifyTokens) result.usage.inputTokens = config.verifyTokens;
       }
+      result.stdoutTail = "diagnostics only";
       return result;
     },
   }),
