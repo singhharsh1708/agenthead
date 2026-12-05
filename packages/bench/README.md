@@ -79,6 +79,140 @@ The SDK client makes no retries of its own, so every request is one that the bud
 
 The key is read only from `ANTHROPIC_API_KEY`, never from `ANTHROPIC_AUTH_TOKEN` or `ant` login profiles. It is not logged: the SDK client logs at `warn` whatever `ANTHROPIC_LOG` says, errors are rethrown with the key redacted and without the SDK error attached, and checks run without it in their environment. Rejected credentials (401), denied access (403) and an unknown model (404) stop the run at the first attempt. The checks run code the model wrote, so read "Task sets are trusted code" before a run.
 
+## Running Codex
+
+`--agent codex` runs an installed Codex CLI using its existing login. It never
+calls a model SDK in the harness. Install Codex separately, run `codex login`,
+and complete the login before starting a benchmark. A real run contacts the
+model service and consumes your plan's usage allowance. The tests use only a
+mocked executable and require no login or network:
+
+```sh
+npm test -- packages/bench/src/codex.test.ts
+```
+
+Build and make `cortex-mcp` available, then choose the exact model and reasoning
+effort supported by your Codex account:
+
+```sh
+npm run build
+npm link --workspace packages/mcp
+# First create codex-prices.json as described below.
+npm run bench -- run --agent codex --model YOUR_MODEL --effort medium --pricing codex-prices.json --repeats 3 --max-attempts 100 --attempt-timeout 300 --cold-cache --stop-on-pass --out codex.json > codex.md
+```
+
+The coding task set is the default. `--tasks` selects another trusted task set.
+`CORTEX_BENCH_CODEX_BIN` overrides the `codex` executable, and
+`CORTEX_BENCH_MCP_BIN` overrides `cortex-mcp`; either accepts an absolute path,
+including paths with spaces. Relative paths containing a separator are resolved
+before entering the attempt workspace. Bare names are resolved through `PATH`.
+
+### Configuration and fairness
+
+Each attempt starts this command in its fresh workspace, with stdin closed:
+
+```text
+codex exec --json --ephemeral --skip-git-repo-check -s workspace-write -m YOUR_MODEL -c model_reasoning_effort=medium PROMPT
+```
+
+Both configurations use exactly the same model, effort, sandbox mode, task
+prompt, cold-cache setting, timeout and stop-on-pass policy. `--permissions
+read-only` selects Codex's read-only sandbox on both sides instead. The
+fairness test compares the actual captured argument arrays. Baseline has no
+MCP registrations. Cortex adds only these configuration overrides before the
+final prompt argument:
+
+```text
+-c mcp_servers.cortex.command="/path/to/cortex-mcp"
+-c mcp_servers.cortex.args=["/path/to/attempt/workspace"]
+```
+
+Cortex appends the same pack rendering as Claude: full files, compressed views
+and an omitted-path list, without long recovery handles. A noop adds no pack.
+Cortex still registers MCP for a noop. The workspace's `.cortex` store contains
+the evidence and archives used to build that pack, so MCP can search that
+original evidence and recover its handles; the runner counts those recoveries.
+MCP's `recover` accepts the file path as its evidence `id`, or a handle from
+`pack`. Codex can also read the workspace using its native tools; native shell
+reads are not counted as Cortex recoveries.
+
+The adapter creates a separate `CODEX_HOME` for every attempt and copies only
+`auth.json` from your configured `CODEX_HOME` (default `~/.codex`). This requires
+a file-backed login; if your login uses an OS credential store, configure a
+file-backed Codex login first. Personal configuration, skills, sessions and
+MCP registrations are not copied. API-key environment variables are removed so
+an existing login is used. Fixtures containing `.codex` are rejected, keeping
+project configuration from introducing MCP servers into baseline. The
+isolated login copy is deleted with the attempt; your original login is left
+in place. Host-managed Codex policies still apply: use a machine whose policies
+allow the selected sandbox and the Cortex MCP server.
+
+`--cold-cache` prepends a fresh attempt nonce with the same shared helper as
+Claude; `--no-cold-cache` explicitly allows task cache reuse. Codex may cache
+its own static prefix. `--stop-on-pass` checks at each `turn.completed` boundary
+and kills the process group after a passing check. Unlike Claude's tool loop,
+Codex does not get a hidden `run_check` tool or check output; native `exec`
+usually completes one turn and exits. Checks use the runner's existing
+throwaway workspace and private task copies, including final scoring.
+`--edit-tool` and `--prefix-cache` are Claude-only and are rejected for Codex.
+
+### Limits and token accounting
+
+`--max-attempts` defaults to **100 total attempts**, including both sides and
+all repeats, and cannot exceed 100. A run planning more attempts than its cap
+is rejected before any executable starts, preserving complete comparison
+pairs. Reduce tasks/repeats to fit. `--attempt-timeout` defaults to **300
+seconds**, must be positive, and cannot exceed 600 seconds. At the deadline
+the harness kills Codex's entire process group, including subprocesses and MCP,
+records `reason: "timeout"`, and retains usage already reported. SIGINT and
+SIGTERM also kill active agent groups and remove temporary directories. Checks
+have their own existing `--check-timeout` limit. These limits apply equally to
+both configurations; Codex's internal model calls are not individually driven
+by the harness.
+
+Each `turn.completed` JSONL event contributes one `requests` entry and its
+`usage` to cumulative input, cached input, cache-write input, output and
+`reasoningTokens`. Input already includes its cache subsets, and reasoning is
+a subset of output, so neither is added twice. Optional cache-write and
+reasoning counters default to zero when the CLI omits them. The report records
+turn counts and puts all token categories beside each other. `turn.started`
+and failed turns preserve incomplete-request telemetry. Unknown events,
+non-object JSON and malformed JSONL lines are ignored; missing or inconsistent
+completed-turn usage fails the attempt rather than counting a free success.
+Usage already measured survives malformed usage, failed exits and timeouts.
+An incomplete turn has `usageReported: false`; its actual usage is unknown.
+Raw Codex output and provider error text are not included in reports.
+
+### Estimated API-equivalent cost
+
+Codex requires `--pricing` and an explicit `--model` and `--effort`. The price
+table is model-keyed JSON, in USD per million tokens, using the shared pricing
+parser and calculator. Populate it from the API prices applicable to your
+model and account, recording the source and date alongside the file. No
+built-in Codex prices are assumed. For example, this table is **synthetic for
+testing**, not a claim about any model's current price:
+
+```json
+{
+  "YOUR_MODEL": { "input": 2, "cached": 0.5, "cacheWrite": 3, "output": 8 }
+}
+```
+
+The formula is the same as in "Pricing and run settings" below. `cacheWrite`
+is optional and defaults to the input rate. Reasoning tokens are already
+priced as output. JSON has `costBasis: "estimated"`; Markdown labels both
+cost columns "Estimated" and explicitly says that **subscription runs have
+no per-call bill**. These figures compare API-equivalent token costs and are
+not subscription invoices. Unreported usage is excluded and may make an
+interrupted attempt's estimate incomplete.
+
+Codex cannot reserve or limit the cost of its internal model calls, so
+`--budget-usd` is rejected for this adapter. Use the attempt and wall-time
+limits to bound a run. `--budget` remains a post-run acceptance threshold on
+the estimate, not a spending cap. The library accepts the same settings as
+`RunConfig.effort`, `maxAttempts` and `attemptTimeoutMs`, and rejects a Codex
+`runBudget`. `CodexAgentAdapter` implements the existing `AgentAdapter` interface.
+
 ## Coding tasks
 
 `tasks/coding` holds ten small repositories, five in TypeScript (`group: typescript`) and five in Python (`group: python`), each with a bug or missing feature described like an issue.
@@ -102,10 +236,10 @@ Each repository also holds docs, other modules, sample data and a changelog that
 
 Every task/repeat runs twice with fresh fixture copies and independent core `EvidenceStore` instances:
 
-- `baseline` sends the prompt and raw fixture text, without packing. The Claude agent sends the prompt alone and explores instead (see "Running Claude").
+- `baseline` sends the prompt and raw fixture text, without packing. The Claude and Codex agents send the prompt alone and explore instead (see their running sections).
 - `cortex` sends the prompt and the result of core `buildPack`, always passing the attempt's store. Compressed and omitted items carry durable recovery handles. When the pack is a noop, it sends baseline's input instead.
 
-Both configurations snapshot UTF-8 fixture files without NUL bytes in stable path order, using core's secret filtering and path exclusions. `.git`, `.cortex`, `node_modules`, and binary files are skipped. Expected answers and check scripts outside the fixture are not input context. The store lives outside the agent's workspace and is removed with the attempt.
+Both configurations snapshot UTF-8 fixture files without NUL bytes in stable path order, using core's secret filtering and path exclusions. `.git`, `.cortex`, `node_modules`, and binary files are skipped. Expected answers and check scripts outside the fixture are not input context. For fake and Claude, the store lives outside the agent's workspace. Codex Cortex serves its workspace store through MCP. All stores are removed with the attempt.
 
 `--context-budget` sets the Cortex evidence-text budget. The default, `adaptive`, gives `buildPack` no budget, so core sizes it from the candidates (one token in twenty, from 1,000 to 4,000) and decides when a pack would not pay: candidates that are all files under 6,000 tokens, or a task that names every file the pack would keep in full, get no pack (see the [core README](../core/README.md)). A number, zero included, packs to that budget every time, with no noop, as before this option existed. The budget is separate from the USD `--budget`. Core can exceed the context budget for pinned evidence; the prompt, file labels, the omitted list and other metadata are outside core's evidence budget. Tiny fixtures are noops under `adaptive` and may fit entirely under a number, so both configurations can have identical usage. The bundled `incident-trace` task exercises packing. The fake estimates tokens from the complete prepared input, including metadata, with a fixed cached prefix and output. It copies `input.txt` to `answer.txt`, unless the prompt quotes text in backticks: then it writes the first line containing that text from the files the prompt names ("the worker log" names `logs/worker.log`), reading only its prepared input. `--fake-recover` (or `RunConfig.fakeRecover: true`) lets it first recover each such file that Cortex shows as a view or omits, adding the recovered text's estimated tokens to usage. It recovers nothing else, so copy tasks and named files that fit whole cost no recoveries. Baseline attempts have no packed handles to recover.
 
@@ -113,7 +247,7 @@ Both configurations snapshot UTF-8 fixture files without NUL bytes in stable pat
 
 The JSON report records the run settings as `config`, every attempt as `attempts`, and summaries for the run (`summary`), each group (`groups`) and each task (`tasks`). Each summary has adjacent `baseline` and `cortex` objects containing `attempts`, `successes`, `successRate`, `totalCost`, `costPerSuccess`, `inputTokens`, `outputTokens`, `cachedTokens`, `cacheWriteTokens`, `unreportedCost`, `recoveries`, `noopAttempts` (attempts in which Cortex sent no pack, always 0 for baseline) and `wallTimeMs`. `unreportedCost` is the part of the cost charged for calls that reported no usage (see "Cost"). Token, recovery and wall time totals include failed attempts. The Markdown table places baseline and Cortex metrics side by side at each level, with wall time in seconds, and a line under it says in how many attempts Cortex sent no pack.
 
-Each Claude attempt also records `turns` and a `requests` array in API request order. Each request records `turn` (starting at 1), `inputTokens` (total input, including both cache subsets), `cachedTokens` (cache reads), `cacheWriteTokens`, `outputTokens`, `unreportedCost` and `usageReported`. Retries share the same logical turn and have separate entries, so `requests.length` can exceed `turns`. A request that fails without usage has `usageReported: false` and zero token fields, which mean unknown usage rather than a measured zero; connection failures retain their full reservation in `unreportedCost`. Logs and turn counts survive adapter errors and budget stops. An attempt stopped before its first request has zero turns and an empty log; attempts for adapters that record no API requests, including the fake, also have zero turns and an empty log.
+Each Claude or Codex attempt also records `turns` and a `requests` array in API request order. Each request records `turn` (starting at 1), `inputTokens` (total input, including both cache subsets), `cachedTokens` (cache reads), `cacheWriteTokens`, `outputTokens`, `unreportedCost` and `usageReported`. Retries share the same logical turn and have separate entries, so `requests.length` can exceed `turns`. A request that fails without usage has `usageReported: false` and zero token fields, which mean unknown usage rather than a measured zero; connection failures retain their full reservation in `unreportedCost`. Logs and turn counts survive adapter errors and budget stops. An attempt stopped before its first request has zero turns and an empty log; attempts for adapters that record no API requests, including the fake, also have zero turns and an empty log.
 
 Each attempt records `configuration` (`baseline` or `cortex`), task ID, group, repeat number (starting at 1), input/output/cache-read/cache-write tokens, `recoveries`, `noop` (Cortex sent no pack, so the attempt got baseline's input), cost in USD, elapsed milliseconds and the check outcome. An adapter failure or budget stop also retains its message in `error`, alongside `reason: "agent_error"` or `reason: "budget"`, in the JSON report, and the Markdown lists each such attempt with its message under "Adapter errors" after the summary lines. Elapsed time covers the agent and its check. Recoveries include core `recoveryStats()` for that attempt's store; adapters call `context.recover(handle)`, which delegates to core `recover`. The Claude loop also counts each `read_file` call for a path the sent pack omitted, including normalized spellings such as `./src/file.ts` and failed reads. These reads return current workspace content, while `recover` returns the archived original. Reads of full files, views, newly created files, baseline files and noop context do not add recoveries. Successful reads and failed recovery calls both count, including when the agent later fails. Packing or creating a handle does not count as a recovery.
 
@@ -145,7 +279,7 @@ With a real agent, checks usually import or run the code the agent wrote, so tha
 
 - Every check run, including the final one that scores the attempt, works on a throwaway copy of the workspace, so only its outcome comes back: nothing it writes, such as a copy of the check itself, reaches the agent's workspace. Files are cloned copy-on-write where the filesystem supports it (APFS, Btrfs, XFS), and copied elsewhere, so a large workspace, such as one with `node_modules`, costs a full copy per check run there. Links are never shared with the real workspace, as writes through them would reach it.
 - The check itself runs from a fresh temporary copy of the top-level files of its task's directory and of the task set, plus the packages the task lists in `checkModules`, and the copies are removed afterwards. Other tasks, fixtures and reference solutions are not copied, and code that changes a copy changes nothing else.
-- The check's environment is yours without `ANTHROPIC_API_KEY`, npm's script variables, `PWD`, `OLDPWD`, `INIT_CWD` and `_`, and without any variable or `PATH` entry that names the task set, the repository holding it or the task's fixture. Its arguments name only the copy.
+- The check's environment is yours without `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY`, `CODEX_HOME`, npm's script variables, `PWD`, `OLDPWD`, `INIT_CWD` and `_`, and without any variable or `PATH` entry that names the task set, the repository holding it or the task's fixture. Its arguments name only the copy.
 - The runner hashes the task set and every fixture before the first attempt and after each one. If anything changed, the run aborts with `TaskFilesChangedError` and writes no report, as neither the results nor the task files can be trusted; restore the files (for example with `git checkout`) before the next run.
 
 These measures hide paths, they do not contain code: code a check runs can still read its own copy while it runs, look at other processes, and read or write anything your user can. Run real-agent benchmarks in a container or virtual machine that holds no other credentials.
@@ -204,7 +338,7 @@ async function measure(tasks: Task[], config: RunConfig) {
 }
 ```
 
-Calling the stub's `run(task, context)` rejects with `Coding agent adapter not configured: implement AgentAdapter.run() and pass it to runTasks().` When invoked through `runTasks`, that message is preserved as the failed attempt's `error`. It selects no provider and requires no credentials. The CLI selects `--agent fake` or `--agent claude`; other adapters are injected through the library API, and `ClaudeAgentAdapter` (in `src/claude.ts`) is a complete example.
+Calling the stub's `run(task, context)` rejects with `Coding agent adapter not configured: implement AgentAdapter.run() and pass it to runTasks().` When invoked through `runTasks`, that message is preserved as the failed attempt's `error`. It selects no provider and requires no credentials. The CLI selects `--agent fake`, `--agent claude` or `--agent codex`; other adapters are injected through the library API, and `ClaudeAgentAdapter` (in `src/claude.ts`) is a complete example.
 
 After all agent work, an adapter can instead `return context.finish(usage)` to get a priced, checked result. If `run` throws, the runner records a failed attempt with reason `agent_error`, charges the usage last passed to `context.finish(usage)` (zero if none), and continues. An adapter that has spent tokens before an error should call `finish(usage)` with that cumulative spend before rethrowing. `finish` starts the check only once, so use it after workspace edits are complete. Reported over-budget usage is charged in full; success requires a passing check within the USD budget.
 

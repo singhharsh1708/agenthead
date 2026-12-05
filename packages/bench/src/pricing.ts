@@ -2,6 +2,8 @@ export interface Usage {
   /** Total input, including the cached and cache-write subsets. */
   inputTokens: number;
   outputTokens: number;
+  /** Reasoning output, when reported; a subset of outputTokens, never charged twice. */
+  reasoningTokens?: number;
   /** Input read from a prompt cache. */
   cachedTokens: number;
   /** Input written to a prompt cache; zero when absent. */
@@ -22,6 +24,10 @@ export interface Rates {
   /** Cache writes; the input rate when absent. */
   cacheWrite?: number;
 }
+
+/** Usage with normalized cache and cost fields; reasoning remains optional. */
+export type CompleteUsage = Required<Omit<Usage, "reasoningTokens">> &
+  Pick<Usage, "reasoningTokens">;
 
 export type PricingTable = Record<string, Rates>;
 
@@ -88,6 +94,15 @@ export function calculateCost(usage: Usage, rates: Rates): number {
   if (cachedTokens + cacheWriteTokens > inputTokens) {
     throw new Error("Cached and cache-write tokens exceed total input tokens");
   }
+  if (
+    usage.reasoningTokens !== undefined &&
+    (!Number.isSafeInteger(usage.reasoningTokens) ||
+      usage.reasoningTokens < 0 ||
+      usage.reasoningTokens > outputTokens)
+  )
+    throw new Error(
+      "Reasoning tokens must be a nonnegative subset of output tokens",
+    );
   const unreportedCost = usage.unreportedCost ?? 0;
   if (!Number.isFinite(unreportedCost) || unreportedCost < 0) {
     throw new Error("Unreported cost must be a finite non-negative USD amount");

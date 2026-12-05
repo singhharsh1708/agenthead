@@ -7,8 +7,19 @@ import {
   type ContextPack,
   type RecoveryHandle,
 } from "@atelyohq/cortex-core";
+import {
+  CODEX_DEFAULT_TIMEOUT_MS,
+  CODEX_MAX_ATTEMPTS,
+  validateCodexConfig,
+} from "./codex-config.js";
+import { killActiveAgents } from "./processes.js";
 import { prepareContext } from "./context.js";
-import { calculateCost, type Rates, type Usage } from "./pricing.js";
+import {
+  calculateCost,
+  type CompleteUsage,
+  type Rates,
+  type Usage,
+} from "./pricing.js";
 import {
   checkWorkspace,
   digestTree,
@@ -21,7 +32,13 @@ import {
 export interface RunConfig {
   readonly agent: string;
   readonly model: string;
-  /** Maximum USD a trusted adapter may spend on one attempt. */
+  /** Codex reasoning effort, fixed across configurations. */
+  readonly effort?: string;
+  /** Codex process wall-time limit; default 300 seconds, hard ceiling 600 seconds. */
+  readonly attemptTimeoutMs?: number;
+  /** Codex total attempt cap, including both configurations; at most 100. */
+  readonly maxAttempts?: number;
+  /** USD cap for API adapters; post-run estimated acceptance threshold for Codex. */
   readonly budget: number;
   /**
    * Hard USD cap for the whole run. No attempt starts once it is spent, and
@@ -42,7 +59,7 @@ export interface RunConfig {
   readonly fakeRecover?: boolean;
   /** Isolate task-content caches between attempts (default true). */
   readonly coldCache?: boolean;
-  /** End the Claude loop immediately after a passing run_check. */
+  /** End on a passing check (Claude tool call or Codex turn boundary). */
   readonly stopOnPass?: boolean;
   /** Offer edit_file alongside write_file in the Claude loop. */
   readonly editTool?: boolean;
@@ -54,6 +71,12 @@ export interface RunConfig {
 export function withRunDefaults(config: RunConfig): RunConfig {
   return {
     ...config,
+    ...(config.agent === "codex"
+      ? {
+          attemptTimeoutMs: config.attemptTimeoutMs ?? CODEX_DEFAULT_TIMEOUT_MS,
+          maxAttempts: config.maxAttempts ?? CODEX_MAX_ATTEMPTS,
+        }
+      : {}),
     coldCache: config.coldCache ?? true,
     stopOnPass: config.stopOnPass ?? false,
     editTool: config.editTool ?? false,
@@ -64,14 +87,14 @@ export function withRunDefaults(config: RunConfig): RunConfig {
 export const configurations = ["baseline", "cortex"] as const;
 export type Configuration = (typeof configurations)[number];
 
-export interface RequestUsage extends Required<Usage> {
+export interface RequestUsage extends CompleteUsage {
   /** Logical model turn, starting at 1; retries share a turn. */
   turn: number;
   /** False when the request failed without usage; token fields are then zero. */
   usageReported: boolean;
 }
 
-export type AttemptResult = Required<Usage> & {
+export type AttemptResult = CompleteUsage & {
   cost: number;
   wallTimeMs: number;
   passed: boolean;
@@ -146,6 +169,11 @@ export class BudgetExhaustedError extends Error {
   override readonly name = "BudgetExhaustedError";
 }
 
+/** An adapter exceeded its hard wall-time limit. */
+export class AgentTimeoutError extends Error {
+  override readonly name = "AgentTimeoutError";
+}
+
 /** An adapter throws this for a failure every later attempt would repeat; the run stops. */
 export class StopRunError extends Error {
   override readonly name = "StopRunError";
@@ -167,6 +195,7 @@ const activeWorkspaces = new Set<string>();
  * Synchronous, so it is safe to call from a signal handler before exiting.
  */
 export function cleanupActive(): void {
+  killActiveAgents();
   killActiveChecks();
   for (const workspace of activeWorkspaces) {
     rmSync(workspace, { recursive: true, force: true });
@@ -188,7 +217,10 @@ async function runAttempt(
   let store: EvidenceStore | undefined;
   try {
     await cp(task.fixture, workspace, { recursive: true, dereference: true });
-    store = new EvidenceStore(directory);
+    // Native Cortex MCP serves the workspace store, including the original pack's
+    // archives. The runner reads its recovery log after the process has stopped.
+    const mcpStore = config.agent === "codex" && configuration === "cortex";
+    store = new EvidenceStore(mcpStore ? workspace : directory);
     const evidenceStore = store;
     const prepared = await prepareContext(
       store,
@@ -196,6 +228,7 @@ async function runAttempt(
       task,
       configuration,
       config.contextBudget,
+      mcpStore ? "" : "workspace/",
     );
     let fileRecoveries = 0;
     const requests: RequestUsage[] = [];
@@ -215,7 +248,7 @@ async function runAttempt(
     let reported = false;
     let check: ReturnType<typeof checkWorkspace> | undefined;
     // The usage most recently reported to finish(), kept in case the agent throws.
-    let known: Required<Usage> = {
+    let known: CompleteUsage = {
       inputTokens: 0,
       cachedTokens: 0,
       cacheWriteTokens: 0,
@@ -226,6 +259,10 @@ async function runAttempt(
       const { inputTokens, cachedTokens, outputTokens } = usage;
       const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
       const unreportedCost = usage.unreportedCost ?? 0;
+      const reasoning =
+        usage.reasoningTokens === undefined
+          ? {}
+          : { reasoningTokens: usage.reasoningTokens };
       const cost = calculateCost(usage, config.rates);
       known = {
         inputTokens,
@@ -233,6 +270,7 @@ async function runAttempt(
         cacheWriteTokens,
         outputTokens,
         unreportedCost,
+        ...reasoning,
       };
       reported = true;
       check ??= checkWorkspace(task, workspace, checkTimeoutMs);
@@ -244,6 +282,7 @@ async function runAttempt(
         cacheWriteTokens,
         outputTokens,
         unreportedCost,
+        ...reasoning,
         cost,
         wallTimeMs: performance.now() - start,
         passed: outcome === "passed" && cost <= config.budget,
@@ -300,7 +339,11 @@ async function runAttempt(
           cost: calculateCost(known, config.rates),
           wallTimeMs: performance.now() - start,
           passed: false,
-          reason: budget ? "budget" : "agent_error",
+          reason: budget
+            ? "budget"
+            : error instanceof AgentTimeoutError
+              ? "timeout"
+              : "agent_error",
           error: error instanceof Error ? error.message : String(error),
         },
       };
@@ -358,6 +401,14 @@ export async function runTasks(
     throw new Error(
       'Context budget must be a nonnegative safe integer or "adaptive"',
     );
+  }
+  if (config.agent === "codex") {
+    validateCodexConfig(config);
+    const cap = config.maxAttempts ?? CODEX_MAX_ATTEMPTS;
+    if (tasks.length * config.repeats * configurations.length > cap)
+      throw new Error(
+        `Codex run exceeds the hard cap of ${cap} attempts (both configurations included)`,
+      );
   }
   const fixed = Object.freeze({
     ...withRunDefaults(config),

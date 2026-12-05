@@ -17,6 +17,7 @@ import {
   DEFAULT_CLAUDE_MODEL,
   type MessagesClient,
 } from "./claude.js";
+import { CodexAgentAdapter } from "./codex.js";
 import { fakeAgent } from "./fake.js";
 import { examplePricing, parsePricingTable, type Rates } from "./pricing.js";
 import {
@@ -38,16 +39,20 @@ import { DEFAULT_CHECK_TIMEOUT_MS, loadTasks } from "./tasks.js";
 
 const help = `Usage: cortex-bench run [--tasks <dir>] [options]
 
-  --agent fake|claude                  The local dry-run agent (default), or Claude
-                                       through the Messages API (needs ANTHROPIC_API_KEY)
+  --agent fake|claude|codex            The local dry-run agent (default), or Claude
+                                       through the Messages API (needs ANTHROPIC_API_KEY);
+                                       codex uses a local Codex CLI login
   --tasks <dir>                        Task set (default: the bundled dry-run tasks for
-                                       fake, the bundled coding tasks for claude)
+                                       fake, the bundled coding tasks for claude/codex)
   --repeats <count>                    Attempts per task (default 1)
   --model <name>                       Model (default fake, or claude-sonnet-5-5 for claude)
-  --pricing <file>                     JSON rates in USD per million tokens (fake only;
-                                       Claude prices are built in)
-  --budget <usd>                       Maximum spend per attempt (default 1)
-  --budget-usd <usd>                   Hard cap on the whole run's spend (required for claude)
+  --effort <name>                      Codex reasoning effort (required with --agent codex)
+  --pricing <file>                     JSON rates in USD per million tokens (required for
+                                       codex estimates; Claude prices are built in)
+  --max-attempts <count>               Codex total attempt cap (default and hard maximum 100)
+  --attempt-timeout <seconds>          Codex wall-time per attempt (default 300, maximum 600)
+  --budget <usd>                       Per-attempt USD limit (Codex: estimate acceptance only; default 1)
+  --budget-usd <usd>                   Hard spend cap (required for claude, unsupported for codex)
   --permissions read-only|workspace-write   Agent access (default workspace-write)
   --check-timeout <seconds>            Kill a check after this long (default 60; task.json
                                        can set its own checkTimeout)
@@ -57,15 +62,15 @@ const help = `Usage: cortex-bench run [--tasks <dir>] [options]
                                        pay; a number packs to that budget, every time
   --fake-recover                       Let the fake recover files its task names
                                        when Cortex shows a view or omits them
-  --cold-cache                         Isolate Claude task caches per attempt (default)
+  --cold-cache                         Isolate task caches per attempt (default)
   --no-cold-cache                      Allow task cache reuse across attempts
-  --stop-on-pass                       End on a passing run_check, with no summary turn
+  --stop-on-pass                       End on a passing check (Codex: at turn boundaries)
   --edit-tool                          Offer edit_file (old_string/new_string)
   --prefix-cache                       Cache system prompt and tools explicitly
   --out <file>                         JSON report path (default report.json)
 
 Each task/repeat runs baseline and cortex (core buildPack). The fake gets raw
-context in baseline; Claude starts from the prompt alone and explores.
+context in baseline; Claude and Codex start from the prompt alone and explore.
 The side-by-side Markdown table is written to stdout.
 `;
 
@@ -96,6 +101,8 @@ const numericFlags = new Set([
   "--repeats",
   "--check-timeout",
   "--context-budget",
+  "--max-attempts",
+  "--attempt-timeout",
 ]);
 
 /**
@@ -130,6 +137,9 @@ export async function runCli(
       agent: { type: "string", default: "fake" },
       repeats: { type: "string", default: "1" },
       model: { type: "string" },
+      effort: { type: "string" },
+      "max-attempts": { type: "string" },
+      "attempt-timeout": { type: "string" },
       pricing: { type: "string" },
       budget: { type: "string", default: "1" },
       "budget-usd": { type: "string" },
@@ -153,9 +163,9 @@ export async function runCli(
     throw new Error("Expected 'run'. See --help for options.");
   }
   const { agent } = values;
-  if (agent !== "fake" && agent !== "claude") {
+  if (agent !== "fake" && agent !== "claude" && agent !== "codex") {
     throw new Error(
-      `Unknown agent '${agent}'. Available agents: fake, claude.`,
+      `Unknown agent '${agent}'. Available agents: fake, claude, codex.`,
     );
   }
   if (
@@ -163,6 +173,32 @@ export async function runCli(
     values.permissions !== "workspace-write"
   ) {
     throw new Error("--permissions must be read-only or workspace-write");
+  }
+  if (agent === "codex") {
+    if (!values.model?.trim())
+      throw new Error("--model is required with --agent codex");
+    if (!values.effort?.trim())
+      throw new Error("--effort is required with --agent codex");
+    if (values.pricing === undefined)
+      throw new Error(
+        "--pricing is required with --agent codex for API-equivalent estimates",
+      );
+    if (values["budget-usd"] !== undefined)
+      throw new Error(
+        "Codex cannot enforce --budget-usd; use --max-attempts and --attempt-timeout",
+      );
+    if (values["fake-recover"] || values["edit-tool"] || values["prefix-cache"])
+      throw new Error(
+        "--fake-recover, --edit-tool and --prefix-cache are not Codex options",
+      );
+  } else if (
+    values.effort !== undefined ||
+    values["max-attempts"] !== undefined ||
+    values["attempt-timeout"] !== undefined
+  ) {
+    throw new Error(
+      "--effort, --max-attempts and --attempt-timeout apply only to --agent codex",
+    );
   }
   const model =
     values.model ?? (agent === "claude" ? DEFAULT_CLAUDE_MODEL : "fake");
@@ -208,6 +244,17 @@ export async function runCli(
   const config: RunConfig = {
     agent,
     model,
+    ...(agent === "codex"
+      ? {
+          effort: values.effort,
+          ...(values["max-attempts"] === undefined
+            ? {}
+            : { maxAttempts: Number(values["max-attempts"]) }),
+          ...(values["attempt-timeout"] === undefined
+            ? {}
+            : { attemptTimeoutMs: Number(values["attempt-timeout"]) * 1000 }),
+        }
+      : {}),
     budget: values.budget.trim() ? Number(values.budget) : NaN,
     ...(runBudget === undefined
       ? {}
@@ -232,13 +279,15 @@ export async function runCli(
         : checkTimeoutSeconds * 1000,
   };
   const tasks = await loadTasks(
-    values.tasks ?? bundledTasks(agent === "claude" ? "coding" : "dry-run"),
+    values.tasks ?? bundledTasks(agent === "fake" ? "dry-run" : "coding"),
   );
   // The key is read, and checked, before any task runs.
   const adapter: AgentAdapter =
     agent === "claude"
       ? new ClaudeAgentAdapter({ client: options.claudeClient })
-      : fakeAgent;
+      : agent === "codex"
+        ? new CodexAgentAdapter()
+        : fakeAgent;
   let stopReason: string | undefined;
   const observed: AgentAdapter = {
     name: adapter.name,

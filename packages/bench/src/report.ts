@@ -9,6 +9,10 @@ export interface Metrics {
   outputTokens: number;
   cachedTokens: number;
   cacheWriteTokens: number;
+  /** Codex reasoning output; included in outputTokens. */
+  reasoningTokens?: number;
+  /** Completed/logged Codex turns. */
+  turns?: number;
   /** USD charged at worst case for calls that reported no usage; part of totalCost. */
   unreportedCost: number;
   recoveries: number;
@@ -44,6 +48,8 @@ export interface Stopped {
 
 export interface Report {
   config: RunConfig;
+  /** Codex cost fields are API-equivalent estimates, never subscription invoices. */
+  costBasis?: "estimated";
   /** Present when the run stopped before every planned attempt ran. */
   stopped?: Stopped;
   summary: Comparison<Summary>;
@@ -75,7 +81,19 @@ function summarize(attempts: readonly Attempt[]): Metrics {
     if (attempt.noop) noopAttempts++;
     wallTimeMs += attempt.wallTimeMs;
   }
+  const codexTelemetry = attempts.some(
+    (attempt) => attempt.reasoningTokens !== undefined,
+  )
+    ? {
+        reasoningTokens: attempts.reduce(
+          (sum, attempt) => sum + (attempt.reasoningTokens ?? 0),
+          0,
+        ),
+        turns: attempts.reduce((sum, attempt) => sum + attempt.turns, 0),
+      }
+    : {};
   return {
+    ...codexTelemetry,
     attempts: attempts.length,
     successes,
     successRate: attempts.length ? successes / attempts.length : 0,
@@ -140,6 +158,7 @@ export function buildReport(
   }
   return {
     config: withRunDefaults(config),
+    ...(config.agent === "codex" ? { costBasis: "estimated" as const } : {}),
     ...(stopped ? { stopped } : {}),
     summary: compare((configuration) => ({
       ...summarize(selected(attempts, configuration)),
@@ -191,7 +210,10 @@ const seconds = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 
-function cells(metrics: Metrics | TaskMetrics): (string | number)[] {
+function cells(
+  metrics: Metrics | TaskMetrics,
+  codex = false,
+): (string | number)[] {
   return [
     metrics.attempts,
     metrics.successes,
@@ -202,6 +224,14 @@ function cells(metrics: Metrics | TaskMetrics): (string | number)[] {
       : dollars.format(metrics.costPerSuccess),
     metrics.inputTokens,
     metrics.outputTokens,
+    ...(codex
+      ? [
+          metrics.cachedTokens,
+          metrics.cacheWriteTokens,
+          metrics.reasoningTokens ?? 0,
+          metrics.turns ?? 0,
+        ]
+      : []),
     metrics.recoveries,
     metrics.noopAttempts,
     seconds.format(metrics.wallTimeMs / 1000),
@@ -222,14 +252,23 @@ function row(values: (string | number)[]): string {
 }
 
 export function renderMarkdown(report: Report): string {
+  const codex = report.config.agent === "codex";
   const headings = [
     "Attempts",
     "Successes",
     "Success rate",
-    "Total cost (USD)",
-    "Cost per success (USD)",
+    codex ? "Estimated total cost (USD)" : "Total cost (USD)",
+    codex ? "Estimated cost per success (USD)" : "Cost per success (USD)",
     "Input tokens",
     "Output tokens",
+    ...(codex
+      ? [
+          "Cached input tokens",
+          "Cache-write input tokens",
+          "Reasoning output tokens",
+          "Turns",
+        ]
+      : []),
     "Recoveries",
     "Noop attempts",
     "Wall time (s)",
@@ -267,16 +306,16 @@ export function renderMarkdown(report: Report): string {
       "Overall",
       "",
       "",
-      ...cells(report.summary.baseline),
-      ...cells(report.summary.cortex),
+      ...cells(report.summary.baseline, codex),
+      ...cells(report.summary.cortex, codex),
     ]),
     ...report.groups.map((group) =>
       row([
         "Group",
         group.group,
         "",
-        ...cells(group.baseline),
-        ...cells(group.cortex),
+        ...cells(group.baseline, codex),
+        ...cells(group.cortex, codex),
       ]),
     ),
     ...report.tasks.map((task) =>
@@ -284,11 +323,17 @@ export function renderMarkdown(report: Report): string {
         "Task",
         task.group,
         task.taskId,
-        ...cells(task.baseline),
-        ...cells(task.cortex),
+        ...cells(task.baseline, codex),
+        ...cells(task.cortex, codex),
       ]),
     ),
     "",
+    ...(codex
+      ? [
+          "Codex costs are estimated API-equivalent USD from the configured pricing table. Subscription runs have no per-call bill. Unreported usage is unknown and excluded from the estimate; reasoning tokens are included in output tokens.",
+          "",
+        ]
+      : []),
     "Cost per success = total cost of all attempts / successful attempts, separately for each configuration.",
     "",
     `Cortex sent no pack (noop) in ${report.summary.cortex.noopAttempts} of ${report.summary.cortex.attempts} attempts; those attempts got baseline's input.`,
