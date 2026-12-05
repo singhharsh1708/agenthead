@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   type RoutingConfig,
   type RoutingDecision,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 import { run } from "./cli.js";
 
 let project: string;

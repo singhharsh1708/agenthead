@@ -142,7 +142,7 @@ import {
   classifyTask,
   loadRoutingConfig,
   routeTask,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 
 const task = "Implement CSV export";
 const config = loadRoutingConfig(projectRoot);

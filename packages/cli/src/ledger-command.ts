@@ -6,7 +6,7 @@ import {
   type LedgerKind,
   type LedgerProvenance,
   type TaskStatus,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 import { decodeText, readStdin, statOrUndefined } from "./commands.js";
 import {
   CommandError,

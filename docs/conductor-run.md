@@ -60,7 +60,7 @@ project-configured agents or the supplied adapter names are used.
 
 ```js
 // local-agents.mjs, after building the monorepo:
-import { CodexAgentAdapter } from "@atelyohq/cortex-conductor";
+import { CodexAgentAdapter } from "@singhharsh1708/cortex-conductor";
 export const adapters = [new CodexAgentAdapter()];
 ```
 

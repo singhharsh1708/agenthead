@@ -3,8 +3,8 @@ import { constants } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, sep } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { WorkspaceBoundary } from "@atelyohq/cortex-core";
-import { parseClaudeUsage } from "@atelyohq/cortex-conductor";
+import { WorkspaceBoundary } from "@singhharsh1708/cortex-core";
+import { parseClaudeUsage } from "@singhharsh1708/cortex-conductor";
 import { renderTaskPrompt, sentPack } from "./agent-context.js";
 import { calculateCost, type Rates, type Usage } from "./pricing.js";
 import {

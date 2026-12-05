@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadRoutingConfig } from "@atelyohq/cortex-core";
+import { loadRoutingConfig } from "@singhharsh1708/cortex-core";
 import {
   DEFAULT_BUDGET_TOKENS,
   DEFAULT_MAX_ROUNDS,
@@ -9,7 +9,7 @@ import {
   runTask,
   type AgentAdapter,
   type RunDependencies,
-} from "@atelyohq/cortex-conductor";
+} from "@singhharsh1708/cortex-conductor";
 import {
   CommandError,
   UsageError,

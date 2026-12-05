@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
-import { EvidenceStore } from "@atelyohq/cortex-core";
+import { EvidenceStore } from "@singhharsh1708/cortex-core";
 
 export interface Writable {
   write(chunk: string | Uint8Array): unknown;

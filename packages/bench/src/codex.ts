@@ -9,7 +9,7 @@ import {
   parseCodexUsage,
   startAgentProcess,
   scrubOutputTail,
-} from "@atelyohq/cortex-conductor";
+} from "@singhharsh1708/cortex-conductor";
 import { renderTaskPrompt } from "./agent-context.js";
 import {
   CODEX_DEFAULT_TIMEOUT_MS,

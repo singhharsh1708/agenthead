@@ -2,4 +2,4 @@ export {
   renderPack,
   sentPack,
   renderTaskPrompt,
-} from "@atelyohq/cortex-conductor";
+} from "@singhharsh1708/cortex-conductor";

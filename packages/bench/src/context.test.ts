@@ -9,8 +9,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { approximateTokenCounter, EvidenceStore } from "@atelyohq/cortex-core";
-import { GraphStore } from "@atelyohq/cortex-graph";
+import {
+  approximateTokenCounter,
+  EvidenceStore,
+} from "@singhharsh1708/cortex-core";
+import { GraphStore } from "@singhharsh1708/cortex-graph";
 import { expect, it } from "vitest";
 import { prepareContext } from "./context.js";
 

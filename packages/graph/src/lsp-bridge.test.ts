@@ -16,7 +16,10 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ExcludedPathError, OutsideProjectError } from "@atelyohq/cortex-core";
+import {
+  ExcludedPathError,
+  OutsideProjectError,
+} from "@singhharsh1708/cortex-core";
 import { GraphStore, type Location } from "./index.js";
 import {
   LspBridge,
@@ -757,11 +760,11 @@ describe("LSP bridge", () => {
   });
 
   it("is exported from the lsp entry point, not the package root", async () => {
-    expect((await import("@atelyohq/cortex-graph/lsp")).LspBridge).toBe(
+    expect((await import("@singhharsh1708/cortex-graph/lsp")).LspBridge).toBe(
       (await import(new URL("../dist/lsp-bridge.js", import.meta.url).href))
         .LspBridge,
     );
-    expect(await import("@atelyohq/cortex-graph")).not.toHaveProperty(
+    expect(await import("@singhharsh1708/cortex-graph")).not.toHaveProperty(
       "LspBridge",
     );
   });

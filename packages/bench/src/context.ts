@@ -8,8 +8,8 @@ import {
   type EvidenceRecord,
   type PackItem,
   type RecoveryHandle,
-} from "@atelyohq/cortex-core";
-import { loadGraphSignals } from "@atelyohq/cortex-graph";
+} from "@singhharsh1708/cortex-core";
+import { loadGraphSignals } from "@singhharsh1708/cortex-graph";
 import type { Configuration } from "./runner.js";
 
 /** A fixture file as the prepared input shows it. Omitted items have no text. */

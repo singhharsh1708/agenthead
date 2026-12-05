@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type AgentAdapter as NativeAdapter,
   type RunOptions,
-} from "@atelyohq/cortex-conductor";
+} from "@singhharsh1708/cortex-conductor";
 import { runCli } from "./cli.js";
 import { calculateCost, type PricingTable } from "./pricing.js";
 import {

@@ -140,12 +140,12 @@ machine crash can interrupt cleanup; inspect `git worktree list` and the
 
 ## Library integration
 
-The private `@atelyohq/cortex-conductor` package, available through
+The private `@singhharsh1708/cortex-conductor` package, available through
 [local tarball installation](install.md), exports `runParallel(parts,
 options)` and the shared `AgentAdapter`, `RunOptions` and `RunResult` types from
 its built declarations. The public name and scope are undecided. Supply
 `options.cwd`, `options.agents`, and an explicit implement `options.route`
-(`RoutingDecision` from `@atelyohq/cortex-core`, including `effort` and
+(`RoutingDecision` from `@singhharsh1708/cortex-core`, including `effort` and
 `fallbacks`). The implement decision returned by `routeTask` can be passed
 directly; its `claude-code` agent id resolves to the native `claude` adapter.
 A library part can override `route` to

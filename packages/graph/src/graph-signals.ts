@@ -3,7 +3,7 @@ import {
   OutsideProjectError,
   StoreSourceError,
   type GraphSignals,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 import type { FileGraph } from "./types.js";
 
 type Edges = Map<string, Set<string>>;

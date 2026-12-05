@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { buildPack, EvidenceStore } from "@atelyohq/cortex-core";
+import { buildPack, EvidenceStore } from "@singhharsh1708/cortex-core";
 import { GraphStore, loadGraphSignals } from "./index.js";
 
 const projects: string[] = [];

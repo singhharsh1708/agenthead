@@ -12,7 +12,7 @@ import {
   type RoutingDecision,
   type RoutingRole,
   type TaskStatus,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 import {
   DEFAULT_TIMEOUT_MS,
   type AgentAdapter,

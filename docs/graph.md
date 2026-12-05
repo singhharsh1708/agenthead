@@ -5,7 +5,7 @@ nav_order: 15
 
 # Code graph
 
-`@atelyohq/cortex-graph` parses TypeScript, TSX, JavaScript, JSX and Python with
+`@singhharsh1708/cortex-graph` parses TypeScript, TSX, JavaScript, JSX and Python with
 pinned, precompiled Tree-sitter WASM grammars. It writes `.cortex/graph.db`.
 Indexing needs no Python interpreter or language server. Content hashes let an
 unchanged file reuse its extraction; reports include file reuse percentage.

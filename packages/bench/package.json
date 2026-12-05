@@ -1,5 +1,5 @@
 {
-  "name": "@atelyohq/cortex-bench",
+  "name": "@singhharsh1708/cortex-bench",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -22,9 +22,9 @@
   ],
   "dependencies": {
     "@anthropic-ai/sdk": "1.17.0",
-    "@atelyohq/cortex-core": "0.0.0",
-    "@atelyohq/cortex-graph": "0.0.0",
-    "@atelyohq/cortex-conductor": "0.0.0",
+    "@singhharsh1708/cortex-core": "0.0.0",
+    "@singhharsh1708/cortex-graph": "0.0.0",
+    "@singhharsh1708/cortex-conductor": "0.0.0",
     "typescript": "6.0.3"
   }
 }

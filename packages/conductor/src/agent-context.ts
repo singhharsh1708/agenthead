@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ContextPack } from "@atelyohq/cortex-core";
+import type { ContextPack } from "@singhharsh1708/cortex-core";
 export interface AgentContext {
   configuration: string;
   pack?: ContextPack;

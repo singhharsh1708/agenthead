@@ -11,7 +11,7 @@ import {
   runtimeInventory,
 } from "./check-notices.mjs";
 
-const workspaceNames = new Set(["@atelyohq/cortex-core"]);
+const workspaceNames = new Set(["@singhharsh1708/cortex-core"]);
 const dependency = (version = "1.0.0", license = "MIT") => ({
   version,
   license,
@@ -21,7 +21,7 @@ describe("runtime notice drift", () => {
   it("walks nested runtime closures, ignores workspace names, and deduplicates versions", () => {
     const tree = {
       dependencies: {
-        "@atelyohq/cortex-core": {
+        "@singhharsh1708/cortex-core": {
           version: "0.0.0",
           dependencies: { alpha: dependency(), optionalPeer: {} },
         },
@@ -51,13 +51,13 @@ describe("runtime notice drift", () => {
           ...dependency(),
           path: "/node_modules/consumer",
           dependencies: {
-            "@atelyohq/cortex-core": {
+            "@singhharsh1708/cortex-core": {
               version: "0.0.0",
               path: "/workspaces/core",
             },
           },
         },
-        "@atelyohq/cortex-core": workspace,
+        "@singhharsh1708/cortex-core": workspace,
         alpha: {
           ...dependency(),
           path: "/node_modules/alpha",

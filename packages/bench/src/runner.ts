@@ -7,7 +7,7 @@ import {
   EvidenceStore,
   type ContextPack,
   type RecoveryHandle,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 import {
   CODEX_DEFAULT_TIMEOUT_MS,
   CODEX_MAX_ATTEMPTS,

@@ -11,7 +11,7 @@ import {
   type AgentAdapter as NativeAdapter,
   type RunAttempt,
   type RunSummary,
-} from "@atelyohq/cortex-conductor";
+} from "@singhharsh1708/cortex-conductor";
 import { renderTaskPrompt } from "./agent-context.js";
 import { CODEX_DEFAULT_TIMEOUT_MS } from "./codex-config.js";
 import { calculateCost, type Usage } from "./pricing.js";

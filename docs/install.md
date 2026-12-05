@@ -7,7 +7,7 @@ nav_order: 2
 
 Use Node 22 (the repository's `.nvmrc`) or newer and npm. All packages remain
 `private: true`; the public name and scope are undecided. Local tarballs currently
-use the `@atelyohq` scope: `cortex-core`, `cortex-graph`, `cortex-conductor`,
+use the `@singhharsh1708` scope: `cortex-core`, `cortex-graph`, `cortex-conductor`,
 `cortex-cli` and `cortex-mcp`. They share version `0.0.0`; internal dependencies
 use that exact version. The benchmark stays source-only.
 
@@ -36,7 +36,7 @@ even when build metadata exists but `dist` is missing,
 and includes the Apache-2.0 `LICENSE` and its `THIRD_PARTY_NOTICES.md`. SQLite and Node type
 declarations are installed as dependencies so consumers can typecheck the public
 API without adding them separately. The graph's
-`@atelyohq/cortex-graph/lsp` export is included. No build hook runs when a consumer
+`@singhharsh1708/cortex-graph/lsp` export is included. No build hook runs when a consumer
 installs the tarballs.
 
 ## Install globally (recommended)
@@ -45,7 +45,7 @@ Copy all five `.tgz` files to the machine where your agent or MCP client runs,
 then install them together:
 
 ```sh
-npm install --global /absolute/path/to/artifacts/atelyohq-cortex-*.tgz
+npm install --global /absolute/path/to/artifacts/singhharsh1708-cortex-*.tgz
 cortex --help
 ```
 
@@ -66,7 +66,7 @@ For a project-local installation instead:
 
 ```sh
 cd /absolute/path/to/your/project
-npm install /absolute/path/to/artifacts/atelyohq-cortex-*.tgz
+npm install /absolute/path/to/artifacts/singhharsh1708-cortex-*.tgz
 ./node_modules/.bin/cortex --help
 ```
 

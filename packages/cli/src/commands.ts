@@ -7,7 +7,7 @@ import {
   WorkspaceBoundary,
   type EvidenceKind,
   type EvidenceSource,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 import {
   CommandError,
   UsageError,
@@ -19,7 +19,7 @@ import {
 } from "./context.js";
 import { directorySize, readTotals, recordEvent } from "./ledger.js";
 import { packEvidence } from "./pack-adapter.js";
-import { loadGraphSignals } from "@atelyohq/cortex-graph";
+import { loadGraphSignals } from "@singhharsh1708/cortex-graph";
 
 const kinds = [
   "source",

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { EvidenceStore } from "@atelyohq/cortex-core";
+import { EvidenceStore } from "@singhharsh1708/cortex-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { run } from "./cli.js";
 

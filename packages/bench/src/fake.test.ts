@@ -1,7 +1,10 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { approximateTokenCounter, type PackItem } from "@atelyohq/cortex-core";
+import {
+  approximateTokenCounter,
+  type PackItem,
+} from "@singhharsh1708/cortex-core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { fakeAgent } from "./fake.js";
 import { runTasks, type Agent, type RunConfig } from "./runner.js";

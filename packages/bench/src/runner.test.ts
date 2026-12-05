@@ -10,7 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { approximateTokenCounter } from "@atelyohq/cortex-core";
+import { approximateTokenCounter } from "@singhharsh1708/cortex-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fakeAgent } from "./fake.js";
 import { buildReport, renderMarkdown, serializeReport } from "./report.js";

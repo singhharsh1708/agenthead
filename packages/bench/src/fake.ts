@@ -1,6 +1,6 @@
 import { copyFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { approximateTokenCounter } from "@atelyohq/cortex-core";
+import { approximateTokenCounter } from "@singhharsh1708/cortex-core";
 import { contextItems } from "./context.js";
 import { calculateCost } from "./pricing.js";
 import type { Agent } from "./runner.js";

@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { WorkspaceBoundary } from "@atelyohq/cortex-core";
+import { WorkspaceBoundary } from "@singhharsh1708/cortex-core";
 import { skill } from "./claude-code-skill.js";
 import { codexConfig } from "./setup-toml.js";
 import { cursorRule, editAgents } from "./setup-instructions.js";

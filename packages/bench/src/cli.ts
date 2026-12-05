@@ -24,7 +24,7 @@ import {
   parseBenchRouting,
   validateRoutedConfig,
 } from "./routing-config.js";
-import type { AgentAdapter as NativeAdapter } from "@atelyohq/cortex-conductor";
+import type { AgentAdapter as NativeAdapter } from "@singhharsh1708/cortex-conductor";
 import { fakeAgent } from "./fake.js";
 import { killActiveAgents } from "./processes.js";
 import {

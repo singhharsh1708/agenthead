@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, delimiter, extname, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { WorkspaceBoundary } from "@atelyohq/cortex-core";
+import type { WorkspaceBoundary } from "@singhharsh1708/cortex-core";
 import type { GraphStore } from "./graph-store.js";
 import {
   LspClient,

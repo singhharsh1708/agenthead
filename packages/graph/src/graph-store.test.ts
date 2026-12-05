@@ -18,7 +18,7 @@ import {
   EvidenceStore,
   StorageSymlinkError,
   WorkspaceBoundary,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 import { GraphStore } from "./index.js";
 import { parseFile } from "./parser.js";
 

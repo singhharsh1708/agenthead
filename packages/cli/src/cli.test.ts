@@ -15,8 +15,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { approximateTokenCounter, EvidenceStore } from "@atelyohq/cortex-core";
-import { GraphStore } from "@atelyohq/cortex-graph";
+import {
+  approximateTokenCounter,
+  EvidenceStore,
+} from "@singhharsh1708/cortex-core";
+import { GraphStore } from "@singhharsh1708/cortex-graph";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { run } from "./cli.js";
 

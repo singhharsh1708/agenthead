@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { EvidenceStore, type RoutingRole } from "@atelyohq/cortex-core";
+import { EvidenceStore, type RoutingRole } from "@singhharsh1708/cortex-core";
 import Database from "better-sqlite3";
 import type { AgentAdapter, RunOptions } from "./adapters.js";
 import { runTask } from "./run.js";

@@ -8,8 +8,8 @@ import {
   validateOwnership,
   type ParallelPart,
   type ParallelReport,
-} from "@atelyohq/cortex-conductor";
-import type { RoutingEffort } from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-conductor";
+import type { RoutingEffort } from "@singhharsh1708/cortex-core";
 import {
   CommandError,
   UsageError,

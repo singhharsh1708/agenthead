@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { EvidenceStore } from "@atelyohq/cortex-core";
+import { EvidenceStore } from "@singhharsh1708/cortex-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { renderTaskPrompt } from "./agent-context.js";
 import { CodexAgentAdapter, CODEX_MAX_ATTEMPTS } from "./codex.js";
