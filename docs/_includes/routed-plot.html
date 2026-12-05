@@ -128,22 +128,24 @@ assign groups = "team,packs" | split: "," %}
       <table class="compact-table">
         <thead>
           <tr>
-            <th scope="col">Change</th>
-            <th scope="col">Against</th>
+            <th scope="col">Contrast</th>
             <th scope="col">USD/success</th>
-            <th scope="col">Against USD/success</th>
+            <th scope="col">Compared with</th>
             <th scope="col">Cost change</th>
             <th scope="col">95% interval</th>
             <th scope="col">Team wall time</th>
           </tr>
         </thead>
         <tbody>
-          {% for run in site.data.routed %}
+          {% for run in site.data.routed %} {% assign first = run.name | slice:
+          0 | downcase %} {% assign rest = run.name | slice: 1, run.name.size %}
           <tr>
-            <th scope="row">{{ run.label_a }}, {{ run.name | downcase }}</th>
-            <td>{{ run.label_b }}</td>
-            <td>${{ run.cost_a }}</td>
-            <td>${{ run.cost_b }}</td>
+            <th scope="row">
+              {% if run.group == "team" %}Team vs single{% else %}AgentHead
+              packs vs baseline{% endif %}, {{ first }}{{ rest }}
+            </th>
+            <td>{{ run.label_a }} ${{ run.cost_a }}</td>
+            <td>{{ run.label_b }} ${{ run.cost_b }}</td>
             <td>{{ run.change | replace: "-", "−" }}</td>
             <td>{{ run.interval | replace: "-", "−" }}</td>
             <td>{% if run.wall %}{{ run.wall }}{% else %}n/a{% endif %}</td>
