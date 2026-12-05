@@ -1,0 +1,62 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { pythonToolchain } from "./python-toolchain.js";
+import { checkWorkspace, type Task } from "./tasks.js";
+
+let scratch: string | undefined;
+afterEach(async () => {
+  if (scratch) await rm(scratch, { recursive: true, force: true });
+});
+
+it("preserves a real venv's packages in agent launchers and isolated scoring", async () => {
+  scratch = await mkdtemp(join(tmpdir(), "bench-python-toolchain-"));
+  const venv = join(scratch, "venv with a ' quote");
+  execFileSync("python3", ["-m", "venv", "--without-pip", venv]);
+  const python = join(venv, "bin/python3");
+  const sitePackages = execFileSync(
+    python,
+    [
+      "-I",
+      "-B",
+      "-c",
+      "import sysconfig; print(sysconfig.get_path('purelib'))",
+    ],
+    { encoding: "utf8" },
+  ).trim();
+  // A deterministic stand-in for the package avoids network/pip dependencies
+  // while testing actual Python imports, isolation and venv discovery.
+  await writeFile(
+    join(sitePackages, "pytest.py"),
+    "if __name__ == '__main__':\n    print('pytest venv-package')\n",
+  );
+  const workspace = join(scratch, "workspace");
+  await mkdir(workspace);
+  await writeFile(
+    join(workspace, "check.py"),
+    `import os, pytest, sys\nassert os.path.realpath(sys.prefix) == os.path.realpath(${JSON.stringify(venv)})\n`,
+  );
+  const task: Task = {
+    id: "python-venv",
+    group: "python",
+    prompt: "Test",
+    fixture: workspace,
+    check: [python, "-I", "-B", "check.py"],
+  };
+  const prepared = await pythonToolchain(
+    task,
+    workspace,
+    join(scratch, "launchers"),
+  );
+  for (const command of ["python", "python3"])
+    expect(
+      execFileSync(command, ["-I", "-B", "-m", "pytest", "--version"], {
+        cwd: workspace,
+        env: { ...process.env, ...prepared.agentEnv },
+        encoding: "utf8",
+      }).trim(),
+    ).toBe("pytest venv-package");
+  expect(await checkWorkspace(prepared.task, workspace)).toBe("passed");
+}, 15_000);

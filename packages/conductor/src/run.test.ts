@@ -129,6 +129,8 @@ it("explicit self-verification still makes a separate disposable call and record
     usage,
   ]);
   expect(summary.attempts[2]!.verdict).toBe("SHIP");
+  expect(summary.attempts[2]!.reviewerVerdict).toBe("SHIP");
+  expect(summary.attempts[2]!.downgradeReason).toBeUndefined();
   expect(summary.attempts[2]!.finalMessage).toContain("Inspected value.");
   expect(
     summary.attempts
@@ -138,7 +140,133 @@ it("explicit self-verification still makes a separate disposable call and record
   expect(calls).toHaveLength(3);
   expect(calls[2]!.cwd).not.toBe(calls[1]!.cwd);
   expect(await readFile(join(cwd, "value.txt"), "utf8")).toBe("fixed");
+  expect(calls[2]!.prompt).toContain(
+    "CHECK lines are only for commands you actually ran that the verdict relies on and that must pass",
+  );
+  expect(calls[2]!.prompt).toContain(
+    "Put environment probes, exploratory commands, expected failures, and commands that could not run in the findings text, not in CHECK lines",
+  );
 });
+
+it.each([
+  {
+    name: "passing required check with failed probes in findings",
+    checks: [0],
+    verdict: "SHIP",
+    change: true,
+    final: "SHIP",
+  },
+  {
+    name: "no reported checks",
+    checks: [],
+    verdict: "SHIP",
+    change: true,
+    final: "BLOCK",
+    reason: "all reported checks must pass",
+  },
+  {
+    name: "passing and failing reported checks",
+    checks: [0, 127],
+    verdict: "SHIP",
+    change: true,
+    final: "BLOCK",
+    reason: "all reported checks must pass",
+  },
+  {
+    name: "only a failing reported check",
+    checks: [1],
+    verdict: "SHIP",
+    change: true,
+    final: "BLOCK",
+    reason: "all reported checks must pass",
+  },
+  {
+    name: "passing check without implementation changes",
+    checks: [0],
+    verdict: "SHIP",
+    change: false,
+    final: "BLOCK",
+    reason: "no change recorded",
+  },
+  {
+    name: "reviewer's own BLOCK",
+    checks: [0],
+    verdict: "BLOCK",
+    change: true,
+    final: "BLOCK",
+  },
+])(
+  "records verdict provenance for $name without relaxing SHIP safety",
+  async ({ checks, verdict, change, final, reason }) => {
+    const { adapter } = fake();
+    const run = adapter.run.bind(adapter);
+    adapter.run = async (options) => {
+      const result = await run(options);
+      if (!change && options.prompt.startsWith("Implement"))
+        await writeFile(join(cwd, "value.txt"), "broken");
+      if (options.prompt.startsWith("Independently"))
+        result.finalMessage = [
+          "Environment probe: python was not found (127); python3 had no pytest (1). Expected failure: invalid input was rejected (1).",
+          ...checks.map(
+            (exitCode) =>
+              `CHECK: ${JSON.stringify({ command: "required test", exitCode, output: "test result" })}`,
+          ),
+          `VERDICT: ${verdict}`,
+        ].join("\n");
+      return result;
+    };
+    const summary = await runTask(
+      { task: "Fix value", cwd, maxRounds: 0 },
+      {
+        adapters: [adapter],
+        routeTask: route,
+        routingConfig: {},
+        verificationMode: "self",
+      },
+    );
+    expect(summary.status).toBe(final.toLowerCase());
+    const attempt = summary.attempts.at(-1)!;
+    expect(attempt).toMatchObject({ reviewerVerdict: verdict, verdict: final });
+    if (reason) expect(attempt.downgradeReason).toContain(reason);
+    else expect(attempt.downgradeReason).toBeUndefined();
+    expect(JSON.parse(JSON.stringify(summary)).attempts.at(-1)).toMatchObject(
+      attempt,
+    );
+  },
+);
+
+it.each(["timeout", "nonzero exit", "malformed check"])(
+  "keeps a reviewer's SHIP and BLOCK provenance for a failed %s attempt",
+  async (kind) => {
+    const { adapter } = fake();
+    const run = adapter.run.bind(adapter);
+    adapter.run = async (options) => {
+      const result = await run(options);
+      if (options.prompt.startsWith("Independently")) {
+        result.timedOut = kind === "timeout";
+        result.exitCode = kind === "nonzero exit" ? 1 : 0;
+        if (kind === "malformed check")
+          result.finalMessage = "Findings.\nCHECK: invalid json\nVERDICT: SHIP";
+      }
+      return result;
+    };
+    const summary = await runTask(
+      { task: "Fix value", cwd, maxRounds: 0 },
+      {
+        adapters: [adapter],
+        routeTask: route,
+        routingConfig: {},
+        verificationMode: "self",
+      },
+    );
+    expect(summary.status).toBe("failed");
+    expect(summary.attempts.at(-1)).toMatchObject({
+      reviewerVerdict: "SHIP",
+      verdict: "BLOCK",
+      downgradeReason: expect.any(String),
+    });
+  },
+);
 
 it.each(["block", "timeout", "nonzero exit", "empty"])(
   "retains the verifier's final message for %s calls",

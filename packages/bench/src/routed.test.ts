@@ -8,7 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -105,6 +105,7 @@ process.exit(value === 'fixed' ? 0 : 1);`,
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   await rm(directory, { recursive: true, force: true });
 });
 
@@ -113,6 +114,7 @@ function fake({
   wrong = false,
   blockOnce = false,
   alwaysBlock = false,
+  failedCheckShip = false,
   missingUsage = false,
   fail = false,
   timeout = false,
@@ -140,8 +142,9 @@ function fake({
         reviews.set(id, count + 1);
         // Verifier edits must never reach implementation or scoring workspace.
         await writeFile(join(options.cwd, "value.txt"), "verifier-only");
-        const block = alwaysBlock || (blockOnce && count === 0);
-        finalMessage = `Inspected the value.\nCHECK: {"command":"local check","exitCode":${block ? 1 : 0},"output":"fake result"}\nVERDICT: ${block ? "BLOCK" : "SHIP"}`;
+        const block =
+          alwaysBlock || failedCheckShip || (blockOnce && count === 0);
+        finalMessage = `Inspected the value.\nCHECK: {"command":"local check","exitCode":${block ? 1 : 0},"output":"fake result"}\nVERDICT: ${block && !failedCheckShip ? "BLOCK" : "SHIP"}`;
       }
       return {
         exitCode: fail ? 1 : 0,
@@ -158,6 +161,176 @@ function fake({
 }
 
 describe("routed conductor benchmark", () => {
+  it("serializes SHIP downgrade provenance and accepts calls without the optional fields", async () => {
+    const { adapter } = fake({ failedCheckShip: true });
+    const cfg = config("team", { maxRounds: 0 });
+    const attempts = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [adapter]),
+      cfg,
+    );
+    const report = JSON.parse(
+      serializeReport(buildReport(cfg, attempts)),
+    ) as Report;
+    for (const attempt of report.attempts) {
+      expect(attempt.passed).toBe(true);
+      expect(attempt.conductor!.calls.at(-1)).toMatchObject({
+        reviewerVerdict: "SHIP",
+        verdict: "BLOCK",
+        downgradeReason:
+          "SHIP requires at least one reported check and all reported checks must pass.",
+      });
+      for (const call of attempt.conductor!.calls) {
+        delete call.reviewerVerdict;
+        delete call.downgradeReason;
+      }
+    }
+    expect(() =>
+      buildRoutedComparison(report, {
+        ...report,
+        config: {
+          ...report.config,
+          agent: "single",
+          model: singleRouting.implement.model,
+          routing: singleRouting,
+        },
+      }),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ["team", "PATH"],
+    ["single", "PATH"],
+    ["team", "override"],
+    ["single", "explicit interpreter"],
+  ] as const)(
+    "shares the Python/pytest toolchain with all %s roles using %s",
+    async (mode, selection) => {
+      // Fake Python is a real executable: exercise PATH lookup, preflight flags,
+      // launchers and hidden scoring without requiring pytest on the test host.
+      const bin = join(directory, "venv with spaces and ' quote", "bin");
+      const python = join(bin, "python3");
+      const log = join(directory, "python-calls.jsonl");
+      await mkdir(bin, { recursive: true });
+      await writeFile(
+        python,
+        `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({args, cwd: process.cwd()}) + '\\n');
+if (args.includes('-c')) {
+  if (!args.includes('import pytest, sys; print(sys.executable)')) process.exit(1);
+  console.log(${JSON.stringify(python)});
+} else if (args.includes('-m')) {
+  if (args.slice(-3).join(' ') !== '-m pytest --version') process.exit(1);
+  console.log('pytest test-toolchain');
+} else {
+  process.exit(fs.readFileSync('value.txt', 'utf8') === 'fixed' ? 0 : 1);
+}
+`,
+        { mode: 0o755 },
+      );
+      if (selection === "PATH")
+        vi.stubEnv("PATH", [bin, process.env.PATH].join(delimiter));
+      vi.stubEnv(
+        "AGENTHEAD_BENCH_PYTHON",
+        selection === "override" ? python : "",
+      );
+      const task = {
+        ...tasks[0]!,
+        group: "python",
+        check: [
+          selection === "explicit interpreter" ? python : "python3",
+          "-I",
+          "-B",
+          "{taskDir}/check.py",
+        ],
+      };
+      await writeFile(join(task.directory!, "check.py"), "Hidden scoring code");
+      const { adapter, calls } = fake();
+      const run = adapter.run.bind(adapter);
+      adapter.run = async (options) => {
+        for (const command of ["python", "python3"])
+          expect(
+            execFileSync(command, ["-I", "-B", "-m", "pytest", "--version"], {
+              cwd: options.cwd,
+              env: { ...process.env, ...options.env },
+              encoding: "utf8",
+            }).trim(),
+          ).toBe("pytest test-toolchain");
+        return run(options);
+      };
+      const attempts = await runTasks(
+        [task],
+        new RoutedAgentAdapter(mode, [adapter]),
+        config(mode),
+      );
+      expect(attempts).toHaveLength(2);
+      expect(
+        attempts.every(
+          (attempt) => attempt.passed && attempt.conductor?.status === "ship",
+        ),
+      ).toBe(true);
+      expect(calls).toHaveLength(6);
+      const pythonCalls = (await readFile(log, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { args: string[]; cwd: string });
+      expect(
+        pythonCalls.filter((call) => call.args.includes("-c")),
+      ).toHaveLength(2);
+      expect(
+        pythonCalls.filter((call) => call.args.includes("-m")),
+      ).toHaveLength(12);
+      const hidden = pythonCalls.filter((call) =>
+        call.args.at(-1)?.endsWith("check.py"),
+      );
+      expect(hidden).toHaveLength(2);
+      expect(
+        hidden.every((call) => call.args.slice(0, 2).join(" ") === "-I -B"),
+      ).toBe(true);
+      for (const call of calls)
+        await expect(
+          access(call.env!.PATH!.split(delimiter)[0]!),
+        ).rejects.toThrow();
+    },
+    30_000,
+  );
+
+  it.each(["missing interpreter", "missing pytest"])(
+    "stops Python routed runs before any agent calls for %s",
+    async (kind) => {
+      const python = join(directory, "python3");
+      if (kind === "missing pytest")
+        await writeFile(
+          python,
+          "#!/bin/sh\necho 'No module named pytest' >&2\nexit 1\n",
+          { mode: 0o755 },
+        );
+      vi.stubEnv("AGENTHEAD_BENCH_PYTHON", python);
+      const { adapter, calls } = fake();
+      const attempts = await runTasks(
+        [
+          {
+            ...tasks[0]!,
+            group: "python",
+            check: ["python3", "-I", "-B", "{taskDir}/check.py"],
+          },
+        ],
+        new RoutedAgentAdapter("team", [adapter]),
+        config("team"),
+      );
+      expect(calls).toHaveLength(0);
+      expect(attempts).toHaveLength(1);
+      expect(attempts[0]).toMatchObject({
+        passed: false,
+        reason: "agent_error",
+        cost: 0,
+        error: expect.stringContaining("must run with pytest installed"),
+      });
+    },
+  );
+
   it("runs both modes through real conductor fixes, fresh verification and isolated hidden scoring", async () => {
     const before = await digestTree(join(directory, "set"));
     for (const mode of ["team", "single"] as const) {
@@ -183,6 +356,11 @@ describe("routed conductor benchmark", () => {
         });
         expect(
           attempt.conductor!.calls.map((call) => call.verdict).filter(Boolean),
+        ).toEqual(["BLOCK", "SHIP"]);
+        expect(
+          attempt
+            .conductor!.calls.filter((call) => call.role === "verify")
+            .map((call) => call.reviewerVerdict),
         ).toEqual(["BLOCK", "SHIP"]);
         expect(
           attempt
@@ -568,3 +746,4 @@ describe("routed conductor benchmark", () => {
     },
   );
 });
+import { execFileSync } from "node:child_process";
