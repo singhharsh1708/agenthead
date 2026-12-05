@@ -13,17 +13,15 @@ paths[next_index] %} {% assign next_page = site.pages | where: 'path', next_path
 <nav class="page-pagination" aria-label="Previous and next pages">
   <div>
     {% if previous_page %}
-    <span>Previous</span>
     <a href="{{ previous_page.url | relative_url }}" rel="prev"
-      >{{ previous_page.title | escape }}</a
+      ><span>Previous</span>{{ previous_page.title | escape }}</a
     >
     {% endif %}
   </div>
   <div>
     {% if next_page %}
-    <span>Next</span>
     <a href="{{ next_page.url | relative_url }}" rel="next"
-      >{{ next_page.title | escape }}</a
+      ><span>Next</span>{{ next_page.title | escape }}</a
     >
     {% endif %}
   </div>

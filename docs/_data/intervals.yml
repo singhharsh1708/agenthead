@@ -1,5 +1,7 @@
 # Historical 2026-12-05 snapshot. Values from docs/benchmarks.md and
 # bench-results/compare.mjs; intervals use 20,000 task-paired resamples.
+# cost_* is USD per success and wall_* is seconds per attempt, both from the
+# source JSON's summary; docs.test.ts checks them against that file.
 - name: cold-default
   note: 3 repeats, 30 attempts per side
   estimate: -4.0
@@ -10,6 +12,11 @@
   attempts: 30
   wall: "-21.8%"
   source: 2026-12-05-cold/cold-default.json
+  basis: measured
+  cost_baseline: 0.0238
+  cost_agenthead: 0.0229
+  wall_baseline: 12.9
+  wall_agenthead: 10.1
 - name: cold-loop-3x
   note: 3 repeats, stop on pass, 30 per side
   estimate: -15.9
@@ -20,6 +27,11 @@
   attempts: 30
   wall: "-36.5%"
   source: 2026-12-05-cold/cold-loop-3x.json
+  basis: measured
+  cost_baseline: 0.0171
+  cost_agenthead: 0.0144
+  wall_baseline: 8.4
+  wall_agenthead: 5.3
 - name: cold-loop-5x
   note: 5 repeats, stop on pass, 50 per side
   estimate: -7.3
@@ -30,6 +42,11 @@
   attempts: 50
   wall: "-33.0%"
   source: 2026-12-05-cold/cold-loop-5x.json
+  basis: measured
+  cost_baseline: 0.0159
+  cost_agenthead: 0.0147
+  wall_baseline: 8.3
+  wall_agenthead: 5.6
 - name: Codex gpt-6.1-sol
   note: Estimated API cost, 3 repeats
   estimate: -5.9
@@ -40,3 +57,8 @@
   attempts: 30
   wall: "-3.4%"
   source: 2026-12-05-codex/codex-3x.json
+  basis: estimated
+  cost_baseline: 0.0929
+  cost_agenthead: 0.0874
+  wall_baseline: 94.8
+  wall_agenthead: 91.5

@@ -85,7 +85,6 @@
 
   const hide = () => {
     list.hidden = true;
-    input.removeAttribute("aria-expanded");
   };
 
   const show = (hits, query) => {
@@ -94,10 +93,12 @@
       const item = document.createElement("li");
       const link = document.createElement("a");
       link.href = page.url;
-      link.textContent = page.title;
+      const title = document.createElement("strong");
+      title.textContent = page.title;
       const text = document.createElement("span");
       text.textContent = snippet(page, terms);
-      item.append(link, text);
+      link.append(title, text);
+      item.append(link);
       list.append(item);
     }
     if (!hits.length) {
@@ -107,7 +108,6 @@
       list.append(item);
     }
     list.hidden = false;
-    input.setAttribute("aria-expanded", "true");
     status.textContent = hits.length
       ? `${hits.length} ${hits.length === 1 ? "result" : "results"}`
       : "No results";
@@ -149,19 +149,49 @@
   );
   input.addEventListener("input", run);
   input.addEventListener("keydown", (event) => {
+    const first = list.hidden ? null : list.querySelector("a");
     if (event.key === "Escape") {
       input.value = "";
       run();
-    } else if (event.key === "ArrowDown" && !list.hidden) {
-      list.querySelector("a")?.focus();
+    } else if (event.key === "ArrowDown" && first) {
+      first.focus();
+      event.preventDefault();
+    } else if (event.key === "Enter" && first) {
+      // Enter opens the best match, as in most documentation search boxes.
+      first.click();
       event.preventDefault();
     }
   });
+  // Arrow keys, Home and End move between results; Escape returns to the box.
   list.addEventListener("keydown", (event) => {
+    const links = [...list.querySelectorAll("a")];
+    const at = links.indexOf(document.activeElement);
+    const target = {
+      ArrowDown: links[at + 1],
+      ArrowUp: at > 0 ? links[at - 1] : input,
+      Home: links[0],
+      End: links.at(-1),
+    }[event.key];
     if (event.key === "Escape") {
       hide();
       input.focus();
+    } else if (target) {
+      target.focus();
+      event.preventDefault();
     }
+  });
+  // "/" focuses search from anywhere outside a text field.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey)
+      return;
+    const active = document.activeElement;
+    if (
+      active?.isContentEditable ||
+      /^(?:INPUT|TEXTAREA|SELECT)$/.test(active?.tagName)
+    )
+      return;
+    input.focus();
+    event.preventDefault();
   });
   box.addEventListener("focusout", (event) => {
     if (!box.contains(event.relatedTarget)) hide();

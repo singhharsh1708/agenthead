@@ -1,0 +1,96 @@
+{% comment %} Absolute cost per success and wall time per attempt for the
+measured (Claude) rows of _data/intervals.yml. Bars start at zero; the scale
+maps $0.03 and 15 s to 80% of the track, leaving room for the value labels. {%
+endcomment %} {% assign runs = site.data.intervals | where: "basis", "measured"
+%}
+<figure class="bars-figure">
+  <p class="bars-legend" aria-hidden="true">
+    <span><i class="bars-key bars-key-baseline"></i>Baseline</span>
+    <span><i class="bars-key bars-key-agenthead"></i>AgentHead</span>
+  </p>
+  <div class="bars-panel">
+    <p class="bars-title">Cost per success, USD</p>
+    {% for run in runs %} {% assign b = run.cost_baseline | divided_by: 0.03 |
+    times: 80 | round: 2 %} {% assign a = run.cost_agenthead | divided_by: 0.03
+    | times: 80 | round: 2 %}
+    <div class="bars-row">
+      <span class="bars-label">{{ run.name }}</span>
+      <svg
+        class="bars-track"
+        width="100%"
+        height="40"
+        role="img"
+        aria-label="{{ run.name }}: ${{ run.cost_baseline }} baseline, ${{ run.cost_agenthead }} AgentHead"
+      >
+        <line class="bars-grid" x1="26.67%" x2="26.67%" y1="0" y2="100%" />
+        <line class="bars-grid" x1="53.33%" x2="53.33%" y1="0" y2="100%" />
+        <line class="bars-grid" x1="80%" x2="80%" y1="0" y2="100%" />
+        <rect class="bar-baseline" y="6" width="{{ b }}%" height="12" />
+        <rect class="bar-agenthead" y="22" width="{{ a }}%" height="12" />
+        <text x="{{ b }}%" dx="7" y="12" dominant-baseline="central">
+          ${{ run.cost_baseline }}
+        </text>
+        <text x="{{ a }}%" dx="7" y="28" dominant-baseline="central">
+          ${{ run.cost_agenthead }}
+        </text>
+      </svg>
+    </div>
+    {% endfor %}
+    <div class="bars-row bars-axis" aria-hidden="true">
+      <span></span>
+      <svg width="100%" height="22" focusable="false">
+        <text x="0" y="15">0</text>
+        <text x="26.67%" y="15" text-anchor="middle">0.01</text>
+        <text x="53.33%" y="15" text-anchor="middle">0.02</text>
+        <text x="80%" y="15" text-anchor="middle">0.03</text>
+      </svg>
+    </div>
+  </div>
+  <div class="bars-panel">
+    <p class="bars-title">Wall time per attempt, seconds</p>
+    {% for run in runs %} {% assign b = run.wall_baseline | divided_by: 15.0 |
+    times: 80 | round: 2 %} {% assign a = run.wall_agenthead | divided_by: 15.0
+    | times: 80 | round: 2 %}
+    <div class="bars-row">
+      <span class="bars-label">{{ run.name }}</span>
+      <svg
+        class="bars-track"
+        width="100%"
+        height="40"
+        role="img"
+        aria-label="{{ run.name }}: {{ run.wall_baseline }} seconds baseline, {{ run.wall_agenthead }} seconds AgentHead"
+      >
+        <line class="bars-grid" x1="26.67%" x2="26.67%" y1="0" y2="100%" />
+        <line class="bars-grid" x1="53.33%" x2="53.33%" y1="0" y2="100%" />
+        <line class="bars-grid" x1="80%" x2="80%" y1="0" y2="100%" />
+        <rect class="bar-baseline" y="6" width="{{ b }}%" height="12" />
+        <rect class="bar-agenthead" y="22" width="{{ a }}%" height="12" />
+        <text x="{{ b }}%" dx="7" y="12" dominant-baseline="central">
+          {{ run.wall_baseline }} s
+        </text>
+        <text x="{{ a }}%" dx="7" y="28" dominant-baseline="central">
+          {{ run.wall_agenthead }} s
+        </text>
+      </svg>
+    </div>
+    {% endfor %}
+    <div class="bars-row bars-axis" aria-hidden="true">
+      <span></span>
+      <svg width="100%" height="22" focusable="false">
+        <text x="0" y="15">0</text>
+        <text x="26.67%" y="15" text-anchor="middle">5</text>
+        <text x="53.33%" y="15" text-anchor="middle">10</text>
+        <text x="80%" y="15" text-anchor="middle">15</text>
+      </svg>
+    </div>
+  </div>
+  {% assign codex = site.data.intervals | where: "basis", "estimated" | first %}
+  <figcaption>
+    The three Claude cold-cache runs, from each report's
+    <code>summary</code>. Bars start at zero. In all three, wall time drops more
+    than cost. The Codex run is on another scale: an estimated ${{
+    codex.cost_baseline }} against ${{ codex.cost_agenthead }} per success, and
+    {{ codex.wall_baseline }} s against {{ codex.wall_agenthead }} s per
+    attempt.
+  </figcaption>
+</figure>

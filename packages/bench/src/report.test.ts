@@ -16,6 +16,7 @@ const config: RunConfig = {
   stopOnPass: false,
   editTool: false,
   prefixCache: false,
+  runCommand: false,
 };
 
 function attempt(
@@ -263,7 +264,7 @@ describe("benchmark report", () => {
       "agenthead Input tokens | agenthead Output tokens | agenthead Recoveries | agenthead Noop attempts | agenthead Wall time (s)",
     );
     expect(markdown).toContain(
-      "| Overall |  |  | 6 | 3 | 50% | 48 | 16 | 48000000 | 90 | 0 | 0 | 0.1 |  |  | 6 | 1 | 16.67% | 10 | 10 | 10000000 | 90 | 9 | 3 | 0.1 |  |  |",
+      "| Overall |  |  | 6 | 3 | 50% | 48 | 16 | 48000000 | 90 | 0 | 0 | 0.1 | n/a | n/a |  |  | 6 | 1 | 16.67% | 10 | 10 | 10000000 | 90 | 9 | 3 | 0.1 | n/a | n/a |  |  |",
     );
     expect(markdown).toContain(
       "AgentHead sent no pack (noop) in 3 of 6 attempts; those attempts got baseline's input.",

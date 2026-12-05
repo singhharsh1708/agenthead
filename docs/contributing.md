@@ -36,8 +36,8 @@ npm run bench -- run --tasks packages/bench/tasks/dry-run --agent fake --fake-re
 ## Documentation
 
 Pages live in `docs/`, with a title and `nav_order` in YAML front matter. The
-default layout and pinned remote Just the Docs theme are configured in
-`docs/_config.yml`. Keep every page reachable from the root README through the
+default layout is set in `docs/_config.yml`; `_layouts/`, `_includes/` and
+`assets/` are the whole theme, with no remote theme. Keep every page reachable from the root README through the
 documentation links. Use relative `.md` links between pages so they work on
 github.com and GitHub Pages via
 `jekyll-relative-links`. Reserve `relative_url` for raw HTML asset URLs;

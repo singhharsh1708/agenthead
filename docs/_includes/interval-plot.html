@@ -1,53 +1,98 @@
+{% comment %} Cost change per run from _data/intervals.yml. Each track spans
+-35% to +15%, so a value v sits at (v + 35) * 2 percent and zero at 70%. The
+SVGs use percentage x positions, so they stretch without distorting the marks.
+{% endcomment %}
 <figure class="interval-figure">
-  <div
-    class="plot"
-    role="figure"
-    aria-label="Historical change in cost per successful task, 5 December 2026"
-  >
-    <div class="plot-direction" aria-hidden="true">
-      <div></div>
-      <div class="plot-sides"><span>Cheaper</span><span>Costlier</span></div>
+  <div class="plot">
+    <div class="plot-row plot-head" aria-hidden="true">
+      <span></span>
+      <svg class="plot-scale" width="100%" height="20" focusable="false">
+        <text x="70%" dx="-10" y="14" text-anchor="end">Cheaper</text>
+        <text x="70%" dx="10" y="14">Costlier</text>
+      </svg>
     </div>
-    {% for run in site.data.intervals %} {% assign left = run.low | plus: 35 |
-    times: 2 %} {% assign width = run.high | minus: run.low | times: 2 %} {%
-    assign point = run.estimate | plus: 35 | times: 2 %}
+    {% for run in site.data.intervals %} {% assign low = run.low | plus: 35 |
+    times: 2 | round: 2 %} {% assign high = run.high | plus: 35 | times: 2 |
+    round: 2 %} {% assign point = run.estimate | plus: 35 | times: 2 | round: 2
+    %} {% assign change = run.change | replace: "-", "−" %} {% assign interval =
+    run.interval | replace: "-", "−" %} {% assign wall = run.wall | replace:
+    "-", "−" %}
     <div class="plot-row">
-      <div class="plot-label">
+      <p class="plot-label">
         <a
           href="https://github.com/{{ site.repository }}/blob/main/bench-results/{{ run.source }}"
           >{{ run.name }}</a
-        ><span>{{ run.note }}</span>
+        >
+        <span>{{ run.note }}</span>
+      </p>
+      <div class="plot-track">
+        <svg width="100%" height="100%" focusable="false" aria-hidden="true">
+          <line class="plot-grid" x1="10%" x2="10%" y1="0" y2="100%" />
+          <line class="plot-grid" x1="30%" x2="30%" y1="0" y2="100%" />
+          <line class="plot-grid" x1="50%" x2="50%" y1="0" y2="100%" />
+          <line class="plot-grid" x1="90%" x2="90%" y1="0" y2="100%" />
+          <line class="plot-zero" x1="70%" x2="70%" y1="0" y2="100%" />
+          <line
+            class="plot-ci"
+            x1="{{ low }}%"
+            x2="{{ high }}%"
+            y1="50%"
+            y2="50%"
+          />
+          <rect
+            class="plot-cap"
+            x="{{ low }}%"
+            y="50%"
+            width="2"
+            height="12"
+            transform="translate(-1 -6)"
+          />
+          <rect
+            class="plot-cap"
+            x="{{ high }}%"
+            y="50%"
+            width="2"
+            height="12"
+            transform="translate(-1 -6)"
+          />
+          <circle class="plot-point" cx="{{ point }}%" cy="50%" r="6" />
+        </svg>
+        <div class="plot-tip" style="--x: {{ point }}%" aria-hidden="true">
+          <strong>{{ run.name }}</strong>
+          <span></span><span>Baseline</span><span>AgentHead</span>
+          <span>Cost per success</span><span>${{ run.cost_baseline }}</span
+          ><span>${{ run.cost_agenthead }}</span>
+          <span>Wall time per attempt</span
+          ><span>{{ run.wall_baseline }} s</span
+          ><span>{{ run.wall_agenthead }} s</span>
+          <em
+            >Cost {{ change }}, 95% interval {{ interval }}. Wall time {{ wall
+            }}. {{ run.attempts }} attempts per side{% if run.basis ==
+            'estimated' %}; estimated API cost{% endif %}.</em
+          >
+        </div>
       </div>
-      <div
-        class="plot-track"
-        role="img"
-        aria-label="{{ run.name }}: cost change {{ run.change }}, 95% interval {{ run.interval }}"
-      >
-        <i class="plot-zero" style="left: 70%"></i>
-        <i
-          class="plot-interval"
-          style="left:{{ left }}%;width:{{ width }}%"
-        ></i>
-        <i class="plot-point" style="left:{{ point }}%"></i>
-      </div>
-      <div class="plot-number">
-        <span>{{ run.change }}</span><small>{{ run.interval }}</small>
-      </div>
+      <p class="plot-number">
+        <span>{{ change }}</span> <small>{{ interval }}</small>
+      </p>
     </div>
     {% endfor %}
-    <div class="plot-axis" aria-hidden="true">
-      <div></div>
-      <div class="plot-ticks">
-        <span style="left: 10%">−30%</span><span style="left: 30%">−20%</span
-        ><span style="left: 50%">−10%</span><span style="left: 70%">0</span
-        ><span style="left: 90%">+10%</span>
-      </div>
+    <div class="plot-row plot-axis" aria-hidden="true">
+      <span></span>
+      <svg width="100%" height="24" focusable="false">
+        <text x="10%" y="16" text-anchor="middle">−30%</text>
+        <text x="30%" y="16" text-anchor="middle">−20%</text>
+        <text x="50%" y="16" text-anchor="middle">−10%</text>
+        <text x="70%" y="16" text-anchor="middle">0</text>
+        <text x="90%" y="16" text-anchor="middle">+10%</text>
+      </svg>
     </div>
   </div>
   <figcaption>
-    Points show cost per success against baseline; lines show 95% intervals. All
-    four cross zero. Historical snapshot, 5 December 2026: 20,000 task-paired
-    bootstrap resamples over ten tasks. Claude rows use
+    Points show the change in cost per success against baseline; bars show 95%
+    intervals. All four cross zero. Hover over or focus a run for its costs and
+    wall time, or open the table below. Historical snapshot, 5 December 2026:
+    20,000 task-paired bootstrap resamples over ten tasks. Claude rows use
     <code>claude-sonnet-5-5</code>, commit <code>9396e3a</code>. The Codex row
     uses estimated API-equivalent costs, not subscription bills. Each run links
     to its raw JSON.
@@ -56,36 +101,40 @@
       >Method and provenance</a
     >.
   </figcaption>
+  <details class="figure-table">
+    <summary>Show these numbers as a table</summary>
+    <div
+      class="table-wrapper"
+      role="region"
+      aria-label="Cost and wall time per run"
+      tabindex="0"
+    >
+      <table class="compact-table">
+        <thead>
+          <tr>
+            <th scope="col">Run</th>
+            <th scope="col">Attempts per side</th>
+            <th scope="col">Baseline USD/success</th>
+            <th scope="col">AgentHead USD/success</th>
+            <th scope="col">Cost change</th>
+            <th scope="col">95% interval</th>
+            <th scope="col">Wall time change</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for run in site.data.intervals %}
+          <tr>
+            <th scope="row">{{ run.name }}</th>
+            <td>{{ run.attempts }}</td>
+            <td>${{ run.cost_baseline }}</td>
+            <td>${{ run.cost_agenthead }}</td>
+            <td>{{ run.change | replace: "-", "−" }}</td>
+            <td>{{ run.interval | replace: "-", "−" }}</td>
+            <td>{{ run.wall | replace: "-", "−" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
 </figure>
-<p class="table-caption" id="interval-table-caption">
-  Historical snapshot: attempts per side; changes against baseline
-</p>
-<div
-  class="table-wrapper"
-  role="region"
-  aria-labelledby="interval-table-caption"
-  tabindex="0"
->
-  <table class="compact-table">
-    <thead>
-      <tr>
-        <th scope="col">Run</th>
-        <th scope="col">Attempts</th>
-        <th scope="col">Cost / success</th>
-        <th scope="col">95% interval</th>
-        <th scope="col">Wall time</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for run in site.data.intervals %}
-      <tr>
-        <th scope="row">{{ run.name }}</th>
-        <td>{{ run.attempts }}</td>
-        <td>{{ run.change }}</td>
-        <td>{{ run.interval }}</td>
-        <td>{{ run.wall }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>

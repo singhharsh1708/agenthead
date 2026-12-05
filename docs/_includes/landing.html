@@ -16,12 +16,7 @@
     <div class="source-install">
       <div class="code-heading">
         <span>Install v0.1.0 / Node 22+</span
-        ><button
-          class="copy"
-          type="button"
-          data-copy-target="source-command"
-          hidden
-        >
+        ><button class="copy" type="button" data-copy-target="source-command">
           Copy
         </button>
       </div>
@@ -36,15 +31,14 @@
         >build from source</a
       >: <code>git clone</code> the repository, then <code>npm ci</code>.
     </p>
-    <p class="install-note">
-      <strong>PowerShell or cmd?</strong> They do not expand the
-      <code>{core,…}</code> list. Name the five files instead:
-      <code
-        >npm install --global ./agenthead-core-0.1.0.tgz
-        ./agenthead-graph-0.1.0.tgz ./agenthead-conductor-0.1.0.tgz
-        ./agenthead-cli-0.1.0.tgz ./agenthead-mcp-0.1.0.tgz</code
-      >
-    </p>
+    <details class="install-alt">
+      <summary>PowerShell or cmd?</summary>
+      <p class="install-note">
+        They do not expand the <code>{core,…}</code> list. Name the five files
+        instead:
+      </p>
+      <pre><code>npm install --global <span class="tok">./agenthead-core-0.1.0.tgz</span> <span class="tok">./agenthead-graph-0.1.0.tgz</span> <span class="tok">./agenthead-conductor-0.1.0.tgz</span> <span class="tok">./agenthead-cli-0.1.0.tgz</span> <span class="tok">./agenthead-mcp-0.1.0.tgz</span></code></pre>
+    </details>
     <div class="hero-links">
       <a href="{{ '/install.html' | relative_url }}">Full install steps</a
       ><a href="{{ '/quick-start.html' | relative_url }}"
@@ -57,26 +51,12 @@
       class="terminal"
       role="group"
       aria-label="AgentHead route output and example run summary"
+      data-reveal
     >
       <div class="terminal-bar">
-        <span>~/code/api</span><span>Route + example run</span>
+        <span>~/code/api</span><span>Route, then an example run</span>
       </div>
-      <pre><code><span class="command">$ agenthead route "Implement CSV export"</span>
-<span class="dim">Task class: feature (confidence 0.95); defaults.</span>
-<span class="phase">plan:</span> claude-code / claude-sonnet-5-5 / high
-<span class="dim">  fallback: codex / gpt-6.1-sol / high</span>
-<span class="phase">implement:</span> claude-code / claude-sonnet-5-5 / high
-<span class="dim">  fallback: codex / gpt-6.1-sol / high</span>
-<span class="phase">verify:</span> codex / gpt-6.2-astra / high
-<span class="dim">  fallback: claude-code / claude-opus-5-5 / high</span>
-
-<span class="command">$ agenthead run "Implement CSV export"</span>
-<span class="phase">SHIP: Independent verifier returned SHIP</span>
-Task: run-5d1e8a40-6b0c-4c7e-9a52-1f3c0b7d2e91
-Fix rounds: 1/2; tokens: 61840/100000
-Changed files: src/export/csv.ts, test/export.test.ts
-Agents: plan=claude-code/claude-sonnet-5-5, implement=claude-code/claude-sonnet-5-5, verify=codex/gpt-6.2-astra, implement=claude-code/claude-sonnet-5-5, verify=codex/gpt-6.2-astra
-Ledger: unverified; inspect with agenthead ledger show --task run-5d1e8a40-6b0c-4c7e-9a52-1f3c0b7d2e91</code></pre>
+      <pre><code><span class="ln cmd">$ agenthead route "Implement CSV export"</span><span class="ln dim">Task class: feature (confidence 0.95); defaults.</span><span class="ln"><span class="phase">plan:</span> claude-code / claude-sonnet-5-5 / high</span><span class="ln dim sub">fallback: codex / gpt-6.1-sol / high</span><span class="ln"><span class="phase">implement:</span> claude-code / claude-sonnet-5-5 / high</span><span class="ln dim sub">fallback: codex / gpt-6.1-sol / high</span><span class="ln"><span class="phase">verify:</span> codex / gpt-6.2-astra / high</span><span class="ln dim sub">fallback: claude-code / claude-opus-5-5 / high</span><span class="ln cmd gap">$ agenthead run "Implement CSV export"</span><span class="ln verdict">SHIP: Independent verifier returned SHIP</span><span class="ln">Task: <span class="tok">run-5d1e8a40-6b0c-4c7e-9a52-1f3c0b7d2e91</span></span><span class="ln">Fix rounds: 1/2; tokens: 61840/100000</span><span class="ln">Changed files: <span class="tok">src/export/csv.ts,</span> <span class="tok">test/export.test.ts</span></span><span class="ln">Agents: <span class="tok">plan=claude-code/claude-sonnet-5-5,</span> <span class="tok">implement=claude-code/claude-sonnet-5-5,</span> <span class="tok">verify=codex/gpt-6.2-astra,</span> <span class="tok">implement=claude-code/claude-sonnet-5-5,</span> <span class="tok">verify=codex/gpt-6.2-astra</span></span><span class="ln">Ledger: unverified; inspect with agenthead ledger show --task <span class="tok">run-5d1e8a40-6b0c-4c7e-9a52-1f3c0b7d2e91</span></span></code></pre>
     </div>
     <figcaption>
       Route output is trimmed to the first fallback per role. The run summary
@@ -90,12 +70,14 @@ Ledger: unverified; inspect with agenthead ledger show --task run-5d1e8a40-6b0c-
     </figcaption>
   </figure>
 </div>
-<div class="principles" aria-label="Project principles">
-  <span>Open source</span><span>Evidence stays local</span
-  ><span>No extra API key</span><span>Speaks MCP</span>
-</div>
+<ul class="principles" aria-label="Project principles">
+  <li>Open source</li>
+  <li>Evidence stays local</li>
+  <li>No extra API key</li>
+  <li>Speaks MCP</li>
+</ul>
 <section class="section-layout" id="routing" aria-labelledby="routing-title">
-  <div>
+  <div class="section-head">
     <h2 id="routing-title">A small layer.<br />A deliberate handoff.</h2>
     <p class="section-aside">
       Your agents do the coding. AgentHead keeps the context and coordinates the
@@ -107,42 +89,59 @@ Ledger: unverified; inspect with agenthead ledger show --task run-5d1e8a40-6b0c-
       <div class="routing-row">
         <dt>Context</dt>
         <dd>
-          Store project evidence locally. Build a small context pack for the
-          task at hand.<small
-            >Original evidence stays available for recovery when an agent needs
-            more.</small
-          >
+          <p>
+            Store project evidence locally. Build a small context pack for the
+            task at hand.<small
+              >Original evidence stays available for recovery when an agent
+              needs more.</small
+            >
+          </p>
+          {% include pack-figure.html bare=true %}
+          <a href="{{ '/packing.html' | relative_url }}">How packing works</a>
         </dd>
       </div>
       <div class="routing-row">
         <dt>Routing</dt>
         <dd>
-          Choose an agent, model, and effort from the task type, size, risk
-          hints, and available agents.<small
-            >Deterministic policy, explicit fallbacks, project overrides. No
-            model call to pick a model.</small
+          <p>
+            Choose an agent, model, and effort from the task type, size, risk
+            hints, and available agents.<small
+              >Deterministic policy, explicit fallbacks, project overrides. No
+              model call to pick a model.</small
+            >
+          </p>
+          {% include routing-figure.html bare=true %}
+          <a href="{{ '/routing.html' | relative_url }}"
+            >Read the routing policy</a
           >
         </dd>
       </div>
       <div class="routing-row">
         <dt>Execution</dt>
         <dd>
-          Plan, implement, then verify with a different agent or model in a
-          fresh repository copy.<small
-            >A BLOCK sends findings back for a fix, then a fresh review. Without
-            an independent verifier, implementation does not start.</small
+          <p>
+            Plan, implement, then verify with a different agent or model in a
+            fresh repository copy.<small
+              >A <code>BLOCK</code> sends findings back for a fix, then a fresh
+              review. Without an independent verifier, implementation does not
+              start.</small
+            >
+          </p>
+          {% include run-loop.html bare=true %}
+          <a href="{{ '/conductor-run.html' | relative_url }}"
+            >Read the run protocol</a
           >
         </dd>
       </div>
     </dl>
-    <div class="routing-foot">
-      <p>
-        Already split the work? <code>agenthead parallel plan.json</code> runs
-        parts in separate Git worktrees, checks path ownership, and merges in
-        plan order.
-      </p>
-      <a href="{{ '/routing.html' | relative_url }}">Read the routing policy</a>
-    </div>
+    <p class="routing-foot">
+      Already split the work? <code>agenthead parallel plan.json</code> runs
+      parts in separate Git worktrees, checks path ownership, and merges in plan
+      order.
+      <a href="{{ '/conductor-parallel.html' | relative_url }}"
+        >Parallel workers</a
+      >
+    </p>
   </div>
 </section>
 <section
@@ -150,7 +149,7 @@ Ledger: unverified; inspect with agenthead ledger show --task run-5d1e8a40-6b0c-
   id="benchmarks"
   aria-labelledby="benchmarks-title"
 >
-  <div>
+  <div class="section-head">
     <h2 id="benchmarks-title">Measured, with limits.</h2>
     <p class="section-aside">
       Context-layer benchmarks<br /><time datetime="2026-12-05"
@@ -181,7 +180,7 @@ Ledger: unverified; inspect with agenthead ledger show --task run-5d1e8a40-6b0c-
   </div>
 </section>
 <section class="section-layout" id="works-with" aria-labelledby="works-title">
-  <div>
+  <div class="section-head">
     <h2 id="works-title">Keep your tools.</h2>
     <p class="section-aside">
       Works with the agents you already use, through their own accounts.

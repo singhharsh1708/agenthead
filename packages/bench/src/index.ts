@@ -8,3 +8,6 @@ export * from "./stub.js";
 export * from "./tasks.js";
 export * from "./routed.js";
 export * from "./routing-config.js";
+export * from "./repo.js";
+export * from "./validate.js";
+export * from "./command.js";

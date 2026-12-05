@@ -11,6 +11,8 @@ the findings back to the implementer. Each fix gets a fresh verification call.
 The default permits two fix rounds, for at most three implementation/review
 rounds. Every agent invocation starts without a resumed conversation.
 
+{% include run-loop.html %}
+
 Run from an initialized Git project's root:
 
 ```sh
