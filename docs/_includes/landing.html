@@ -6,9 +6,16 @@
       Keep the evidence. Pack what matters. Give each task an agent, a model,
       and a second pair of eyes.
     </p>
+    <p class="download-row">
+      <a
+        class="download-link"
+        href="https://github.com/{{ site.repository }}/releases/tag/v0.1.0"
+        >Download v0.1.0</a
+      ><span>Five tarballs and SHA256SUMS</span>
+    </p>
     <div class="source-install">
       <div class="code-heading">
-        <span>Build from source / Node 22+</span
+        <span>Install v0.1.0 / Node 22+</span
         ><button
           class="copy"
           type="button"
@@ -20,13 +27,14 @@
       </div>
       <pre
         id="source-command"
-      ><code>git clone https://github.com/singhharsh1708/agenthead
-cd agenthead &amp;&amp; npm ci</code></pre>
+      ><code>npm install --global ./agenthead-{core,graph,conductor,cli,mcp}-0.1.0.tgz</code></pre>
     </div>
     <p class="install-note">
-      <strong>Not on npm yet.</strong> Packages stay private until the public
-      name and scope are settled. The install guide covers packing and
-      installing local tarballs.
+      <strong>Not on npm yet.</strong> Run the command in the folder where you
+      saved the tarballs. Or
+      <a href="{{ '/install.html#build-from-source' | relative_url }}"
+        >build from source</a
+      >: <code>git clone</code> the repository, then <code>npm ci</code>.
     </p>
     <div class="hero-links">
       <a href="{{ '/install.html' | relative_url }}">Full install steps</a

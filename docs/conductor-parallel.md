@@ -140,10 +140,10 @@ machine crash can interrupt cleanup; inspect `git worktree list` and the
 
 ## Library integration
 
-The private `@agenthead/conductor` package, available through
-[local tarball installation](install.md), exports `runParallel(parts,
+The `@agenthead/conductor` package, available through the
+[release tarballs](install.md), exports `runParallel(parts,
 options)` and the shared `AgentAdapter`, `RunOptions` and `RunResult` types from
-its built declarations. The public name and scope are undecided. Supply
+its built declarations. Supply
 `options.cwd`, `options.agents`, and an explicit implement `options.route`
 (`RoutingDecision` from `@agenthead/core`, including `effort` and
 `fallbacks`). The implement decision returned by `routeTask` can be passed

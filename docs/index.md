@@ -10,8 +10,8 @@ recovery. A verification ledger records changes and checks; project memory share
 explicit decisions and tasks between agents.
 
 It ships as a TypeScript library, the `agenthead` CLI, and the `agenthead-mcp` stdio
-server. It is in early development. All npm packages remain private while the
-public name and scope are undecided; [build and install local tarballs](install.md).
+server. It is in early development. Version 0.1.0 is not on npm yet;
+[install the release tarballs](install.md) or build from source.
 
 AgentHead needs no API key or subscription and makes no model calls. Your agent
 (Claude Code on any plan or API account, Codex, Cursor or any MCP client) uses its

@@ -27,7 +27,7 @@
     button.addEventListener("click", async () => {
       try {
         await globalThis.navigator.clipboard.writeText(command.textContent);
-        status.textContent = "Build and install commands copied.";
+        status.textContent = "Install command copied.";
         button.textContent = "Copied";
       } catch {
         const selection = globalThis.getSelection();

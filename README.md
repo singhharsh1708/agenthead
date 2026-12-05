@@ -25,7 +25,8 @@ account.
 
 ## Quick start
 
-Requires Node 22. AgentHead is not on npm yet, so build it from source; see
+Requires Node 22. AgentHead is not on npm yet. Install the
+[v0.1.0 release tarballs](https://github.com/singhharsh1708/agenthead/releases/tag/v0.1.0) or build from source; see
 [Install](docs/install.md). Then, in your project:
 
 | Agent              | Setup                         | Guide                                             |

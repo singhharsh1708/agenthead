@@ -5,9 +5,8 @@ nav_order: 16
 
 # Conductor agents
 
-`@agenthead/conductor` is a private package that can be
-[installed from a local tarball](install.md). Its public name and scope are
-undecided. It runs installed coding agents through their own CLIs using the user's existing account;
+`@agenthead/conductor` is not on npm yet; [install the release tarballs](install.md).
+It runs installed coding agents through their own CLIs using the user's existing account;
 AgentHead supplies no API key. Running an adapter submits work to that agent and
 consumes its account's allowance. Discovery itself is offline.
 
@@ -47,7 +46,7 @@ JSON includes `id`, `name`, `binary`, `installed`, `loggedIn` and `status`;
 
 ## Run an adapter
 
-After installing the local tarballs, a project can use the package:
+After installing the release tarballs, a project can use the package:
 
 ```ts
 import { CodexAgentAdapter } from "@agenthead/conductor";
