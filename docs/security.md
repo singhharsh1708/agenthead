@@ -1,13 +1,13 @@
 ---
 title: Security
-nav_order: 12
+nav_order: 16
 ---
 
 # Security
 
 Cortex's evidence store is local to a project. Secret filtering and workspace
 boundaries reduce accidental exposure, but stored evidence is still untrusted.
-The [threat model]({{ '/threat-model.html' | relative_url }}) maps each control to
+The [threat model](threat-model.md) maps each control to
 its implementation, tests and limits; planned controls are labelled there.
 
 - **Secrets:** evidence, metadata and blobs are filtered before writing and again
@@ -48,7 +48,7 @@ The separate benchmark harness can call a model API. Its checks execute trusted
 task code with your user's access and are **not sandboxed**. Private check copies
 hide expected answers; they are not process isolation. Run real-model benchmarks
 in an isolated environment without other credentials. See
-[benchmark limitations]({{ '/benchmarks.html' | relative_url }}).
+[benchmark limitations](benchmarks.md).
 
 ## Report a vulnerability
 

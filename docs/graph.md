@@ -1,6 +1,6 @@
 ---
 title: Code graph
-nav_order: 11
+nav_order: 15
 ---
 
 # Code graph
@@ -54,5 +54,5 @@ Set the variable in the MCP server's environment to enable it there. A language
 server runs with your permissions, can read beyond Cortex's boundary and may run
 code from the project. Returned locations are boundary-checked, but the server
 itself is not sandboxed. Leave this disabled on untrusted projects. See
-[security]({{ '/security.html' | relative_url }}) and the
+[security](security.md) and the
 [package API](https://github.com/singhharsh1708/cortex/blob/main/packages/graph/README.md).

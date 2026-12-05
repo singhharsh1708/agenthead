@@ -8,6 +8,10 @@ nav_order: 2
 Use Node 22 (the repository's `.nvmrc`) and npm. Cortex is currently distributed
 as a source checkout; the workspace packages are marked private.
 
+Cortex needs no API key or subscription and makes no model calls. Your agent
+(Claude Code on a Pro or Max plan, Codex, Cursor or any MCP client) uses its own
+account. Only the optional real-model benchmark needs `ANTHROPIC_API_KEY`.
+
 ```sh
 git clone https://github.com/singhharsh1708/cortex.git
 cd cortex
@@ -43,4 +47,4 @@ The CLI's evidence commands need `cortex init` first. The MCP server creates the
 store when it starts. Keep `.cortex/` out of version control. For upgrades, update
 the source checkout, run `npm ci` and `npm run build`, then restart your MCP client.
 
-Continue with the [quick start]({{ '/quick-start.html' | relative_url }}).
+Continue with the [quick start](quick-start.md).

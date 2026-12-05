@@ -1,6 +1,6 @@
 ---
 title: MCP tool reference
-nav_order: 6
+nav_order: 10
 ---
 
 # MCP tool reference
@@ -45,7 +45,7 @@ not fetch it. Content and command provenance are supplied by the caller.
 task. `budget` is optional, an integer from 1 to 10,000,000. Without it, adaptive
 packing may return `noop: true`. Omission placeholders occur in both `items` and
 `omitted`; do not concatenate the arrays. Reserve model space for metadata beyond
-the evidence budget. See [packing]({{ '/packing.html' | relative_url }}).
+the evidence budget. See [packing](packing.md).
 
 ## Ledger tools
 
@@ -62,7 +62,7 @@ Kinds are `fact`, `inference`, `change`, `check`, `claim`:
   `evidence_handle` can accompany the hash.
 
 Record checks only after running them yourself. The ledger does not execute or
-independently attest to commands. See [ledger]({{ '/ledger.html' | relative_url }}).
+independently attest to commands. See [ledger](ledger.md).
 
 ## Memory and link tools
 
@@ -80,7 +80,7 @@ independently attest to commands. See [ledger]({{ '/ledger.html' | relative_url 
 Decision statuses are `proposed`, `accepted` (default), `rejected`. Task statuses
 are `open` (default), `in_progress`, `blocked`, `done`, `cancelled`. Titles allow
 1–200 characters; body/notes up to 20,000; links up to 50 evidence IDs.
-These schemas reject extra fields. See [memory]({{ '/memory.html' | relative_url }})
+These schemas reject extra fields. See [memory](memory.md)
 for immutable decisions and the credential/reasoning policy.
 
 ## Code navigation tools
@@ -93,11 +93,11 @@ for immutable decisions and the credential/reasoning policy.
 Both update the graph before answering. Lines and UTF-16 columns are one-based.
 `source` is `graph` or `lsp`; graph results include `reason`, such as `disabled`.
 Language servers are off unless `CORTEX_LSP=on`; enable them only on trusted
-projects. See [graph]({{ '/graph.html' | relative_url }}).
+projects. See [graph](graph.md).
 
 Stored content and code-navigation paths are wrapped in a `STORED_EVIDENCE`
 untrusted-data envelope. It reduces prompt-injection risk but cannot force an
 agent to treat content as data. Tool failures set `isError`. Read-only annotations
 do not guarantee no execution: navigation may launch a language server when
 enabled. `links_stale` can mark evidence stale. See
-[security]({{ '/security.html' | relative_url }}).
+[security](security.md).

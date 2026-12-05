@@ -1,6 +1,6 @@
 ---
 title: Benchmarks
-nav_order: 14
+nav_order: 18
 ---
 
 # Benchmarks
@@ -22,7 +22,7 @@ run, not a general saving or a claim about future models.
 
 - Ten small coding tasks, five TypeScript and five Python, each with a hidden
   offline check. The model sees only pass/fail through `run_check`.
-- Same system prompt, model (`claude-sonnet-5-5`), file tools, 30-call limit and
+- Same system prompt, model (`claude-sonnet-5-5`), file tools, 30-turn limit and
   prompt caching on both sides. The agent uses `list_files`, `read_file`,
   `write_file` and `run_check`.
 - Baseline starts with the prompt and explores with file tools. Cortex also gets
@@ -45,6 +45,8 @@ As reports are committed under `bench-results/YYYY-MM-DD/*.json`, the table
 loader discovers them at the site's build revision. It reads each report's
 `config.model`, `summary` and `tasks` directly. Additional model tables appear
 when runs exist; no results are implied for unmeasured models.
+
+On github.com the live loader does not run, so see the historical snapshot below.
 
 <p id="benchmark-status" role="status">Historical snapshot: the two runs below are from 2026-12-05. Loading committed reports from GitHub…</p>
 
@@ -139,6 +141,6 @@ node bench-results/compare.mjs
   prices and exploration behavior. Keep future per-model and per-method rows separate.
 - Hidden checks are not sandboxed ([issue #58](https://github.com/singhharsh1708/cortex/issues/58)).
   They run trusted task code from private copies with the user's access. See
-  [security]({{ '/security.html' | relative_url }}).
+  [security](security.md).
 - Fake-agent dry runs test the harness, not real-agent effectiveness. A budget
   stop, failure or unreported API usage must remain visible in future reports.

@@ -1,6 +1,6 @@
 ---
 title: Verification ledger
-nav_order: 9
+nav_order: 13
 ---
 
 # Verification ledger
@@ -43,6 +43,6 @@ change. Even a later passing rerun requires linking the claim to the new check;
 status reports `unverified_claims` separately.
 
 A ledger's task ID is caller-supplied, such as `fix-42`.
-[Project memory tasks]({{ '/memory.html' | relative_url }}) use IDs such as `T1`.
+[Project memory tasks](memory.md) use IDs such as `T1`.
 They are separate records: setting a memory task to `done` does not verify its
 ledger, and verification does not update memory task status.

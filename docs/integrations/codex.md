@@ -1,3 +1,8 @@
+---
+title: Codex CLI integration
+nav_order: 6
+---
+
 # Codex CLI
 
 Cortex runs locally and never calls a model. **No API key is needed to use

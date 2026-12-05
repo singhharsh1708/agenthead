@@ -1,6 +1,6 @@
 ---
 title: Packing
-nav_order: 7
+nav_order: 11
 ---
 
 # Packing
@@ -28,7 +28,7 @@ Pinned evidence can exceed the text budget; `pinnedOverflow` reports the excess,
 and unpinned evidence is then omitted.
 
 Remaining candidates rank by task matches in paths, word overlap, recency,
-duplication, kind policy and optional [graph signals]({{ '/graph.html' | relative_url }}).
+duplication, kind policy and optional [graph signals](graph.md).
 Selection tries full text, then a worthwhile compressed view, then omission.
 Compressors recognize test reports, unified diffs, logs and stack traces; other
 text uses duplicate folding. A view normally needs to save at least 16 tokens
@@ -54,7 +54,7 @@ Passing `--budget` in the CLI, or `budget` to MCP, forces packing at that budget
 
 Core and MCP results include `items`, `omitted`, `usedTokens`, `budget`,
 `candidateTokens`, `noop` and `pinnedOverflow`. Items are `full`, `view` or
-`omitted`. Views and omissions have durable [recovery handles]({{ '/recovery.html' | relative_url }}).
+`omitted`. Views and omissions have durable [recovery handles](recovery.md).
 The omission inventory duplicates the omission placeholders in `items`; iterate
 either representation, never concatenate them. CLI JSON exposes `items` and an
 `omitted` count, plus CLI-specific savings and skipped-record counts.

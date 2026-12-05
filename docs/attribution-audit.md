@@ -1,6 +1,11 @@
+---
+title: Attribution audit
+nav_order: 21
+---
+
 # Offline source and attribution audit
 
-The [root inventory](../THIRD_PARTY_NOTICES.md) records the licence, exact
+The [root inventory](https://github.com/singhharsh1708/cortex/blob/main/THIRD_PARTY_NOTICES.md) records the licence, exact
 installed version or Git object, use and decision for the runtime dependency
 closure, embedded code, grammar binaries, fixtures and reference solutions.
 Each workspace ships a self-contained `THIRD_PARTY_NOTICES.md`, selected through

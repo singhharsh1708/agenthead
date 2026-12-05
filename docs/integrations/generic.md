@@ -1,3 +1,8 @@
+---
+title: Generic MCP integration
+nav_order: 8
+---
+
 # Any MCP client
 
 Cortex runs locally and never calls a model. **No API key is needed to use

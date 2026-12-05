@@ -1,6 +1,6 @@
 ---
 title: CLI reference
-nav_order: 5
+nav_order: 9
 ---
 
 # CLI reference
@@ -32,7 +32,7 @@ returned recovery handle. In JSON recovery, binary data is base64 with an
 4,000 tokens and may send no pack. The budget counts evidence text, excluding
 headers, task text and omission notes; pinned evidence can overflow it. CLI packs
 recheck matching file hashes and skip stale records. See
-[packing]({{ '/packing.html' | relative_url }}).
+[packing](packing.md).
 
 ## Verification ledger
 
@@ -52,7 +52,7 @@ cortex ledger status --task <id> [--require]
 `ledger add` accepts `--provenance observed|inferred|executed`; defaults depend
 on kind, with `executed` for checks. Only an executed check can verify a task.
 `ledger status` exits 0 for an unverified task unless `--require` is given.
-The [ledger guide]({{ '/ledger.html' | relative_url }}) explains verification.
+The [ledger guide](ledger.md) explains verification.
 
 ## Decisions, tasks and evidence links
 
@@ -71,7 +71,7 @@ cortex links stale
 and `rejected`; lists can also filter `superseded`. Task statuses are `open`
 (default), `in_progress`, `blocked`, `done` and `cancelled`. Updates replace
 supplied task fields and add links. Credentials and text that looks like model
-reasoning are refused. See [memory]({{ '/memory.html' | relative_url }}).
+reasoning are refused. See [memory](memory.md).
 
 ## Graph and navigation
 
@@ -84,12 +84,28 @@ cortex references src/parser.ts:3:17 --json
 Positions use one-based lines and UTF-16 columns. Navigation updates the graph
 first and reports its source. The default is syntactic name matches; setting
 `CORTEX_LSP=on` enables installed language servers, which can run project code.
-See [graph]({{ '/graph.html' | relative_url }}).
+See [graph](graph.md).
 
-## Claude Code setup and hooks
+## Agent setup
 
 ```text
 cortex setup claude-code [--hooks] [--remove]
+cortex setup codex [--remove] [--force]
+cortex setup cursor [--remove]
+cortex setup generic
+```
+
+Setup registers the MCP server and agent instructions for
+[Claude Code](integrations/claude-code.md), [Codex](integrations/codex.md) or
+[Cursor](integrations/cursor.md). The file-writing commands merge existing
+configuration and back it up; `--remove` undoes setup. For Codex, `--force`
+replaces a server pointing at a different checkout or removes a customized
+server with `--remove`. [Generic setup](integrations/generic.md) prints MCP JSON
+without writing files.
+
+## Claude Code hooks
+
+```text
 cortex hook post-tool [--task <id>]
 cortex hook stop [--task <id>]
 ```
@@ -97,4 +113,4 @@ cortex hook stop [--task <id>]
 Hooks read a Claude Code event from stdin. Task precedence is `--task`, then
 `CORTEX_TASK`; the stop hook blocks stopping once for an unverified task. Hook
 errors are reported to stderr without failing Claude Code. See the
-[integration guide]({{ '/integrations/claude-code.html' | relative_url }}).
+[integration guide](integrations/claude-code.md).

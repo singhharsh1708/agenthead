@@ -1,9 +1,15 @@
 ---
 title: FAQ
-nav_order: 15
+nav_order: 19
 ---
 
 # FAQ
+
+## Do I need an API key or a subscription?
+
+No. Cortex makes no model calls and needs no key. Your agent (Claude Code on a
+Pro or Max plan, Codex, Cursor or any MCP client) uses its own account. Only the
+optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 
 ## Does Cortex replace an agent or a model?
 
@@ -16,7 +22,7 @@ First check that evidence was ingested into this project's store. An automatic
 pack can also be a deliberate noop: the matched files are small, or the task
 already names the files it would pin. Read them directly or set an explicit
 budget. CLI packing skips stale evidence. See
-[packing]({{ '/packing.html' | relative_url }}).
+[packing](packing.md).
 
 ## Why do my clients see different evidence?
 
@@ -30,27 +36,27 @@ working-directory surprises in other clients.
 Check that `cortex-mcp` is built and on the client's `PATH`, and the project
 directory exists. Use the absolute binary path if necessary. The server uses
 stdio, requires a project root and has no HTTP endpoint. A fresh server creates
-the store automatically. See [install]({{ '/install.html' | relative_url }}).
+the store automatically. See [install](install.md).
 
 ## Is recovery lossless?
 
 It preserves the archived, secret-filtered bytes, not credentials removed by the
 filter. Handles cover byte ranges and survive reopening the same project. MCP
 returns only text; use CLI recovery for binary data. See
-[recovery]({{ '/recovery.html' | relative_url }}).
+[recovery](recovery.md).
 
 ## Does verified mean every required test ran?
 
 It means the recorded changes/checks satisfy the ledger rules. Cortex cannot know
 about an unrecorded command, an omitted required check or a dishonest report.
 `ledger status` needs `--require` to fail a script when unverified. See
-[ledger]({{ '/ledger.html' | relative_url }}).
+[ledger](ledger.md).
 
 ## Why was a memory note rejected?
 
 It may contain a detected credential or resemble model reasoning, including a
 quoted reasoning tag or a line starting `Thinking:`. Record the decision outcome
-and rationale in ordinary prose. See [memory]({{ '/memory.html' | relative_url }})
+and rationale in ordinary prose. See [memory](memory.md)
 for field limits and known false positives.
 
 ## Does Cortex save 11% on every task?
@@ -58,11 +64,11 @@ for field limits and known false positives.
 No. That is one warm-repeat aggregate from one model on ten small tasks. Most of
 the measured saving comes from caching across repeats; first cold attempts were
 only 1.3% cheaper with a confidence interval crossing zero. The pilot was more
-expensive. See [benchmarks]({{ '/benchmarks.html' | relative_url }}).
+expensive. See [benchmarks](benchmarks.md).
 
 ## Can I enable language servers on an untrusted repository?
 
 Keep them off there. They run with your permissions and may execute code from the
 project. Default graph navigation uses syntax alone. See
-[graph]({{ '/graph.html' | relative_url }}) and
-[security]({{ '/security.html' | relative_url }}).
+[graph](graph.md) and
+[security](security.md).

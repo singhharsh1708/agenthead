@@ -1,6 +1,6 @@
 ---
 title: Project memory
-nav_order: 10
+nav_order: 14
 ---
 
 # Project memory
@@ -54,4 +54,4 @@ a reasoning tag or beginning `Thinking:` can be rejected. Reword the note as an
 outcome or rationale. Plain prose and unfamiliar encodings can bypass this
 heuristic; it is not an adversarial defence. The credential detector can also
 miss secrets it does not recognize. See
-[security]({{ '/security.html' | relative_url }}).
+[security](security.md).

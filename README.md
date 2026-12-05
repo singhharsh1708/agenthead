@@ -11,6 +11,10 @@ the same pages in this repository:
 - [Install](docs/install.md)
 - [Quick start: Claude Code, Codex CLI, Cursor and any MCP client](docs/quick-start.md)
 - [Claude Code integration and hooks](docs/integrations/claude-code.md)
+- [Claude Code plugin](docs/integrations/claude-code-plugin.md)
+- [Codex CLI integration](docs/integrations/codex.md)
+- [Cursor integration](docs/integrations/cursor.md)
+- [Generic MCP integration](docs/integrations/generic.md)
 - [CLI reference](docs/cli.md)
 - [MCP tool reference](docs/mcp.md)
 - [Packing](docs/packing.md)
@@ -23,6 +27,7 @@ the same pages in this repository:
 - [Benchmarks: method, raw results, results by model and limitations](docs/benchmarks.md)
 - [FAQ](docs/faq.md)
 - [Contributing](docs/contributing.md)
+- [Offline source and attribution audit](docs/attribution-audit.md)
 
 Maintainers: [GitHub Pages publishing setup](docs/PUBLISHING.md). GitHub builds
 `docs/` with a remote Jekyll theme; no local documentation build is required.

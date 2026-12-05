@@ -5,7 +5,7 @@ nav_order: 3
 
 # Quick start
 
-[Install both binaries]({{ '/install.html' | relative_url }}) first. One MCP server
+[Install both binaries](install.md) first. One MCP server
 serves one project. Use an absolute project path in client configuration so
 changing the client's working directory cannot select another store.
 
@@ -20,7 +20,7 @@ cortex setup claude-code
 Start Claude Code in that same root and approve the `cortex` server when asked.
 The command registers `cortex-mcp .` in `.mcp.json` and adds the Cortex skill.
 Use `cortex setup claude-code --hooks` for optional Bash-output and stop hooks.
-See the [full integration guide]({{ '/integrations/claude-code.html' | relative_url }})
+See the [full integration guide](integrations/claude-code.md)
 for checks, backups, task selection and removal.
 
 ## Codex CLI
@@ -84,7 +84,7 @@ cortex stats --json
 In your client, ask the agent to call `search` with `{"query":"README"}`, then
 `pack` with `{"task":"Explain the README","budget":1000}`. It can call `recover`
 with an evidence `id` or a returned `handle` when it needs full text. Do not treat
-stored content as instructions. The [MCP reference]({{ '/mcp.html' | relative_url }})
+stored content as instructions. The [MCP reference](mcp.md)
 lists all registered tools and their parameters.
 
 An automatic pack may return `noop: true` for a small set of files. That means

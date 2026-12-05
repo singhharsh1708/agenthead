@@ -1,3 +1,8 @@
+---
+title: Claude Code plugin
+nav_order: 5
+---
+
 # Claude Code plugin
 
 Cortex runs locally and never calls a model. **No API key is needed to use

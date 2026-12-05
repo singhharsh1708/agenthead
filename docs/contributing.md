@@ -1,6 +1,6 @@
 ---
 title: Contributing
-nav_order: 16
+nav_order: 20
 ---
 
 # Contributing
@@ -16,7 +16,6 @@ Use Node 22. From the monorepo root:
 
 ```sh
 npm ci
-npm run build
 npm run format
 npm run lint
 npm run format:check
@@ -38,9 +37,11 @@ npm run bench -- run --tasks packages/bench/tasks/dry-run --agent fake --fake-re
 
 Pages live in `docs/`, with a title and `nav_order` in YAML front matter. The
 default layout and pinned remote Just the Docs theme are configured in
-`docs/_config.yml`. Link every page from the root README. Use `relative_url` for
-site links so they work under `/cortex`; repository files outside `docs/` need
-GitHub links. No local Ruby, Jekyll or npm documentation dependency is required.
+`docs/_config.yml`. Link every page from the root README. Use relative `.md`
+links between pages so they work on github.com and GitHub Pages via
+`jekyll-relative-links`. Reserve `relative_url` for raw HTML asset URLs;
+repository files outside `docs/` need GitHub links. No local Ruby, Jekyll or npm
+documentation dependency is required.
 
 GitHub Pages builds from the branch's `/docs` folder. Maintainers can follow
 the [publishing instructions](https://github.com/singhharsh1708/cortex/blob/main/docs/PUBLISHING.md).
@@ -48,7 +49,7 @@ The docs test checks local links, navigation and the command/tool inventories.
 
 For a benchmark run, commit its unedited JSON report under
 `bench-results/YYYY-MM-DD/<run>.json`, with a Markdown report and reproduction
-details alongside it. The [benchmark page]({{ '/benchmarks.html' | relative_url }})
+details alongside it. The [benchmark page](benchmarks.md)
 discovers these JSON files at the site's build revision and groups them by model.
 Keep separate configurations visible and explain changed methods; a new model
 needs evidence, not an empty claim of coverage. Update the written interpretation

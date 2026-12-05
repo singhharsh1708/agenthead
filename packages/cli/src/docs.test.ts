@@ -18,14 +18,14 @@ const pages = files(docs).filter(
 );
 
 function links(content: string): string[] {
-  // Resolve the one Liquid form used for site URLs without a Jekyll dependency.
-  const rendered = content.replace(
+  // Resolve Liquid in raw HTML asset URLs without a Jekyll dependency.
+  const html = content.replace(
     /\{\{\s*'([^']+)'\s*\|\s*relative_url\s*\}\}/g,
     "$1",
   );
   return [
-    ...rendered.matchAll(/\[[^\]]*\]\(([^)]+)\)/g),
-    ...rendered.matchAll(/(?:href|src)="([^"]+)"/g),
+    ...content.matchAll(/\[[^\]]*\]\(([^)]+)\)/g),
+    ...html.matchAll(/(?:href|src)="([^"]+)"/g),
   ].map((match) => match[1]!);
 }
 
@@ -50,7 +50,12 @@ describe("documentation site", () => {
 
   it("resolves README, site, asset and GitHub repository links offline", () => {
     for (const page of [join(root, "README.md"), ...pages]) {
-      for (const link of links(read(page))) {
+      const content = read(page);
+      // GitHub renders Liquid literally in Markdown links; Pages rewrites .md links.
+      expect(content, relative(root, page)).not.toMatch(
+        /\]\([^)]*\brelative_url\b[^)]*\)/,
+      );
+      for (const link of links(content)) {
         const target = link.split(/[?#]/)[0]!;
         if (!target) continue;
         let path: string;
@@ -65,16 +70,22 @@ describe("documentation site", () => {
         expect(existsSync(path), `${relative(root, page)} -> ${link}`).toBe(
           true,
         );
-        // Relative .md links on the published site would request missing files.
-        if (page !== join(root, "README.md") && !repositoryPath)
-          expect(target).not.toMatch(/\.md$/);
       }
     }
   });
 
   it("documents every CLI command and exactly the registered MCP tools", () => {
-    const commands = [...help.matchAll(/^ {2}([a-z][a-z_-]*)\b/gm)].map(
-      (match) => match[1]!,
+    // Include subcommands and expand alternatives such as "hook post-tool | stop".
+    const commands = [
+      ...help.matchAll(
+        /^ {2}([a-z][a-z_-]*)(?: ([a-z][a-z_-]*(?: \| [a-z][a-z_-]*)*))?/gm,
+      ),
+    ].flatMap(([, command, subcommands]) =>
+      subcommands
+        ? subcommands
+            .split(" | ")
+            .map((subcommand) => `${command} ${subcommand}`)
+        : [command!],
     );
     const cli = read(join(docs, "cli.md"));
     for (const command of new Set(commands))
@@ -83,7 +94,7 @@ describe("documentation site", () => {
       (match) => match[1]!,
     );
     expect([...new Set(documented)].sort()).toEqual(
-      [...new Set(commands)].sort(),
+      [...new Set(commands.map((command) => command.split(" ")[0]!))].sort(),
     );
     const registered = [
       ...read(join(root, "packages/mcp/src/server.ts")).matchAll(
