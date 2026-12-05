@@ -39,6 +39,8 @@ code index at `.cortex/graph.db`. There is no shared cross-project index.
 - [The ledger](ledger.md) makes verification inspectable.
 - [Memory](memory.md) stores decisions, tasks and links.
 - [The graph](graph.md) helps ranking and code navigation.
+- [Agent routing](routing.md) chooses agents, models and effort with independent
+  verification and fallbacks.
 
 The evidence layer sends no model requests. Your agent decides which returned
 content goes to its model. Read [security](security.md)

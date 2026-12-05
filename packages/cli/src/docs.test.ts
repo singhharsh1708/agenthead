@@ -30,12 +30,17 @@ function links(content: string): string[] {
 }
 
 describe("documentation site", () => {
-  it("configures a GitHub Pages remote theme and gives every page README navigation", () => {
+  it("configures a GitHub Pages remote theme and gives every page README or overview navigation", () => {
     const config = read(join(docs, "_config.yml"));
     expect(config).toMatch(/^remote_theme: just-the-docs\/just-the-docs@/m);
     expect(config).toContain("jekyll-remote-theme");
     expect(config).toContain("baseurl: /cortex");
-    const readmeLinks = links(read(join(root, "README.md")));
+    const navigationLinks = [
+      ...links(read(join(root, "README.md"))),
+      ...links(read(join(docs, "index.md"))).map((link) =>
+        relative(root, resolve(docs, link)),
+      ),
+    ];
     const orders: number[] = [];
     for (const page of pages) {
       const frontMatter = read(page).match(/^---\n([\s\S]*?)\n---\n/)?.[1];
@@ -43,7 +48,7 @@ describe("documentation site", () => {
       const order = frontMatter?.match(/^nav_order: (\d+)$/m)?.[1];
       expect(order, relative(root, page)).toBeDefined();
       orders.push(Number(order));
-      expect(readmeLinks).toContain(relative(root, page));
+      expect(navigationLinks).toContain(relative(root, page));
     }
     expect(new Set(orders).size).toBe(pages.length);
   });
