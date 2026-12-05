@@ -124,6 +124,16 @@ files, and exclude pre-existing dirt. Git-ignored files, credential paths and
 the `.cortex/` store are excluded. Binary changes record content hashes instead
 of inline bytes. Existing source boundaries and secret filtering apply.
 
+The runner separately snapshots all `.cortex/` entries around each agent call,
+including ignored files, database sidecars, blobs, routing configuration, modes
+and symlink targets. Any change to the project's storage fails the run immediately,
+without trying another agent or recording more evidence in the potentially
+modified store. The summary lists affected paths and returns the ledger status
+captured before that call. Storage contents are never included in source diffs.
+These checks detect changes left behind by a call; they are not a filesystem
+sandbox and cannot detect changes reverted before the call returns. Concurrent
+tools must not write to `.cortex/` while a conductor agent is running.
+
 Verifier checks have provenance `reported`, not `executed`: the conductor does
 not observe their execution. They do not make the ledger `verified` or back
 claims. The review decision is recorded as an inference, not an executed command.

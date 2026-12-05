@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -142,4 +151,68 @@ it("labels malformed usage as estimated with separately priced input and output 
     expect(call.usage.inputTokens).toBeGreaterThan(0);
     expect(call.usage.outputTokens).toBeGreaterThan(0);
   }
+});
+
+it.each([
+  "routing",
+  "ignored blob",
+  "deleted file",
+  "database",
+  "mode",
+  "directory rename",
+  "symlink",
+  "throw after edit",
+])("fails closed on a protected storage change: %s", async (kind) => {
+  await writeFile(join(cwd, ".gitignore"), ".cortex/\n");
+  await mkdir(join(cwd, ".cortex/blobs"), { recursive: true });
+  await writeFile(join(cwd, ".cortex/routing.json"), "{}");
+  const { adapter, calls } = fake();
+  const original = adapter.run.bind(adapter);
+  adapter.run = async (options) => {
+    const result = await original(options);
+    if (!options.prompt.startsWith("Implement")) return result;
+    expect(options.prompt).toContain("Do not modify .cortex/");
+    const storage = join(cwd, ".cortex");
+    if (kind === "deleted file") await rm(join(storage, "routing.json"));
+    else if (kind === "mode") await chmod(join(storage, "routing.json"), 0o444);
+    else if (kind === "directory rename")
+      await rename(storage, join(cwd, "moved-storage"));
+    else if (kind === "symlink") {
+      await rename(storage, join(cwd, "moved-storage"));
+      await symlink("moved-storage", storage);
+    } else {
+      const path =
+        kind === "database"
+          ? "cortex.db"
+          : kind === "ignored blob"
+            ? "blobs/hidden"
+            : "routing.json";
+      await writeFile(join(storage, path), "tampered-private-content");
+    }
+    if (kind === "throw after edit") throw new Error("agent crashed");
+    return result;
+  };
+  const summary = await runTask(
+    { task: "Fix value", cwd },
+    {
+      adapters: [adapter],
+      routeTask: () =>
+        route().map((step) => ({
+          ...step,
+          model: step.role === "verify" ? "reviewer" : "author",
+          fallbacks: [{ ...step, model: "fallback" }],
+        })),
+      routingConfig: {},
+    },
+  );
+  expect(summary.status).toBe("failed");
+  expect(summary.reason).toContain("protected .cortex storage");
+  expect(summary.attempts).toHaveLength(2);
+  expect(calls).toHaveLength(2);
+  expect(summary.attempts[1]!.error).toContain("protected .cortex storage");
+  expect(summary.changedFiles.some((path) => path.startsWith(".cortex"))).toBe(
+    true,
+  );
+  expect(summary.ledger.changes).toBe(0);
+  expect(JSON.stringify(summary)).not.toContain("tampered-private-content");
 });

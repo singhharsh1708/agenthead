@@ -1,7 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { isUtf8 } from "node:buffer";
-import { readFileSync, statSync } from "node:fs";
+import {
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  statSync,
+} from "node:fs";
 import { createHash } from "node:crypto";
+import { join } from "node:path";
 import {
   ExcludedPathError,
   OutsideProjectError,
@@ -14,6 +21,28 @@ interface FileState {
   mode: number;
 }
 export type Snapshot = Map<string, FileState>;
+
+/** Audit storage separately from source evidence, including ignored entries.
+ * Never follow symlinks or include database/blob contents in a source diff.
+ */
+export function snapshotStorage(cwd: string): Map<string, string> {
+  const files = new Map<string, string>();
+  const visit = (path: string) => {
+    const absolute = join(cwd, path);
+    const stat = lstatSync(absolute, { throwIfNoEntry: false });
+    if (!stat) return;
+    const content = stat.isSymbolicLink()
+      ? readlinkSync(absolute)
+      : stat.isFile()
+        ? createHash("sha256").update(readFileSync(absolute)).digest("hex")
+        : "";
+    files.set(path, `${stat.mode}:${content}`);
+    if (stat.isDirectory())
+      for (const name of readdirSync(absolute)) visit(`${path}/${name}`);
+  };
+  visit(".cortex");
+  return files;
+}
 
 /** Capture actual worktree bytes, including staged and untracked files. */
 export function snapshot(cwd: string): Snapshot {
