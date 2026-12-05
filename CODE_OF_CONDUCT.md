@@ -33,13 +33,15 @@ naming this repository. Include what happened, relevant links or messages, and
 how you would like to be contacted. Do not post sensitive details in a public
 issue.
 
-The maintainer will review reports fairly, protect the reporter's privacy, and
-share identifying details only when needed to investigate or address the
-incident. Enforcement will consider severity, impact and repeated behavior.
+GitHub staff review reports submitted through the abuse reporting tools.
+The maintainer moderates project spaces and will review concerns brought to
+them fairly, protect the reporter's privacy, and share identifying details only
+when needed to investigate or address the incident. Enforcement will consider
+severity, impact and repeated behavior.
 Responses may include a request to change behavior, a warning, removal of
 content, or a temporary or permanent ban from project spaces. Serious incidents
 may warrant an immediate ban. People affected by a moderation decision can
 request review through GitHub's abuse reporting tools.
 
 For technical help, see [SUPPORT.md](SUPPORT.md). Report vulnerabilities through
-the private channels in [SECURITY.md](SECURITY.md).
+the private channel in [SECURITY.md](SECURITY.md).
