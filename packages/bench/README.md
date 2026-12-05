@@ -235,6 +235,134 @@ values: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` and
 `persistent`; model support can be narrower. `CodexAgentAdapter` implements
 the existing `AgentAdapter` interface.
 
+## Routed team against a single model
+
+`--agent team` and `--agent single` run every task through conductor's
+`runTask`: plan, implement, then a fresh verification call, with up to two fix
+rounds. The CLI ships a Codex executor using the existing file-backed login;
+it uses no model SDK. **Real commands below consume your subscription usage.**
+Tests inject fake conductor adapters and never call real agents or model APIs:
+
+```sh
+npm test -- packages/bench/src/routed.test.ts packages/bench/src/routed-docs.test.ts
+```
+
+Pass `--routing <file>` with exactly three role targets. This benchmark format
+fixes the assignments for every task; it is distinct from core's project
+`.cortex/routing.json` profiles/classes format. Targets use core's existing
+validation (`agent`, `model`, `effort`); verifier effort must be medium or high.
+The shipped files are:
+
+| File                                                     | Plan                        | Implement                   | Verify                      |
+| -------------------------------------------------------- | --------------------------- | --------------------------- | --------------------------- |
+| [`team.json`](../../bench-results/routing/team.json)     | Codex `gpt-6.1-sol`, low    | Codex `gpt-6.1-sol`, high   | Codex `gpt-6.2-astra`, high |
+| [`single.json`](../../bench-results/routing/single.json) | Codex `gpt-6.2-astra`, high | Codex `gpt-6.2-astra`, high | Codex `gpt-6.2-astra`, high |
+
+Team passes these fixed preferences through core's `routeTask`, requires a
+verifier with a different agent/model identity, and disables model fallbacks
+so the experiment measures exactly the configured models. Single requires the
+same agent and model for all three roles. **Single uses self-verification by
+the same model**, in a separate fresh call and disposable workspace; it does
+not reuse the implementation conversation. This is an explicit benchmark
+control in conductor; normal conductor runs and core routing still enforce
+independent verification. Both modes use the same plan/review prompts, limits
+and fix loop.
+
+Each role starts a new ephemeral Codex process and login-only `CODEX_HOME`.
+Personal config, sessions and skills are not copied. Rotated credentials are
+preserved before deleting the copy, including on failure and interruption.
+The existing binary overrides `CORTEX_BENCH_CODEX_BIN` and
+`CORTEX_BENCH_MCP_BIN` apply. Baseline has no MCP registration; Cortex gets the
+same initial pack and MCP recovery store as the existing Codex benchmark,
+including noops. Fixture `.codex` configuration is rejected. Temporary Git
+metadata replaces any fixture metadata so conductor can snapshot changes and
+create disposable reviews. All evidence remains outside the agent workspace.
+
+First build and expose `cortex-mcp` as in "Running Codex". Create a single
+`codex-prices.json` containing **both** model IDs, in the model-keyed format
+under "Estimated API-equivalent cost"; record the applicable pricing source
+and date alongside it. There are no assumed current prices. Then run the
+coding tasks, using identical flags and the same task set on both sides:
+
+```sh
+npm run bench -- run --agent team --routing bench-results/routing/team.json --pricing codex-prices.json --tasks packages/bench/tasks/coding --repeats 3 --cold-cache --budget-tokens 100000 --max-rounds 2 --attempt-timeout 300 --max-attempts 100 --out team.json > team.md
+npm run bench -- run --agent single --routing bench-results/routing/single.json --pricing codex-prices.json --tasks packages/bench/tasks/coding --repeats 3 --cold-cache --budget-tokens 100000 --max-rounds 2 --attempt-timeout 300 --max-attempts 100 --out single.json > single.md
+npm run bench -- compare --team team.json --single single.json --out comparison.json > comparison.md
+```
+
+Every run retains the existing `baseline` and `cortex` context configurations.
+`compare` places **team vs single side by side within each context**, overall
+and per task, with estimated cost per success, successes/attempts, success
+rate, total and mean wall time, rounds and fix rounds. Cost per success counts
+spend on failures and is `n/a` when there are no successes. It checks matching
+settings, per-model pricing, task identities and content fingerprints of the
+prompts, fixtures and hidden checks. Early stops remain labelled and may have
+unequal attempt counts; do not interpret them as a complete paired comparison.
+
+The existing hidden scoring check decides success from an isolated copy of
+the final implementation workspace. Its code, expected answers and output
+never enter any role's prompt; no hidden check runs between conductor roles.
+Verifier checks are the agent's own visible project checks. SHIP and BLOCK
+are recorded review decisions, separate from scoring: a SHIP can fail the
+hidden check, and a BLOCK can pass it. Adapter errors, timeouts and token
+budget stops fail as in other agents and retain usage. An explicit USD
+`--budget` remains the runner's post-attempt acceptance threshold; the default
+is unlimited (`null` in JSON).
+
+Per attempt, `conductor` records `status`, `reason`, `verification`,
+`tokensByRole`, `estimatedUsage`, `rounds`, `fixRounds`, and `calls`. Each call
+records its role, agent, model, round, input/output/cache/reasoning usage, total
+tokens, estimated-usage flag, estimated USD cost, elapsed milliseconds, exit
+code and effective SHIP/BLOCK verdict when available. Costs use each call's
+model rates through the shared calculator; cached input and reasoning subsets
+are not charged twice. Missing/invalid usage is estimated by conductor from
+visible prompt/output text and labelled; it can undercount tool traffic.
+These are **estimated API-equivalent costs, not subscription invoices**.
+Request-level API telemetry remains empty for these native calls.
+
+`--budget-tokens` defaults to 100,000, across all roles and fixes, and
+`--max-rounds` defaults to 2 (range 0–2, excluding the initial round).
+`--attempt-timeout` defaults to 300 seconds, maximum 600, shared by all role
+calls in an attempt; Git snapshots/copies and the final scoring check can add
+overhead. Checks retain their separate timeout. `--max-attempts` defaults to
+100, maximum 100, counting both context configurations. `--budget-usd` is an
+estimated run cap checked between attempts and can overshoot within one.
+Cold cache defaults on: a fresh task nonce is reused across that attempt's
+roles/fixes and differs across attempts; static CLI prefixes can still cache.
+`--model` and `--effort` are replaced by routing targets. `--stop-on-pass`,
+`--edit-tool`, `--prefix-cache` and `--fake-recover` are rejected, so hidden
+scoring cannot bypass fresh verification.
+
+### Repeating on a large repository and publishing
+
+After the coding-task comparison, create a trusted local task set using the
+same `task.json` format described below. Point `fixture` at a pinned local
+snapshot of the large repository, prepared with its offline dependencies;
+keep the hidden check and expected answers outside that fixture. No repository
+is downloaded by the harness. Record the repository commit, snapshot preparation,
+task prompts, check prerequisites and run settings alongside the reports.
+Use the same snapshot/task set for both modes, change `--tasks` in the three
+commands above, and keep the large-repository reports separate from the small
+coding suite. Fit tasks × repeats × 2 within 100 attempts, and use the same
+limits for both sides. Fixtures, reviews and scoring all copy the repository;
+account for local disk space and copy time.
+
+Commit the unedited `team.json`, `single.json`, `comparison.json` and their
+Markdown companions under a dated `bench-results/YYYY-MM-DD-team/` directory,
+with commands, source revision, pricing provenance and limitations. The docs
+site discovers the comparison JSON at its build revision and renders team and
+single columns without mixing them with the earlier baseline/Cortex studies.
+See [the site method](../../docs/benchmarks.md#routed-team-vs-single-model-method).
+This section specifies the method only; it claims no measured routed-team
+or large-repository results.
+
+Library callers use `new RoutedAgentAdapter("team" | "single", adapters?)`
+with `RunConfig.routing`, `pricing`, `budgetTokens` and `maxRounds`. The optional
+adapters implement conductor's `AgentAdapter` interface (for custom agents or
+offline tests). The CLI uses Codex only. `buildRoutedComparison(team, single)`,
+`renderRoutedComparison` and the shared `serializeReport` produce comparison
+artifacts without executing agents.
+
 ## Coding tasks
 
 `tasks/coding` holds ten small repositories, five in TypeScript (`group: typescript`) and five in Python (`group: python`), each with a bug or missing feature described like an issue.
@@ -379,7 +507,7 @@ async function measure(tasks: Task[], config: RunConfig) {
 }
 ```
 
-Calling the stub's `run(task, context)` rejects with `Coding agent adapter not configured: implement AgentAdapter.run() and pass it to runTasks().` When invoked through `runTasks`, that message is preserved as the failed attempt's `error`. It selects no provider and requires no credentials. The CLI selects `--agent fake`, `--agent claude` or `--agent codex`; other adapters are injected through the library API, and `ClaudeAgentAdapter` (in `src/claude.ts`) is a complete example.
+Calling the stub's `run(task, context)` rejects with `Coding agent adapter not configured: implement AgentAdapter.run() and pass it to runTasks().` When invoked through `runTasks`, that message is preserved as the failed attempt's `error`. It selects no provider and requires no credentials. The CLI selects `--agent fake`, `--agent claude`, `--agent codex`, `--agent team` or `--agent single`; other adapters are injected through the library API, and `ClaudeAgentAdapter` (in `src/claude.ts`) is a complete example.
 
 After all agent work, an adapter can instead `return context.finish(usage)` to get a priced, checked result. If `run` throws, the runner records a failed attempt with reason `agent_error`, charges the usage last passed to `context.finish(usage)` (zero if none), and continues. An adapter that has spent tokens before an error should call `finish(usage)` with that cumulative spend before rethrowing. `finish` starts the check only once, so use it after workspace edits are complete. Reported over-budget usage is charged in full; success requires a passing check within the USD budget.
 

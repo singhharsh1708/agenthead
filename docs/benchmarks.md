@@ -197,6 +197,93 @@ To recompute the published figures offline, with no model calls:
 node bench-results/compare.mjs
 ```
 
+## Routed team vs single model: method
+
+The benchmark harness also supports conductor's routed team against a single
+strong model. **No results for this comparison or a large repository are
+claimed here.** The method uses `packages/bench`'s existing runner, coding
+tasks, isolated hidden checks, cold-cache prompts, pricing and reports.
+
+Both `--agent team --routing <file>` and `--agent single --routing <file>`
+execute conductor's `runTask`: plan, implement, fresh verification, and up to
+two fix rounds. Team uses core's `routeTask` with fixed role preferences and
+requires a different agent/model for verification. Single maps every role to
+the same agent/model. **Single uses self-verification by the same model in a
+separate fresh call**, with no resumed implementation conversation. Both
+verifiers run in disposable repository copies; their edits are discarded.
+Normal conductor runs still require an independent verifier.
+
+The Codex-only example assignments are
+[team.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/routing/team.json)
+(plan `gpt-6.1-sol` low, implement `gpt-6.1-sol` high, verify `gpt-6.2-astra`
+high) and
+[single.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/routing/single.json)
+(`gpt-6.2-astra` high for every role). Routing JSON contains `plan`, `implement`
+and `verify` targets with `agent`, `model` and `effort`. These fixed assignments
+have no implicit model fallback. The CLI uses the existing Codex login, with
+fresh ephemeral processes and isolated login-only homes for every role;
+no model SDK or new npm dependency is needed.
+
+Prepare one model-keyed USD-per-million-token price table covering both model
+IDs, recording its source and date. From a built checkout with Codex logged
+in and `cortex-mcp` available, the commands below **contact real agents and
+consume subscription usage**:
+
+```sh
+npm run bench -- run --agent team --routing bench-results/routing/team.json --pricing codex-prices.json --tasks packages/bench/tasks/coding --repeats 3 --cold-cache --out team.json > team.md
+npm run bench -- run --agent single --routing bench-results/routing/single.json --pricing codex-prices.json --tasks packages/bench/tasks/coding --repeats 3 --cold-cache --out single.json > single.md
+npm run bench -- compare --team team.json --single single.json --out comparison.json > comparison.md
+```
+
+Every task/repeat retains both `baseline` (prompt and repository exploration)
+and `cortex` (the same prompt plus its initial pack and recovery MCP server,
+including noops). Compare team with single **within the same context
+configuration**. Both use identical tasks, permissions, cache settings, checks,
+time and token limits and fix-round limits; `compare` checks these settings,
+pricing and task/check/fixture content fingerprints. Cold-cache task nonces
+are unique per attempt and shared across that attempt's roles/fixes. Static
+Codex prefixes may still cache.
+
+Success comes from the existing hidden scoring check, outside the fixture,
+on an isolated copy of the final implementation. Hidden checks do not run
+between roles and are not shown to any agent. SHIP/BLOCK verdicts remain
+separate review outcomes. Per-attempt JSON records per-role total tokens,
+per-call input/output/cache/reasoning usage and estimated cost, elapsed time,
+fix rounds and verdicts, including failed calls. Costs use each call's model
+price; reasoning and cached-input subsets are not double counted. Missing
+usage is estimated from visible text and labelled, and may undercount tool
+traffic. Subscription costs are **estimated API equivalents, not invoices**.
+
+The comparison shows team and single side by side, overall and per task:
+cost per success (all spend including failures divided by successes; `n/a`
+without successes), success rate, total/mean wall time, implementation/review
+rounds and fix rounds. Wall time covers agent work and final scoring; per-call
+timing excludes conductor's snapshot/copy overhead. Stopped runs stay labelled
+and may have unequal sample counts. Default limits are 100,000 tokens and two
+fix rounds per attempt, a 300-second agent deadline (maximum 600), and at most
+100 attempts per run across both context configurations. The existing check
+timeout remains separate. Estimated USD caps stop between attempts and can
+overshoot within one. `--stop-on-pass` is rejected for routed runs so scoring
+cannot skip verification.
+
+Run the coding suite first. Then repeat the same commands with `--tasks`
+pointing to a trusted local task set for a **pinned large repository snapshot**,
+with offline dependencies prepared and hidden checks outside the fixture.
+Use the same snapshot and tasks on both sides. Record the repository commit,
+snapshot preparation, task/check prerequisites and settings; keep those
+reports separate from the small coding suite. The harness downloads no
+repository. No large-repository run is bundled or implied by this method.
+
+To publish future measurements, commit unedited team, single and comparison
+JSON reports and Markdown companions in a dated `bench-results/YYYY-MM-DD-team/`
+folder with exact commands, code/repository revisions, pricing provenance and
+limitations. The site loader discovers comparison JSON at the published
+revision and renders its team/single columns separately from the earlier
+per-model studies. Publishing still follows [the docs deployment process](https://github.com/singhharsh1708/cortex/blob/main/docs/PUBLISHING.md).
+See the [harness guide](https://github.com/singhharsh1708/cortex/blob/main/packages/bench/README.md#routed-team-against-a-single-model)
+for flags, accounting and large-repository preparation. Offline tests use
+fake adapters only; no real agents or model APIs run in CI.
+
 ## Limitations
 
 - **Caching across repeats explains most of the earlier adaptive run's -11%.** The cold-repeat
