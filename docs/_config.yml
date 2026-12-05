@@ -1,5 +1,8 @@
 title: AgentHead
-description: A local context layer for coding agents
+tagline: Focused context and a second pair of eyes for your coding agents
+description: >-
+  A local context layer and conductor for coding agents: focused context per
+  task, recoverable originals and independent review, on your machine.
 url: https://singhharsh1708.github.io
 baseurl: /agenthead
 repository: singhharsh1708/agenthead

@@ -1,6 +1,8 @@
 ---
 title: Benchmarks
 nav_order: 22
+# The live loader replaces the snapshot headings, so list h2s only.
+toc_levels: 2
 ---
 
 # Benchmarks

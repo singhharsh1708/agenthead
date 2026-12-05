@@ -1,19 +1,22 @@
-// Client-side search over the Jekyll-generated /search.json. No external
-// service: the index is fetched from this site on first use.
+// Client-side search over the Jekyll-generated /search.json, in a dialog.
+// No external service: the index is fetched from this site on first use.
 (() => {
   const document = globalThis.document;
+  const dialog = document?.getElementById("search-dialog");
   const input = document?.getElementById("site-search-input");
-  const box = input?.closest(".site-search");
   const list = document?.getElementById("site-search-results");
   const status = document?.getElementById("site-search-status");
-  if (!input || !box || !list || !status) return;
+  if (!dialog || !input || !list || !status || !dialog.showModal) return;
 
   const maxResults = 8;
   let index;
 
-  // Source Markdown and Liquid are indexed as written; drop the syntax noise.
+  // The index holds text with HTML entities left in (strip_html keeps them),
+  // plus any Liquid and Markdown syntax; decode and drop the noise.
+  const entities = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
   const plain = (text) =>
     text
+      .replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => entities[name])
       .replace(/\{%.*?%\}|\{\{.*?\}\}/g, " ")
       .replace(/\]\([^)]*\)/g, " ")
       .replace(/[`*#>|[\]]/g, " ")
@@ -83,8 +86,13 @@
     );
   };
 
-  const hide = () => {
-    list.hidden = true;
+  const message = (text) => {
+    list.replaceChildren();
+    const item = document.createElement("li");
+    item.className = "search-empty";
+    item.textContent = text;
+    list.append(item);
+    list.hidden = false;
   };
 
   const show = (hits, query) => {
@@ -101,12 +109,7 @@
       item.append(link);
       list.append(item);
     }
-    if (!hits.length) {
-      const item = document.createElement("li");
-      item.className = "search-empty";
-      item.textContent = `No pages match "${query}".`;
-      list.append(item);
-    }
+    if (!hits.length) message(`No pages match "${query}".`);
     list.hidden = false;
     status.textContent = hits.length
       ? `${hits.length} ${hits.length === 1 ? "result" : "results"}`
@@ -118,7 +121,8 @@
     const query = input.value.trim();
     const ticket = ++latest;
     if (!query) {
-      hide();
+      list.hidden = true;
+      list.replaceChildren();
       status.textContent = "";
       return;
     }
@@ -128,31 +132,69 @@
     } catch {
       index = undefined;
       if (ticket !== latest) return;
-      list.replaceChildren();
-      const item = document.createElement("li");
-      item.className = "search-empty";
-      item.textContent = "Search is unavailable right now.";
-      list.append(item);
-      list.hidden = false;
+      message("Search is unavailable right now.");
       status.textContent = "Search is unavailable";
     }
   };
 
-  box.hidden = false;
-  input.addEventListener(
-    "focus",
-    () =>
-      load().catch(() => {
-        index = undefined;
-      }),
-    { once: true },
-  );
+  // Open from the header buttons, "/" or Cmd/Ctrl+K; the dialog returns
+  // focus to whatever opened it when it closes.
+  let opener;
+  const open = () => {
+    if (dialog.open) return;
+    opener = document.activeElement;
+    dialog.showModal();
+    input.focus();
+    input.select();
+    load().catch(() => {
+      index = undefined;
+    });
+  };
+  const close = () => {
+    if (dialog.open) dialog.close();
+  };
+  // The dialog restores focus itself in most browsers; this covers the rest
+  // without pulling focus from anything chosen since.
+  dialog.addEventListener("close", () => {
+    const active = document.activeElement;
+    if (!active || active === document.body) opener?.focus?.();
+  });
+  for (const button of document.querySelectorAll(".search-button"))
+    button.addEventListener("click", open);
+  dialog.querySelector(".search-close")?.addEventListener("click", close);
+  // A click on the backdrop (outside the panel) closes the dialog.
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) close();
+  });
+  document.addEventListener("keydown", (event) => {
+    const palette =
+      (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
+    if (palette) {
+      if (dialog.open) close();
+      else open();
+      event.preventDefault();
+      return;
+    }
+    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey)
+      return;
+    const active = document.activeElement;
+    if (
+      dialog.open ||
+      active?.isContentEditable ||
+      /^(?:INPUT|TEXTAREA|SELECT)$/.test(active?.tagName)
+    )
+      return;
+    open();
+    event.preventDefault();
+  });
+
   input.addEventListener("input", run);
   input.addEventListener("keydown", (event) => {
     const first = list.hidden ? null : list.querySelector("a");
     if (event.key === "Escape") {
-      input.value = "";
-      run();
+      // A search field would clear itself first; Escape closes at once.
+      close();
+      event.preventDefault();
     } else if (event.key === "ArrowDown" && first) {
       first.focus();
       event.preventDefault();
@@ -162,7 +204,8 @@
       event.preventDefault();
     }
   });
-  // Arrow keys, Home and End move between results; Escape returns to the box.
+  // Arrow keys, Home and End move between results; ArrowUp from the first
+  // result returns to the box. Escape closes the dialog (native here).
   list.addEventListener("keydown", (event) => {
     const links = [...list.querySelectorAll("a")];
     const at = links.indexOf(document.activeElement);
@@ -172,30 +215,14 @@
       Home: links[0],
       End: links.at(-1),
     }[event.key];
-    if (event.key === "Escape") {
-      hide();
-      input.focus();
-    } else if (target) {
+    if (target) {
       target.focus();
       event.preventDefault();
     }
   });
-  // "/" focuses search from anywhere outside a text field.
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey)
-      return;
-    const active = document.activeElement;
-    if (
-      active?.isContentEditable ||
-      /^(?:INPUT|TEXTAREA|SELECT)$/.test(active?.tagName)
-    )
-      return;
-    // On phones the search sits in the closed menu sheet; open it first.
-    if (!input.offsetParent) document.querySelector(".menu-button")?.click();
-    input.focus();
-    event.preventDefault();
-  });
-  box.addEventListener("focusout", (event) => {
-    if (!box.contains(event.relatedTarget)) hide();
+  // Following a result to an anchor on this page leaves the dialog open
+  // otherwise; close it on any result click.
+  list.addEventListener("click", (event) => {
+    if (event.target.closest?.("a")) close();
   });
 })();

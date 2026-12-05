@@ -1,13 +1,19 @@
+{% comment %} Documentation sidebar from _data/navigation.yml, which also sets
+the breadcrumbs and previous/next links. A details element, so it works without
+JavaScript: open beside the page, collapsed above it on narrow screens. {%
+endcomment %}
 <details class="sidebar" id="site-nav" open>
   <summary>
-    <span>Menu</span
+    <span class="sidebar-label">Docs menu</span
     ><span class="sidebar-current">{{ page.title | escape }}</span>
   </summary>
   <nav aria-label="Documentation">
     {% for group in site.data.navigation %}
     <div class="nav-group">
-      <h2>{{ group.title }}</h2>
-      <ul>
+      <p class="nav-group-title" id="nav-group-{{ forloop.index }}">
+        {{ group.title }}
+      </p>
+      <ul aria-labelledby="nav-group-{{ forloop.index }}">
         {% for path in group.pages %} {% assign item = site.pages | where:
         'path', path | first %}
         <li>
@@ -24,7 +30,15 @@
   </nav>
 </details>
 <script>
-  // Collapse the menu on narrow screens before first paint; desktop keeps it open.
-  if (window.matchMedia("(max-width: 800px)").matches)
-    document.getElementById("site-nav").open = false;
+  // Before first paint: collapse the menu on narrow screens; beside the page,
+  // scroll it so the current page is in view.
+  (function () {
+    var nav = document.getElementById("site-nav");
+    if (window.matchMedia("(max-width: 899px)").matches) nav.open = false;
+    else {
+      var here = nav.querySelector('[aria-current="page"]');
+      if (here && nav.scrollHeight > nav.clientHeight)
+        nav.scrollTop = here.offsetTop - nav.clientHeight / 3;
+    }
+  })();
 </script>

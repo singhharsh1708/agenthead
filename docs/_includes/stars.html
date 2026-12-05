@@ -1,0 +1,18 @@
+{% comment %} Star count from site.github.stargazers_count, which GitHub's Pages
+build fills in; nothing renders when it is missing. {% endcomment %}{% assign
+stars = site.github.stargazers_count %}{% if stars and stars > 0 %}{% if stars
+>= 1000 %}{% assign stars_text = stars | divided_by: 100.0 | round | divided_by:
+10.0 | append: 'k' %}{% else %}{% assign stars_text = stars %}{% endif %}<span
+  class="stars"
+  ><svg
+    viewBox="0 0 16 16"
+    width="12"
+    height="12"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <path
+      d="M8 1.6l1.9 4 4.4.5-3.3 3 .9 4.3L8 11.1l-3.9 2.3.9-4.3-3.3-3 4.4-.5L8 1.6Z"
+    /></svg
+  >{{ stars_text }}<span class="visually-hidden"> stars</span></span
+>{% endif %}
