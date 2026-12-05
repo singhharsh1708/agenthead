@@ -1,6 +1,7 @@
 import process from "node:process";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { resolveProjectRoot, type TaskStatus } from "@atelyohq/cortex-core";
 import { readStdin } from "./commands.js";
 import { CommandError, openStore, parse, type Context } from "./context.js";
@@ -67,10 +68,12 @@ function persistedOutput(path: string, cwd: string): string | undefined {
       if (read === 0) break;
       length += read;
     }
-    const output = buffer.subarray(0, length).toString("utf8");
+    const decoder = new StringDecoder("utf8");
+    // Keep an incomplete UTF-8 character buffered when the byte cap cuts it off.
+    const output = decoder.write(buffer.subarray(0, length));
     return stat.size > persistedOutputLimit
       ? output + "\n[Cortex: persisted output truncated at 32 MiB]\n"
-      : output;
+      : output + decoder.end();
   } catch {
     // Missing/unreadable output is not evidence; never echo its path or contents.
     return undefined;
@@ -157,8 +160,8 @@ function bashRun(input: Input, cwd: string): BashRun | undefined {
 /** The directory the session started in; a Bash `cd` can move the hook's cwd. */
 function projectRoot(ctx: Context): string {
   return resolveProjectRoot(
-    process.env["CLAUDE_PROJECT_DIR"] || undefined,
-    ctx.cwd,
+    undefined,
+    process.env["CLAUDE_PROJECT_DIR"] || ctx.cwd,
   );
 }
 

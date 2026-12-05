@@ -21,11 +21,36 @@ describe("project root discovery", () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  it("walks from an implicit cwd but pins explicit absolute and relative roots", () => {
+  it("walks from an omitted root, '.', './', or an absolute cwd", () => {
     expect(resolveProjectRoot(undefined, sub)).toBe(root);
     expect(resolveProjectRoot(".", sub)).toBe(root);
-    expect(resolveProjectRoot(sub, sub)).toBe(sub);
+    expect(resolveProjectRoot("./", sub)).toBe(root);
+    expect(resolveProjectRoot(sub, sub)).toBe(root);
+    expect(resolveProjectRoot(sub + "/", sub)).toBe(root);
+  });
+
+  it("pins other explicit absolute and relative roots", () => {
+    expect(resolveProjectRoot(sub, root)).toBe(sub);
     expect(resolveProjectRoot("packages/app", root)).toBe(sub);
+    expect(resolveProjectRoot("../app", sub)).toBe(sub);
+    expect(resolveProjectRoot("./.", sub)).toBe(sub);
+  });
+
+  it.each([undefined, ".", "./", "absolute cwd"])(
+    "bounds the walk at .git for %s",
+    (given) => {
+      mkdirSync(join(root, "packages", ".git"));
+      expect(
+        resolveProjectRoot(given === "absolute cwd" ? sub : given, sub),
+      ).toBe(sub);
+    },
+  );
+
+  it("compares absolute cwd paths after resolving symlinks", () => {
+    const link = join(root, "alias");
+    symlinkSync(sub, link);
+    expect(resolveProjectRoot(link, sub)).toBe(root);
+    expect(resolveProjectRoot(sub, link)).toBe(root);
   });
 
   it("stops at a broken .git entry", () => {

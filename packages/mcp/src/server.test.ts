@@ -1523,23 +1523,28 @@ describe("cortex-mcp startup", () => {
     expect(again.status).toBe(0);
   });
 
-  it.each(["argument", "environment"])(
-    "finds the repo-root store from a monorepo subdirectory via %s '.'",
-    async (via) => {
+  it.each(
+    ["argument", "environment"].flatMap((via) =>
+      [".", "./", "absolute cwd"].map((spelling) => ({ via, spelling })),
+    ),
+  )(
+    "finds the repo-root store from a monorepo subdirectory via $via '$spelling'",
+    async ({ via, spelling }) => {
       new EvidenceStore(dir).close();
       mkdirSync(join(dir, ".git"));
       const sub = join(dir, "packages", "app");
       mkdirSync(sub, { recursive: true });
+      const given = spelling === "absolute cwd" ? sub : spelling;
       const client = new Client({ name: "cortex-test", version: "0.0.0" });
       try {
         await client.connect(
           new StdioClientTransport({
             command: process.execPath,
-            args: via === "argument" ? [bin, "."] : [bin],
+            args: via === "argument" ? [bin, given] : [bin],
             cwd: sub,
             env: {
               PATH: process.env["PATH"] ?? "",
-              ...(via === "environment" ? { CORTEX_PROJECT: "." } : {}),
+              ...(via === "environment" ? { CORTEX_PROJECT: given } : {}),
             },
           }),
         );
@@ -1580,7 +1585,7 @@ describe("cortex-mcp startup", () => {
           new StdioClientTransport({
             command: process.execPath,
             args: via === "argument" ? [bin, sub] : [bin],
-            cwd: sub,
+            cwd: dir,
             env: {
               PATH: process.env["PATH"] ?? "",
               ...(via === "environment" ? { CORTEX_PROJECT: sub } : {}),

@@ -167,6 +167,7 @@ describe("cortex hook post-tool", () => {
     const sub = join(project, "packages", "app");
     mkdirSync(sub, { recursive: true });
     mkdirSync(join(project, ".git"));
+    vi.stubEnv("CLAUDE_PROJECT_DIR", sub);
     expect(
       await cortex(
         ["hook", "post-tool"],
@@ -178,9 +179,10 @@ describe("cortex hook post-tool", () => {
     expect(existsSync(join(sub, ".cortex"))).toBe(false);
   });
 
-  it("keeps an explicit project root under a parent store", async () => {
+  it("does not reach a parent store past CLAUDE_PROJECT_DIR's .git boundary", async () => {
     const sub = join(project, "nested");
     mkdirSync(sub);
+    mkdirSync(join(sub, ".git"));
     vi.stubEnv("CLAUDE_PROJECT_DIR", sub);
     const result = await cortex(
       ["hook", "post-tool"],
@@ -201,6 +203,7 @@ describe("cortex hook post-tool", () => {
       mkdirSync(sub, { recursive: true });
       if (kind === "directory") mkdirSync(join(nested, ".git"));
       else writeFileSync(join(nested, ".git"), "gitdir: /other/worktree");
+      vi.stubEnv("CLAUDE_PROJECT_DIR", sub);
       const result = await cortex(
         ["hook", "post-tool"],
         fixture("post-tool-use-bash.json"),
@@ -267,24 +270,43 @@ describe("cortex hook post-tool", () => {
     }
   });
 
-  it("caps persisted output at 32 MiB and stores a truncation marker", async () => {
-    const limit = 32 * 1024 * 1024;
-    const prefix = "bounded output\n";
-    const output = prefix + ".".repeat(limit - prefix.length);
-    const path = join(project, "output.txt");
-    writeFileSync(path, output + "beyond the read limit");
-    const event = fixtureJson("post-tool-use-bash.json");
-    event.tool_response.persistedOutputPath = path;
-    expect(await cortex(["hook", "post-tool"], JSON.stringify(event))).toEqual({
-      code: 0,
-      stdout: "",
-      stderr: "",
-    });
-    expect(total()).toBe(1);
-    expect(records('"bounded"')[0]!.text).toBe(
-      output + "\n[Cortex: persisted output truncated at 32 MiB]\n",
-    );
-  }, 20_000);
+  it.each([
+    { character: ".", bytesInside: 1 },
+    { character: "é", bytesInside: 1 },
+    { character: "€", bytesInside: 1 },
+    { character: "€", bytesInside: 2 },
+    { character: "🌍", bytesInside: 1 },
+    { character: "🌍", bytesInside: 2 },
+    { character: "🌍", bytesInside: 3 },
+    { character: "🌍", bytesInside: 4 },
+  ])(
+    "caps persisted output at 32 MiB with $bytesInside byte(s) of '$character' inside the cut",
+    async ({ character, bytesInside }) => {
+      const limit = 32 * 1024 * 1024;
+      const prefix = "bounded output\n";
+      const output = prefix + ".".repeat(limit - prefix.length - bytesInside);
+      const path = join(project, "output.txt");
+      writeFileSync(path, output + character + "beyond the read limit");
+      const event = fixtureJson("post-tool-use-bash.json");
+      event.tool_response.persistedOutputPath = path;
+      expect(
+        await cortex(["hook", "post-tool"], JSON.stringify(event)),
+      ).toEqual({
+        code: 0,
+        stdout: "",
+        stderr: "",
+      });
+      expect(total()).toBe(1);
+      const complete =
+        Buffer.byteLength(character) === bytesInside ? character : "";
+      expect(records('"bounded"')[0]!.text).toBe(
+        output +
+          complete +
+          "\n[Cortex: persisted output truncated at 32 MiB]\n",
+      );
+    },
+    20_000,
+  );
 
   it.each(["missing", "directory", "link", "truncated", "timed out"])(
     "skips %s persisted output without saving its preview",
@@ -554,6 +576,7 @@ describe("cortex hook stop", () => {
     const sub = join(project, "src");
     mkdirSync(sub);
     mkdirSync(join(project, ".git"));
+    vi.stubEnv("CLAUDE_PROJECT_DIR", sub);
     expect(
       await cortex(["hook", "stop", "--task", "fix-42"], stopInput, sub),
     ).toEqual({ code: 0, stdout: "", stderr: "" });
