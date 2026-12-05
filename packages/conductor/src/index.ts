@@ -38,8 +38,17 @@ export {
   type TokenUsage,
 } from "./usage.js";
 export { scrubOutputTail } from "./output.js";
-
 export const packageName = "@atelyohq/cortex-conductor";
+export {
+  runTask,
+  DEFAULT_BUDGET_TOKENS,
+  DEFAULT_MAX_ROUNDS,
+  type RunTaskOptions,
+  type RunDependencies,
+  type RunSummary,
+  type RunAttempt,
+} from "./run.js";
+
 export { runParallel } from "./parallel.js";
 export type {
   ParallelPart,

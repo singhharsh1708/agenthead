@@ -1,6 +1,6 @@
 ---
 title: Parallel workers
-nav_order: 24
+nav_order: 19
 ---
 
 # Parallel workers

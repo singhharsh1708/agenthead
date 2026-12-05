@@ -129,6 +129,12 @@ are supported. Paths are relative to `cwd`, including repository subdirectories.
 A non-Git directory (or failed snapshot) returns an empty list with an
 explanation in `stderrTail`.
 
+`RunResult.finalMessage` captures assistant output independently of diagnostic
+tails, capped at a 256 KiB UTF-8 prefix. Claude extracts the JSON `result` text;
+Codex keeps the last completed `agent_message`. Cursor and generic commands keep
+stdout. Native JSON events without assistant text return an empty message;
+plain output remains supported. The final message is secret-filtered too.
+
 Each output tail is capped at 4 KiB, filtered with core's `SecretFilter` plus
 known environment and file-backed Codex credentials (observed before and after
 the run). Environment-derived secret literals must be at least eight characters;

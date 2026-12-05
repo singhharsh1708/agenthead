@@ -3,7 +3,8 @@ import { sha256, type BlobArchive } from "./blobs.js";
 import type { SecretFilter } from "./secret-filter.js";
 
 export type LedgerKind = "fact" | "inference" | "change" | "check" | "claim";
-export type LedgerProvenance = "observed" | "inferred" | "executed";
+export type LedgerProvenance =
+  "observed" | "inferred" | "executed" | "reported";
 
 interface LedgerBase {
   task_id: string;
@@ -16,7 +17,8 @@ interface LedgerBase {
  * conclusion, a change records a diff, a check records a command that was run,
  * and a claim is something stated but not yet proven. Omitted provenance is
  * `observed` for facts and changes, `executed` for checks and `inferred` for
- * the rest. Only an `executed` check can verify anything.
+ * the rest. Agent-reported checks use `reported`, which cannot verify anything.
+ * Only an `executed` check can verify anything.
  */
 export type LedgerInput = LedgerBase &
   (
@@ -88,6 +90,7 @@ const provenances: readonly LedgerProvenance[] = [
   "observed",
   "inferred",
   "executed",
+  "reported",
 ];
 
 const defaultProvenance: Record<LedgerKind, LedgerProvenance> = {

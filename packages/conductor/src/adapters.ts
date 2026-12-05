@@ -1,7 +1,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readCodexCredentials } from "./codex-auth.js";
-import { OutputTail } from "./output.js";
+import {
+  FINAL_MESSAGE_BYTES,
+  messagePrefix,
+  OutputTail,
+  scrubFinalMessage,
+} from "./output.js";
 import {
   activeAgents,
   killProcessGroup,
@@ -34,6 +39,8 @@ export interface RunResult {
   usage?: TokenUsage;
   /** Paths whose Git status changed during the run, relative to cwd. */
   changedFiles: string[];
+  /** Final assistant text (stdout fallback), capped at 256 KiB with a marker. */
+  finalMessage: string;
   stdoutTail: string;
   stderrTail: string;
   timedOut: boolean;
@@ -100,9 +107,18 @@ class UsageReader {
   #documentTooLarge = false;
   #discard = false;
   #usage?: TokenUsage;
+  #stdout = "";
+  #stdoutTruncated = false;
+  #events = false;
+  #finalMessage?: string;
   constructor(readonly kind: string) {}
 
   append(chunk: string): void {
+    if (!this.#stdoutTruncated) {
+      const text = this.#stdout + chunk;
+      this.#stdoutTruncated = Buffer.byteLength(text) > FINAL_MESSAGE_BYTES;
+      this.#stdout = messagePrefix(text);
+    }
     if (this.kind !== "codex" && !this.#documentTooLarge) {
       this.#document += chunk;
       if (this.#document.length > 4 * 1024 * 1024) {
@@ -131,6 +147,15 @@ class UsageReader {
     try {
       const event = object(JSON.parse(text));
       if (!event) return;
+      this.#events ||= typeof event.type === "string";
+      if (this.kind !== "codex" && event.type === "result") {
+        if (typeof event.result === "string")
+          this.#finalMessage = messagePrefix(event.result);
+      } else if (this.kind !== "claude" && event.type === "item.completed") {
+        const item = object(event.item);
+        if (item?.type === "agent_message" && typeof item.text === "string")
+          this.#finalMessage = messagePrefix(item.text);
+      }
       let usage: TokenUsage;
       if (this.kind === "codex") {
         if (event.type !== "turn.completed") return;
@@ -164,6 +189,10 @@ class UsageReader {
     if (!this.#discard) this.#record(this.#pending);
     if (this.#document) this.#record(this.#document);
     return this.#usage;
+  }
+
+  get finalMessage(): string {
+    return this.#finalMessage ?? (this.#events ? "" : this.#stdout);
   }
 }
 
@@ -297,6 +326,7 @@ class NativeAdapter implements AgentAdapter {
     return {
       exitCode,
       usage: reader.finish(),
+      finalMessage: scrubFinalMessage(reader.finalMessage, env, secrets),
       changedFiles,
       timedOut,
       stdoutTail: stdout.scrub(env, secrets),

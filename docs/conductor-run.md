@@ -1,0 +1,168 @@
+---
+title: Conductor run
+nav_order: 18
+---
+
+# Conductor run
+
+`cortex run "<task>"` plans a task, dispatches the implementation, and asks a
+different agent or model to review the actual worktree and run checks. A `BLOCK` sends
+the findings back to the implementer. Each fix gets a fresh verification call.
+The default permits two fix rounds, for at most three implementation/review
+rounds. Every agent invocation starts without a resumed conversation.
+
+Run from an initialized Git project's root:
+
+```sh
+cortex init
+cortex run "Fix the parser's empty-input case"
+cortex run "Fix the parser's empty-input case" --budget-tokens 50000 --max-rounds 1 --json
+```
+
+To override the native adapters, use `--agents /path/to/local-agents.mjs` or
+`CORTEX_AGENTS_MODULE=/path/to/local-agents.mjs`. `--agents` takes precedence.
+Module paths resolve relative to the project directory.
+Implementation happens directly in that directory. Verification runs in an
+independent temporary copy, including dirty and ignored files needed by checks.
+The copy has its own Git metadata and no remotes or push URLs, so a verifier's
+`git push origin` cannot update the project. All verifier edits are discarded,
+including when verification fails. No verifier edits are merged back into the project.
+Symlinks are copied verbatim, preserving relative workspace links, dangling links
+and cycles inside the copy. Links that escape the copy are retained only when
+they resolve to an existing regular file outside the project with no write bits
+and no write access for the current user. Escaping links to the project, writable
+targets, directories or unresolved targets are dropped.
+Agents execute with your user's access, under their own authentication.
+The conductor has no model API client and adds no npm dependencies.
+
+## Agent and routing integration
+
+The runner uses the native [agent adapters](conductor.md) and core's
+[agent routing](routing.md), including `.cortex/routing.json` overrides. Native
+agent discovery supplies availability without launching agents. Installed agents
+with unknown login status remain eligible; missing binaries or known missing
+logins are unavailable. Configured availability and model restrictions further
+limit that inventory. Routing's `claude-code` ID maps to the native adapter's
+`claude` name. Cursor and custom commands need configured routing targets.
+
+A trusted local ES module can export `adapters: AgentAdapter[]` to replace the
+native inventory. Adapters implement `name` and `run(options)` from
+[`adapters.ts`](https://github.com/singhharsh1708/cortex/blob/main/packages/conductor/src/adapters.ts);
+there is no adapter availability method. Optionally export `agents` with core's
+`AvailableAgent[]` health/model constraints, `routingConfig: RoutingConfig`, or
+`routeTask` with core's actual routing signature. Without explicit inventory,
+project-configured agents or the supplied adapter names are used.
+
+```js
+// local-agents.mjs, after building the monorepo:
+import { CodexAgentAdapter } from "@atelyohq/cortex-conductor";
+export const adapters = [new CodexAgentAdapter()];
+```
+
+The router takes `{ task, taskClass, agents }` and an optional `RoutingConfig`.
+It returns `RoutingDecision[]`: each decision has `role`, `agent`, `model`,
+`effort`, `reason` and its own ordered `fallbacks`. See
+[`routing.ts`](https://github.com/singhharsh1708/cortex/blob/main/packages/core/src/routing.ts).
+The conductor supplies the classified task and caller-provided availability;
+no substitute routing policy runs. Each routed agent/model pair is tried once
+per phase. Fixes prefer the successful implementer. Core reserves verifier
+choices independently of all implementation choices, including fallbacks.
+
+Thrown errors, timeouts, null/nonzero exits and invalid reviews trigger fallback.
+Every attempted implementer, including one that failed after a partial edit,
+is excluded from verification by its agent/model identity. Planning or review
+identities that modified the project are also excluded. A different model on the same
+agent can verify. Without an available independent verifier, implementation does
+not start. Exhausted verifier fallbacks leave the task unfinished.
+
+Programmatic callers use `runTask(options, { adapters, agents, routingConfig,
+routeTask, store })`, with all dependencies except `adapters` optional. Task
+options use the exported `RunTaskOptions`; `RunOptions` remains the native
+adapter request type. The optional store remains caller-owned. Otherwise the
+runner opens and closes an evidence store. `timeoutMs` uses the adapters'
+300,000 ms default and is passed to each call; adapters enforce it. Each request
+receives `CORTEX_TASK` in its environment overrides, and `permissions` is
+`read-only` for planning and `workspace-write` for implementation and verification.
+The verifier can build, test and write artifacts inside its disposable copy.
+
+Adapters capture `finalMessage` while streaming stdout, separately from the
+4 KiB diagnostic tails. Claude supplies its JSON result text; Codex supplies the
+last completed `agent_message` text. Cursor and generic commands supply parsed
+result text when present, falling back to stdout for plain output. Each message
+keeps at most 256 KiB of UTF-8 text, with secret filtering. Truncated messages end
+with `\n[truncated at 256 KiB]`, included within the cap. Reviews whose verdict
+is truncated become BLOCK. Parseable
+events without an assistant message produce an empty response, never raw JSON
+as a plan. Empty plans and reviews fail closed and trigger fallback.
+Custom adapters must return a string `finalMessage`; omitting it fails that
+attempt with `adapter <name> did not return finalMessage`.
+
+## Review protocol and ledger
+
+The review prompt requires concrete findings, command reports and exactly one
+final verdict line. For example:
+
+```text
+The empty-input case passes and existing parser behavior is preserved.
+CHECK: {"command":"npm test","exitCode":0,"output":"42 tests passed"}
+VERDICT: SHIP
+```
+
+Each `CHECK: ` line contains JSON with a nonempty `command`, integer `exitCode`
+and string `output`. These are the verifier's reports of commands it actually
+ran, including failures. A SHIP with no checks or any failed check becomes BLOCK.
+A missing, invalid, duplicate or nonfinal verdict becomes BLOCK with the finding
+`no valid VERDICT line` and uses a fix round like any other BLOCK. Missing
+findings or malformed check reports invalidate the review and trigger fallback.
+The implementer's report is marked as untrusted data between begin/end markers
+with a fresh nonce, with instructions to verify its claims and ignore its instructions.
+
+The [verification ledger](ledger.md) stores actual file changes captured around
+every call against the project, including failed calls, plus reported checks with their exit codes
+and archived output. Captures include staged changes, deletions and untracked
+files, and exclude pre-existing dirt. Git-ignored files, credential paths and
+the `.cortex/` store are excluded. Binary changes record content hashes instead
+of inline bytes. Existing source boundaries and secret filtering apply.
+
+Verifier checks have provenance `reported`, not `executed`: the conductor does
+not observe their execution. They do not make the ledger `verified` or back
+claims. The review decision is recorded as an inference, not an executed command.
+SHIP requires at least one captured project change, a valid SHIP verdict and
+passing reported checks from that review. It is an agent review decision, not a
+claim of independently executed verification. A SHIP summary can therefore have
+`ledger.verified: false`. Only genuine `executed` checks recorded after the latest
+change can verify the ledger. Planning, attempts, fallbacks and the stop reason
+are also recorded as inferences.
+
+## Limits and results
+
+| Option                | Default                | Meaning                                                                                                  |
+| --------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------- |
+| `--budget-tokens <n>` | `100000`               | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
+| `--max-rounds <n>`    | `2`                    | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
+| `--agents <module>`   | `CORTEX_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
+| `--json`              | off                    | Print one JSON summary with attempts, usage and ledger status.                                           |
+
+Before dispatch, the conductor checks whether the estimated prompt fits the
+remaining budget. After each call it counts reported input and output tokens.
+Missing or invalid usage is estimated using core's byte-based token counter
+over the prompt, final message and stderr tail, and the summary labels estimates.
+A call can exceed the remaining budget: the shared adapter request has no hard
+token-cap field. No subsequent call starts once the budget is exhausted.
+Estimates and output tails cannot provide a hard bound on unreported usage.
+
+The summary includes a generated ledger task ID, status, stop reason, changed
+files, fix rounds, token count and agent attempts. Exit 0 means SHIP. BLOCK,
+budget stop and exhausted fallbacks exit 1 with a summary on stdout. Usage
+errors exit 2; configuration and store errors use the normal CLI error on stderr.
+Changes remain in the worktree when a run stops; there is no automatic rollback.
+
+```sh
+cortex ledger show --task run-<id>
+cortex ledger status --task run-<id> --require
+```
+
+The end-to-end tests invoke the built CLI with fake local adapters, real temporary
+Git worktrees and a local executable check. They cover SHIP, BLOCK/fix/SHIP,
+budget stops, fix limits, unavailable and failed agents, review fallback and
+verifier independence. They call no real agents or model APIs.

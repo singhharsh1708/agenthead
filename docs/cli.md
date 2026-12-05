@@ -47,6 +47,21 @@ project overrides and caller-configured availability. Requires no initialized
 store and never runs an agent or calls a model. See [agent routing](routing.md)
 for defaults, configuration and fallback safety.
 
+## Conductor
+
+```sh
+cortex run "<task>" --budget-tokens 100000 --max-rounds 2
+cortex run "<task>" --agents /path/to/local-agents.mjs
+```
+
+Plans, implements and requests an independent SHIP/BLOCK review. BLOCK permits
+up to two fix rounds with a fresh review after each change. Token budgets stop
+further dispatch. Changes and reported checks go in the verification ledger.
+Uses installed native adapters and `.cortex/routing.json` overrides. A trusted
+local module can override adapters via `--agents` or `CORTEX_AGENTS_MODULE`.
+See [Conductor run](conductor-run.md) for the integration contract, budget
+accounting and exit statuses.
+
 ## Verification ledger
 
 ```text
@@ -62,7 +77,7 @@ cortex ledger status --task <id> [--require]
 ```
 
 `--check` is repeatable for claims. Hash-based checks may also take `--handle`.
-`ledger add` accepts `--provenance observed|inferred|executed`; defaults depend
+`ledger add` accepts `--provenance observed|inferred|executed|reported`; defaults depend
 on kind, with `executed` for checks. Only an executed check can verify a task.
 `ledger status` exits 0 for an unverified task unless `--require` is given.
 The [ledger guide](ledger.md) explains verification.

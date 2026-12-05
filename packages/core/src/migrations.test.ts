@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { opaqueId } from "./evidence-id.js";
 import { migrate } from "./migrations.js";
 
-const latest = 5;
+const latest = 6;
 
 describe("evidence database migrations", () => {
   let directory: string;
@@ -237,6 +237,43 @@ describe("evidence database migrations", () => {
         )
         .run(),
     ).toThrow(/FOREIGN KEY/);
+  });
+
+  it("adds reported provenance without losing ledger IDs or claim links", () => {
+    db.exec(
+      readFileSync(
+        new URL("./fixtures/schema-v4.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    db.exec(`
+      INSERT INTO ledger (id, task_id, kind, provenance, produced_by, created_at, command, exit_code, output_hash)
+      VALUES (10, 'task', 'check', 'executed', 'tester', 'then', 'npm test', 0, 'digest');
+      INSERT INTO ledger (id, task_id, kind, provenance, produced_by, created_at, text)
+      VALUES (20, 'task', 'claim', 'inferred', 'tester', 'then', 'tests pass');
+      INSERT INTO ledger_claim_checks VALUES (20, 10);
+    `);
+    const entries = db.prepare("SELECT * FROM ledger ORDER BY id").all();
+    migrate(db);
+    expect(db.prepare("SELECT * FROM ledger ORDER BY id").all()).toEqual(
+      entries,
+    );
+    expect(db.prepare("SELECT * FROM ledger_claim_checks").all()).toEqual([
+      { claim_id: 20, check_id: 10 },
+    ]);
+    expect(
+      db
+        .prepare(
+          `
+      INSERT INTO ledger (task_id, kind, provenance, produced_by, created_at, command, exit_code, output_hash)
+      VALUES ('task', 'check', 'reported', 'verifier', 'now', 'npm test', 0, 'digest')
+    `,
+        )
+        .run().lastInsertRowid,
+    ).toBe(21);
+    expect(db.pragma("foreign_key_check")).toEqual([]);
+    migrate(db);
+    expect(db.prepare("SELECT COUNT(*) FROM ledger").pluck().get()).toBe(3);
   });
 
   it("rolls back a failed upgrade and leaves version 1 usable", () => {

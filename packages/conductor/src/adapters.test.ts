@@ -21,6 +21,7 @@ import {
   CursorAgentAdapter,
 } from "./adapters.js";
 import { activeAgents } from "./processes.js";
+import { FINAL_MESSAGE_BYTES } from "./output.js";
 
 const exec = promisify(execFile);
 let root: string;
@@ -39,6 +40,7 @@ const codexUsage = {
   cached_input_tokens: 20,
   reasoning_output_tokens: 4,
 };
+const truncationMarker = "\n[truncated at 256 KiB]";
 const emit = (value: unknown) =>
   `console.log(${JSON.stringify(JSON.stringify(value))});`;
 const record = `fs.writeFileSync(require('node:path').join(require('node:path').dirname(process.argv[1]), 'record.json'), JSON.stringify({ args: process.argv.slice(2), prompt: fs.readFileSync(0, 'utf8'), cwd: process.cwd(), env: process.env }));`;
@@ -114,6 +116,124 @@ describe("native adapters (fake binaries only)", () => {
     controller.abort();
     expect(await running).toMatchObject({ exitCode: null, timedOut: false });
     await expect(recordings()).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it.each([4000, 20000, 300000])(
+    "captures %i-character plans and reviews independently of diagnostic tails",
+    async (size) => {
+      for (const role of ["plan", "review"]) {
+        const suffix = role === "review" ? "\nVERDICT: SHIP" : "";
+        const text = "x".repeat(size - suffix.length) + suffix;
+        for (const kind of ["claude", "codex", "cursor", "command"]) {
+          const body =
+            kind === "claude"
+              ? emit({ type: "result", result: text, usage: claudeUsage })
+              : kind === "codex"
+                ? emit({
+                    type: "item.completed",
+                    item: { type: "agent_message", text },
+                  }) + emit({ type: "turn.completed", usage: codexUsage })
+                : `process.stdout.write(${JSON.stringify(text)});`;
+          await fake(body);
+          const adapter =
+            kind === "command"
+              ? new CommandAgentAdapter({ command: [binary], env })
+              : kind === "claude"
+                ? new ClaudeAgentAdapter({ binary, env })
+                : kind === "codex"
+                  ? new CodexAgentAdapter({ binary, env })
+                  : new CursorAgentAdapter({ binary, env });
+          const result = await adapter.run({ prompt: role, cwd });
+          expect(result.exitCode).toBe(0);
+          expect(result.finalMessage).toBe(
+            size > FINAL_MESSAGE_BYTES
+              ? text.slice(0, FINAL_MESSAGE_BYTES - truncationMarker.length) +
+                  truncationMarker
+              : text,
+          );
+          expect(Buffer.byteLength(result.stdoutTail)).toBeLessThanOrEqual(
+            4096,
+          );
+        }
+      }
+    },
+  );
+
+  it("keeps the last Codex assistant message through later events and diagnostics", async () => {
+    await fake(
+      emit({
+        type: "item.completed",
+        item: { type: "agent_message", text: "first" },
+      }) +
+        emit({
+          type: "item.completed",
+          item: { type: "agent_message", text: "last" },
+        }) +
+        emit({ type: "turn.completed", usage: codexUsage }) +
+        "console.log('diagnostics'.repeat(2000));",
+    );
+    expect(
+      (
+        await new CodexAgentAdapter({ binary, env }).run({
+          prompt: "task",
+          cwd,
+        })
+      ).finalMessage,
+    ).toBe("last");
+  });
+
+  it.each([ClaudeAgentAdapter, CodexAgentAdapter, CursorAgentAdapter])(
+    "returns no assistant text for event-only output from %s",
+    async (Adapter) => {
+      await fake(
+        emit({ type: "result", usage: claudeUsage }) +
+          emit({ type: "turn.completed", usage: codexUsage }),
+      );
+      expect(
+        (await new Adapter({ binary, env }).run({ prompt: "task", cwd }))
+          .finalMessage,
+      ).toBe("");
+    },
+  );
+
+  it("parses pretty-printed Claude JSON across stream chunks and caps UTF-8 text", async () => {
+    const text = "🦊".repeat(70000) + "key-from-parent";
+    await fake(
+      `const text = ${JSON.stringify(JSON.stringify({ type: "result", result: text, usage: claudeUsage }, null, 2))}; const bytes = Buffer.from(text); for (let i = 0; i < bytes.length; i += 997) process.stdout.write(bytes.subarray(i, i + 997));`,
+    );
+    const result = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+    });
+    expect(Buffer.byteLength(result.finalMessage)).toBeLessThanOrEqual(
+      FINAL_MESSAGE_BYTES,
+    );
+    expect(result.finalMessage).toBe(
+      "🦊".repeat(
+        Math.floor((FINAL_MESSAGE_BYTES - truncationMarker.length) / 4),
+      ) + truncationMarker,
+    );
+  });
+
+  it("keeps the UTF-8 truncation marker final through later stdout chunks", async () => {
+    await fake(
+      `process.stdout.write('🦊'.repeat(70000)); setTimeout(() => process.stdout.write('\\nVERDICT: SHIP'), 20);`,
+    );
+    const result = await new CommandAgentAdapter({
+      command: [binary],
+      env,
+    }).run({
+      prompt: "review",
+      cwd,
+    });
+    expect(result.finalMessage).toBe(
+      "🦊".repeat(
+        Math.floor((FINAL_MESSAGE_BYTES - truncationMarker.length) / 4),
+      ) + truncationMarker,
+    );
+    expect(Buffer.byteLength(result.finalMessage)).toBeLessThanOrEqual(
+      FINAL_MESSAGE_BYTES,
+    );
   });
 
   it("runs Claude headless with documented effort and normalizes cache usage", async () => {
@@ -500,6 +620,58 @@ describe("native adapters (fake binaries only)", () => {
     });
     expect(result.usage?.inputTokens).toBe(100);
     expect(result.stdoutTail).not.toContain("turn.completed");
+    expect(result.finalMessage).toBe("");
+  });
+
+  it.each([20, 300000])(
+    "extracts %i-character Cursor JSON results before truncation",
+    async (size) => {
+      const text = "x".repeat(size);
+      const output = JSON.stringify({ type: "result", result: text });
+      await fake(`process.stdout.write(${JSON.stringify(output)});`);
+      expect(
+        (
+          await new CursorAgentAdapter({ binary, env }).run({
+            prompt: "task",
+            cwd,
+          })
+        ).finalMessage,
+      ).toBe(
+        size > FINAL_MESSAGE_BYTES
+          ? text.slice(0, FINAL_MESSAGE_BYTES - truncationMarker.length) +
+              truncationMarker
+          : text,
+      );
+    },
+  );
+
+  it("fails closed for generic event-only output", async () => {
+    await fake(emit({ type: "result", usage: claudeUsage }));
+    expect(
+      (
+        await new CommandAgentAdapter({ command: [binary], env }).run({
+          prompt: "task",
+          cwd,
+        })
+      ).finalMessage,
+    ).toBe("");
+  });
+
+  it("scrubs known credentials from the final message", async () => {
+    await fake(
+      emit({
+        type: "result",
+        result: "key-from-parent password=unlisted-secret-value",
+      }),
+    );
+    const result = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+    });
+    expect(result.finalMessage).not.toMatch(
+      /key-from-parent|unlisted-secret-value/,
+    );
+    expect(result.finalMessage).toContain("[REDACTED]");
   });
 
   it("kills the process group on timeout and preserves usage already reported", async () => {

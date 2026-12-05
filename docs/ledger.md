@@ -22,7 +22,12 @@ cortex ledger status --task fix-42 --require
 
 The ledger records what its caller reports and runs nothing itself. `executed`
 is the caller's attestation, not independent proof. Record the real exit code,
-including failures. Output and diffs are secret-filtered before archiving/hashing.
+including failures. Use `reported` provenance for another agent's command
+reports. Reported checks can neither verify nor un-verify a task.
+They are retained with their output but cannot back claims. `cortex run` uses
+this provenance for verifier reports; its SHIP
+decision is separate from ledger verification and may leave the ledger unverified.
+Output and diffs are secret-filtered before archiving/hashing.
 
 ## What verified means
 

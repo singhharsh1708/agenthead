@@ -3,6 +3,8 @@ import { SecretFilter } from "@atelyohq/cortex-core";
 import { credentials } from "./codex-auth.js";
 
 export const OUTPUT_TAIL_BYTES = 4096;
+export const FINAL_MESSAGE_BYTES = 256 * 1024;
+const TRUNCATION_MARKER = "\n[truncated at 256 KiB]";
 const filter = new SecretFilter({
   patterns: [
     {
@@ -12,6 +14,37 @@ const filter = new SecretFilter({
     },
   ],
 });
+
+function environmentSecrets(env: Readonly<NodeJS.ProcessEnv>): string[] {
+  return credentials(env).filter(
+    (value) =>
+      value.length >= 8 &&
+      !/^(?:true|false|\d+)$/i.test(value) &&
+      !isAbsolute(value) &&
+      !/^(?:[a-z]:[/\\]|\.{1,2}[/\\]|~[/\\]|\\\\)/i.test(value),
+  );
+}
+
+/** Keep a UTF-8 prefix and explicit truncation marker within the byte cap. */
+export function messagePrefix(text: string): string {
+  const bytes = Buffer.from(text);
+  if (bytes.length <= FINAL_MESSAGE_BYTES) return text;
+  let end = FINAL_MESSAGE_BYTES - Buffer.byteLength(TRUNCATION_MARKER);
+  while ((bytes[end]! & 0xc0) === 0x80) end--;
+  return bytes.subarray(0, end).toString("utf8") + TRUNCATION_MARKER;
+}
+
+export function scrubFinalMessage(
+  text: string,
+  env: Readonly<NodeJS.ProcessEnv>,
+  secrets: readonly string[],
+): string {
+  for (const secret of [...secrets, ...environmentSecrets(env)].sort(
+    (a, b) => b.length - a.length,
+  ))
+    text = text.replaceAll(secret, "[REDACTED]");
+  return messagePrefix(filter.redact(text));
+}
 
 /** Bounded diagnostics. Drop a cut first line before scrubbing partial secrets. */
 export class OutputTail {
@@ -28,18 +61,11 @@ export class OutputTail {
     env: Readonly<NodeJS.ProcessEnv>,
     secrets: readonly string[] = [],
   ): string {
-    const envSecrets = credentials(env).filter(
-      (value) =>
-        value.length >= 8 &&
-        !/^(?:true|false|\d+)$/i.test(value) &&
-        !isAbsolute(value) &&
-        !/^(?:[a-z]:[/\\]|\.{1,2}[/\\]|~[/\\]|\\\\)/i.test(value),
-    );
     // Conductor filters environment literals; bench keeps the shared scrubber's
     // existing behavior by calling scrubOutputTail directly.
     return scrubOutputTail(this.#bytes, this.#truncated, {}, [
       ...secrets,
-      ...envSecrets,
+      ...environmentSecrets(env),
     ]);
   }
 }

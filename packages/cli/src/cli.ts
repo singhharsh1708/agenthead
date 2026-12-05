@@ -8,6 +8,7 @@ import { ledger } from "./ledger-command.js";
 import { decision, links, task } from "./memory-command.js";
 import { setup } from "./setup-command.js";
 import { route } from "./route-command.js";
+import { conductorRun } from "./run-command.js";
 import { parallel } from "./parallel-command.js";
 
 export const help = `Usage: cortex <command> [options]
@@ -37,6 +38,11 @@ export const help = `Usage: cortex <command> [options]
                                           and fallbacks. Sizes: tiny, small, medium, large;
                                           risks: low, medium, high. Uses .cortex/routing.json
                                           overrides; never runs an agent or calls a model
+  run "<task>"                           Plan, implement and independently verify a task
+      --budget-tokens <tokens>            Dispatch budget (default 100000; usage may be estimated)
+      --max-rounds <0|1|2>                Fix rounds after implementation (default 2)
+      --agents <module>                   Override native adapters with a trusted local module;
+                                          CORTEX_AGENTS_MODULE also sets it. See docs/conductor-run.md.
   parallel <plan.json>                    Run independent parts in isolated git worktrees,
                                           then merge serially. See docs/conductor-parallel.md.
   ledger add <kind> --task <id> ...       Record a fact, inference, change, check or claim for
@@ -45,7 +51,7 @@ export const help = `Usage: cortex <command> [options]
       change   --diff-file <path|->  or  --diff-hash <h> --handle <handle>
       check    --command <c> --exit-code <n>
                --output-file <path|->  or  --output-hash <h> [--handle <handle>]
-      --provenance <observed|inferred|executed>   Default by kind; only an executed
+      --provenance <observed|inferred|executed|reported>   Default by kind; only an executed
                                           check can verify a task
   ledger show --task <id>                 List a task's ledger entries
   ledger status --task <id> [--require]   Verified only if the task has a change and every
@@ -110,6 +116,7 @@ const commands = {
   recover,
   stats,
   route,
+  run: conductorRun,
   parallel,
   ledger,
   decision,
@@ -143,8 +150,8 @@ export async function run(argv: string[], ctx: Context): Promise<number> {
       ctx.stdout.write(help);
       return 0;
     }
-    await commands[name as keyof typeof commands](args, ctx);
-    return 0;
+    const code = await commands[name as keyof typeof commands](args, ctx);
+    return typeof code === "number" ? code : 0;
   } catch (error) {
     const message = describe(error);
     const usage = error instanceof UsageError;

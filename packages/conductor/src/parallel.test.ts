@@ -41,6 +41,7 @@ const success = (): RunResult => ({
   changedFiles: [],
   stdoutTail: "",
   stderrTail: "",
+  finalMessage: "",
   timedOut: false,
 });
 const part = (id: string, ownedPaths = [`${id}.txt`]): ParallelPart => ({
