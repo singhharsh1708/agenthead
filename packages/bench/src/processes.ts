@@ -1,0 +1,22 @@
+import type { ChildProcess } from "node:child_process";
+
+export function killProcessGroup(child: ChildProcess): void {
+  try {
+    if (process.platform === "win32" || child.pid === undefined) {
+      child.kill("SIGKILL");
+    } else {
+      // The child leads its own process group, so this reaches its children too.
+      process.kill(-child.pid, "SIGKILL");
+    }
+  } catch {
+    // Already gone.
+  }
+}
+
+/** Native agents in flight, also stopped by the CLI signal handler. */
+export const activeAgents = new Set<ChildProcess>();
+
+export function killActiveAgents(): void {
+  for (const child of activeAgents) killProcessGroup(child);
+  activeAgents.clear();
+}

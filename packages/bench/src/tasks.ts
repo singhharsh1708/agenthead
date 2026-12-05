@@ -22,6 +22,7 @@ import {
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
+import { killProcessGroup } from "./processes.js";
 
 export interface Task {
   id: string;
@@ -158,22 +159,9 @@ export async function loadTasks(dir: string): Promise<Task[]> {
 const activeChecks = new Set<ChildProcess>();
 const activeCopies = new Set<string>();
 
-function killTree(child: ChildProcess): void {
-  try {
-    if (process.platform === "win32" || child.pid === undefined) {
-      child.kill("SIGKILL");
-    } else {
-      // The check leads its own process group, so this reaches its children too.
-      process.kill(-child.pid, "SIGKILL");
-    }
-  } catch {
-    // Already gone.
-  }
-}
-
 /** Kill every running check, and everything it spawned, and remove their copies. */
 export function killActiveChecks(): void {
-  for (const child of activeChecks) killTree(child);
+  for (const child of activeChecks) killProcessGroup(child);
   for (const copy of activeCopies)
     rmSync(copy, { recursive: true, force: true });
   activeCopies.clear();
@@ -290,8 +278,8 @@ function mentions(value: string, paths: readonly string[]): boolean {
 }
 
 /**
- * The parent's environment without the API key, and without anything that
- * says where the task set lives: npm's script variables, the working
+ * The parent's environment without provider API keys, the Codex login path,
+ * or anything that says where the task set lives: npm's script variables, the working
  * directory variables, PATH entries and any other value naming those paths.
  */
 function checkEnvironment(task: Task): NodeJS.ProcessEnv {
@@ -300,7 +288,9 @@ function checkEnvironment(task: Task): NodeJS.ProcessEnv {
   for (const [name, value] of Object.entries(process.env)) {
     if (
       value === undefined ||
-      name === "ANTHROPIC_API_KEY" ||
+      /^(ANTHROPIC_API_KEY|OPENAI_API_KEY|CODEX_API_KEY|CODEX_HOME)$/.test(
+        name,
+      ) ||
       /^(PWD|OLDPWD|INIT_CWD|_)$/.test(name) ||
       /^npm_/i.test(name)
     )
@@ -345,7 +335,7 @@ export async function checkWorkspace(
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      killTree(child);
+      killProcessGroup(child);
     }, timeoutMs);
     try {
       const [code] = await once(child, "close");

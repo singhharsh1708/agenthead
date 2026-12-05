@@ -1,10 +1,10 @@
 import { isUtf8 } from "node:buffer";
-import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, sep } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { WorkspaceBoundary, type ContextPack } from "@atelyohq/cortex-core";
+import { WorkspaceBoundary } from "@atelyohq/cortex-core";
+import { renderTaskPrompt, sentPack } from "./agent-context.js";
 import { calculateCost, type Rates, type Usage } from "./pricing.js";
 import {
   BudgetExhaustedError,
@@ -12,6 +12,8 @@ import {
   type AgentAdapter,
   type AttemptContext,
 } from "./runner.js";
+
+export { renderPack } from "./agent-context.js";
 
 export const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
 /** Logical model turns per attempt, in both configurations; retries share a turn. */
@@ -211,40 +213,6 @@ function toolsFor(context: AttemptContext): Anthropic.Tool[] {
           : tool,
       )
     : tools;
-}
-
-/**
- * The Cortex pack as the first message shows it, in pack order. Recovery is by
- * path, so no handle is shown: each would add dozens of tokens to every turn.
- */
-export function renderPack(pack: ContextPack): string {
-  const omitted = pack.items
-    .filter((item) => item.mode === "omitted")
-    .map((item) => item.id);
-  const parts = [
-    "Cortex selected this context from the repository. A view is compressed, and omitted files have no text here: call recover with a path to read the original.",
-  ];
-  for (const item of pack.items) {
-    if (item.mode === "omitted") {
-      // Omissions sit together in the middle of the pack; list them once there.
-      if (item.id === omitted[0])
-        parts.push(`Omitted: ${JSON.stringify(omitted)}`);
-      continue;
-    }
-    const text = item.text.endsWith("\n") ? item.text : `${item.text}\n`;
-    parts.push(
-      `<file path=${JSON.stringify(item.id)} mode="${item.mode}">\n${text}</file>`,
-    );
-  }
-  return parts.join("\n\n");
-}
-
-/** The pack an attempt sends: none for baseline, nor for a Cortex noop. */
-function sentPack({
-  configuration,
-  pack,
-}: AttemptContext): ContextPack | undefined {
-  return configuration === "cortex" && pack && !pack.noop ? pack : undefined;
 }
 
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
@@ -465,7 +433,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
     context: AttemptContext,
   ): Promise<Usage> {
     let requested = false;
-    const usage: Required<Usage> = {
+    const usage: Required<Omit<Usage, "reasoningTokens">> = {
       inputTokens: 0,
       cachedTokens: 0,
       cacheWriteTokens: 0,
@@ -495,10 +463,9 @@ export class ClaudeAgentAdapter implements AgentAdapter {
   async #loop(
     prompt: string,
     context: AttemptContext,
-    usage: Required<Usage>,
+    usage: Required<Omit<Usage, "reasoningTokens">>,
   ): Promise<void> {
     const { config } = context;
-    const pack = sentPack(context);
     if (!claudeRates(config.model))
       throw new StopRunError(
         `Unsupported Claude model ${JSON.stringify(config.model)}`,
@@ -528,13 +495,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
           },
         ]
       : instructions;
-    const taskContent = pack ? `${prompt}\n\n${renderPack(pack)}` : prompt;
-    // At the very start of task content, before any reusable task or pack text.
-    // Keep the nonce stable across turns and retries within this attempt.
-    const first =
-      config.coldCache !== false
-        ? `Attempt nonce: ${randomUUID()}\n\n${taskContent}`
-        : taskContent;
+    const first = renderTaskPrompt(prompt, context);
     const messages: Anthropic.MessageParam[] = [
       { role: "user", content: first },
     ];
