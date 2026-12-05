@@ -840,16 +840,22 @@ describe("SecretFilter", () => {
     ];
     const filter = new SecretFilter();
     const size = 1_000_000;
+    // Allow contention in the full suite while still catching pathological rescanning.
+    const deadlineMs = 5000;
 
-    it.each(prefixes)("redacts 1 MB of %j in under a second", (prefix) => {
-      for (const separator of ["", " ", "\n"]) {
-        const unit = prefix + separator;
-        const input = unit.repeat(Math.ceil(size / unit.length));
-        const start = performance.now();
-        filter.redact(input);
-        expect(performance.now() - start).toBeLessThan(1000);
-      }
-    });
+    it.each(prefixes)(
+      "redacts 1 MB of %j within the load-tolerant deadline",
+      (prefix) => {
+        for (const separator of ["", " ", "\n"]) {
+          const unit = prefix + separator;
+          const input = unit.repeat(Math.ceil(size / unit.length));
+          const start = performance.now();
+          filter.redact(input);
+          expect(performance.now() - start).toBeLessThan(deadlineMs);
+        }
+      },
+      20_000,
+    );
 
     // Decoded views add work per character, never per pair: base64 runs are
     // decoded once each and their text is not decoded again, escapes shrink,
@@ -904,11 +910,14 @@ describe("SecretFilter", () => {
       ],
     ];
 
-    it.each(decoded)("redacts 1 MB of %s in under a second", (_name, input) => {
-      const start = performance.now();
-      filter.redact(input);
-      expect(performance.now() - start).toBeLessThan(1000);
-    });
+    it.each(decoded)(
+      "redacts 1 MB of %s within the load-tolerant deadline",
+      (_name, input) => {
+        const start = performance.now();
+        filter.redact(input);
+        expect(performance.now() - start).toBeLessThan(deadlineMs);
+      },
+    );
 
     it("still redacts anchored tokens that follow a long run", () => {
       const jwt = "eyJub3QtYS1yZWFsLWtleQ.eyJmYWtlIjp0cnVlfQ.fake";

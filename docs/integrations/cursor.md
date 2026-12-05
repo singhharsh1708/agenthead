@@ -56,7 +56,8 @@ enable `cortex` in its MCP settings; the server's tools should be available.
 ## Safe merging and removal
 
 Repeated setup is a no-op. Changes to existing files are backed up to
-`<file>.bak` with the same permissions, then written atomically. Setup checks
+`<file>.bak` with the same permissions, keeping the first backup across upgrades
+and removal, then written atomically. Setup checks
 all paths and backups with `WorkspaceBoundary` before writing any file. It
 refuses symbolic links, non-file targets, invalid JSON (including comments),
 wrong-shaped configuration and a conflicting server named `cortex`.

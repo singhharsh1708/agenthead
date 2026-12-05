@@ -225,9 +225,8 @@ for (const client of clients)
         place(client.instructions, fixture("codex/AGENTS.md"));
       else place(".cursor/rules/team.mdc", fixture("cursor/local.mdc"));
       await setup();
-      const merged = read(client.config);
       expect((await setup("--remove")).code).toBe(0);
-      expect(read(client.config + ".bak")).toBe(merged);
+      expect(read(client.config + ".bak")).toBe(original);
       if (client.target === "codex") {
         expect(read(client.config)).toBe(original);
         expect(read(client.instructions)).toBe(fixture("codex/AGENTS.md"));
@@ -414,6 +413,8 @@ describe("Codex --force", () => {
       try {
         cpSync(project, copy, { recursive: true });
         chmodSync(join(copy, ".codex/config.toml"), 0o600);
+        const backupMode =
+          statSync(join(copy, ".codex/config.toml.bak")).mode & 0o777;
         const args = ["setup", "codex", "--force", "--json"];
         if (action === "remove") args.push("--remove");
         const result = await cortex(args, copy);
@@ -424,10 +425,14 @@ describe("Codex --force", () => {
           backup: ".codex/config.toml.bak",
         });
         expect(readFileSync(join(copy, ".codex/config.toml.bak"), "utf8")).toBe(
-          original[".codex/config.toml"],
+          original[".codex/config.toml.bak"],
         );
-        for (const file of [".codex/config.toml", ".codex/config.toml.bak"])
-          expect(statSync(join(copy, file)).mode & 0o777).toBe(0o600);
+        expect(statSync(join(copy, ".codex/config.toml")).mode & 0o777).toBe(
+          0o600,
+        );
+        expect(
+          statSync(join(copy, ".codex/config.toml.bak")).mode & 0o777,
+        ).toBe(backupMode);
         const config = readFileSync(join(copy, ".codex/config.toml"), "utf8");
         if (action === "rewrite") {
           expect(config).toContain(`args = [${JSON.stringify(copy)}]`);

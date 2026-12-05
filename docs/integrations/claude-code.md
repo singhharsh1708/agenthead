@@ -21,7 +21,7 @@ npm link --workspace packages/cli --workspace packages/mcp
 
 ## Set up
 
-Run it in the project root, and start Claude Code there too. Claude Code finds a project's `.mcp.json` from a subdirectory, but it then starts the server, and runs the hooks, in that subdirectory, so they would use a different, empty `.cortex/` store.
+Run setup in the project root. The MCP server and hooks look upward from their starting directory for the nearest existing `.cortex/`, so Claude Code can start in a subdirectory after the project store exists. If no store exists, the MCP server creates one in its starting directory; run `cortex init` at the project root first when starting Claude Code below it.
 
 ```sh
 cortex setup claude-code           # the MCP server and the skill
@@ -30,7 +30,7 @@ cortex setup claude-code --hooks   # also the hooks
 
 It writes three files:
 
-- `.mcp.json` gets a project-scoped server named `cortex`. Claude Code starts it in the directory Claude Code was started in, so `.` is the project root that `cortex-mcp` serves:
+- `.mcp.json` gets a project-scoped server named `cortex`. Claude Code starts it in the session directory; `cortex-mcp` searches upward from `.` for an existing store:
 
   ```json
   {
@@ -85,9 +85,9 @@ How it treats files that already exist:
 
 - It merges. Other servers, hooks, settings and top-level keys stay as they are; Cortex adds its own entries alongside them.
 - It is idempotent. A second run reports every file as `unchanged` and writes nothing. A `cortex` server that runs `cortex-mcp` some other way counts as already set up and is left alone. So does a Cortex hook: any hook whose command is `cortex hook post-tool` or `cortex hook stop`, with or without arguments such as `--task fix-42`, whoever wrote it.
-- Before it changes a file, it saves the previous version as `<file>.bak`, with the same permissions, replacing any earlier `<file>.bak`. Then it writes the new version to a temporary file and renames it into place, so Claude Code never reads half a file.
+- Before it first changes a file, it saves the original version as `<file>.bak`, with the same permissions. An existing backup is kept, including on upgrades and removal. Then it writes the new version to a temporary file and renames it into place, so Claude Code never reads half a file.
 - It refuses, and writes nothing to any file, when a file is not valid JSON (comments included), when a file or key has the wrong type (such as `"hooks": []`), when `.mcp.json` already has a server named `cortex` that does not run `cortex-mcp`, and when a path it would write is a symbolic link or leaves the project.
-- A `SKILL.md` that differs from the one Cortex ships, such as one you edited, is left alone. Delete it and run setup again to get the current one.
+- An unchanged skill from an earlier Cortex version is upgraded automatically. A `SKILL.md` with local edits is left alone. Delete it and run setup again to get the current one.
 - JSON files it changes are written with two-space indentation.
 
 Commit `.mcp.json`, `.claude/skills/cortex/SKILL.md` and `.claude/settings.json` to share the setup; everyone who uses it needs `cortex` and `cortex-mcp` on their `PATH`. Add `.cortex/`, `.mcp.json.bak` and `.claude/*.bak` to `.gitignore`: the store holds this checkout's evidence, and the backups are local copies.
@@ -130,7 +130,7 @@ Setting `"env": { "CORTEX_LSP": "on" }` on the `cortex` entry in `.mcp.json` als
 
 Runs after each Bash command, whether it succeeded (`PostToolUse`) or failed (`PostToolUseFailure`). It stores the command's output as `tool_output` evidence, with the command and its exit code as the source, `executed` provenance, `claude-code` as the producer, and the current task, if any, as the task id. For a command that succeeded, the output is the `stdout` Claude Code reports, which holds the command's stdout and stderr together; Claude Code's own notes, such as a reset working directory, are not stored. For a failed command, it is what follows Claude Code's `Exit code N` line, which holds both streams and can include lines Claude Code adds. The store's secret filter runs before anything is written, on the output and on the command.
 
-It stores only complete output with a known exit code, so it stores nothing for other tools, for an interrupted, timed-out or backgrounded run, for image output, for empty output, for a run whose exit code Claude Code reinterpreted as success (such as `grep` with no match), for a failure Claude Code reports as timed out or killed, or for output Claude Code cut because it was long (over 30,000 characters by default, set by `BASH_MAX_OUTPUT_LENGTH`). Store a long output yourself with `cortex ingest`, or have Claude record it with `ingest`.
+It stores only complete output with a known exit code, so it stores nothing for other tools, for an interrupted, timed-out or backgrounded run, for image output, for empty output, for a run whose exit code Claude Code reinterpreted as success (such as `grep` with no match), for a failure Claude Code reports as timed out or killed, or for truncated output when the full text is unavailable. When Claude Code supplies `persistedOutputPath`, the hook reads the full output from that regular file, including files outside the project, and filters secrets before storing it. If the file is missing, unreadable or still incomplete, the hook skips it rather than storing the preview. The hook checks truncation, timeout, killed-command, background and exit-code markers as well as optional response fields; those fields are not guaranteed by the hooks documentation. For skipped long output, use `cortex ingest` on the complete output or have Claude record it with `ingest`.
 
 The hook runs before Claude sees the result, which adds about a tenth of a second to each Bash command; it is not asynchronous, so the evidence is stored in order and before the session can end.
 
@@ -157,7 +157,7 @@ Use the same task id when Claude records ledger entries.
 
 A hook never blocks Claude Code because of its own failure. A missing store, unreadable input or a database error is a note on stderr (shown by `claude --debug`) and exit code 0. An unknown hook name or option exits 1, which Claude Code treats as a non-blocking error; a hook never exits 2, which Claude Code would read as a block. Error notes never quote the hook input.
 
-Both hooks use the directory Claude Code passes in `CLAUDE_PROJECT_DIR`, the one the session started in, so a `cd` in a Bash command does not move them. They need an existing store there: run `cortex init`, or let the MCP server create it.
+Both hooks search upward from `CLAUDE_PROJECT_DIR`, or their working directory if it is unset, for the nearest `.cortex/`. A `cd` in a Bash command does not move the session directory. They need an existing store: run `cortex init` at the project root, or let the MCP server create it.
 
 ## Remove
 
@@ -165,7 +165,7 @@ Both hooks use the directory Claude Code passes in `CLAUDE_PROJECT_DIR`, the one
 cortex setup claude-code --remove
 ```
 
-This takes out the `cortex` server if it is exactly the entry setup writes, the skill if it is unchanged, and the Cortex hooks, with or without `--hooks`. A `cortex` server written or edited by hand is left, and reported. Other entries stay. A file left holding nothing but Cortex entries is deleted, along with any directory that is then empty. Every file it changes or deletes is backed up to `<file>.bak` first, except a file that holds exactly what setup would create. Running it again changes nothing. The evidence store in `.cortex/` is not touched.
+This takes out the `cortex` server if it is exactly the entry setup writes, the skill if it is unchanged, and hooks whose command exactly matches `cortex hook post-tool` or `cortex hook stop`, with or without `--hooks`. Extended commands such as `cortex hook stop --task fix-42` are kept; remove them manually when no longer needed. A `cortex` server written or edited by hand is left, and reported. Other entries stay. A file left holding nothing but Cortex entries is deleted, along with any directory that is then empty. Every file it changes or deletes is backed up to `<file>.bak` first, except a file that holds exactly what setup would create. Existing backups are preserved. Running it again changes nothing. The evidence store in `.cortex/` is not touched.
 
 ## Security notes
 

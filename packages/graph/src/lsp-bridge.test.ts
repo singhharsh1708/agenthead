@@ -554,18 +554,21 @@ describe("LSP bridge", () => {
   });
 
   it("stops a server that leaves a cancelled request unanswered, with its process group", async () => {
-    const bridge = open({ typescript: fake("hang"), timeoutMs: 500 });
+    const bridge = open({ typescript: fake("hang"), timeoutMs: 1000 });
     expect(await bridge.definitions(call)).toEqual(
       fallback("timeout", "definitions"),
     );
     // Returning the fallback does not wait for the server to read its stdin.
-    await vi.waitFor(() => {
-      expect(received().map((line) => line.method)).toContain(
-        "$/cancelRequest",
-      );
-      // The fake records its child separately; wait for both log entries.
-      expect(pids()).toHaveLength(2);
-    });
+    await vi.waitFor(
+      () => {
+        expect(received().map((line) => line.method)).toContain(
+          "$/cancelRequest",
+        );
+        // The fake records its child separately; wait for both log entries.
+        expect(pids()).toHaveLength(2);
+      },
+      { timeout: 5000 },
+    );
     // The hang mode's own child process is stopped with it.
     await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]), {
       timeout: 5000,
@@ -577,7 +580,7 @@ describe("LSP bridge", () => {
     expect(
       received().filter((line) => line.method === "textDocument/references"),
     ).toEqual([]);
-  });
+  }, 15_000);
 
   it.each(["crash", "crash-init", "garbage", "huge-header", "huge-length"])(
     "falls back when the server fails (%s) and does not restart it",

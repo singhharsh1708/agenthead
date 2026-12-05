@@ -1521,4 +1521,50 @@ describe("cortex-mcp startup", () => {
     const again = run([], { CORTEX_PROJECT: dir });
     expect(again.status).toBe(0);
   });
+
+  it.each(["argument", "environment"])(
+    "finds an ancestor store from the %s directory",
+    async (via) => {
+      new EvidenceStore(dir).close();
+      const sub = join(dir, "packages", "app");
+      mkdirSync(sub, { recursive: true });
+      const client = new Client({ name: "cortex-test", version: "0.0.0" });
+      try {
+        await client.connect(
+          new StdioClientTransport({
+            command: process.execPath,
+            args: via === "argument" ? [bin, sub] : [bin],
+            env: {
+              PATH: process.env["PATH"] ?? "",
+              ...(via === "environment" ? { CORTEX_PROJECT: sub } : {}),
+            },
+          }),
+        );
+        await call(client, "ingest", doc);
+      } finally {
+        await client.close();
+      }
+      expect(existsSync(join(sub, ".cortex"))).toBe(false);
+      const store = new EvidenceStore(dir);
+      try {
+        expect(store.stats().total).toBe(1);
+      } finally {
+        store.close();
+      }
+    },
+  );
+
+  it("uses the nearest store and refuses redirected storage", () => {
+    new EvidenceStore(dir).close();
+    const nested = join(dir, "nested");
+    const sub = join(nested, "src");
+    mkdirSync(sub, { recursive: true });
+    mkdirSync(join(nested, ".cortex"));
+    expect(run([sub]).status).toBe(0);
+    expect(existsSync(join(nested, ".cortex/cortex.db"))).toBe(true);
+    expect(existsSync(join(sub, ".cortex"))).toBe(false);
+    rmSync(join(nested, ".cortex"), { recursive: true });
+    symlinkSync(join(dir, ".cortex"), join(nested, ".cortex"));
+    expect(run([sub]).status).toBe(1);
+  });
 });

@@ -58,8 +58,8 @@ verification explicitly. Start Codex in this trusted project, run
 
 A second setup for the same canonical project path writes nothing, including
 backups. Before modifying an existing file, setup saves its exact bytes and
-permissions to `<file>.bak`, replacing an earlier backup, then writes through
-a temporary file and atomic rename.
+permissions to `<file>.bak`, keeping the first backup across upgrades and removal,
+then writes through a temporary file and atomic rename.
 All paths and backups are checked with `WorkspaceBoundary` before any write;
 symbolic links and non-file targets are refused.
 

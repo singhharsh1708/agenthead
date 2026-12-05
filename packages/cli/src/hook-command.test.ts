@@ -5,6 +5,8 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -161,6 +163,102 @@ describe("cortex hook post-tool", () => {
     expect(total()).toBe(1);
   });
 
+  it.each([false, true])(
+    "finds the store above a subdirectory (project env: %s)",
+    async (useEnv) => {
+      const sub = join(project, "packages", "app");
+      mkdirSync(sub, { recursive: true });
+      if (useEnv) vi.stubEnv("CLAUDE_PROJECT_DIR", sub);
+      expect(
+        await cortex(
+          ["hook", "post-tool"],
+          fixture("post-tool-use-bash.json"),
+          sub,
+        ),
+      ).toEqual({ code: 0, stdout: "", stderr: "" });
+      expect(total()).toBe(1);
+      expect(existsSync(join(sub, ".cortex"))).toBe(false);
+    },
+  );
+
+  it("uses the nearest store in a nested project", async () => {
+    const nested = join(project, "nested");
+    const sub = join(nested, "src");
+    mkdirSync(sub, { recursive: true });
+    new EvidenceStore(nested).close();
+    await cortex(
+      ["hook", "post-tool"],
+      fixture("post-tool-use-bash.json"),
+      sub,
+    );
+    expect(total()).toBe(0);
+    const store = new EvidenceStore(nested);
+    try {
+      expect(store.stats().total).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("does not bypass a redirected store to use an ancestor", async () => {
+    const sub = join(project, "nested");
+    mkdirSync(sub);
+    symlinkSync(join(project, ".cortex"), join(sub, ".cortex"));
+    const result = await cortex(
+      ["hook", "post-tool"],
+      fixture("post-tool-use-bash.json"),
+      sub,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toContain("symbolic link");
+    expect(total()).toBe(0);
+  });
+
+  it("stores full persisted output outside the project, with secrets filtered", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "cortex-output-"));
+    try {
+      const path = join(directory, "output.txt");
+      const output = "complete output\n".repeat(4000) + awsKey;
+      writeFileSync(path, output);
+      const event = fixtureJson("post-tool-use-bash.json");
+      event.tool_response.stdout = "preview [52000 characters truncated]";
+      event.tool_response.persistedOutputPath = path;
+      expect(
+        await cortex(["hook", "post-tool"], JSON.stringify(event)),
+      ).toEqual({ code: 0, stdout: "", stderr: "" });
+      expect(total()).toBe(1);
+      expect(records('"complete"')[0]!.text).toBe(
+        "complete output\n".repeat(4000) + "[REDACTED:aws-access-key]",
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["missing", "directory", "link", "truncated", "timed out"])(
+    "skips %s persisted output without saving its preview",
+    async (kind) => {
+      const path = join(project, "output.txt");
+      if (kind === "directory") mkdirSync(path);
+      else if (kind === "link") {
+        writeFileSync(join(project, "target.txt"), "complete output");
+        symlinkSync(join(project, "target.txt"), path);
+      } else if (kind !== "missing")
+        writeFileSync(
+          path,
+          kind === "truncated"
+            ? "head [52000 characters truncated] tail"
+            : "Command timed out after 2m",
+        );
+      const event = fixtureJson("post-tool-use-bash.json");
+      event.tool_response.persistedOutputPath = path;
+      expect(
+        await cortex(["hook", "post-tool"], JSON.stringify(event)),
+      ).toEqual({ code: 0, stdout: "", stderr: "" });
+      expect(total()).toBe(0);
+    },
+  );
+
   const bash = fixtureJson("post-tool-use-bash.json");
   const failure = fixtureJson("post-tool-use-failure-bash.json");
   it.each([
@@ -168,6 +266,25 @@ describe("cortex hook post-tool", () => {
     [
       "an interrupted run",
       { ...bash, tool_response: { ...bash.tool_response, interrupted: true } },
+    ],
+    ...[
+      "head [52000 characters truncated] tail",
+      "Command timed out after 2m 0s",
+      "Command killed: output file exceeded the limit",
+      "output may be cut short",
+      "Command running in background with ID: b1",
+    ].flatMap((marker) =>
+      ["stdout", "stderr"].map((stream) => [
+        `${stream} marker ${marker}`,
+        {
+          ...bash,
+          tool_response: { ...bash.tool_response, [stream]: marker },
+        },
+      ]),
+    ),
+    [
+      "background input without undocumented response fields",
+      { ...bash, tool_input: { ...bash.tool_input, run_in_background: true } },
     ],
     [
       "a non-zero code Claude Code calls success",
@@ -243,6 +360,17 @@ describe("cortex hook post-tool", () => {
     await cortex(["hook", "post-tool"], JSON.stringify(event));
     expect(records('"boom"')[0]!.record.source).toMatchObject({
       exit_code: 2,
+    });
+  });
+
+  it("reads an exit-code marker without returnCodeInterpretation", async () => {
+    const event = {
+      ...bash,
+      tool_response: { stdout: "Exit code 1\nno matches" },
+    };
+    await cortex(["hook", "post-tool"], JSON.stringify(event));
+    expect(records('"matches"')[0]!.record.source).toMatchObject({
+      exit_code: 1,
     });
   });
 
@@ -370,6 +498,16 @@ describe("cortex hook stop", () => {
       stdout: "",
       stderr: "",
     });
+  });
+
+  it("checks the ledger above the session directory", async () => {
+    verify("fix-42");
+    const sub = join(project, "src");
+    mkdirSync(sub);
+    vi.stubEnv("CLAUDE_PROJECT_DIR", sub);
+    expect(
+      await cortex(["hook", "stop", "--task", "fix-42"], stopInput, sub),
+    ).toEqual({ code: 0, stdout: "", stderr: "" });
   });
 
   it("prefers --task to CORTEX_TASK", async () => {

@@ -6,7 +6,9 @@ nav_order: 10
 # MCP tool reference
 
 Start `cortex-mcp <project-root>` over stdio, or set `CORTEX_PROJECT` and omit the
-argument. A server serves one existing directory and creates its evidence store.
+argument. The server searches upward from that directory for the nearest existing
+`.cortex/` and serves its parent project. If none exists, it serves the given
+directory and creates its evidence store there.
 These are the 17 tools registered in
 [`packages/mcp/src/server.ts`](https://github.com/singhharsh1708/cortex/blob/main/packages/mcp/src/server.ts).
 Tool names below are the protocol names; clients may add a server prefix.

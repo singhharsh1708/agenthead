@@ -1,4 +1,14 @@
 import process from "node:process";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import type { TaskStatus } from "@atelyohq/cortex-core";
 import { readStdin } from "./commands.js";
 import { CommandError, openStore, parse, type Context } from "./context.js";
@@ -42,14 +52,33 @@ async function readInput(ctx: Context): Promise<Input> {
  * Claude Code's own lines in a failure that say the output is incomplete: it
  * cut long output out of the middle, or the command timed out or was killed.
  */
-const cutShort =
-  /\[\d+ characters truncated\]|Command timed out after|Command killed:|output may be cut short/;
+const truncated = /\[\d+ characters truncated\]/;
+const incomplete =
+  /Command timed out after|Command killed:|output may be cut short|Command running in background with ID:/;
+
+/** Saved command output can live outside the project, in Claude Code's temp directory. */
+function persistedOutput(path: string, cwd: string): string | undefined {
+  let fd: number | undefined;
+  try {
+    // Refuse links and special files, including FIFOs that could stall the hook.
+    fd = openSync(
+      resolve(cwd, path),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    return fstatSync(fd).isFile() ? readFileSync(fd, "utf8") : undefined;
+  } catch {
+    // Missing/unreadable output is not evidence; never echo its path or contents.
+    return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
 
 /** "Exit code N" then the output, as Claude Code reports a failed command. */
 function failedRun(command: string, text: string): BashRun | undefined {
   const match = /^(?:Error: )?Exit code (-?\d+)(?:\r?\n|$)/.exec(text);
   // Without the line, the shell never started: there is no command output.
-  if (!match || cutShort.test(text)) return undefined;
+  if (!match || truncated.test(text) || incomplete.test(text)) return undefined;
   return {
     command,
     exitCode: Number(match[1]),
@@ -58,7 +87,7 @@ function failedRun(command: string, text: string): BashRun | undefined {
 }
 
 /** The Bash command, exit code and output in a hook event, when all are known. */
-function bashRun(input: Input): BashRun | undefined {
+function bashRun(input: Input, cwd: string): BashRun | undefined {
   if (input["tool_name"] !== "Bash") return undefined;
   const toolInput = input["tool_input"];
   const command = isRecord(toolInput) ? toolInput["command"] : undefined;
@@ -78,31 +107,61 @@ function bashRun(input: Input): BashRun | undefined {
   // Success means exit code 0 unless one of these says otherwise. Claude Code
   // treats some non-zero codes as success (grep with no match), and a timed
   // out, interrupted or backgrounded run has no exit code yet. Output it saved
-  // to a file reaches the hook cut down, and part of it is not evidence.
+  // to a file reaches the hook cut down; read that file rather than its preview.
   if (
     response["interrupted"] === true ||
     response["isImage"] === true ||
     response["returnCodeInterpretation"] !== undefined ||
     response["timedOutAfterMs"] !== undefined ||
     response["backgroundTaskId"] !== undefined ||
-    response["persistedOutputPath"] !== undefined
+    (isRecord(toolInput) && toolInput["run_in_background"] === true)
   ) {
     return undefined;
   }
   // The command's stdout and stderr both arrive in stdout. Claude Code's own
   // notes, such as a reset working directory, arrive in stderr.
-  const output = response["stdout"];
-  if (typeof output !== "string") return undefined;
+  let output = response["stdout"];
+  // These fields are not part of the documented hook contract. Check Claude
+  // Code's markers too, including notes it may put in stderr.
+  for (const text of [output, response["stderr"]]) {
+    if (
+      typeof text === "string" &&
+      (incomplete.test(text) ||
+        (response["persistedOutputPath"] === undefined && truncated.test(text)))
+    )
+      return undefined;
+  }
+  const path = response["persistedOutputPath"];
+  if (path !== undefined) {
+    if (typeof path !== "string" || !path.trim()) return undefined;
+    output = persistedOutput(path, cwd);
+  }
+  if (
+    typeof output !== "string" ||
+    truncated.test(output) ||
+    incomplete.test(output)
+  )
+    return undefined;
+  if (/^(?:Error: )?Exit code -?\d+(?:\r?\n|$)/.test(output)) {
+    return failedRun(command, output);
+  }
   return { command, exitCode: 0, output };
 }
 
 /** The directory the session started in; a Bash `cd` can move the hook's cwd. */
 function projectRoot(ctx: Context): string {
-  return process.env["CLAUDE_PROJECT_DIR"] || ctx.cwd;
+  const start = realpathSync(process.env["CLAUDE_PROJECT_DIR"] || ctx.cwd);
+  for (let root = start; ; root = dirname(root)) {
+    // Stop at the nearest entry, even a broken link: openStore must reject it
+    // rather than silently using another project's store farther up.
+    if (lstatSync(join(root, ".cortex"), { throwIfNoEntry: false }))
+      return root;
+    if (dirname(root) === root) return start;
+  }
 }
 
 function postTool(input: Input, ctx: Context, task: string | undefined): void {
-  const run = bashRun(input);
+  const run = bashRun(input, ctx.cwd);
   if (!run?.output.trim()) return;
   const store = openStore({ ...ctx, cwd: projectRoot(ctx) });
   try {
