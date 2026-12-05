@@ -9,16 +9,25 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { approximateTokenCounter, EvidenceStore } from "@atelyohq/cortex-core";
+import {
+  approximateTokenCounter,
+  EvidenceStore,
+  tokenContentKind,
+} from "@atelyohq/cortex-core";
 import { GraphStore } from "@atelyohq/cortex-graph";
 import { expect, it } from "vitest";
 import { prepareContext } from "./context.js";
 
 const coding = fileURLToPath(new URL("../tasks/coding/", import.meta.url));
 
-it.each([false, true])(
-  "includes at least 8/10 coding targets offline (existing graph: %s)",
-  async (indexed) => {
+// Without an index, oversized targets are omitted rather than arbitrary line excerpts.
+// The indexed case must retain the original 8/10 coverage using real syntax outlines.
+it.each([
+  [false, 7],
+  [true, 8],
+] as const)(
+  "includes coding targets offline (existing graph: %s, minimum: %s/10)",
+  async (indexed, minimum) => {
     const results: { task: string; target: string; mode: string }[] = [];
     const tasks = readdirSync(coding, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
@@ -61,7 +70,10 @@ it.each([false, true])(
               sum +
               (item.mode === "omitted"
                 ? 0
-                : approximateTokenCounter.count(item.text)),
+                : approximateTokenCounter.count(
+                    item.text,
+                    tokenContentKind(store.get(item.id)!),
+                  )),
             0,
           ),
         );
@@ -87,7 +99,9 @@ it.each([false, true])(
           });
           if (!item || item.mode === "omitted") found = false;
           else {
-            expect(item.text.length).toBeGreaterThan(100);
+            if (item.mode === "full")
+              expect(item.text.length).toBeGreaterThan(100);
+            else expect(item.text).toContain("Tree-sitter outline");
             if (item.mode === "view")
               expect(store.recover(item.handle).toString("utf8")).toBe(
                 readFileSync(join(workspace, target), "utf8"),
@@ -104,6 +118,6 @@ it.each([false, true])(
     console.log(
       `Coding target coverage (${indexed ? "graph" : "no graph"}): ${hits}/10`,
     );
-    expect(hits).toBeGreaterThanOrEqual(8);
+    expect(hits).toBeGreaterThanOrEqual(minimum);
   },
 );

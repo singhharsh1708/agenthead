@@ -6,6 +6,7 @@ import { sha256 } from "./blobs.js";
 import {
   adaptiveBudget,
   approximateTokenCounter,
+  tokenContentKind,
   buildPack,
   CompressorRegistry,
   DEFAULT_NOOP_BELOW_TOKENS,
@@ -382,7 +383,7 @@ describe("target-first selection", () => {
     });
   });
 
-  it("keeps an oversized target as a labeled source excerpt around a task match", () => {
+  it("uses an injected syntax outline for an oversized secondary source", () => {
     const text = Array.from({ length: 80 }, (_, n) =>
       n === 40 ? "def release_reservation():" : `    value_${n} = ${n}`,
     ).join("\n");
@@ -391,19 +392,26 @@ describe("target-first selection", () => {
       candidates: [source("inventory.py", text)],
       budget: 250,
       tokenCounter: chars,
+      graphSignals: {
+        resolveTaskFiles: () => [],
+        distance: () => undefined,
+        impacted: () => [],
+        outline: () =>
+          "[Tree-sitter outline; recover for full file]\n41: def release_reservation(): …",
+      },
     });
     expect(pack.items[0]).toMatchObject({
       mode: "view",
       text: expect.stringContaining("def release_reservation():"),
     });
     expect(pack.items[0]).toMatchObject({
-      text: expect.stringContaining("Source excerpt: lines"),
+      text: expect.stringContaining("Tree-sitter outline"),
     });
     expect(pack.usedTokens).toBeLessThanOrEqual(250);
     expect(pack.pinnedOverflow).toBe(0);
   });
 
-  it("fuzzes budgets, Unicode, pins, excerpts, counters and input permutations", () => {
+  it("fuzzes budgets, Unicode, pins, views, counters and input permutations", () => {
     let seed = 63;
     const random = (max: number) => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -448,14 +456,23 @@ describe("target-first selection", () => {
       expect(pack.usedTokens).toBeLessThanOrEqual(budget + pack.pinnedOverflow);
       const pinned = candidates
         .filter((entry) => entry.kind === "error")
-        .reduce((sum, entry) => sum + tokenCounter.count(entry.content!), 0);
+        .reduce(
+          (sum, entry) =>
+            sum + tokenCounter.count(entry.content!, tokenContentKind(entry)),
+          0,
+        );
       expect(pack.pinnedOverflow).toBe(Math.max(0, pinned - budget));
       expect(pack.items).toHaveLength(candidates.length);
       expect(new Set(pack.items.map((item) => item.id)).size).toBe(
         candidates.length,
       );
       for (const item of included(pack.items))
-        expect(item.tokens).toBe(tokenCounter.count(item.text!));
+        expect(item.tokens).toBe(
+          tokenCounter.count(
+            item.text!,
+            tokenContentKind(candidates.find((entry) => entry.id === item.id)!),
+          ),
+        );
       const reversed = buildPack({
         ...options,
         candidates: [...candidates].reverse(),

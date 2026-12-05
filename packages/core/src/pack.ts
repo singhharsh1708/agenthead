@@ -3,6 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import { sha256 } from "./blobs.js";
 import {
   approximateTokenCounter,
+  tokenContentKind,
   CompressorRegistry,
   type CompressionSource,
   type TokenCounter,
@@ -61,6 +62,8 @@ export interface GraphSignals {
   distance(fromFiles: readonly string[], toFile: string): number | undefined;
   /** Changed files and their transitive dependents, in stable path order. */
   impacted(files: readonly string[]): readonly string[];
+  /** Cached syntax outline, only when its full-file hash matches the evidence bytes. */
+  outline?(file: string, hash: string): string | undefined;
 }
 
 export interface BuildPackOptions {
@@ -317,55 +320,6 @@ function editContextFirst(entries: readonly Candidate[]): Candidate[] {
   return [...entries].sort((a, b) => priority(a) - priority(b));
 }
 
-/** Stopgap until syntax outlines (#79): a source window around task matches. */
-function sourceExcerpt(
-  entry: Candidate,
-  taskWords: Set<string>,
-  limit: number,
-  counter: TokenCounter,
-): string {
-  const lines = entry.text.split("\n");
-  let center = 0;
-  let best = -1;
-  for (let i = 0; i < lines.length; i++) {
-    const matches = [...words(lines[i]!)].filter((word) =>
-      taskWords.has(word),
-    ).length;
-    if (matches > best) {
-      best = matches;
-      center = i;
-    }
-  }
-  let start = center;
-  let end = center + 1;
-  const render = (from: number, to: number) =>
-    `[Source excerpt: lines ${from + 1}-${to} of ${lines.length}; recover for full file]\n${lines.slice(from, to).join("\n")}`;
-  let view = render(start, end);
-  if (counter.count(view) > limit) return "";
-  // Grow on both sides, retaining original line order and exact source bytes.
-  while (start > 0 || end < lines.length) {
-    let grew = false;
-    if (end < lines.length) {
-      const next = render(start, end + 1);
-      if (counter.count(next) <= limit) {
-        end++;
-        view = next;
-        grew = true;
-      }
-    }
-    if (start > 0) {
-      const next = render(start - 1, end);
-      if (counter.count(next) <= limit) {
-        start--;
-        view = next;
-        grew = true;
-      }
-    }
-    if (!grew) break;
-  }
-  return view;
-}
-
 function compare(a: Candidate, b: Candidate): number {
   return (
     b.score - a.score ||
@@ -455,8 +409,8 @@ export function buildPack({
   };
   validatePolicy(settings);
   const counter: TokenCounter = {
-    count(text) {
-      const tokens = tokenCounter.count(text);
+    count(text, kind) {
+      const tokens = tokenCounter.count(text, kind);
       if (!Number.isSafeInteger(tokens) || tokens < 0)
         throw new RangeError("Token counts must be nonnegative safe integers");
       return tokens;
@@ -489,7 +443,7 @@ export function buildPack({
     const candidate: Candidate = {
       record,
       text,
-      tokens: counter.count(text),
+      tokens: counter.count(text, tokenContentKind(record)),
       hash: sha256(bytes),
       relevance: matches / Math.max(1, taskWords.size),
       pathRelevance: [...taskWords].filter(
@@ -680,19 +634,20 @@ export function buildPack({
     if (pinnedTokens <= budget) {
       let result = registry.compress(entry.record);
       if (
-        reserved.includes(entry) &&
-        counter.count(result.view) > budget - usedTokens
+        entry.record.kind === "source" &&
+        entry.record.source.type === "file"
       ) {
-        const excerpt = sourceExcerpt(
-          entry,
-          taskWords,
-          budget - usedTokens,
-          counter,
-        );
-        if (excerpt && counter.count(excerpt) < counter.count(result.view))
-          result = { ...result, view: excerpt };
+        try {
+          const outline = graphSignals?.outline?.(
+            entry.record.source.path,
+            entry.hash,
+          );
+          if (outline) result = { ...result, view: outline };
+        } catch {
+          // Optional graph views fail back to the existing text compressors.
+        }
       }
-      const tokens = counter.count(result.view);
+      const tokens = counter.count(result.view, tokenContentKind(entry.record));
       const savings = entry.tokens - tokens;
       if (
         savings > 0 &&
