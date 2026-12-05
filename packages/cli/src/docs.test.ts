@@ -486,106 +486,105 @@ describe("figure data", () => {
   const routed = ["team", "single", "comparison"].map((name) =>
     join(root, `bench-results/2026-12-06-routed/${name}.json`),
   );
-  // The figure's reports are committed separately; until they are in the
-  // repository this check is reported as skipped, never as passed.
-  it.skipIf(!routed.every((path) => existsSync(path)))(
-    "recomputes the routed team figure from bench-results/2026-12-06-routed",
-    async () => {
-      interface Side {
-        attempts: number;
-        successes: number;
-        totalCost: number;
-        costPerSuccess: number;
-        wallTimeMs: number;
-      }
-      interface Recomputed {
-        summary: Record<"baseline" | "agenthead", Side>;
-        tasks: ({ taskId: string } & Record<"baseline" | "agenthead", Side>)[];
-      }
-      interface RoutedReport {
-        config: { routing: unknown };
-        summary: unknown;
-        attempts: {
-          passed: boolean;
-          conductor?: { calls?: { downgradeReason?: string }[] };
-        }[];
-      }
-      const bench: {
-        readReport(file: string): RoutedReport;
-        recomputeReport(report: RoutedReport): Recomputed;
-        taskPairedBootstrap(
-          tasks: Record<"baseline" | "agenthead", Side>[],
-        ): [number, number] | null;
-      } = await import(
-        pathToFileURL(join(root, "bench-results/compare.mjs")).href
+  it("recomputes the routed team figure from bench-results/2026-12-06-routed", async () => {
+    interface Side {
+      attempts: number;
+      successes: number;
+      totalCost: number;
+      costPerSuccess: number;
+      wallTimeMs: number;
+    }
+    interface Recomputed {
+      summary: Record<"baseline" | "agenthead", Side>;
+      tasks: ({ taskId: string } & Record<"baseline" | "agenthead", Side>)[];
+    }
+    interface RoutedReport {
+      config: { routing: unknown };
+      summary: Record<"baseline" | "agenthead", { fixRounds?: number }>;
+      attempts: {
+        passed: boolean;
+        conductor?: { calls?: { downgradeReason?: string }[] };
+      }[];
+    }
+    const bench: {
+      readReport(file: string): RoutedReport;
+      recomputeReport(report: RoutedReport): Recomputed;
+      taskPairedBootstrap(
+        tasks: Record<"baseline" | "agenthead", Side>[],
+      ): [number, number] | null;
+    } = await import(
+      pathToFileURL(join(root, "bench-results/compare.mjs")).href
+    );
+    const [team, single] = routed.map((path) => bench.readReport(path));
+    const comparison = JSON.parse(read(routed[2]!));
+    expect(comparison.kind).toBe("routed-team-vs-single");
+    expect(comparison.team.summary).toEqual(team!.summary);
+    expect(comparison.single.summary).toEqual(single!.summary);
+    // The captions name the shipped routing files' models and efforts.
+    for (const [report, file] of [
+      [team!, "team"],
+      [single!, "single"],
+    ] as const)
+      expect(report.config.routing).toEqual(
+        JSON.parse(read(join(root, `bench-results/routing/${file}.json`))),
       );
-      const [team, single] = routed.map((path) => bench.readReport(path));
-      const comparison = JSON.parse(read(routed[2]!));
-      expect(comparison.kind).toBe("routed-team-vs-single");
-      expect(comparison.team.summary).toEqual(team!.summary);
-      expect(comparison.single.summary).toEqual(single!.summary);
-      // The captions name the shipped routing files' models and efforts.
-      for (const [report, file] of [
-        [team!, "team"],
-        [single!, "single"],
-      ] as const)
-        expect(report.config.routing).toEqual(
-          JSON.parse(read(join(root, `bench-results/routing/${file}.json`))),
-        );
-      // All 40 attempts passed, and no verifier SHIP was downgraded.
-      const attempts = [...team!.attempts, ...single!.attempts];
-      expect(attempts).toHaveLength(40);
-      expect(attempts.every((attempt) => attempt.passed)).toBe(true);
-      expect(
-        attempts
-          .flatMap((attempt) => attempt.conductor?.calls ?? [])
-          .filter((call) => call.downgradeReason),
-      ).toHaveLength(0);
-      const runs = {
-        team: bench.recomputeReport(team!),
-        single: bench.recomputeReport(single!),
-      };
-      const percent = (value: number) =>
-        `${value >= 0 ? "+" : "-"}${Math.abs(value).toFixed(1)}%`;
-      for (const row of dataList("routed.yml")) {
-        let a: Side;
-        let b: Side;
-        let pairs: Record<"baseline" | "agenthead", Side>[];
-        if (row.group === "team") {
-          const context = row.context as "baseline" | "agenthead";
-          a = runs.team.summary[context];
-          b = runs.single.summary[context];
-          // Tasks in the team report's tasks[] order, each paired with the
-          // same task for the single model; "agenthead" is the team here.
-          pairs = runs.team.tasks.map((task) => ({
-            agenthead: task[context],
-            baseline: runs.single.tasks.find(
-              (other) => other.taskId === task.taskId,
-            )![context],
-          }));
-          const wall = (a.wallTimeMs / b.wallTimeMs - 1) * 100;
-          expect(`${wall > 0 ? "+" : ""}${Math.round(wall)}%`).toBe(row.wall);
-        } else {
-          const run = runs[row.side as "team" | "single"];
-          [a, b, pairs] = [
-            run.summary.agenthead,
-            run.summary.baseline,
-            run.tasks,
-          ];
-        }
-        expect(Number(row.cost_a), row.name).toBeCloseTo(a.costPerSuccess, 3);
-        expect(Number(row.cost_b), row.name).toBeCloseTo(b.costPerSuccess, 3);
-        expect(row.change, row.name).toBe(
-          percent((a.costPerSuccess / b.costPerSuccess - 1) * 100),
-        );
-        const interval = bench.taskPairedBootstrap(pairs);
-        expect(interval, row.name).not.toBeNull();
-        expect(row.interval, row.name).toBe(
-          interval!.map(percent).join(" to "),
-        );
+    // All 40 attempts passed, and no verifier SHIP was downgraded.
+    const attempts = [...team!.attempts, ...single!.attempts];
+    expect(attempts).toHaveLength(40);
+    expect(attempts.every((attempt) => attempt.passed)).toBe(true);
+    expect(
+      attempts
+        .flatMap((attempt) => attempt.conductor?.calls ?? [])
+        .filter((call) => call.downgradeReason),
+    ).toHaveLength(0);
+    // benchmarks.md quotes the fix rounds (baseline and AgentHead context).
+    const rounds = (report: RoutedReport) =>
+      `${report.summary.baseline.fixRounds} and ${report.summary.agenthead.fixRounds}`;
+    expect(read(join(docs, "benchmarks.md")).replace(/\s+/g, " ")).toContain(
+      `fix rounds than the single model: ${rounds(team!)} against ${rounds(single!)}.`,
+    );
+    const runs = {
+      team: bench.recomputeReport(team!),
+      single: bench.recomputeReport(single!),
+    };
+    const percent = (value: number) =>
+      `${value >= 0 ? "+" : "-"}${Math.abs(value).toFixed(1)}%`;
+    for (const row of dataList("routed.yml")) {
+      let a: Side;
+      let b: Side;
+      let pairs: Record<"baseline" | "agenthead", Side>[];
+      if (row.group === "team") {
+        const context = row.context as "baseline" | "agenthead";
+        a = runs.team.summary[context];
+        b = runs.single.summary[context];
+        // Tasks in the team report's tasks[] order, each paired with the
+        // same task for the single model; "agenthead" is the team here.
+        pairs = runs.team.tasks.map((task) => ({
+          agenthead: task[context],
+          baseline: runs.single.tasks.find(
+            (other) => other.taskId === task.taskId,
+          )![context],
+        }));
+        const wall = (a.wallTimeMs / b.wallTimeMs - 1) * 100;
+        expect(`${wall > 0 ? "+" : ""}${Math.round(wall)}%`).toBe(row.wall);
+      } else {
+        const run = runs[row.side as "team" | "single"];
+        [a, b, pairs] = [
+          run.summary.agenthead,
+          run.summary.baseline,
+          run.tasks,
+        ];
       }
-    },
-  );
+      expect(Number(row.cost_a), row.name).toBeCloseTo(a.costPerSuccess, 3);
+      expect(Number(row.cost_b), row.name).toBeCloseTo(b.costPerSuccess, 3);
+      expect(row.change, row.name).toBe(
+        percent((a.costPerSuccess / b.costPerSuccess - 1) * 100),
+      );
+      const interval = bench.taskPairedBootstrap(pairs);
+      expect(interval, row.name).not.toBeNull();
+      expect(row.interval, row.name).toBe(interval!.map(percent).join(" to "));
+    }
+  });
 
   it("draws the routing figure from the shipped defaults, checked through routeTask", () => {
     const rules: {

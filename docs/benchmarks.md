@@ -36,8 +36,9 @@ The team plans with `gpt-6.1-sol` at low effort, implements with it at high
 effort and verifies with `gpt-6.2-astra`; the single model, `gpt-6.2-astra`,
 does every role and reviews its own work in a fresh call. These runs do not
 separate routing from the cheaper planning and implementation model. They cover
-ten small tasks with one repeat, and their costs are estimates from public
-prices, not bills. The raw reports are under `bench-results/2026-12-06-routed/`;
+ten small tasks with one repeat, and their costs are API-equivalent estimates
+from the price table saved in each report, not bills. The team also needed more
+fix rounds than the single model: 6 and 5 against 4 and 4. The raw reports are under `bench-results/2026-12-06-routed/`;
 the [method section](#routed-team-vs-single-model-method) describes the
 harness.
 

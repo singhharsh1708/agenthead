@@ -1,5 +1,6 @@
 # Routed team against one model, 2026-12-06: ten small coding tasks, one
-# repeat, Codex only, costs estimated from public prices. Raw reports:
+# repeat, Codex only, costs estimated from the price table in each report's
+# config.pricing (API-equivalent, not invoices). Raw reports:
 # bench-results/2026-12-06-routed/team.json, single.json and comparison.json.
 # The team runs bench-results/routing/team.json and the single model
 # bench-results/routing/single.json. Each row is the change of side a against
@@ -7,8 +8,7 @@
 # change against the single model. Intervals follow
 # bench-results/2026-12-06-routed/team-vs-single.mjs: 20,000 task-paired
 # bootstrap resamples in tasks[] order. docs.test.ts checks the arithmetic
-# here and, with those reports in the repository, recomputes every value and
-# interval from them.
+# here and recomputes every value and interval from those reports.
 - group: team
   name: Baseline context
   context: baseline
