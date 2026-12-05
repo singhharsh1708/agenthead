@@ -1,0 +1,17 @@
+{% comment %} Home, the page's group in _data/navigation.yml, then the page. {%
+endcomment %} {% assign crumb_group = nil %}{% for group in site.data.navigation
+%}{% if group.pages contains page.path %}{% assign crumb_group = group.title
+%}{% endif %}{% endfor %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <ol>
+    <li><a href="{{ '/' | relative_url }}">Home</a></li>
+    {% if crumb_group %}
+    <li><span>{{ crumb_group }}</span></li>
+    {% endif %}
+    <li>
+      <a href="{{ page.url | relative_url }}" aria-current="page"
+        >{{ page.title | escape }}</a
+      >
+    </li>
+  </ol>
+</nav>
