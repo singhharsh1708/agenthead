@@ -2,6 +2,36 @@
 
 Cortex is a local-first context layer for coding agents, shipped as a TypeScript library, a CLI and an MCP server. It is in early development. Cortex runs locally and never calls a model: **no API key is needed**, whether your coding agent uses a subscription (including Claude Pro or Max through Claude Code) or an API account. Only the real-agent benchmark needs a key; the fake benchmark agent works offline.
 
+## Documentation
+
+Read the [documentation site](https://singhharsh1708.github.io/cortex/) or browse
+the same pages in this repository:
+
+- [What Cortex is](docs/index.md)
+- [Install](docs/install.md)
+- [Quick start: Claude Code, Codex CLI, Cursor and any MCP client](docs/quick-start.md)
+- [Claude Code integration and hooks](docs/integrations/claude-code.md)
+- [Claude Code plugin](docs/integrations/claude-code-plugin.md)
+- [Codex CLI integration](docs/integrations/codex.md)
+- [Cursor integration](docs/integrations/cursor.md)
+- [Generic MCP integration](docs/integrations/generic.md)
+- [CLI reference](docs/cli.md)
+- [MCP tool reference](docs/mcp.md)
+- [Packing](docs/packing.md)
+- [Recovery](docs/recovery.md)
+- [Verification ledger](docs/ledger.md)
+- [Project memory](docs/memory.md)
+- [Code graph](docs/graph.md)
+- [Security](docs/security.md)
+- [Threat model](docs/threat-model.md)
+- [Benchmarks: method, raw results, results by model and limitations](docs/benchmarks.md)
+- [FAQ](docs/faq.md)
+- [Contributing](docs/contributing.md)
+- [Offline source and attribution audit](docs/attribution-audit.md)
+
+Maintainers: [GitHub Pages publishing setup](docs/PUBLISHING.md). GitHub builds
+`docs/` with a remote Jekyll theme; no local documentation build is required.
+
 ## Verification ledger
 
 Each task has an append-only ledger in the project's evidence database: facts
@@ -134,7 +164,7 @@ Bench numbers from before and after PR #60 are not comparable, because the promp
 
 ### How it is tested
 
-`npm test` runs more than 1,000 tests across the core, CLI, MCP, graph and bench packages, and CI runs lint, format check, typecheck and build as well. The bench tests use mocked API clients, so they spend nothing. The security tests cover the secret filter, the workspace boundary, the untrusted-evidence envelope that wraps MCP results, and the isolation of task checks; the [threat model](docs/threat-model.md) maps each threat to its defence and test.
+`npm test` runs tests across the core, CLI, MCP, graph and bench packages, including documentation links and benchmark report loading. CI runs lint, format check, typecheck and build as well. The bench tests use mocked API clients, so they spend nothing. The security tests cover the secret filter, the workspace boundary, the untrusted-evidence envelope that wraps MCP results, and the isolation of task checks; the [threat model](docs/threat-model.md) maps each threat to its defence and test.
 
 ## Code graph
 

@@ -1,3 +1,8 @@
+---
+title: Threat model
+nav_order: 17
+---
+
 # Threat model
 
 This document describes what Cortex protects, where the trust boundaries are, and, for each threat, the defence in the code and the test that covers it. A threat marked **Planned** has no implementation yet. Every code and test reference below was checked against the repository.

@@ -1,3 +1,8 @@
+---
+title: Cursor integration
+nav_order: 7
+---
+
 # Cursor
 
 Cortex runs locally and never calls a model. **No API key is needed to use

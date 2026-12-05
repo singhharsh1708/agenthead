@@ -1,0 +1,103 @@
+---
+title: MCP tool reference
+nav_order: 10
+---
+
+# MCP tool reference
+
+Start `cortex-mcp <project-root>` over stdio, or set `CORTEX_PROJECT` and omit the
+argument. A server serves one existing directory and creates its evidence store.
+These are the 17 tools registered in
+[`packages/mcp/src/server.ts`](https://github.com/singhharsh1708/cortex/blob/main/packages/mcp/src/server.ts).
+Tool names below are the protocol names; clients may add a server prefix.
+
+## Evidence tools
+
+| Tool      | Input                                                                                                       | Result                                                             |
+| --------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `search`  | Required `query`; optional `limit` (1–50, default 10).                                                      | Full-text matches, metadata and previews up to 300 characters.     |
+| `recover` | Exactly one of `handle` or `id`.                                                                            | Original filtered text. Binary recovery is refused by MCP.         |
+| `ingest`  | Required `kind`, `content`, `source`, `provenance`; optional `produced_by`, `task_id` (both default `mcp`). | Evidence `id`, recovery `handle`, `content_hash`.                  |
+| `stats`   | No parameters.                                                                                              | Evidence total, stale count and counts by kind.                    |
+| `pack`    | Required `task`; optional `budget`, `ids`, `limit` (1–50, default 20).                                      | Ordered `items`, omission inventory, token counts and noop status. |
+
+`ingest` kinds are `source`, `tool_output`, `test_result`, `doc`, `decision`,
+`error`, `inference`. Provenance is `observed`, `inferred` or `executed`.
+Content is nonempty text up to 1,000,000 characters. Sources are one of:
+
+```json
+{ "type": "file", "path": "src/main.ts", "start_line": 1, "end_line": 20 }
+```
+
+```json
+{ "type": "command", "command": "npm test", "exit_code": 0 }
+```
+
+```json
+{ "type": "url", "url": "https://example.com/spec" }
+```
+
+File paths must exist inside the served project; line numbers are positive and
+`end_line` must be at least `start_line`. A URL source is metadata: ingest does
+not fetch it. Content and command provenance are supplied by the caller.
+
+`pack` takes up to 200 explicit evidence IDs, or selects search matches for the
+task. `budget` is optional, an integer from 1 to 10,000,000. Without it, adaptive
+packing may return `noop: true`. Omission placeholders occur in both `items` and
+`omitted`; do not concatenate the arrays. Reserve model space for metadata beyond
+the evidence budget. See [packing](packing.md).
+
+## Ledger tools
+
+| Tool            | Input                                                                                                         | Result                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `ledger_record` | Required `task_id`, `kind`; kind-specific fields below. Optional `provenance`, `produced_by` (default `mcp`). | Appended entry.                              |
+| `ledger_status` | Required `task_id`.                                                                                           | `verified`, reasons and `unverified_claims`. |
+
+Kinds are `fact`, `inference`, `change`, `check`, `claim`:
+
+- Facts, inferences and claims take `text`; claims can link `check_ids`.
+- Changes take `diff`, or `diff_hash` with `evidence_handle`.
+- Checks take `command`, `exit_code`, and `output` or `output_hash`;
+  `evidence_handle` can accompany the hash.
+
+Record checks only after running them yourself. The ledger does not execute or
+independently attest to commands. See [ledger](ledger.md).
+
+## Memory and link tools
+
+| Tool            | Input                                                               | Result                                                        |
+| --------------- | ------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `decision_add`  | Required `title`; optional `body`, `status`, `supersedes`, `links`. | New decision.                                                 |
+| `decision_list` | Optional `status`, including `superseded`.                          | Decisions, oldest first.                                      |
+| `decision_show` | Required `id`.                                                      | One decision.                                                 |
+| `task_add`      | Required `title`; optional `status`, `notes`, `links`.              | New task.                                                     |
+| `task_list`     | Optional `status`.                                                  | Tasks, oldest first.                                          |
+| `task_update`   | Required `id`; optional `title`, `status`, `notes`, `links`.        | Updated task; supplied fields replace, links add.             |
+| `links_citing`  | Required `evidence_id`.                                             | Decisions and tasks citing that evidence.                     |
+| `links_stale`   | No parameters.                                                      | Stale or missing evidence links; rechecks linked file hashes. |
+
+Decision statuses are `proposed`, `accepted` (default), `rejected`. Task statuses
+are `open` (default), `in_progress`, `blocked`, `done`, `cancelled`. Titles allow
+1–200 characters; body/notes up to 20,000; links up to 50 evidence IDs.
+These schemas reject extra fields. See [memory](memory.md)
+for immutable decisions and the credential/reasoning policy.
+
+## Code navigation tools
+
+| Tool          | Input                              | Result                                             |
+| ------------- | ---------------------------------- | -------------------------------------------------- |
+| `definitions` | Required `file`, `line`, `column`. | Declarations and answering source.                 |
+| `references`  | Required `file`, `line`, `column`. | Uses excluding declarations, and answering source. |
+
+Both update the graph before answering. Lines and UTF-16 columns are one-based.
+`source` is `graph` or `lsp`; graph results include `reason`, such as `disabled`.
+Language servers are off unless `CORTEX_LSP=on`; enable them only on trusted
+projects. See [graph](graph.md).
+
+Stored content and code-navigation paths are wrapped in a `STORED_EVIDENCE`
+untrusted-data envelope. It reduces prompt-injection risk but cannot force an
+agent to treat content as data. Tool failures set `isError`. Read-only annotations
+do not guarantee no execution: navigation may launch a language server when
+enabled. `links_stale` can mark evidence stale. See
+[security](security.md).

@@ -1,0 +1,21 @@
+title: Cortex
+description: A local context layer for coding agents
+url: https://singhharsh1708.github.io
+baseurl: /cortex
+repository: singhharsh1708/cortex
+remote_theme: just-the-docs/just-the-docs@v0.10.0
+plugins:
+  - jekyll-remote-theme
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default
+search_enabled: true
+heading_anchors: true
+aux_links:
+  Cortex on GitHub:
+    - https://github.com/singhharsh1708/cortex
+footer_content: Cortex is in early development. Check the source and benchmark limitations.
+exclude:
+  - PUBLISHING.md
