@@ -1,0 +1,33 @@
+[
+  {
+    "profile": "strongest",
+    "classes": ["architecture", "security_review"],
+    "hints": ["high risk", "large change"],
+    "targets": [
+      { "agent": "codex", "model": "gpt-6.2-astra", "effort": "xhigh" },
+      { "agent": "claude-code", "model": "claude-opus-5-5", "effort": "high" }
+    ]
+  },
+  {
+    "profile": "small",
+    "classes": ["question", "learning"],
+    "hints": ["tiny or small change", "typo or format fix"],
+    "targets": [
+      { "agent": "claude-code", "model": "claude-haiku-5-5", "effort": "low" },
+      { "agent": "codex", "model": "gpt-6.1-sol", "effort": "low" }
+    ]
+  },
+  {
+    "profile": "coding",
+    "classes": ["bug_fix", "feature", "refactor"],
+    "hints": ["other code writing"],
+    "targets": [
+      {
+        "agent": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "effort": "high"
+      },
+      { "agent": "codex", "model": "gpt-6.1-sol", "effort": "high" }
+    ]
+  }
+]

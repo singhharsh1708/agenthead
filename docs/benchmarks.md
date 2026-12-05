@@ -79,6 +79,8 @@ against `summary`; task counts use `tasks[]`.
 | [cold-loop-3x](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.json) | -36.5%    | -21.7%        | -35.6%       | 29                   | 7/10          |
 | [cold-loop-5x](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.json) | -33.0%    | -19.1%        | -25.3%       | 53                   | 8/10          |
 
+{% include cost-time-figure.html %}
+
 The loop runs add `--stop-on-pass --edit-tool` to **both configurations**. They
 reduce work on both sides: both have lower cost per success, and lower output and wall time per attempt,
 than in `cold-default`. These separate runs do not isolate the flag effects from
