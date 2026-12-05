@@ -1,6 +1,7 @@
 {
   "name": "tabula",
   "version": "0.9.3",
+  "private": true,
   "description": "Import spreadsheets and CSV exports into typed records",
   "type": "module",
   "bin": {

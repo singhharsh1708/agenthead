@@ -5,31 +5,79 @@ nav_order: 2
 
 # Install
 
-Use Node 22 (the repository's `.nvmrc`) and npm. Cortex is currently distributed
-as a source checkout; the workspace packages are marked private.
+Use Node 22 (the repository's `.nvmrc`) or newer and npm. All packages remain
+`private: true`; the public name and scope are undecided. Local tarballs currently
+use the `@atelyohq` scope: `cortex-core`, `cortex-graph`, `cortex-conductor`,
+`cortex-cli` and `cortex-mcp`. They share version `0.0.0`; internal dependencies
+use that exact version. The benchmark stays source-only.
 
-Cortex needs no API key or subscription and makes no model calls. Your agent
+Cortex's evidence commands and MCP server need no API key or subscription and
+make no model calls. Your agent
 (Claude Code (any plan or API account), Codex, Cursor or any MCP client) uses its own
-account. Only the optional real-model benchmark needs `ANTHROPIC_API_KEY`.
+account, including when invoked by the optional conductor commands. Only the
+optional real-model benchmark needs `ANTHROPIC_API_KEY`.
+
+## Build local tarballs
+
+These instructions build local artifacts; they do not publish anything or assume
+the packages are available on the npm registry. From a source checkout with its
+development dependencies installed:
 
 ```sh
 git clone https://github.com/singhharsh1708/cortex.git
 cd cortex
 npm ci
-npm run build
-npm link --workspace packages/cli --workspace packages/mcp
+mkdir -p artifacts
+npm pack --workspace packages/core --workspace packages/graph --workspace packages/conductor --workspace packages/cli --workspace packages/mcp --pack-destination artifacts
 ```
 
-The link step puts `cortex` and `cortex-mcp` on your `PATH`. Your MCP client must
-inherit that `PATH`; restart an already running editor if necessary. If the client
-does not inherit it, configure the absolute path to the built
-`packages/mcp/dist/bin.js`, launched with `node`.
+Each package's `prepack` hook forces a build of its JavaScript and TypeScript declarations,
+even when build metadata exists but `dist` is missing,
+and includes the Apache-2.0 `LICENSE` and its `THIRD_PARTY_NOTICES.md`. SQLite and Node type
+declarations are installed as dependencies so consumers can typecheck the public
+API without adding them separately. The graph's
+`@atelyohq/cortex-graph/lsp` export is included. No build hook runs when a consumer
+installs the tarballs.
 
-Check the CLI:
+## Install globally (recommended)
+
+Copy all five `.tgz` files to the machine where your agent or MCP client runs,
+then install them together:
 
 ```sh
+npm install --global /absolute/path/to/artifacts/atelyohq-cortex-*.tgz
 cortex --help
 ```
+
+This puts `cortex` and `cortex-mcp` in npm's global binary directory. Include that
+directory in the `PATH` of your terminal and MCP client: `cortex setup` writes the
+bare `cortex-mcp` command into MCP configs, so the client needs to find it on
+`PATH`. No Cortex checkout or `npm link` is needed on the consuming machine.
+
+Supplying all five tarballs lets npm resolve the exact internal versions locally.
+Third-party dependencies are installed normally by npm. SQLite uses a native
+binding: if a compatible prebuilt binary is unavailable, its installation needs
+a C++ build toolchain and Node headers. An offline install additionally needs
+the third-party packages and a compatible SQLite binding available locally.
+
+## Install in a project
+
+For a project-local installation instead:
+
+```sh
+cd /absolute/path/to/your/project
+npm install /absolute/path/to/artifacts/atelyohq-cortex-*.tgz
+./node_modules/.bin/cortex --help
+```
+
+The executables are `node_modules/.bin/cortex` and `node_modules/.bin/cortex-mcp`.
+Even when invoked as `./node_modules/.bin/cortex setup`, setup writes the bare
+`cortex-mcp` command. Add the absolute path to the project's `node_modules/.bin`
+directory to the MCP client's `PATH`, or manually set the executable's absolute
+path in the generated MCP config. npm scripts include the local binary directory
+on `PATH`; MCP clients started elsewhere generally need it configured explicitly.
+
+## Initialize a project
 
 `cortex-mcp` requires an existing project directory as its single argument, or
 `CORTEX_PROJECT` in its environment. It speaks MCP over stdio; it is not an
@@ -43,8 +91,35 @@ cortex init
 cortex stats
 ```
 
+For a project-local installation, use `./node_modules/.bin/cortex` in these commands.
+
 The CLI's evidence commands need `cortex init` first. The MCP server creates the
-store when it starts. Keep `.cortex/` out of version control. For upgrades, update
-the source checkout, run `npm ci` and `npm run build`, then restart your MCP client.
+store when it starts. Keep `.cortex/` out of version control. For upgrades, install
+the matching set of new tarballs and restart your MCP client.
+
+## Verify packaging offline
+
+From the development checkout after `npm ci`:
+
+```sh
+npm run test:pack
+```
+
+This removes each workspace's `dist` while retaining build metadata, packs the five
+installable workspaces, checks their exports, types, executable
+bins, licenses and notices, then installs into a clean temporary project with
+`npm install --offline` and an empty cache. It reconstructs local third-party
+tarballs from the locked installed runtime dependencies, preserving the already
+built SQLite binding for the current Node version and platform. Dependency install
+scripts are disabled to avoid prebuild or header downloads. The test does not
+change the Cortex tarballs or copy dependencies into the consumer after install.
+
+After installation it removes the tarballs, checks TypeScript declarations with
+`skipLibCheck` disabled, imports the public exports, and runs `agents`,
+`route "x" --size tiny --risk low`, `init`, `ingest`,
+`pack`, byte-for-byte `recover`, graph navigation and an MCP initialize handshake
+through the installed executables. It passes no API keys or agent settings, never
+invokes an agent or model, and removes its temporary files. CI runs this check
+after the usual five gates.
 
 Continue with the [quick start](quick-start.md).

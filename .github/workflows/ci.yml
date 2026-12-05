@@ -24,3 +24,5 @@ jobs:
       - name: Test all workspaces (including conductor fake binaries and graph fixtures)
         run: npm test
       - run: npm run build
+      - name: Install packed packages and exercise CLI and MCP offline
+        run: npm run test:pack
