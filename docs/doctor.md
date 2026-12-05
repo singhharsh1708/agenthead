@@ -5,6 +5,8 @@ nav_order: 26
 
 # Installation doctor
 
+> **On main, not in v0.1.0 yet.** `setup auto`, `doctor` and `security` ship in the next release; build from source to use them now.
+
 Run `agenthead setup auto` in the project to configure installed clients,
 initialize the store, index code and run doctor. Preview with
 `agenthead setup auto --dry-run`; it plans files and backups without writing or

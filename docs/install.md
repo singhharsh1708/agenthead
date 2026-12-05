@@ -5,6 +5,8 @@ nav_order: 2
 
 # Install
 
+> **On main, not in v0.1.0 yet.** `setup auto`, `doctor` and `security` ship in the next release; build from source to use them now.
+
 Hand [AGENT_SETUP.md](https://github.com/singhharsh1708/agenthead/blob/main/AGENT_SETUP.md)
 to a coding agent for an imperative install checklist. After installation, run
 `agenthead setup auto --dry-run`, then `agenthead setup auto` and

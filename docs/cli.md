@@ -137,6 +137,8 @@ for status meanings, adapter commands and the library interface.
 
 ## Agent setup
 
+> **On main, not in v0.1.0 yet.** `setup auto` and `doctor` ship in the next release; build from source to use them now.
+
 ```text
 agenthead setup claude-code [--hooks] [--remove] [--dry-run]
 agenthead setup codex [--remove] [--force] [--dry-run]
@@ -184,6 +186,8 @@ are refused. See [parallel workers](conductor-parallel.md) for the plan schema,
 command adapter, failure reports and recovery.
 
 ## Defensive security
+
+> **On main, not in v0.1.0 yet.** The `security` commands ship in the next release; build from source to use them now.
 
 ```sh
 agenthead security scope init
