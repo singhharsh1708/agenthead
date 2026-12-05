@@ -282,7 +282,7 @@ function mentions(value: string, paths: readonly string[]): boolean {
  * or anything that says where the task set lives: npm's script variables, the working
  * directory variables, PATH entries and any other value naming those paths.
  */
-function checkEnvironment(task: Task): NodeJS.ProcessEnv {
+export function checkEnvironment(task: Task): NodeJS.ProcessEnv {
   const hidden = hiddenPaths(task);
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {

@@ -107,6 +107,20 @@ verifier's scrubbed findings as `finalMessage`. Only the last 8 KiB is kept, and
 a cut message starts with `[truncated to the last 8 KiB]`. Plan and implement
 attempts store no message.
 
+Verify attempts also record verdict provenance:
+
+- `reviewerVerdict` is the reviewer's own valid final `SHIP` or `BLOCK`, before
+  conductor checks. It is absent if no valid verdict was returned.
+- `verdict` is the final verdict after conductor checks. Failed verify calls
+  record `BLOCK`, including timeouts and invalid reviews.
+- `downgradeReason` explains why a reviewer's `SHIP` became `BLOCK`, such as a
+  missing or failing reported check, no recorded change, or a failed agent call.
+  It is absent when no downgrade occurred.
+
+These fields are optional in `RunSummary.attempts` and JSON so older summaries
+remain readable. Routed benchmark JSON carries the same fields in
+`attempts[].conductor.calls[]`.
+
 ## Review protocol and ledger
 
 The review prompt requires concrete findings, command reports and exactly one
@@ -119,8 +133,12 @@ VERDICT: SHIP
 ```
 
 Each `CHECK: ` line contains JSON with a nonempty `command`, integer `exitCode`
-and string `output`. These are the verifier's reports of commands it actually
-ran, including failures. A SHIP with no checks or any failed check becomes BLOCK.
+and string `output`. Report only commands actually run that the verdict relies
+on and that must pass. Include failing required checks and return BLOCK. Put
+environment probes, exploratory commands, expected failures and commands that
+could not run in the findings text, outside `CHECK` lines. A SHIP requires at
+least one passing reported check and no failing reported check; a SHIP with no
+checks or any failed reported check becomes BLOCK.
 A missing, invalid, duplicate or nonfinal verdict becomes BLOCK with the finding
 `no valid VERDICT line` and uses a fix round like any other BLOCK. Missing
 findings or malformed check reports invalidate the review and trigger fallback.

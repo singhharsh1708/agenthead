@@ -23,6 +23,7 @@ import {
   type PricingTable,
 } from "./pricing.js";
 import type { RoutedTelemetry } from "./routed.js";
+import { pythonToolchain } from "./python-toolchain.js";
 import {
   isRoutedAgent,
   ROUTED_DEFAULT_TIMEOUT_MS,
@@ -153,6 +154,8 @@ export interface Attempt extends AttemptResult {
 
 export interface AttemptContext {
   readonly workspace: string;
+  /** Preflighted toolchain overrides, shared with routed roles. */
+  readonly agentEnv?: Readonly<NodeJS.ProcessEnv>;
   /** Caller-owned conductor evidence, outside the agent workspace. */
   readonly store?: EvidenceStore;
   readonly repeat: number;
@@ -280,6 +283,7 @@ async function runAttempt(
     const noop = prepared.pack?.noop ?? false;
     const start = performance.now();
     const checkTimeoutMs = task.checkTimeoutMs ?? config.checkTimeoutMs;
+    let checkTask = task;
     let timedOut = false;
     let reported = false;
     let check: ReturnType<typeof checkWorkspace> | undefined;
@@ -319,7 +323,7 @@ async function runAttempt(
         ...reasoning,
       };
       reported = true;
-      check ??= checkWorkspace(task, workspace, checkTimeoutMs);
+      check ??= checkWorkspace(checkTask, workspace, checkTimeoutMs);
       const outcome = await check;
       timedOut = outcome === "timeout";
       return {
@@ -339,10 +343,27 @@ async function runAttempt(
     const { id, group, prompt } = task;
     let result: AttemptResult;
     try {
+      let agentEnv: NodeJS.ProcessEnv | undefined;
+      if (isRoutedAgent(config.agent)) {
+        try {
+          const toolchain = await pythonToolchain(
+            task,
+            workspace,
+            join(directory, "toolchain-bin"),
+          );
+          checkTask = toolchain.task;
+          agentEnv = toolchain.agentEnv;
+        } catch (cause) {
+          throw new StopRunError(
+            cause instanceof Error ? cause.message : String(cause),
+          );
+        }
+      }
       const usage = await agent.run(
         { id, group, prompt },
         {
           workspace,
+          ...(agentEnv ? { agentEnv } : {}),
           store: evidenceStore,
           repeat,
           config,
@@ -361,7 +382,7 @@ async function runAttempt(
               fileRecoveries++;
           },
           recordRequest: (request) => requests.push({ ...request }),
-          runCheck: () => checkWorkspace(task, workspace, checkTimeoutMs),
+          runCheck: () => checkWorkspace(checkTask, workspace, checkTimeoutMs),
           finish,
         },
       );
