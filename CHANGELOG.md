@@ -25,6 +25,7 @@
 - Redesign and polish the documentation site with branding, search, navigation,
   data figures and reduced-motion support. Add company setup requests, contact
   email and sponsor links.
+  Add dark mode, a redesigned landing page, docs layout and sitemap (#145).
 - Publish team-vs-single results on ten small tasks: all 40 attempts passed.
   Estimated team cost per success was 36.4% lower with baseline context and 39.5%
   lower with AgentHead packs, with longer wall time. The pack effects of -6.8%

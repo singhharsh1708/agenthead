@@ -45,6 +45,15 @@ make no model calls. Your agent
 account, including when invoked by the optional conductor commands. Only the
 optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 
+## Install with Homebrew
+
+```sh
+brew install singhharsh1708/agenthead/agenthead
+```
+
+This installs the npm packages and provides `agenthead` and `agenthead-mcp`.
+It needs Node, which Homebrew pulls in automatically.
+
 ## Platform coverage
 
 CI runs build, tests and packed installs on Linux, macOS and Windows with Node

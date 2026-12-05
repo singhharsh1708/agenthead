@@ -43,8 +43,7 @@
   ],
   "author": "Harsh Singh",
   "publishConfig": {
-    "access": "public",
-    "provenance": true
+    "access": "public"
   },
   "repository": {
     "type": "git",

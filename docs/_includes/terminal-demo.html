@@ -1,0 +1,102 @@
+{% comment %} Hero terminal: four commands as tabs (site.js adds the tab keys;
+without JS all four transcripts are shown one after another). Every line keeps
+the CLI's own format. Route output is the real default policy, trimmed; the
+other tabs use example values. {% endcomment %}
+<figure class="terminal-demo">
+  <div class="terminal tabs" data-tabs>
+    <div class="terminal-head">
+      <div class="terminal-tabs" role="tablist" aria-label="Example commands">
+        <button
+          class="terminal-tab"
+          type="button"
+          role="tab"
+          id="demo-tab-route"
+          aria-selected="true"
+          aria-controls="demo-route"
+        >
+          route
+        </button>
+        <button
+          class="terminal-tab"
+          type="button"
+          role="tab"
+          id="demo-tab-run"
+          aria-selected="false"
+          aria-controls="demo-run"
+          tabindex="-1"
+        >
+          run
+        </button>
+        <button
+          class="terminal-tab"
+          type="button"
+          role="tab"
+          id="demo-tab-doctor"
+          aria-selected="false"
+          aria-controls="demo-doctor"
+          tabindex="-1"
+        >
+          doctor
+        </button>
+        <button
+          class="terminal-tab"
+          type="button"
+          role="tab"
+          id="demo-tab-security"
+          aria-selected="false"
+          aria-controls="demo-security"
+          tabindex="-1"
+        >
+          security scan
+        </button>
+      </div>
+      <span class="terminal-path" aria-hidden="true">~/code/api</span>
+    </div>
+    <div class="tab-panels">
+      <div
+        class="tab-panel is-active"
+        role="tabpanel"
+        id="demo-route"
+        aria-labelledby="demo-tab-route"
+        tabindex="0"
+      >
+        <pre><code><span class="ln cmd"><span class="prompt">$</span> agenthead route "Implement CSV export"</span><span class="ln dim">Task class: feature (confidence 0.95); defaults.</span><span class="ln"><span class="key">plan:</span> claude-code / claude-sonnet-5-5 / high</span><span class="ln dim sub">fallback: codex / gpt-6.1-sol / high</span><span class="ln"><span class="key">implement:</span> claude-code / claude-sonnet-5-5 / high</span><span class="ln dim sub">fallback: codex / gpt-6.1-sol / high</span><span class="ln"><span class="key">verify:</span> codex / gpt-6.2-astra / high</span><span class="ln dim sub">fallback: claude-code / claude-opus-5-5 / high</span><span class="ln note"># Real output for the default policy, trimmed to the first fallback per role, reasons omitted.</span></code></pre>
+      </div>
+      <div
+        class="tab-panel"
+        role="tabpanel"
+        id="demo-run"
+        aria-labelledby="demo-tab-run"
+        tabindex="0"
+      >
+        <pre><code><span class="ln cmd"><span class="prompt">$</span> agenthead run "Implement CSV export"</span><span class="ln ok">SHIP: Independent verifier returned SHIP</span><span class="ln">Task: <span class="tok">run-5d1e8a40-6b0c-4c7e-9a52-1f3c0b7d2e91</span></span><span class="ln">Fix rounds: 1/2; tokens: 61840/100000</span><span class="ln">Changed files: <span class="tok">src/export/csv.ts,</span> <span class="tok">test/export.test.ts</span></span><span class="ln">Agents: <span class="tok">plan=claude-code/claude-sonnet-5-5,</span> <span class="tok">implement=claude-code/claude-sonnet-5-5,</span> <span class="tok">verify=codex/gpt-6.2-astra,</span> <span class="tok">implement=claude-code/claude-sonnet-5-5,</span> <span class="tok">verify=codex/gpt-6.2-astra</span></span><span class="ln">Ledger: unverified; inspect with agenthead ledger show --task <span class="tok">run-5d1e8a40-6b0c-4c7e-9a52-1f3c0b7d2e91</span></span><span class="ln note"># Example values. The first review blocked, so implement and verify ran twice. The verifier's checks are reported, not executed, so the ledger stays unverified.</span></code></pre>
+      </div>
+      <div
+        class="tab-panel"
+        role="tabpanel"
+        id="demo-doctor"
+        aria-labelledby="demo-tab-doctor"
+        tabindex="0"
+      >
+        <pre><code><span class="ln cmd"><span class="prompt">$</span> agenthead doctor</span><span class="ln"><span class="st-ok">ok</span> node: Node 22.20.0; requires &gt;=22</span><span class="ln"><span class="st-ok">ok</span> binaries: PATH CLI 0.2.0, MCP 0.2.0, running CLI 0.2.0</span><span class="ln"><span class="st-ok">ok</span> store: Store schema 7/7; integrity_check ok</span><span class="ln"><span class="st-ok">ok</span> git: Inside a Git worktree</span><span class="ln"><span class="st-ok">ok</span> client.claude.config: .mcp.json parses and launches MCP 0.2.0 for this project</span><span class="ln"><span class="st-skip">skip</span> client.cursor.installed: cursor not installed (optional)</span><span class="ln"><span class="st-ok">ok</span> mcp: initialize + tools/list passed for PATH and configured clients (5s per launch)</span><span class="ln"><span class="st-warn">warn</span> graph: Graph index missing, unreadable or incompatible | fix: agenthead graph index</span><span class="ln"><span class="st-ok">ok</span> routing.independent: Independent agent/model verifier available</span><span class="ln note"># Example values; the other checks are omitted.</span></code></pre>
+      </div>
+      <div
+        class="tab-panel"
+        role="tabpanel"
+        id="demo-security"
+        aria-labelledby="demo-tab-security"
+        tabindex="0"
+      >
+        <pre><code><span class="ln cmd"><span class="prompt">$</span> agenthead security scan --tools semgrep,gitleaks</span><span class="ln">semgrep: completed; 1 findings; evidence <span class="tok">6f0c1e2a-93b4-4d8e-b7a1-2c5d9e0f4a73</span></span><span class="ln">gitleaks: completed; 0 findings; evidence <span class="tok">a41d7c90-5e2b-4f61-8d3c-0b9e7a2f1c58</span></span><span class="ln cmd gap"><span class="prompt">$</span> agenthead security findings --open</span><span class="ln"><span class="tok">sec-4b0e9f2c71d3a85e6c90f1ab</span> <span class="st-warn">high</span> <span class="tok">semgrep/agenthead.python.sql-concatenation</span> <span class="tok">app/db.py:3</span> Use SQL parameters instead of concatenating input into queries.</span><span class="ln note"># Example values; Semgrep and Gitleaks are optional installs and run offline.</span></code></pre>
+      </div>
+    </div>
+  </div>
+  <figcaption>
+    Commands and output formats are the CLI's own. The route tab is real output
+    for the default policy; task ids, token counts, file names and evidence ids
+    in the other tabs are example values.
+    <a href="{{ '/conductor-run.html' | relative_url }}"
+      >Read the run protocol</a
+    >.
+  </figcaption>
+</figure>

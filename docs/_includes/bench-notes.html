@@ -1,0 +1,54 @@
+{% comment %} What the benchmark figures show and what they do not. Shared by
+the landing page and benchmarks.md; keep it in step with the Limitations section
+there. {% endcomment %}
+<div class="bench-notes">
+  <div class="bench-note">
+    <h3>What this shows</h3>
+    <ul>
+      <li>
+        A routed Codex team had a lower estimated cost per success than one
+        model doing every role: −36.4% with baseline context and −39.5% with
+        AgentHead packs. Both intervals exclude zero, and all 40 attempts
+        passed.
+      </li>
+      <li>
+        AgentHead packs lowered the point estimate in every run: −4.0%, −15.9%
+        and −7.3% in the Claude cold-cache runs, −5.9% for Codex, and −6.8% and
+        −2.0% in the routed runs.
+      </li>
+      <li>
+        Shorter wall time with packs in the Claude cold-cache runs, from −22% to
+        −37%, with every attempt passing on both sides.
+      </li>
+    </ul>
+  </div>
+  <div class="bench-note">
+    <h3>What it does not show</h3>
+    <ul>
+      <li>
+        A statistically significant saving from packs: every pack interval
+        crosses zero.
+      </li>
+      <li>
+        Results on large repositories, or with more repeats: the tasks are
+        small, and the routed runs had one repeat.
+      </li>
+      <li>
+        Which part of the team setup saves the money: it plans and implements
+        with the cheaper <code>gpt-6.1-sol</code>, and these runs do not
+        separate that from routing itself.
+      </li>
+      <li>
+        A faster team: it took 36–59% longer in wall time than the single model.
+      </li>
+      <li>
+        What stop-on-pass and the edit tool contribute: the Claude loop runs
+        enable them on both sides.
+      </li>
+      <li>
+        That the earlier adaptive run's −11.1% came from AgentHead: most of it
+        came from prompt caching across repeats.
+      </li>
+    </ul>
+  </div>
+</div>

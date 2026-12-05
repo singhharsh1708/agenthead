@@ -1,0 +1,32 @@
+{% comment %} "On this page", built at build time from the rendered h2 and h3
+headings (kramdown gives each an id), so it works without JavaScript. site.js
+only marks the section in view. A page can set toc_levels: 2 to list h2s only,
+or toc: false to hide it. The split pieces are built from parts so the HTML
+formatter does not read them as markup. {% endcomment %} {% assign toc_levels =
+page.toc_levels | default: 3 %} {% assign h_open = '<' | append: 'h' %} {%
+assign h_close = '<' | append: '/h' %} {% assign li_open = '<' | append: 'li' %}
+{% capture toc_items %}{% assign chunks = content | split: h_open %}{% for chunk
+in chunks %}{% assign level = chunk | slice: 0 %}{% if level == '2' or level ==
+'3' %}{% assign depth = level | plus: 0 %}{% if depth <= toc_levels %}{% assign
+after_id = chunk | split: 'id="' %}{% if after_id.size > 1 %}{% assign id =
+after_id[1] | split: '"' | first %}{% assign heading = chunk | split: h_close |
+first %}{% assign open_tag = heading | split: '>' | first | append: '>' %}{%
+assign text = heading | remove_first: open_tag | strip_html | strip %}
+<li class="toc-h{{ level }}"><a href="#{{ id }}">{{ text }}</a></li>
+{% endif %}{% endif %}{% endif %}{% endfor %}{% endcapture %} {% assign
+toc_count = toc_items | split: li_open | size | minus: 1 %} {% if toc_count > 1
+and page.toc != false %}
+<details class="toc" id="page-toc" open>
+  <summary>On this page</summary>
+  <nav aria-label="On this page">
+    <ul>
+      {{ toc_items }}
+    </ul>
+  </nav>
+</details>
+<script>
+  // Collapse the contents on narrow screens before first paint.
+  if (window.matchMedia("(max-width: 1239px)").matches)
+    document.getElementById("page-toc").open = false;
+</script>
+{% endif %}

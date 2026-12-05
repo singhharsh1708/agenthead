@@ -17,7 +17,8 @@
     "bin",
     "dist",
     "THIRD_PARTY_NOTICES.md",
-    "LICENSE"
+    "LICENSE",
+    "README.md"
   ],
   "dependencies": {
     "@agenthead/conductor": "0.2.0",
@@ -44,8 +45,7 @@
   ],
   "author": "Harsh Singh",
   "publishConfig": {
-    "access": "public",
-    "provenance": true
+    "access": "public"
   },
   "repository": {
     "type": "git",

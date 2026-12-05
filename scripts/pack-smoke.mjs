@@ -184,7 +184,7 @@ try {
   for (const { location, manifest } of workspaces) {
     assert.equal(manifest.private, undefined, manifest.name);
     assert.equal(manifest.publishConfig?.access, "public", manifest.name);
-    assert.equal(manifest.publishConfig?.provenance, true, manifest.name);
+    assert.equal(manifest.publishConfig?.provenance, undefined, manifest.name);
     assert.deepEqual(
       manifest.repository,
       {

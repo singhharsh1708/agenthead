@@ -1,0 +1,390 @@
+{% comment %} Where AgentHead sits: your agent reaches the context layer over
+MCP or the CLI; `agenthead run` goes through the router and conductor, which run
+installed agents and record changes and checks in the ledger. Two drawings share
+one set of descriptions: a row for wide containers and a column for narrow ones.
+Each part is a link to its page. Hovering or focusing one traces its connections
+and shows its description; that is CSS (:has), so it needs no JavaScript, and
+without :has the drawing stays a static diagram with every description listed.
+{% endcomment %}
+<figure class="arch" aria-labelledby="arch-caption">
+  <div class="arch-body">
+    <svg
+      class="arch-svg arch-wide"
+      viewBox="0 0 1120 460"
+      role="group"
+      aria-label="AgentHead architecture"
+    >
+      <rect
+        class="arch-frame"
+        x="264"
+        y="16"
+        width="624"
+        height="428"
+        rx="16"
+      />
+      <g class="arch-brand" aria-hidden="true">
+        <circle class="mark-head" cx="300" cy="40" r="7" />
+        <path
+          class="mark-body"
+          d="M292 49h16v4h-16zM288 55h24v4h-24zM284 61h32v4h-32z"
+        />
+        <text class="arch-title" x="328" y="58">AgentHead</text>
+        <text class="arch-note" x="872" y="58" text-anchor="end">
+          on your machine
+        </text>
+      </g>
+      <rect class="arch-lane" x="280" y="80" width="592" height="148" rx="12" />
+      <text class="arch-lane-label" x="296" y="104" aria-hidden="true">
+        Context
+      </text>
+      <rect
+        class="arch-lane"
+        x="280"
+        y="240"
+        width="592"
+        height="188"
+        rx="12"
+      />
+      <text class="arch-lane-label" x="296" y="264" aria-hidden="true">
+        Orchestration
+      </text>
+
+      <g class="edge e-ctx" aria-hidden="true">
+        <path d="M170 160H292" />
+        <path
+          class="head"
+          d="M285 155.5 292 160 285 164.5M177 155.5 170 160 177 164.5"
+        />
+        <text class="edge-label" x="216" y="148" text-anchor="middle">
+          MCP or CLI
+        </text>
+      </g>
+      <g class="edge e-run" aria-hidden="true">
+        <path d="M170 320H292" />
+        <path class="head" d="M285 315.5 292 320 285 324.5" />
+        <text class="edge-label" x="216" y="308" text-anchor="middle">
+          agenthead run
+        </text>
+      </g>
+      <g class="edge e-store" aria-hidden="true">
+        <path d="M458 160H492" />
+        <path class="head" d="M485 155.5 492 160 485 164.5" />
+      </g>
+      <g class="edge e-graph" aria-hidden="true">
+        <path d="M694 160H660" />
+        <path class="head" d="M667 155.5 660 160 667 164.5" />
+      </g>
+      <g class="edge e-route" aria-hidden="true">
+        <path d="M458 320H492" />
+        <path class="head" d="M485 315.5 492 320 485 324.5" />
+      </g>
+      <g class="edge e-record" aria-hidden="true">
+        <path d="M658 320H692" />
+        <path class="head" d="M685 315.5 692 320 685 324.5" />
+      </g>
+      <g class="edge e-dispatch" aria-hidden="true">
+        <path d="M576 358V404H940" />
+        <path
+          class="head"
+          d="M933 399.5 940 404 933 408.5M571.5 365 576 358 580.5 365"
+        />
+        <text class="edge-label" x="776" y="394" text-anchor="middle">
+          plan, implement, verify
+        </text>
+      </g>
+
+      <a
+        class="node n-agent"
+        href="{{ '/quick-start.html' | relative_url }}"
+        aria-describedby="arch-d-agent"
+      >
+        <rect x="0" y="112" width="168" height="256" rx="12" />
+        <text class="node-title" x="20" y="146">Your agent</text>
+        <text class="node-sub" x="20" y="178">Claude Code</text>
+        <text class="node-sub" x="20" y="200">Codex</text>
+        <text class="node-sub" x="20" y="222">Cursor</text>
+        <text class="node-sub" x="20" y="244">any MCP client</text>
+        <text class="node-sub" x="20" y="300">or you, at the CLI</text>
+      </a>
+      <a
+        class="node n-store"
+        href="{{ '/cli.html#evidence' | relative_url }}"
+        aria-describedby="arch-d-store"
+      >
+        <rect x="296" y="124" width="160" height="72" rx="8" />
+        <text class="node-title" x="312" y="154">Evidence store</text>
+        <text class="node-sub" x="312" y="178">local, per project</text>
+      </a>
+      <a
+        class="node n-packs"
+        href="{{ '/packing.html' | relative_url }}"
+        aria-describedby="arch-d-packs"
+      >
+        <rect x="496" y="124" width="160" height="72" rx="8" />
+        <text class="node-title" x="512" y="154">Packs</text>
+        <text class="node-sub" x="512" y="178">within a budget</text>
+      </a>
+      <a
+        class="node n-graph"
+        href="{{ '/graph.html' | relative_url }}"
+        aria-describedby="arch-d-graph"
+      >
+        <rect x="696" y="124" width="160" height="72" rx="8" />
+        <text class="node-title" x="712" y="154">Graph</text>
+        <text class="node-sub" x="712" y="178">Tree-sitter index</text>
+      </a>
+      <a
+        class="node n-router"
+        href="{{ '/routing.html' | relative_url }}"
+        aria-describedby="arch-d-router"
+      >
+        <rect x="296" y="284" width="160" height="72" rx="8" />
+        <text class="node-title" x="312" y="314">Router</text>
+        <text class="node-sub" x="312" y="338">agent, model, effort</text>
+      </a>
+      <a
+        class="node n-conductor"
+        href="{{ '/conductor-run.html' | relative_url }}"
+        aria-describedby="arch-d-conductor"
+      >
+        <rect x="496" y="284" width="160" height="72" rx="8" />
+        <text class="node-title" x="512" y="314">Conductor</text>
+        <text class="node-sub" x="512" y="338">implement, review</text>
+      </a>
+      <a
+        class="node n-ledger"
+        href="{{ '/ledger.html' | relative_url }}"
+        aria-describedby="arch-d-ledger"
+      >
+        <rect x="696" y="284" width="160" height="72" rx="8" />
+        <text class="node-title" x="712" y="314">Ledger</text>
+        <text class="node-sub" x="712" y="338">changes and checks</text>
+      </a>
+      <a
+        class="node n-agents"
+        href="{{ '/conductor.html' | relative_url }}"
+        aria-describedby="arch-d-agents"
+      >
+        <rect x="952" y="292" width="168" height="152" rx="12" />
+        <text class="node-title" x="972" y="326">Agents it runs</text>
+        <text class="node-sub" x="972" y="358">Claude Code</text>
+        <text class="node-sub" x="972" y="380">Codex</text>
+        <text class="node-sub" x="972" y="402">Cursor</text>
+      </a>
+    </svg>
+
+    <svg
+      class="arch-svg arch-narrow"
+      viewBox="0 0 360 912"
+      role="group"
+      aria-label="AgentHead architecture"
+    >
+      <rect class="arch-frame" x="0" y="124" width="360" height="656" rx="16" />
+      <g class="arch-brand" aria-hidden="true">
+        <circle class="mark-head" cx="34" cy="146" r="6" />
+        <path
+          class="mark-body"
+          d="M27 154h14v3.5H27zM23.5 159.5h21v3.5h-21zM20 165h28v3.5H20z"
+        />
+        <text class="arch-title" x="58" y="162">AgentHead</text>
+        <text class="arch-note" x="340" y="162" text-anchor="end">
+          on your machine
+        </text>
+      </g>
+      <text class="arch-lane-label" x="44" y="206" aria-hidden="true">
+        Context
+      </text>
+      <text class="arch-lane-label" x="44" y="502" aria-hidden="true">
+        Orchestration
+      </text>
+
+      <g class="edge e-ctx" aria-hidden="true">
+        <path d="M200 84V214" />
+        <path
+          class="head"
+          d="M195.5 207 200 214 204.5 207M195.5 91 200 84 204.5 91"
+        />
+        <text class="edge-label" x="210" y="112">MCP or CLI</text>
+      </g>
+      <g class="edge e-run" aria-hidden="true">
+        <path d="M22 84V550H42" />
+        <path class="head" d="M35 545.5 42 550 35 554.5" />
+        <text class="edge-label" x="30" y="112">agenthead run</text>
+      </g>
+      <g class="edge e-store" aria-hidden="true">
+        <path d="M180 278V304" />
+        <path class="head" d="M175.5 297 180 304 184.5 297" />
+      </g>
+      <g class="edge e-graph" aria-hidden="true">
+        <path d="M180 396V370" />
+        <path class="head" d="M175.5 377 180 370 184.5 377" />
+      </g>
+      <g class="edge e-route" aria-hidden="true">
+        <path d="M180 582V608" />
+        <path class="head" d="M175.5 601 180 608 184.5 601" />
+      </g>
+      <g class="edge e-record" aria-hidden="true">
+        <path d="M180 674V700" />
+        <path class="head" d="M175.5 693 180 700 184.5 693" />
+      </g>
+      <g class="edge e-dispatch" aria-hidden="true">
+        <path d="M318 642H338V818" />
+        <path class="head" d="M333.5 811 338 818 342.5 811" />
+        <text class="edge-label" x="330" y="806" text-anchor="end">
+          plan, implement, verify
+        </text>
+      </g>
+
+      <a
+        class="node n-agent"
+        href="{{ '/quick-start.html' | relative_url }}"
+        aria-describedby="arch-d-agent"
+      >
+        <rect x="0" y="0" width="360" height="84" rx="12" />
+        <text class="node-title" x="20" y="32">Your agent</text>
+        <text class="node-sub" x="20" y="56">
+          Claude Code, Codex, Cursor, any MCP
+        </text>
+        <text class="node-sub" x="20" y="74">client; or you, at the CLI</text>
+      </a>
+      <a
+        class="node n-store"
+        href="{{ '/cli.html#evidence' | relative_url }}"
+        aria-describedby="arch-d-store"
+      >
+        <rect x="44" y="216" width="274" height="62" rx="8" />
+        <text class="node-title" x="60" y="242">Evidence store</text>
+        <text class="node-sub" x="60" y="264">local, per project</text>
+      </a>
+      <a
+        class="node n-packs"
+        href="{{ '/packing.html' | relative_url }}"
+        aria-describedby="arch-d-packs"
+      >
+        <rect x="44" y="306" width="274" height="62" rx="8" />
+        <text class="node-title" x="60" y="332">Packs</text>
+        <text class="node-sub" x="60" y="354">within a budget</text>
+      </a>
+      <a
+        class="node n-graph"
+        href="{{ '/graph.html' | relative_url }}"
+        aria-describedby="arch-d-graph"
+      >
+        <rect x="44" y="398" width="274" height="62" rx="8" />
+        <text class="node-title" x="60" y="424">Graph</text>
+        <text class="node-sub" x="60" y="446">Tree-sitter index</text>
+      </a>
+      <a
+        class="node n-router"
+        href="{{ '/routing.html' | relative_url }}"
+        aria-describedby="arch-d-router"
+      >
+        <rect x="44" y="520" width="274" height="62" rx="8" />
+        <text class="node-title" x="60" y="546">Router</text>
+        <text class="node-sub" x="60" y="568">agent, model, effort</text>
+      </a>
+      <a
+        class="node n-conductor"
+        href="{{ '/conductor-run.html' | relative_url }}"
+        aria-describedby="arch-d-conductor"
+      >
+        <rect x="44" y="610" width="274" height="62" rx="8" />
+        <text class="node-title" x="60" y="636">Conductor</text>
+        <text class="node-sub" x="60" y="658">implement, review</text>
+      </a>
+      <a
+        class="node n-ledger"
+        href="{{ '/ledger.html' | relative_url }}"
+        aria-describedby="arch-d-ledger"
+      >
+        <rect x="44" y="702" width="274" height="62" rx="8" />
+        <text class="node-title" x="60" y="728">Ledger</text>
+        <text class="node-sub" x="60" y="750">changes and checks</text>
+      </a>
+      <a
+        class="node n-agents"
+        href="{{ '/conductor.html' | relative_url }}"
+        aria-describedby="arch-d-agents"
+      >
+        <rect x="0" y="820" width="360" height="92" rx="12" />
+        <text class="node-title" x="20" y="852">Agents it runs</text>
+        <text class="node-sub" x="20" y="876">Claude Code, Codex, Cursor</text>
+        <text class="node-sub" x="20" y="896">under their own accounts</text>
+      </a>
+    </svg>
+
+    <dl class="arch-legend">
+      <div class="arch-default">
+        <dt>Trace a part</dt>
+        <dd>
+          Hover over or focus a part of the diagram to see what it does and what
+          it connects to. Each part links to its page.
+        </dd>
+      </div>
+      <div data-part="agent">
+        <dt>Your agent</dt>
+        <dd id="arch-d-agent">
+          Calls AgentHead's MCP tools, or you run the CLI. It keeps its own
+          account: AgentHead needs no API key.
+        </dd>
+      </div>
+      <div data-part="store">
+        <dt>Evidence store</dt>
+        <dd id="arch-d-store">
+          Files, test results, logs and decisions you ingest, secret-filtered
+          and kept in <code>.agenthead/</code> inside the project.
+        </dd>
+      </div>
+      <div data-part="packs">
+        <dt>Packs</dt>
+        <dd id="arch-d-packs">
+          A ranked selection of that evidence for one task, within a token
+          budget. What is compressed or left out keeps a recovery handle.
+        </dd>
+      </div>
+      <div data-part="graph">
+        <dt>Graph</dt>
+        <dd id="arch-d-graph">
+          A Tree-sitter index of definitions, references and imports. It ranks
+          pack candidates and answers code navigation.
+        </dd>
+      </div>
+      <div data-part="router">
+        <dt>Router</dt>
+        <dd id="arch-d-router">
+          Chooses an agent, model and effort for plan, implement and verify from
+          the task type, size and risk. It makes no model call.
+        </dd>
+      </div>
+      <div data-part="conductor">
+        <dt>Conductor</dt>
+        <dd id="arch-d-conductor">
+          Runs plan and implement, then has a different agent or model review a
+          fresh copy. A <code>BLOCK</code> sends the findings back for a fix.
+        </dd>
+      </div>
+      <div data-part="ledger">
+        <dt>Ledger</dt>
+        <dd id="arch-d-ledger">
+          Records changes and checks. A task counts as verified only after a
+          change is followed by passing, executed checks.
+        </dd>
+      </div>
+      <div data-part="agents">
+        <dt>Agents it runs</dt>
+        <dd id="arch-d-agents">
+          Installed Claude Code and Codex CLIs, or Cursor with a configured
+          routing target, each under its own account. The verifier is never the
+          implementer's agent and model.
+        </dd>
+      </div>
+    </dl>
+  </div>
+  <figcaption id="arch-caption" class="visually-hidden">
+    AgentHead runs on your machine between your agent and the agents it runs.
+    Your agent reaches the context layer (evidence store, packs and graph) over
+    MCP or the CLI. agenthead run goes through the router and conductor, which
+    run installed agents for plan, implement and verify and record changes and
+    checks in the ledger.
+  </figcaption>
+</figure>

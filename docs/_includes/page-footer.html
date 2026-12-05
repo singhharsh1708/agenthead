@@ -9,27 +9,37 @@ paths[previous_index] %} {% assign previous_page = site.pages | where: 'path',
 previous_path | first %} {% endif %} {% assign next_index = here | plus: 1 %} {%
 if here >= 0 and next_index < paths.size %} {% assign next_path =
 paths[next_index] %} {% assign next_page = site.pages | where: 'path', next_path
-| first %} {% endif %} {% if previous_page or next_page %}
-<nav class="page-pagination" aria-label="Previous and next pages">
-  <div>
+| first %} {% endif %}
+<footer class="page-footer">
+  {% if previous_page or next_page %}
+  <nav class="page-pagination" aria-label="Previous and next pages">
     {% if previous_page %}
-    <a href="{{ previous_page.url | relative_url }}" rel="prev"
-      ><span>Previous</span>{{ previous_page.title | escape }}</a
+    <a
+      class="page-prev"
+      href="{{ previous_page.url | relative_url }}"
+      rel="prev"
+      ><span>Previous</span
+      ><strong>{{ previous_page.title | escape }}</strong></a
+    >
+    {% endif %} {% if next_page %}
+    <a class="page-next" href="{{ next_page.url | relative_url }}" rel="next"
+      ><span>Next</span><strong>{{ next_page.title | escape }}</strong></a
     >
     {% endif %}
-  </div>
-  <div>
-    {% if next_page %}
-    <a href="{{ next_page.url | relative_url }}" rel="next"
-      ><span>Next</span>{{ next_page.title | escape }}</a
+  </nav>
+  {% endif %}
+  <p class="edit-page">
+    <a
+      href="https://github.com/{{ site.repository }}/edit/main/docs/{{ page.path }}"
+      ><svg
+        viewBox="0 0 16 16"
+        width="14"
+        height="14"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d="M11.2 2.3a1.6 1.6 0 0 1 2.3 2.3l-8 8L2.5 13.5l.9-3z" /></svg
+      >Edit this page on GitHub</a
     >
-    {% endif %}
-  </div>
-</nav>
-{% endif %}
-<p class="edit-page">
-  <a
-    href="https://github.com/{{ site.repository }}/edit/main/docs/{{ page.path }}"
-    >Edit this page on GitHub</a
-  >
-</p>
+  </p>
+</footer>

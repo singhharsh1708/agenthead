@@ -1,0 +1,106 @@
+{% assign menus = site.data.menus %}
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <a
+        class="brand"
+        href="{{ '/' | relative_url }}"
+        aria-label="AgentHead home"
+        ><svg
+          class="mark"
+          viewBox="0 0 64 64"
+          width="22"
+          height="22"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <circle class="mark-head" cx="32" cy="14" r="14" />
+          <path
+            class="mark-body"
+            d="M16 32h32v8H16zM8 44h48v8H8zM0 56h64v8H0z"
+          /></svg
+        ><span class="brand-name">Agent<span>Head</span></span></a
+      >
+      <p>Focused context and a second pair of eyes for your coding agents.</p>
+      <p class="footer-version">
+        <a href="https://github.com/{{ site.repository }}/releases/tag/v0.2.0"
+          >Version 0.2.0</a
+        >, Apache-2.0
+      </p>
+    </div>
+    <nav class="footer-nav" aria-label="Footer">
+      <div class="footer-col">
+        <h2 id="footer-product">Product</h2>
+        <ul aria-labelledby="footer-product">
+          {% for item in menus.product %}
+          <li><a href="{{ item.url | relative_url }}">{{ item.title }}</a></li>
+          {% endfor %}
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2 id="footer-docs">Docs</h2>
+        <ul aria-labelledby="footer-docs">
+          {% for item in menus.docs %}
+          <li><a href="{{ item.url | relative_url }}">{{ item.title }}</a></li>
+          {% endfor %}
+          <li>
+            <a href="{{ '/benchmarks.html' | relative_url }}">Benchmarks</a>
+          </li>
+          <li><a href="{{ '/faq.html' | relative_url }}">FAQ</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2 id="footer-project">Project</h2>
+        <ul aria-labelledby="footer-project">
+          <li>
+            <a href="https://github.com/{{ site.repository }}"
+              >Source on GitHub</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/{{ site.repository }}/blob/main/CHANGELOG.md"
+              >Changelog</a
+            >
+          </li>
+          <li>
+            <a href="{{ '/contributing.html' | relative_url }}">Contributing</a>
+          </li>
+          <li><a href="{{ '/security.html' | relative_url }}">Security</a></li>
+          <li>
+            <a href="https://github.com/{{ site.repository }}/blob/main/LICENSE"
+              >Apache-2.0 license</a
+            >
+          </li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2 id="footer-company">Company</h2>
+        <ul aria-labelledby="footer-company">
+          <li>
+            <a href="{{ '/#companies' | relative_url }}">Custom setup</a>
+          </li>
+          <li><a href="{{ '/contact.html' | relative_url }}">Contact</a></li>
+          <li>
+            <a
+              href="mailto:singhharsha1708@gmail.com?subject=AgentHead%20setup%20for%20my%20company"
+              >singhharsha1708<wbr />@gmail.com</a
+            >
+          </li>
+          <li>
+            <a href="https://github.com/sponsors/singhharsh1708">Sponsor</a>
+          </li>
+        </ul>
+      </div>
+    </nav>
+  </div>
+  <div class="footer-bottom">
+    <p>
+      AgentHead 0.2.0. Free and open source; evidence stays on your machine.
+    </p>
+    <p class="footer-links">
+      <a href="https://github.com/{{ site.repository }}">GitHub</a
+      ><a href="https://github.com/sponsors/singhharsh1708">Sponsor</a>
+    </p>
+  </div>
+</footer>

@@ -12,6 +12,13 @@
    project's absolute `node_modules/.bin` directory on the terminal and MCP
    client's PATH. With the user's approval, a global install is also available:
    `npm install --global @agenthead/cli @agenthead/mcp`.
+   With the user's approval, Homebrew is another option:
+
+   ```sh
+   brew install singhharsh1708/agenthead/agenthead
+   ```
+
+   Homebrew installs the npm packages and needs Node, which it pulls in.
    See [Install](docs/install.md) for the six-package release tarball and source
    alternatives. Use matching CLI and MCP versions.
 

@@ -382,20 +382,24 @@ describe("benchmark page data", () => {
   });
 });
 
+// The figures' _data files are flat lists of maps with scalar values.
+const dataList = (file: string): Record<string, string>[] =>
+  read(join(docs, "_data", file))
+    .split(/^- /m)
+    .slice(1)
+    .map((block) =>
+      Object.fromEntries(
+        [...block.matchAll(/^\s*(\w+): "?(.*?)"?$/gm)].map((match) => [
+          match[1]!,
+          match[2]!,
+        ]),
+      ),
+    );
+const signed = (value: string) => `${Number(value) > 0 ? "+" : ""}${value}%`;
+
 describe("figure data", () => {
   it("takes the benchmark figures' costs, wall times and changes from the report summaries", () => {
-    // _data/intervals.yml is a flat list of maps with scalar values.
-    const runs = read(join(docs, "_data/intervals.yml"))
-      .split(/^- /m)
-      .slice(1)
-      .map((block) =>
-        Object.fromEntries(
-          [...block.matchAll(/^\s*(\w+): "?(.*?)"?$/gm)].map((match) => [
-            match[1]!,
-            match[2]!,
-          ]),
-        ),
-      );
+    const runs = dataList("intervals.yml");
     expect(runs.map((run) => run.name)).toEqual([
       "cold-default",
       "cold-loop-3x",
@@ -435,6 +439,150 @@ describe("figure data", () => {
       expect(Number(run.low)).toBeLessThan(0);
       expect(Number(run.high)).toBeGreaterThan(0);
       expect(run.interval).toBe(`${run.low}% to +${run.high}%`);
+    }
+  });
+
+  it("keeps the routed team figure's numbers consistent with its captions", () => {
+    const rows = dataList("routed.yml");
+    expect(rows.map((row) => `${row.group}: ${row.name}`)).toEqual([
+      "team: Baseline context",
+      "team: With AgentHead packs",
+      "packs: Team",
+      "packs: Single model",
+    ]);
+    for (const row of rows) {
+      const [estimate, low, high] = [row.estimate, row.low, row.high].map(
+        Number,
+      );
+      expect(row.change, row.name).toBe(signed(row.estimate!));
+      expect(row.interval, row.name).toBe(
+        `${signed(row.low!)} to ${signed(row.high!)}`,
+      );
+      expect(low).toBeLessThan(estimate!);
+      expect(estimate).toBeLessThan(high!);
+      // The rounded costs reproduce the change to within their rounding.
+      const change = (Number(row.cost_a) / Number(row.cost_b) - 1) * 100;
+      expect(Math.abs(change - estimate!), row.name).toBeLessThan(0.15);
+      // As the captions say: the team intervals exclude zero and the pack
+      // intervals cross it.
+      if (row.group === "team") expect(high).toBeLessThan(0);
+      else {
+        expect(low).toBeLessThan(0);
+        expect(high).toBeGreaterThan(0);
+      }
+    }
+    // Both groups describe the same four costs per success.
+    const [baseline, packs, team, single] = rows;
+    expect([baseline!.cost_a, packs!.cost_a]).toEqual([
+      team!.cost_b,
+      team!.cost_a,
+    ]);
+    expect([baseline!.cost_b, packs!.cost_b]).toEqual([
+      single!.cost_b,
+      single!.cost_a,
+    ]);
+  });
+
+  const routed = ["team", "single", "comparison"].map((name) =>
+    join(root, `bench-results/2026-12-06-routed/${name}.json`),
+  );
+  it("recomputes the routed team figure from bench-results/2026-12-06-routed", async () => {
+    interface Side {
+      attempts: number;
+      successes: number;
+      totalCost: number;
+      costPerSuccess: number;
+      wallTimeMs: number;
+    }
+    interface Recomputed {
+      summary: Record<"baseline" | "agenthead", Side>;
+      tasks: ({ taskId: string } & Record<"baseline" | "agenthead", Side>)[];
+    }
+    interface RoutedReport {
+      config: { routing: unknown };
+      summary: Record<"baseline" | "agenthead", { fixRounds?: number }>;
+      attempts: {
+        passed: boolean;
+        conductor?: { calls?: { downgradeReason?: string }[] };
+      }[];
+    }
+    const bench: {
+      readReport(file: string): RoutedReport;
+      recomputeReport(report: RoutedReport): Recomputed;
+      taskPairedBootstrap(
+        tasks: Record<"baseline" | "agenthead", Side>[],
+      ): [number, number] | null;
+    } = await import(
+      pathToFileURL(join(root, "bench-results/compare.mjs")).href
+    );
+    const [team, single] = routed.map((path) => bench.readReport(path));
+    const comparison = JSON.parse(read(routed[2]!));
+    expect(comparison.kind).toBe("routed-team-vs-single");
+    expect(comparison.team.summary).toEqual(team!.summary);
+    expect(comparison.single.summary).toEqual(single!.summary);
+    // The captions name the shipped routing files' models and efforts.
+    for (const [report, file] of [
+      [team!, "team"],
+      [single!, "single"],
+    ] as const)
+      expect(report.config.routing).toEqual(
+        JSON.parse(read(join(root, `bench-results/routing/${file}.json`))),
+      );
+    // All 40 attempts passed, and no verifier SHIP was downgraded.
+    const attempts = [...team!.attempts, ...single!.attempts];
+    expect(attempts).toHaveLength(40);
+    expect(attempts.every((attempt) => attempt.passed)).toBe(true);
+    expect(
+      attempts
+        .flatMap((attempt) => attempt.conductor?.calls ?? [])
+        .filter((call) => call.downgradeReason),
+    ).toHaveLength(0);
+    // benchmarks.md quotes the fix rounds (baseline and AgentHead context).
+    const rounds = (report: RoutedReport) =>
+      `${report.summary.baseline.fixRounds} and ${report.summary.agenthead.fixRounds}`;
+    expect(read(join(docs, "benchmarks.md")).replace(/\s+/g, " ")).toContain(
+      `fix rounds than the single model: ${rounds(team!)} against ${rounds(single!)}.`,
+    );
+    const runs = {
+      team: bench.recomputeReport(team!),
+      single: bench.recomputeReport(single!),
+    };
+    const percent = (value: number) =>
+      `${value >= 0 ? "+" : "-"}${Math.abs(value).toFixed(1)}%`;
+    for (const row of dataList("routed.yml")) {
+      let a: Side;
+      let b: Side;
+      let pairs: Record<"baseline" | "agenthead", Side>[];
+      if (row.group === "team") {
+        const context = row.context as "baseline" | "agenthead";
+        a = runs.team.summary[context];
+        b = runs.single.summary[context];
+        // Tasks in the team report's tasks[] order, each paired with the
+        // same task for the single model; "agenthead" is the team here.
+        pairs = runs.team.tasks.map((task) => ({
+          agenthead: task[context],
+          baseline: runs.single.tasks.find(
+            (other) => other.taskId === task.taskId,
+          )![context],
+        }));
+        const wall = (a.wallTimeMs / b.wallTimeMs - 1) * 100;
+        expect(`${wall > 0 ? "+" : ""}${Math.round(wall)}%`).toBe(row.wall);
+      } else {
+        const run = runs[row.side as "team" | "single"];
+        [a, b, pairs] = [
+          run.summary.agenthead,
+          run.summary.baseline,
+          run.tasks,
+        ];
+      }
+      expect(Number(row.cost_a), row.name).toBeCloseTo(a.costPerSuccess, 3);
+      expect(Number(row.cost_b), row.name).toBeCloseTo(b.costPerSuccess, 3);
+      expect(row.change, row.name).toBe(
+        percent((a.costPerSuccess / b.costPerSuccess - 1) * 100),
+      );
+      const interval = bench.taskPairedBootstrap(pairs);
+      expect(interval, row.name).not.toBeNull();
+      expect(row.interval, row.name).toBe(interval!.map(percent).join(" to "));
     }
   });
 

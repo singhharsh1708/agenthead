@@ -5,6 +5,8 @@
 
 # AgentHead
 
+[![Sponsor](https://img.shields.io/badge/Sponsor-singhharsh1708-3c5937?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/singhharsh1708)
+
 A local context layer for coding agents. AgentHead decides what your agent sees for
 each task, keeps everything it leaves out recoverable, and records what was
 actually verified. It ships as a CLI and an MCP server.
@@ -13,7 +15,7 @@ AgentHead runs on your machine and never calls a model, so **no API key is neede
 Your agent (Claude Code on any plan, Codex, Cursor or any MCP client) uses its own
 account.
 
-**[Documentation](https://singhharsh1708.github.io/agenthead/)** · Early development
+**[Documentation](https://singhharsh1708.github.io/agenthead/)** · **[Sponsor](https://github.com/sponsors/singhharsh1708)** · Early development
 
 ## What it does
 
@@ -37,8 +39,15 @@ npm install --global @agenthead/cli @agenthead/mcp
 ```
 
 The CLI pulls in core, graph, conductor and security automatically. Release 0.2.0
-uses exact internal version pins. See [Install](docs/install.md) for project-local,
-release tarball and source alternatives. Then, in your project:
+uses exact internal version pins. Alternatively, install with Homebrew:
+
+```sh
+brew install singhharsh1708/agenthead/agenthead
+```
+
+Homebrew installs the npm packages and needs Node, which it pulls in. See
+[Install](docs/install.md) for project-local, release tarball and source alternatives.
+Then, in your project:
 
 Run `agenthead setup auto --dry-run`, then `agenthead setup auto` to configure
 installed clients and verify the install. Use `agenthead doctor --fix` to repair
