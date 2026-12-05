@@ -163,3 +163,10 @@ CLI's default inventory. Configuration loading is separate so Conductor can pass
 an in-memory policy and live health without filesystem access. The existing
 `policyFor` API still controls evidence retention and is independent of this
 agent routing policy.
+
+## Defensive remediation
+
+The security module reuses `security_review` for its remediation prompt and
+normal conductor dispatch. Existing class/role overrides apply; the strongest
+profile preference, independent verification and detailed security packing stay
+in force. No parallel routing policy is introduced. See [security module](security-module.md).

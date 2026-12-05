@@ -15,7 +15,7 @@ such as `./.` and `../app` stay pinned even when they resolve to cwd. If a searc
 finds no store, the server keeps its starting directory. It creates a store in the
 selected directory when needed. Omitting both the argument and `AGENTHEAD_PROJECT`
 is a usage error.
-These are the 17 tools registered in
+These are the 20 tools registered in
 [`packages/mcp/src/server.ts`](https://github.com/singhharsh1708/agenthead/blob/main/packages/mcp/src/server.ts).
 Tool names below are the protocol names; clients may add a server prefix.
 
@@ -112,3 +112,15 @@ enabled. `links_stale` can mark evidence stale. See
 
 Ledger provenance also accepts `reported` for another agent's command reports.
 Reported checks cannot verify a task or back claims; only `executed` checks can.
+
+## Defensive security tools
+
+| Tool                | Input                                | Result                                                               |
+| ------------------- | ------------------------------------ | -------------------------------------------------------------------- |
+| `security_scope`    | No parameters.                       | Validated read-only scope view; does not grant permissions.          |
+| `security_findings` | Optional `severity`.                 | Recorded findings inside current scope.                              |
+| `security_scan`     | Optional `tools` and `paths` arrays. | Offline scan results, skips and evidence IDs; appends audit entries. |
+
+Scans use the same scope, boundary, redaction and output limits as the CLI.
+MCP cannot approve sensitive execution or apply patches. Results are untrusted
+data envelopes. See [defensive security](security-module.md).

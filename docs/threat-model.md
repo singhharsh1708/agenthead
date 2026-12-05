@@ -9,6 +9,10 @@ This document describes what AgentHead protects, where the trust boundaries are,
 
 `packages/core` holds the evidence store, the secret filter, the workspace boundary, the verification ledger and project memory. `packages/cli` (the `agenthead` command) and `packages/mcp` (the `agenthead-mcp` stdio server) call into it and add no evidence storage of their own; the CLI also appends pack counts to `.agenthead/cli-events.jsonl`. `packages/graph` (the code graph) and `packages/bench` (the benchmark harness) are not covered by this model, except the code graph's optional LSP bridge (`@agenthead/graph/lsp`), which starts language server processes and appears under threats 3, 4, 5 and 8. The CLI's `definitions` and `references` commands and the MCP tools of the same names use it.
 
+`packages/security` reuses core evidence, filtering and boundaries and the
+conductor run loop. Its CLI/MCP entry points are covered by the controls and
+limits below.
+
 ## Scope and assets
 
 AgentHead keeps its state inside the project it serves: a SQLite database at `.agenthead/agenthead.db` and a blob archive under `.agenthead/blobs/`.
@@ -221,3 +225,58 @@ Root-discovery regressions: `packages/core/src/project-root.test.ts` covers impl
 | Cross-project leakage         | Yes                                  | Yes           |
 | Data collection               | None to defend (no network code)     | Planned       |
 | Regex denial of service       | Yes (built-in detectors)             | Yes           |
+
+## Defensive security module boundaries
+
+`packages/security/src/scope.ts` validates `.agenthead/security-scope.json` and
+checks allowed real paths, tools, network targets and execution policy. The
+workspace boundary remains authoritative: security scope cannot grant access
+outside it or to excluded credentials, store files or Git metadata. Tests in
+`packages/security/src/security.test.ts` cover escaping paths/links, narrowed
+scope, tool restrictions, default network refusal and redirected configuration.
+
+`runner.ts` supplies scanners a disposable copy of permitted regular source
+files, a clean environment, offline settings, a process deadline and output cap.
+Tool configs, credential files, Git metadata and node_modules are omitted. Tests
+cover timeout and overflow with harmless processes and use recorded scanner
+fixtures for every adapter. Missing tools produce skips; invalid output and
+failed or incomplete execution cannot count as verification. OSV requires a
+manually provisioned local database and never downloads one implicitly.
+
+This is **not a kernel sandbox** or network firewall. A hostile installed binary,
+agent adapter, local override module or project test can use the user's OS
+permissions, ignore network policy or write outside the copy. They are trusted
+code. The module constrains supplied inputs and requires approval for sensitive
+execution; run it inside an OS sandbox for untrusted executable code. Directory
+swaps, hard links, and an attacker already able to modify the workspace/store
+remain outside the existing boundary assumptions. Native model agent network
+access must be explicitly scoped and approved; a local override module is trusted
+to declare its network requirements.
+
+`audit.ts` appends observed events and one-shot human approval requests/grants/
+denials to core's ledger. The IDs bind the workspace, validated scope, operation
+and inputs. Non-interactive mode denies by default. These are trusted-process
+interaction records, not cryptographic human authentication: a caller able to
+invoke the CLI with a printed request ID can submit it, and a direct database
+writer can forge entries. Existing storage auditing protects prior logical rows;
+security adds no table, mutation exception or alternate log. The audit test
+asserts `storageChanges` remains empty after scan appends.
+
+Gitleaks reports are passed through core's `SecretFilter` with exact patterns for
+scanner-identified secrets before archiving; normalized findings omit match and
+secret fields. Tests cover both known and unusual fake credentials. Other
+unknown secrets can still escape pattern-based filtering. Findings and scanner
+messages remain untrusted input; MCP applies its existing envelopes. Findings
+are historical observations and do not prove exploitability or current safety.
+
+`fix.ts` requires execution approval before calling the existing conductor in a
+scoped copy, preserves independent review and audits protected main-store rows
+around agent calls. A candidate must pass the originating scanner on changed
+files and a genuinely executed project test command. Missing tools, failed tests
+or source changes during verification block application. A second approval binds
+the immutable candidate evidence; a changed scope or source snapshot blocks it.
+Tests exercise the full conductor flow with fake agents and scanner outputs,
+real Git and local project checks, application default-deny, test failure and
+stale candidate refusal. Binary or secret-filter-altered patch bytes are refused.
+Checks run in the candidate copy; applying records a new main-tree change, not a
+claim that tests were executed there. No fix or approval-grant MCP tool exists.

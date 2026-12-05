@@ -1,0 +1,49 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "fixture-scanner",
+          "rules": [
+            {
+              "id": "test-rule",
+              "properties": {
+                "tags": ["external/cwe/cwe-79"]
+              }
+            }
+          ]
+        }
+      },
+      "artifacts": [
+        {
+          "location": {
+            "uri": "src/app.ts"
+          }
+        }
+      ],
+      "results": [
+        {
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "Synthetic XSS fixture"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 1,
+                  "endLine": 2
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

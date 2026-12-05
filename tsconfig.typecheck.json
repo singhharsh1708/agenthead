@@ -6,7 +6,8 @@
       "@agenthead/core": ["./packages/core/src/index.ts"],
       "@agenthead/graph": ["./packages/graph/src/index.ts"],
       "@agenthead/graph/lsp": ["./packages/graph/src/lsp-bridge.ts"],
-      "@agenthead/conductor": ["./packages/conductor/src/index.ts"]
+      "@agenthead/conductor": ["./packages/conductor/src/index.ts"],
+      "@agenthead/security": ["./packages/security/src/index.ts"]
     }
   },
   "include": ["packages/*/src"]

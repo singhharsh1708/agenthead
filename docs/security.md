@@ -50,6 +50,10 @@ hide expected answers; they are not process isolation. Run real-model benchmarks
 in an isolated environment without other credentials. See
 [benchmark limitations](benchmarks.md).
 
+The optional [defensive security module](security-module.md) adds scoped offline
+scanner adapters and approved remediation through the existing conductor. Its
+isolated copies are input isolation, not an OS sandbox.
+
 ## Report a vulnerability
 
 Use the repository's

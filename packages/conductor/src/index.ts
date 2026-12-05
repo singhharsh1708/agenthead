@@ -5,6 +5,7 @@ export {
   CommandAgentAdapter,
   DEFAULT_TIMEOUT_MS,
   type AgentAdapter,
+  type AgentProcessEvent,
   type AdapterOptions,
   type CommandAdapterOptions,
   type RunOptions,
@@ -57,3 +58,11 @@ export type {
   ParallelReport,
 } from "./parallel.js";
 export { validateOwnership } from "./ownership.js";
+// Shared worktree capture and storage audit for defensive remediation callers.
+export {
+  snapshot,
+  changes,
+  snapshotStorage,
+  storageChanges,
+} from "./changes.js";
+export type { Snapshot } from "./changes.js";

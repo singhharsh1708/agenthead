@@ -20,7 +20,8 @@
     "@agenthead/core": "0.1.0",
     "@agenthead/graph": "0.1.0",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@agenthead/security": "0.1.0"
   },
   "bin": {
     "agenthead-mcp": "./dist/bin.js"

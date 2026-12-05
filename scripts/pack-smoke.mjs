@@ -26,10 +26,12 @@ const stage = join(temp, "stage");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const writeJson = (path, value) =>
   writeFileSync(path, JSON.stringify(value, null, 2) + "\n");
-const workspaces = ["core", "graph", "conductor", "cli", "mcp"].map((name) => ({
-  location: `packages/${name}`,
-  manifest: readJson(join(root, "packages", name, "package.json")),
-}));
+const workspaces = ["core", "graph", "conductor", "security", "cli", "mcp"].map(
+  (name) => ({
+    location: `packages/${name}`,
+    manifest: readJson(join(root, "packages", name, "package.json")),
+  }),
+);
 const byName = new Map(workspaces.map((entry) => [entry.manifest.name, entry]));
 
 // No inherited API keys, agent configuration, NODE_PATH or NODE_OPTIONS. Use an

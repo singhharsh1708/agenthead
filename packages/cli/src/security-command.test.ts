@@ -1,0 +1,117 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { EvidenceStore } from "@agenthead/core";
+import { events, parseSarif, Security } from "@agenthead/security";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { run } from "./cli.js";
+
+let root: string;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "agenthead-security-cli-"));
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(root, { recursive: true, force: true });
+});
+async function command(args: string[]) {
+  let stdout = "";
+  let stderr = "";
+  const code = await run(["security", ...args, "--json"], {
+    cwd: root,
+    stdin: Object.assign(Readable.from([]), { isTTY: false }),
+    stdout: {
+      write: (chunk) => {
+        stdout += chunk;
+      },
+    },
+    stderr: {
+      write: (chunk) => {
+        stderr += chunk;
+      },
+    },
+  });
+  return { code, stdout, stderr };
+}
+it("wires security scope, scans, findings and SBOM through the CLI and shared ledger", async () => {
+  const initialized = await command(["scope", "init"]);
+  expect(initialized.code).toBe(0);
+  expect(JSON.parse(initialized.stdout)).toMatchObject({
+    allowedPaths: ["."],
+    allowNetwork: false,
+  });
+  expect((await command(["scope", "show"])).stdout).toBe(initialized.stdout);
+  vi.stubEnv("PATH", "");
+  const scanned = await command(["scan", "--tools", "semgrep,gitleaks"]);
+  expect(scanned.code).toBe(0);
+  expect(
+    JSON.parse(scanned.stdout).tools.map(
+      (tool: { status: string }) => tool.status,
+    ),
+  ).toEqual(["skipped", "skipped"]);
+  expect(
+    JSON.parse((await command(["findings", "--severity", "high"])).stdout),
+  ).toEqual([]);
+  expect(JSON.parse((await command(["sbom"])).stdout).tools[0]).toMatchObject({
+    tool: "syft",
+    status: "skipped",
+  });
+  const store = new EvidenceStore(root);
+  try {
+    expect(events(store).map((event) => event.action)).toContain(
+      "scan_finished",
+    );
+  } finally {
+    store.close();
+  }
+});
+it("refuses invalid scope, tools, severity and unknown finding IDs", async () => {
+  await command(["scope", "init"]);
+  expect((await command(["findings", "--severity", "bogus"])).code).toBe(2);
+  expect((await command(["scan", "--tools", "curl"])).stderr).toContain(
+    "allow-list",
+  );
+  writeFileSync(join(root, ".agenthead/security-scope.json"), '{"version":2}');
+  expect((await command(["scope", "show"])).code).toBe(1);
+});
+
+it("does not import an executable agent module before human approval", async () => {
+  await command(["scope", "init"]);
+  writeFileSync(join(root, "app.py"), "# test source\n");
+  writeFileSync(
+    join(root, "agents.mjs"),
+    'import { writeFileSync } from "node:fs"; writeFileSync(new URL("./module-executed", import.meta.url), "yes"); export const adapters = [];',
+  );
+  const store = new EvidenceStore(root);
+  try {
+    const service = new Security(root, store);
+    const finding = parseSarif(
+      JSON.stringify({
+        version: "2.1.0",
+        runs: [
+          {
+            tool: { driver: { name: "semgrep" } },
+            results: [
+              {
+                ruleId: "fixture",
+                message: { text: "Synthetic finding" },
+                locations: [
+                  { physicalLocation: { artifactLocation: { uri: "app.py" } } },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      "semgrep",
+    )[0]!;
+    service.recordFinding(service.guard(), finding, "fixture");
+    const result = await command(["fix", finding.id, "--agents", "agents.mjs"]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Human approval required");
+    expect(existsSync(join(root, "module-executed"))).toBe(false);
+  } finally {
+    store.close();
+  }
+});

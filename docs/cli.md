@@ -164,3 +164,20 @@ Run independent parts with declared file ownership in isolated Git worktrees,
 then merge their branches serially. Overlapping splits and out-of-scope changes
 are refused. See [parallel workers](conductor-parallel.md) for the plan schema,
 command adapter, failure reports and recovery.
+
+## Defensive security
+
+```sh
+agenthead security scope init
+agenthead security scope show --json
+agenthead security scan --tools semgrep,gitleaks,osv-scanner --json
+agenthead security findings --severity high --json
+agenthead security sbom --json
+agenthead security fix <finding-id> --approve <prior-operation-id>
+```
+
+Scans are offline and scoped to permitted local files. Missing tools are skipped;
+scanner errors exit 1. Remediation uses the existing conductor, scanner rechecks
+and project tests, then requests separate approval to apply the stored patch.
+Non-interactive execution defaults to deny. See [security module](security-module.md)
+for the scope schema, tool installation, approvals and containment limits.

@@ -30,6 +30,7 @@
 - title: Project
   pages:
     - security.md
+    - security-module.md
     - threat-model.md
     - contributing.md
     - attribution-audit.md

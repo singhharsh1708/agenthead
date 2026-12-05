@@ -14,6 +14,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { EvidenceStore, type RoutingRole } from "@agenthead/core";
 import { expect, it } from "vitest";
+import { initScope } from "@agenthead/security";
 import type { AgentAdapter } from "./adapters.js";
 import { runTask } from "./run.js";
 
@@ -78,6 +79,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
       links: [sources[0]!.id],
     });
     store.close();
+    initScope(cwd);
     const oldEvents =
       '{"type":"pack","usedTokens":1,"savedTokens":0,"omitted":0}\n';
     await writeFile(join(cwd, ".agenthead/cli-events.jsonl"), oldEvents);
@@ -122,6 +124,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
           const call = (args: string[], input = "") => {
             const grouped = [
               "ledger",
+              "security",
               "decision",
               "task",
               "links",
@@ -132,7 +135,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
             cliCalls.add(args.slice(0, grouped ? 2 : 1).join(" "));
             return execFileSync(process.execPath, [cli, ...args, "--json"], {
               cwd: options.cwd,
-              env,
+              env: args[0] === "security" ? { ...env, PATH: "" } : env,
               input,
               encoding: "utf8",
               stdio: ["pipe", "pipe", "pipe"],
@@ -163,6 +166,12 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
           call(["stats"]);
           call(["agents"]);
           call(["route", "Fix a parser"]);
+          call(["security", "scope", "init"]);
+          call(["security", "scope", "show"]);
+          call(["security", "scan"]);
+          call(["security", "findings"]);
+          call(["security", "sbom"]);
+          expect(() => call(["security", "fix", "missing-finding"])).toThrow();
           call([
             "ledger",
             "add",
@@ -317,7 +326,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
               new StdioClientTransport({
                 command: process.execPath,
                 args: [mcp, options.cwd],
-                env: { ...options.env, AGENTHEAD_LSP: "off" },
+                env: { ...options.env, PATH: "", AGENTHEAD_LSP: "off" },
                 stderr: "pipe",
               }),
             );
@@ -351,6 +360,9 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
               ids: [record.id],
             });
             await tool("stats");
+            await tool("security_scope");
+            await tool("security_findings");
+            await tool("security_scan");
             await tool("ledger_record", {
               kind: "fact",
               task_id: "coverage",

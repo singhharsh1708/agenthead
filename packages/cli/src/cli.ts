@@ -9,10 +9,16 @@ import { decision, links, task } from "./memory-command.js";
 import { setup } from "./setup-command.js";
 import { route } from "./route-command.js";
 import { conductorRun } from "./run-command.js";
+import { security } from "./security-command.js";
 import { parallel } from "./parallel-command.js";
 
 export const help = `Usage: agenthead <command> [options]
 
+  security scope init | show              Initialize or view defensive security scope
+  security scan                           Run installed offline security scanners (--tools a,b)
+  security findings                       List recorded findings (--severity high)
+  security sbom                           Store a Syft CycloneDX SBOM as evidence
+  security fix <finding-id>                Verify a defensive patch; --approve <operation-id>
   agents                                  List installed coding agents and local login status
   init                                    Create .agenthead/ in the current directory
   ingest <file | ->                       Store a file, or piped output, as evidence.
@@ -110,6 +116,7 @@ AgentHead runs locally and needs no API key. Only the real-agent benchmark needs
 
 const commands = {
   agents,
+  security,
   init,
   ingest,
   pack,

@@ -13,6 +13,13 @@ import {
   type LedgerInput,
 } from "@agenthead/core";
 import { z } from "zod";
+import {
+  Security,
+  audit,
+  loadScope,
+  scannerTools,
+  severities,
+} from "@agenthead/security";
 import { GraphStore, loadGraphSignals } from "@agenthead/graph";
 import {
   LspBridge,
@@ -200,6 +207,49 @@ export function createServer(
         "Project memory keeps explicit decisions and tasks that every agent on the project can read; never put credentials or model reasoning in them. " +
         "links_citing and links_stale relate memory to the evidence it links.",
     },
+  );
+
+  const security = new Security(project, store);
+  server.registerTool(
+    "security_scope",
+    {
+      description:
+        "Read the validated defensive security scope; never changes permissions.",
+      inputSchema: z.strictObject({}),
+      annotations: { readOnlyHint: true },
+    },
+    guard(() => {
+      const scope = loadScope(project);
+      audit(store, "scope_viewed");
+      return text(untrusted("security-scope", scope));
+    }),
+  );
+  server.registerTool(
+    "security_findings",
+    {
+      description:
+        "Read recorded defensive security findings inside current scope.",
+      inputSchema: z.strictObject({ severity: z.enum(severities).optional() }),
+      annotations: { readOnlyHint: true },
+    },
+    guard(({ severity }) =>
+      text(untrusted("security-findings", security.findings(severity))),
+    ),
+  );
+  server.registerTool(
+    "security_scan",
+    {
+      description:
+        "Run installed offline defensive scanners on scoped workspace copies. Appends evidence and audit entries. Missing binaries are skipped. No execution or network approvals can be granted through MCP.",
+      inputSchema: z.strictObject({
+        tools: z.array(z.enum(scannerTools)).min(1).optional(),
+        paths: z.array(z.string().min(1).max(4096)).min(1).optional(),
+      }),
+      annotations: { destructiveHint: false },
+    },
+    guard(async (input) =>
+      text(untrusted("security-scan", await security.scan(input))),
+    ),
   );
 
   server.registerTool(
