@@ -1,5 +1,6 @@
 ---
 title: FAQ
+description: Answers about API keys, empty packs, MCP startup, recovery, what verified means, rejected memory notes, the 11% figure and language servers.
 nav_order: 23
 ---
 

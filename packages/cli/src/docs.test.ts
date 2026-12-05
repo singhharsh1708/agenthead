@@ -1,6 +1,15 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  DEFAULT_ROUTING_AGENTS,
+  DEFAULT_ROUTING_PROFILES,
+  routeTask,
+  type RoutingInput,
+  type RoutingProfile,
+  type RoutingTarget,
+  type TaskClass,
+} from "@agenthead/core";
 import { describe, expect, it } from "vitest";
 import type { Report } from "../../bench/src/report.js";
 import { help } from "./cli.js";
@@ -349,5 +358,133 @@ describe("benchmark page data", () => {
     expect(status.textContent).toContain(
       `Loaded ${reportPaths.length} committed reports at ${revision}`,
     );
+  });
+});
+
+describe("figure data", () => {
+  it("takes the benchmark figures' costs, wall times and changes from the report summaries", () => {
+    // _data/intervals.yml is a flat list of maps with scalar values.
+    const runs = read(join(docs, "_data/intervals.yml"))
+      .split(/^- /m)
+      .slice(1)
+      .map((block) =>
+        Object.fromEntries(
+          [...block.matchAll(/^\s*(\w+): "?(.*?)"?$/gm)].map((match) => [
+            match[1]!,
+            match[2]!,
+          ]),
+        ),
+      );
+    expect(runs.map((run) => run.name)).toEqual([
+      "cold-default",
+      "cold-loop-3x",
+      "cold-loop-5x",
+      "Codex gpt-6.1-sol",
+    ]);
+    const percent = (after: number, before: number) => {
+      const value = (after / before - 1) * 100;
+      return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+    };
+    for (const run of runs) {
+      const report = JSON.parse(read(join(root, "bench-results", run.source!)));
+      const { baseline, agenthead = report.summary.cortex } = report.summary;
+      expect(run.basis, run.name).toBe(
+        report.costBasis === "estimated" ? "estimated" : "measured",
+      );
+      expect(Number(run.attempts)).toBe(baseline.attempts);
+      expect(Number(run.cost_baseline)).toBeCloseTo(baseline.costPerSuccess, 4);
+      expect(Number(run.cost_agenthead)).toBeCloseTo(
+        agenthead.costPerSuccess,
+        4,
+      );
+      expect(Number(run.wall_baseline)).toBeCloseTo(
+        baseline.wallTimeMs / baseline.attempts / 1000,
+        1,
+      );
+      expect(Number(run.wall_agenthead)).toBeCloseTo(
+        agenthead.wallTimeMs / agenthead.attempts / 1000,
+        1,
+      );
+      expect(run.change).toBe(
+        percent(agenthead.costPerSuccess, baseline.costPerSuccess),
+      );
+      expect(`${run.estimate}%`).toBe(run.change);
+      expect(run.wall).toBe(percent(agenthead.wallTimeMs, baseline.wallTimeMs));
+      // Every published interval crosses zero, as the captions say.
+      expect(Number(run.low)).toBeLessThan(0);
+      expect(Number(run.high)).toBeGreaterThan(0);
+      expect(run.interval).toBe(`${run.low}% to +${run.high}%`);
+    }
+  });
+
+  it("draws the routing figure from the shipped defaults, checked through routeTask", () => {
+    const rules: {
+      profile: RoutingProfile;
+      classes: TaskClass[];
+      hints: string[];
+      targets: RoutingTarget[];
+    }[] = JSON.parse(read(join(docs, "_data/routing.json")));
+    // The figure lists rules in the order routeTask checks them.
+    expect(rules.map((rule) => rule.profile)).toEqual([
+      "strongest",
+      "small",
+      "coding",
+    ]);
+    expect(rules.flatMap((rule) => rule.classes).sort()).toEqual([
+      "architecture",
+      "bug_fix",
+      "feature",
+      "learning",
+      "question",
+      "refactor",
+      "security_review",
+    ]);
+    const route = (input: Partial<RoutingInput>) =>
+      routeTask({
+        task: "Change the parser",
+        taskClass: "feature",
+        agents: DEFAULT_ROUTING_AGENTS,
+        ...input,
+      });
+    const implementer = (input: Partial<RoutingInput>) => {
+      const { agent, model, effort } = route(input)[1]!;
+      return { agent, model, effort };
+    };
+    // Each hint in the figure is one input on an otherwise ordinary feature.
+    const hints: Record<string, Partial<RoutingInput>[]> = {
+      "high risk": [{ risk: "high" }],
+      "large change": [{ size: "large" }],
+      "tiny or small change": [{ size: "tiny" }, { size: "small" }],
+      "typo or format fix": [
+        { task: "Fix a typo in the help text" },
+        { task: "Reformat the parser" },
+      ],
+      "other code writing": [{}],
+    };
+    for (const rule of rules) {
+      expect(rule.targets).toEqual(DEFAULT_ROUTING_PROFILES[rule.profile]);
+      for (const taskClass of rule.classes)
+        expect(implementer({ taskClass }), taskClass).toEqual(rule.targets[0]);
+      for (const hint of rule.hints) {
+        expect(hints[hint], hint).toBeDefined();
+        for (const input of hints[hint]!)
+          expect(implementer(input), hint).toEqual(rule.targets[0]);
+      }
+    }
+    // The caption: first match wins, and small yields to a medium size or risk.
+    expect(implementer({ taskClass: "question", risk: "high" })).toEqual(
+      rules[0]!.targets[0],
+    );
+    expect(implementer({ size: "tiny", risk: "medium" })).toEqual(
+      rules[2]!.targets[0],
+    );
+    // The verify band: medium or high effort, never the implementer's pair.
+    for (const taskClass of rules.flatMap((rule) => rule.classes)) {
+      const [, author, verifier] = route({ taskClass });
+      expect(["medium", "high"]).toContain(verifier!.effort);
+      expect(`${verifier!.agent}/${verifier!.model}`).not.toBe(
+        `${author!.agent}/${author!.model}`,
+      );
+    }
   });
 });

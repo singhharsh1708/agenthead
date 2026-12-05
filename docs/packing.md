@@ -16,6 +16,8 @@ agenthead ingest test.log --kind test_result
 agenthead pack --task "Fix the parser test failure" --budget 2000 --json
 ```
 
+{% include pack-figure.html wide=true %}
+
 ## Selection and compression
 
 The core task router uses deterministic rules for `question`, `bug_fix`,

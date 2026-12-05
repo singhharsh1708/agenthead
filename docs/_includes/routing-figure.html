@@ -1,0 +1,82 @@
+{% comment %} Default routes from _data/routing.json, in the order
+packages/core/src/routing.ts checks them (docs.test.ts routes every class and
+hint through routeTask to confirm). Task classes and hints on the left join into
+a profile, which names an agent, model and effort. The join lines use percentage
+coordinates; the inputs are spread evenly down each band so every line meets its
+own row. {% endcomment %}
+<figure class="routing-figure{% if include.wide %} figure-wide{% endif %}">
+  <div class="route-band route-labels" aria-hidden="true">
+    <span>Task class or hint</span><span></span><span>Profile</span><span></span
+    ><span>First choice, then fallback</span>
+  </div>
+  {% for rule in site.data.routing %} {% assign count = rule.classes.size |
+  plus: rule.hints.size %}
+  <div class="route-band">
+    <ul class="route-inputs">
+      {% for name in rule.classes %}
+      <li><code>{{ name }}</code></li>
+      {% endfor %} {% for hint in rule.hints %}
+      <li>{{ hint }}</li>
+      {% endfor %}
+    </ul>
+    <span class="route-join" aria-hidden="true">
+      <svg width="100%" height="100%" focusable="false">
+        {% for i in (1..count) %} {% assign y = i | minus: 0.5 | times: 100.0 |
+        divided_by: count | round: 2 %}
+        <line x1="0" y1="{{ y }}%" x2="100%" y2="50%" />
+        {% endfor %}
+      </svg>
+    </span>
+    <p class="route-profile">{{ rule.profile }}</p>
+    <span class="route-arrow" aria-hidden="true">
+      <svg width="100%" height="100%" focusable="false">
+        <line x1="0" y1="50%" x2="100%" y2="50%" />
+        <svg x="100%" y="50%" overflow="visible">
+          <path d="M-6-4.5 0 0-6 4.5" />
+        </svg>
+      </svg>
+    </span>
+    <ol class="route-targets">
+      {% for target in rule.targets %}
+      <li>
+        {% unless forloop.first %}then {% endunless %}<code
+          >{{ target.agent }}</code
+        >
+        / <code>{{ target.model }}</code> / <code>{{ target.effort }}</code>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+  {% endfor %}
+  <div class="route-band route-verify">
+    <ul class="route-inputs">
+      <li>verification, every task</li>
+    </ul>
+    <span class="route-join" aria-hidden="true">
+      <svg width="100%" height="100%" focusable="false">
+        <line x1="0" y1="50%" x2="100%" y2="50%" />
+      </svg>
+    </span>
+    <p class="route-profile">strongest</p>
+    <span class="route-arrow" aria-hidden="true">
+      <svg width="100%" height="100%" focusable="false">
+        <line x1="0" y1="50%" x2="100%" y2="50%" />
+        <svg x="100%" y="50%" overflow="visible">
+          <path d="M-6-4.5 0 0-6 4.5" />
+        </svg>
+      </svg>
+    </span>
+    <p class="route-targets">
+      At medium or high effort, and never the implementer's agent and model
+    </p>
+  </div>
+  <figcaption>
+    Rules apply top to bottom; the first match picks the profile for planning
+    and implementation. {% unless include.bare %}The small profile does not
+    apply when size or risk is set to medium. Typo and format fixes are matched
+    by the task's first words, such as “Fix a typo” or “Reformat”. Unavailable
+    or rate-limited choices are skipped for the next one. Overrides in
+    <code>.agenthead/routing.json</code> can replace profiles and per-class
+    choices, but cannot disable independent verification.{% endunless %}
+  </figcaption>
+</figure>

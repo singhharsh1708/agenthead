@@ -32,9 +32,15 @@ labels its historical fallback and links to raw results; it never silently
 labels the fallback as current. With JavaScript disabled, the fallback and its
 caveats remain visible. The site needs no authentication or embedded API token.
 
+The figures are inline SVG drawn at build time, with no charting library. The
+interval plot and the cost and wall-time bars read `_data/intervals.yml`; the
+routing figure reads `_data/routing.json`. The pack and run-loop diagrams are
+fixed drawings of `packing.md` and `conductor-run.md`.
+
 Run the repository's five gates before merging. The offline docs test validates
 navigation, local links, report loading with committed fixtures and future model
-discovery. It does not replace the actual GitHub Pages build. After publishing, the GitHub deployment result is the final build check.
+discovery. It also checks the figures' data: costs, wall times and changes
+against each report's `summary`, and every routing rule through `routeTask`. It does not replace the actual GitHub Pages build. After publishing, the GitHub deployment result is the final build check.
 
 For a local Jekyll installation with its dependencies available, run
 `bundle exec jekyll build --source docs --destination /tmp/agenthead-site`

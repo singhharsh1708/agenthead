@@ -1,0 +1,88 @@
+{% comment %} How a pack is built, from packing.md and recovery.md. Each bar is
+one piece of evidence and keeps its length from stage to stage; green bars are
+pinned, dashed bars are omitted. {% endcomment %}
+<figure class="pack-figure{% if include.wide %} figure-wide{% endif %}">
+  <ol class="pack-steps">
+    <li>
+      <svg class="pack-glyph" viewBox="0 0 112 84" aria-hidden="true">
+        <rect class="pk-bar" y="0" width="74" height="8" />
+        <rect class="pk-bar" y="12" width="100" height="8" />
+        <rect class="pk-bar" y="24" width="84" height="8" />
+        <rect class="pk-bar" y="36" width="58" height="8" />
+        <rect class="pk-bar" y="48" width="40" height="8" />
+        <rect class="pk-bar" y="60" width="52" height="8" />
+        <rect class="pk-bar" y="72" width="66" height="8" />
+      </svg>
+      <p>
+        <strong>Evidence</strong> Files, test results, logs and decisions you
+        ingested. Records whose files changed are skipped as stale.
+      </p>
+    </li>
+    <li>
+      <svg class="pack-glyph" viewBox="0 0 112 84" aria-hidden="true">
+        <rect class="pk-pin" y="0" width="58" height="8" />
+        <rect class="pk-pin" y="12" width="100" height="8" />
+        <rect class="pk-bar" y="24" width="84" height="8" />
+        <rect class="pk-bar" y="36" width="52" height="8" />
+        <rect class="pk-bar" y="48" width="66" height="8" />
+        <rect class="pk-bar" y="60" width="74" height="8" />
+        <rect class="pk-bar" y="72" width="40" height="8" />
+      </svg>
+      <p>
+        <strong>Scoring</strong> Errors, failing tests and files the task names
+        stay full. The rest rank by path and word matches, recency, kind and
+        graph signals.
+      </p>
+    </li>
+    <li>
+      <svg class="pack-glyph" viewBox="0 0 112 84" aria-hidden="true">
+        <rect class="pk-pin" y="0" width="58" height="8" />
+        <rect class="pk-pin" y="12" width="100" height="8" />
+        <rect class="pk-bar" y="24" width="84" height="8" />
+        <rect class="pk-bar" y="36" width="52" height="8" />
+        <line class="pk-line" x1="0" x2="112" y1="46" y2="46" />
+        <rect class="pk-over" y="48" width="66" height="8" />
+        <rect class="pk-over" y="60" width="74" height="8" />
+        <rect class="pk-over" y="72" width="40" height="8" />
+      </svg>
+      <p>
+        <strong>Budget</strong> One token in twenty of the candidates, from
+        1,000 to 4,000, unless you pass <code>--budget</code>. File-only sets
+        under 6,000 tokens send nothing.
+      </p>
+    </li>
+    <li>
+      <svg class="pack-glyph" viewBox="0 0 112 84" aria-hidden="true">
+        <rect class="pk-pin" y="0" width="58" height="8" />
+        <rect class="pk-pin" y="12" width="100" height="8" />
+        <rect class="pk-bar" y="24" width="84" height="8" />
+        <rect class="pk-bar" y="36" width="52" height="8" />
+        <rect class="pk-view" y="48" width="26" height="8" />
+        <rect class="pk-gone" x="0.5" y="60.5" width="73" height="7" />
+        <rect class="pk-gone" x="0.5" y="72.5" width="39" height="7" />
+      </svg>
+      <p>
+        <strong>Pack</strong> Each item goes in full, as a compressed view such
+        as an outline or excerpt, or is left out.
+      </p>
+    </li>
+    <li>
+      <svg class="pack-glyph" viewBox="0 0 112 84" aria-hidden="true">
+        <rect class="pk-gone" x="0.5" y="12.5" width="73" height="7" />
+        <path class="pk-arrow" d="M37 26V50M32 45l5 5 5-5" />
+        <rect class="pk-bar" y="60" width="74" height="8" />
+      </svg>
+      <p>
+        <strong>Recover</strong> Views and omissions keep a durable handle.
+        <code>agenthead recover</code> returns the filtered original.
+      </p>
+    </li>
+  </ol>
+  {% unless include.bare %}
+  <figcaption>
+    Each bar is one piece of evidence. Green bars are pinned; the dashed line is
+    the budget; dashed bars are omitted. The pack never reads files beyond the
+    evidence already in the store.
+  </figcaption>
+  {% endunless %}
+</figure>

@@ -1,0 +1,151 @@
+{% comment %} The conductor's plan, implement, verify and fix loop, from
+conductor-run.md. Two drawings share one description: a row for wide containers
+and a column for narrow ones (see .loop-figure in site.css). The green head
+starts at Ship; site.js replays one run (one BLOCK, one fix, then SHIP) when the
+figure first scrolls into view, unless motion is reduced. {% endcomment %} {%
+capture loop_label %}Run loop. Plan, read-only. Implement, which edits your
+worktree. Verify: another agent or model reviews a fresh copy and runs checks.
+SHIP with passing reported checks ends the run. BLOCK sends the findings back to
+implement for a fix and a fresh review, up to two fix rounds.{% endcapture %}
+<figure class="loop-figure" data-loop>
+  <svg
+    class="loop loop-wide"
+    viewBox="0 0 640 184"
+    role="img"
+    aria-label="{{ loop_label | normalize_whitespace }}"
+  >
+    <defs>
+      <marker
+        id="loop-arrow-wide"
+        viewBox="0 0 10 10"
+        refX="8"
+        refY="5"
+        markerWidth="10"
+        markerHeight="10"
+        markerUnits="userSpaceOnUse"
+        orient="auto"
+      >
+        <path d="M1.5 1.5 8 5 1.5 8.5" />
+      </marker>
+    </defs>
+    <path
+      class="loop-line"
+      d="M21 104H167"
+      marker-end="url(#loop-arrow-wide)"
+    />
+    <path
+      class="loop-line"
+      d="M191 104H347"
+      marker-end="url(#loop-arrow-wide)"
+    />
+    <path
+      class="loop-line"
+      d="M371 104H507"
+      marker-end="url(#loop-arrow-wide)"
+    />
+    <path
+      class="loop-line loop-back"
+      d="M360 95V46Q360 34 348 34H192Q180 34 180 46V91"
+      marker-end="url(#loop-arrow-wide)"
+    />
+    <text class="loop-note" x="270" y="23" text-anchor="middle">
+      up to two fix rounds
+    </text>
+    <text class="loop-note" x="270" y="63" text-anchor="middle">
+      <tspan class="loop-code">BLOCK:</tspan>
+      fix the findings,
+    </text>
+    <text class="loop-note" x="270" y="81" text-anchor="middle">
+      then review again
+    </text>
+    <circle class="loop-node" cx="10" cy="104" r="6" style="--at: 0s" />
+    <circle class="loop-node" cx="180" cy="104" r="6" style="--at: 0.62s" />
+    <circle class="loop-node" cx="360" cy="104" r="6" style="--at: 1.37s" />
+    <circle class="loop-node" cx="520" cy="104" r="6" style="--at: 3.9s" />
+    <text class="loop-name" x="3" y="140">Plan</text>
+    <text class="loop-note" x="3" y="160">read-only</text>
+    <text class="loop-name" x="173" y="140">Implement</text>
+    <text class="loop-note" x="173" y="160">edits your worktree</text>
+    <text class="loop-name" x="353" y="140">Verify</text>
+    <text class="loop-note" x="353" y="160">another agent or model</text>
+    <text class="loop-note" x="353" y="178">reviews a fresh copy</text>
+    <text class="loop-name" x="513" y="140">Ship</text>
+    <text class="loop-note" x="513" y="160">
+      <tspan class="loop-code">SHIP</tspan>
+      with passing
+    </text>
+    <text class="loop-note" x="513" y="178">reported checks</text>
+    <circle class="loop-head" r="8" transform="translate(520 104)" />
+  </svg>
+  <svg
+    class="loop loop-narrow"
+    viewBox="0 0 340 372"
+    role="img"
+    aria-label="{{ loop_label | normalize_whitespace }}"
+  >
+    <defs>
+      <marker
+        id="loop-arrow-narrow"
+        viewBox="0 0 10 10"
+        refX="8"
+        refY="5"
+        markerWidth="10"
+        markerHeight="10"
+        markerUnits="userSpaceOnUse"
+        orient="auto"
+      >
+        <path d="M1.5 1.5 8 5 1.5 8.5" />
+      </marker>
+    </defs>
+    <path
+      class="loop-line"
+      d="M40 31V99"
+      marker-end="url(#loop-arrow-narrow)"
+    />
+    <path
+      class="loop-line"
+      d="M40 123V199"
+      marker-end="url(#loop-arrow-narrow)"
+    />
+    <path
+      class="loop-line"
+      d="M40 223V309"
+      marker-end="url(#loop-arrow-narrow)"
+    />
+    <path
+      class="loop-line loop-back"
+      d="M31 212H24Q12 212 12 200V124Q12 112 24 112H27"
+      marker-end="url(#loop-arrow-narrow)"
+    />
+    <circle class="loop-node" cx="40" cy="20" r="6" style="--at: 0s" />
+    <circle class="loop-node" cx="40" cy="112" r="6" style="--at: 0.62s" />
+    <circle class="loop-node" cx="40" cy="212" r="6" style="--at: 1.37s" />
+    <circle class="loop-node" cx="40" cy="322" r="6" style="--at: 3.9s" />
+    <text class="loop-name" x="62" y="25">Plan</text>
+    <text class="loop-note" x="62" y="44">read-only</text>
+    <text class="loop-name" x="62" y="117">Implement</text>
+    <text class="loop-note" x="62" y="136">edits your worktree</text>
+    <text class="loop-note" x="62" y="166">
+      <tspan class="loop-code">BLOCK:</tspan>
+      fix the findings, then
+    </text>
+    <text class="loop-note" x="62" y="184">review again, up to two rounds</text>
+    <text class="loop-name" x="62" y="217">Verify</text>
+    <text class="loop-note" x="62" y="236">another agent or model</text>
+    <text class="loop-note" x="62" y="254">reviews a fresh copy</text>
+    <text class="loop-name" x="62" y="327">Ship</text>
+    <text class="loop-note" x="62" y="346">
+      <tspan class="loop-code">SHIP</tspan>
+      with passing
+    </text>
+    <text class="loop-note" x="62" y="364">reported checks</text>
+    <circle class="loop-head" r="8" transform="translate(40 322)" />
+  </svg>
+  {% unless include.bare %}
+  <figcaption>
+    A <code>BLOCK</code> after the last fix round, a spent token budget or no
+    remaining fallback stops the run with exit 1; changes stay in the worktree.
+    Without an independent verifier, implementation does not start.
+  </figcaption>
+  {% endunless %}
+</figure>
