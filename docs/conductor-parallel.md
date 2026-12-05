@@ -71,6 +71,7 @@ complete merge, 2 for invalid plans/arguments, and 1 for execution or merge erro
 With `--json`, stdout contains the structured run report; errors go to stderr.
 SIGINT and SIGTERM stop agents and wait for cleanup before exiting with 130 and
 143, respectively. Queued parts are not started after interruption.
+Repeated signals during cleanup are ignored; the first signal determines the exit code.
 
 Unknown plan or part keys are rejected. Part ids must be unique regardless of
 case.
@@ -115,13 +116,16 @@ merges of the recorded worker commit SHAs in plan order, so later branch ref
 changes cannot alter what is merged. The base must remain clean and on the same
 branch. Forward commits made on the base while workers run are allowed; a base
 reset is refused.
+Merge commit messages use `Merge <part branch>` to identify the worker.
 
 On the first merge conflict, the report names the part, branch and conflicting
 files. Cortex aborts that merge, leaves earlier successful merges intact, and
 skips subsequent merges. Worktrees are removed on success and failure; cleanup
 errors are included in the report. Worker branches are deleted after complete
-success. After failure, branches with commits beyond the base are retained, so
-you can inspect or merge them manually; branches still at the base are deleted:
+success. After failure, branches whose tips are already merged into the base are
+also deleted, including earlier successful parts after a conflict.
+Branches with unmerged commits are retained, so you can inspect or
+merge them manually; branches still at the base are deleted:
 
 ```sh
 git show cortex/parallel-<run-id>/<part-id>

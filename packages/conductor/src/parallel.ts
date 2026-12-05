@@ -322,7 +322,14 @@ export async function runParallel(
           // Allow forward base commits made during execution; never merge into a reset base.
           await git(cwd, "merge-base", "--is-ancestor", baseCommit, "HEAD");
           try {
-            await git(cwd, "merge", "--no-ff", "--no-edit", part.commit!);
+            await git(
+              cwd,
+              "merge",
+              "--no-ff",
+              "-m",
+              `Merge ${part.branch}`,
+              part.commit!,
+            );
           } catch (error) {
             const files = paths(
               await git(cwd, "diff", "--name-only", "--diff-filter=U", "-z"),
@@ -377,7 +384,7 @@ export async function runParallel(
       await rm(directory, { recursive: true, force: true }).catch((error) =>
         cleanupErrors.push(message(error)),
       );
-    // Retain real commits after failures; branches still at the base have no work to recover.
+    // Retain only commits needing recovery, including when a later merge failed.
     if (report)
       for (const part of report.parts) {
         try {
@@ -389,8 +396,19 @@ export async function runParallel(
               `refs/heads/${part.branch}`,
             )
           ).trim();
-          if (tip && (report.status === "merged" || tip === report.baseCommit))
-            await git(cwd, "branch", "-D", part.branch);
+          if (tip) {
+            const merged =
+              report.status === "merged" ||
+              tip === report.baseCommit ||
+              (await git(cwd, "merge-base", "--is-ancestor", tip, "HEAD").then(
+                () => true,
+                (error: unknown) => {
+                  if ((error as { code?: number }).code === 1) return false;
+                  throw error;
+                },
+              ));
+            if (merged) await git(cwd, "branch", "-D", part.branch);
+          }
         } catch (error) {
           cleanupErrors.push(message(error));
         }

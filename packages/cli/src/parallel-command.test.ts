@@ -125,9 +125,14 @@ it("prints part failures and exits nonzero with a structured report", async () =
   expect(git("branch", "--list", "cortex/parallel-*")).toBe("");
   expect(signals.map((signal) => process.listeners(signal))).toEqual(handlers);
 });
-it.each(signals)(
-  "stops detached agent groups and cleans worktrees, branches and lock on %s",
-  async (signal) => {
+it.each([
+  { signal: "SIGINT", repeat: null },
+  { signal: "SIGTERM", repeat: null },
+  { signal: "SIGINT", repeat: "SIGINT" },
+  { signal: "SIGINT", repeat: "SIGTERM" },
+] as const)(
+  "stops agent groups and cleans worktrees, branches and lock on $signal (repeat: $repeat)",
+  async ({ signal, repeat }) => {
     const pidFile = join(directory, "agents.jsonl");
     const sleeper = `
       const fs = require('node:fs');
@@ -183,6 +188,10 @@ it.each(signals)(
       ).toBe(true);
       expect(existsSync(join(repo, ".git/cortex-parallel.lock"))).toBe(true);
       expect(child.kill(signal)).toBe(true);
+      if (repeat) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(child.kill(repeat)).toBe(true);
+      }
       expect(await exited, output).toEqual({
         code: 128 + constants.signals[signal],
         signal: null,
