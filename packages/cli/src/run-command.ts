@@ -1,0 +1,121 @@
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  DEFAULT_BUDGET_TOKENS,
+  DEFAULT_MAX_ROUNDS,
+  runTask,
+  type AgentAdapter,
+  type RunDependencies,
+} from "@atelyohq/cortex-conductor";
+import {
+  CommandError,
+  UsageError,
+  emit,
+  openStore,
+  parse,
+  type Context,
+} from "./context.js";
+
+function integer(
+  value: string | undefined,
+  fallback: number,
+  name: string,
+  minimum: number,
+): number {
+  if (value === undefined) return fallback;
+  const parsed = Number(value);
+  if (
+    !/^\d+$/.test(value) ||
+    !Number.isSafeInteger(parsed) ||
+    parsed < minimum
+  ) {
+    throw new UsageError(`${name} must be a whole number >= ${minimum}`);
+  }
+  return parsed;
+}
+
+/** Explicit module loading keeps test adapters and local agent CLIs interchangeable. */
+async function loadAgents(path: string, cwd: string): Promise<RunDependencies> {
+  const module = (await import(
+    pathToFileURL(resolve(cwd, path)).href
+  )) as Partial<RunDependencies>;
+  if (
+    !Array.isArray(module.adapters) ||
+    !module.adapters.every(
+      (adapter: AgentAdapter) =>
+        adapter &&
+        typeof adapter.name === "string" &&
+        typeof adapter.available === "function" &&
+        typeof adapter.run === "function",
+    )
+  ) {
+    throw new CommandError(
+      "Agent module must export an adapters array of AgentAdapter objects",
+    );
+  }
+  if (
+    module.routeTask !== undefined &&
+    typeof module.routeTask !== "function"
+  ) {
+    throw new CommandError("Agent module routeTask must be a function");
+  }
+  return { adapters: module.adapters, routeTask: module.routeTask };
+}
+
+export async function conductorRun(
+  args: string[],
+  ctx: Context,
+): Promise<number> {
+  const { values, positionals } = parse(args, {
+    "budget-tokens": { type: "string" },
+    "max-rounds": { type: "string" },
+    agents: { type: "string" },
+  });
+  const [task, ...extra] = positionals;
+  if (!task?.trim() || extra.length)
+    throw new UsageError("cortex run takes one quoted task");
+  const budgetTokens = integer(
+    values["budget-tokens"],
+    DEFAULT_BUDGET_TOKENS,
+    "--budget-tokens",
+    1,
+  );
+  const maxRounds = integer(
+    values["max-rounds"],
+    DEFAULT_MAX_ROUNDS,
+    "--max-rounds",
+    0,
+  );
+  if (maxRounds > 2)
+    throw new UsageError("--max-rounds cannot exceed two fix rounds");
+  const path = values.agents ?? process.env.CORTEX_AGENTS_MODULE;
+  if (!path)
+    throw new CommandError(
+      "No agent module configured (#91); use --agents <module> or CORTEX_AGENTS_MODULE",
+    );
+  const dependencies = await loadAgents(path, ctx.cwd);
+  const store = openStore(ctx);
+  try {
+    const summary = await runTask(
+      { task, cwd: ctx.cwd, budgetTokens, maxRounds },
+      { ...dependencies, store },
+    );
+    emit(
+      ctx,
+      values.json,
+      summary,
+      [
+        `${summary.status.toUpperCase()}: ${summary.reason}`,
+        `Task: ${summary.taskId}`,
+        `Fix rounds: ${summary.fixRounds}/${maxRounds}; tokens: ${summary.tokensUsed}/${summary.budgetTokens}${summary.estimatedUsage ? " (includes estimates)" : ""}`,
+        `Changed files: ${summary.changedFiles.join(", ") || "none"}`,
+        `Agents: ${summary.attempts.map((a) => `${a.role}=${a.agent}/${a.model}`).join(", ") || "none"}`,
+        `Ledger: ${summary.ledger.verified ? "verified" : "unverified"}; inspect with cortex ledger show --task ${summary.taskId}`,
+        ...(summary.findings ? [summary.findings] : []),
+      ].join("\n"),
+    );
+    return summary.status === "ship" ? 0 : 1;
+  } finally {
+    store.close();
+  }
+}

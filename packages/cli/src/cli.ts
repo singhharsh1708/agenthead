@@ -6,6 +6,7 @@ import { hook } from "./hook-command.js";
 import { ledger } from "./ledger-command.js";
 import { decision, links, task } from "./memory-command.js";
 import { setup } from "./setup-command.js";
+import { conductorRun } from "./run-command.js";
 
 export const help = `Usage: cortex <command> [options]
 
@@ -26,6 +27,11 @@ export const help = `Usage: cortex <command> [options]
                                           it would keep in full is files the task names.
   recover <handle>                        Print the original behind a recovery handle
   stats                                   Store size, records by kind, recoveries, tokens saved
+  run "<task>"                           Plan, implement and independently verify a task
+      --budget-tokens <tokens>            Dispatch budget (default 100000; usage may be estimated)
+      --max-rounds <0|1|2>                Fix rounds after implementation (default 2)
+      --agents <module>                  Local module exporting adapters; CORTEX_AGENTS_MODULE
+                                          also sets it. See docs/conductor-run.md.
   ledger add <kind> --task <id> ...       Record a fact, inference, change, check or claim for
                                           a task. Secrets are redacted first.
       fact | inference | claim   --text <t>   (a claim may take --check <id>, repeatable)
@@ -104,6 +110,7 @@ const commands = {
   references,
   setup,
   hook,
+  run: conductorRun,
 };
 
 function describe(error: unknown): string {
@@ -127,8 +134,8 @@ export async function run(argv: string[], ctx: Context): Promise<number> {
       ctx.stdout.write(help);
       return 0;
     }
-    await commands[name as keyof typeof commands](args, ctx);
-    return 0;
+    const code = await commands[name as keyof typeof commands](args, ctx);
+    return typeof code === "number" ? code : 0;
   } catch (error) {
     const message = describe(error);
     const usage = error instanceof UsageError;

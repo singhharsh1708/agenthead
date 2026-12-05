@@ -34,6 +34,19 @@ headers, task text and omission notes; pinned evidence can overflow it. CLI pack
 recheck matching file hashes and skip stale records. See
 [packing](packing.md).
 
+## Conductor
+
+```sh
+cortex run "<task>" --budget-tokens 100000 --max-rounds 2 --agents /path/to/local-agents.mjs
+```
+
+Plans, implements and requests an independent SHIP/BLOCK review. BLOCK permits
+up to two fix rounds with a fresh review after each change. Token budgets stop
+further dispatch. Changes and reported checks go in the verification ledger.
+The local module supplies adapters and, until #92 lands, routing; it can also be
+set with `CORTEX_AGENTS_MODULE`. See [Conductor run](conductor-run.md) for the
+integration contract, budget accounting and exit statuses.
+
 ## Verification ledger
 
 ```text
