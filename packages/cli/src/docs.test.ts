@@ -256,7 +256,16 @@ describe("benchmark page data", () => {
       expect(html).toContain(text);
     for (const run of runs) {
       expect(html).toContain(run.url);
-      for (const task of run.report.tasks) expect(html).toContain(task.taskId);
+      // A routed comparison embeds its team and single reports.
+      const embedded = run.report as unknown as {
+        kind?: string;
+        team: Report;
+        single: Report;
+      };
+      for (const { tasks } of embedded.kind
+        ? [embedded.team, embedded.single]
+        : [run.report])
+        for (const task of tasks) expect(html).toContain(task.taskId);
     }
     // Estimated (subscription) costs are labelled in the summary row and the
     // details heading, and metered runs are never labelled.
@@ -298,8 +307,20 @@ describe("benchmark page data", () => {
       }),
     );
     const html = benchmarks.renderReports(runs);
+    // One section per model label, plus one per routed comparison.
+    const label = ({ config }: Report) =>
+      config.agent === "team" || config.agent === "single"
+        ? `${config.agent} ${config.model}`
+        : config.model;
+    const comparisons = runs.filter(
+      (run) => (run.report as { kind?: string }).kind,
+    );
     expect(html.match(/<section>/g)).toHaveLength(
-      new Set(runs.map((run) => run.report.config.model)).size,
+      new Set(
+        runs
+          .filter((run) => !comparisons.includes(run))
+          .map((run) => label(run.report)),
+      ).size + comparisons.length,
     );
     expect(html).toContain("2026-12-06/new-model.json");
     expect(html).toContain("&lt;img src=x onerror=&quot;bad()&quot;&gt;");

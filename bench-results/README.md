@@ -1,6 +1,6 @@
 # Benchmark results
 
-Raw reports from seven real-model runs (five Claude, two Codex) of `agenthead-bench` on 2026-12-05. The
+Raw reports from seven real-model runs (five Claude, two Codex) of `agenthead-bench` on 2026-12-05, and one routed team vs single run on 2026-12-06. The
 JSON files are the evidence. The Markdown files are the same data as the tables
 `agenthead-bench` prints. The summary is in the
 [root README](../README.md#benchmarks); the full tables, including per task, are
@@ -80,6 +80,56 @@ picture as the Claude cold runs; the pilot's wall-time slowdown did not hold up.
 npm run bench -- run --agent codex --model gpt-6.1-sol --effort medium --pricing bench-results/prices/codex-gpt-6.1-sol.json --repeats 1 --max-attempts 40 --attempt-timeout 600 --out codex-pilot.json > codex-pilot.md
 npm run bench -- run --agent codex --model gpt-6.1-sol --effort medium --pricing bench-results/prices/codex-gpt-6.1-sol.json --repeats 3 --max-attempts 80 --attempt-timeout 600 --out codex-3x.json > codex-3x.md
 ```
+
+## Routed team vs single run
+
+Run on **2026-12-06** with the Codex CLI as the agent, ten bundled coding tasks
+(`packages/bench/tasks/coding`), 1 repeat, cold task content, both context
+configurations. The two reports have one attempt per task and configuration, 20
+each, 40 in total; every attempt passed its hidden check. The commit the run
+was built from is not recorded with the shards, so none is claimed here.
+
+| File                                                                                             | Contents                                                                                          |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| [`team.json`](2026-12-06-routed/team.json), [`.md`](2026-12-06-routed/team.md)                   | `--agent team`: plan `gpt-6.1-sol` low, implement `gpt-6.1-sol` high, verify `gpt-6.2-astra` high |
+| [`single.json`](2026-12-06-routed/single.json), [`.md`](2026-12-06-routed/single.md)             | `--agent single`: `gpt-6.2-astra` high for every role, verified by a separate fresh call          |
+| [`comparison.json`](2026-12-06-routed/comparison.json), [`.md`](2026-12-06-routed/comparison.md) | `agenthead-bench compare` of the two reports, side by side per task                               |
+| [`team-vs-single.mjs`](2026-12-06-routed/team-vs-single.mjs)                                     | Recomputes the team vs single figures below from the two reports                                  |
+
+Routing is [`routing/team.json`](routing/team.json) and
+[`routing/single.json`](routing/single.json). Costs are API-equivalent
+estimates from the per-model rates saved in each report's `config.pricing`
+($2 / $0.10 cached / $10 per million tokens for `gpt-6.1-sol`, $8 / $0.40 / $40
+for `gpt-6.2-astra`), not invoices; `costBasis` is `"estimated"`. Estimated run
+totals: team $12.25, single $19.75.
+
+| Context   | Team $/success | Single $/success | Team vs single | 95% task-paired CI | Team wall time |
+| --------- | -------------- | ---------------- | -------------- | ------------------ | -------------- |
+| baseline  | 0.6342         | 0.9971           | -36.4%         | -46.1% to -22.7%   | +58.9%         |
+| AgentHead | 0.5910         | 0.9776           | -39.5%         | -58.0% to -20.4%   | +36.0%         |
+
+Within each report, AgentHead against baseline (`node bench-results/compare.mjs
+bench-results/2026-12-06-routed/team.json
+bench-results/2026-12-06-routed/single.json`): team -6.8%
+(-30.2% to +14.4%), single -2.0% (-10.3% to +10.4%). Both cross zero. The
+conductor recorded no verifier downgrades in any attempt (no `downgradeReason`
+anywhere in the reports). Team wall time is longer. It also took more fix rounds than single, 6 and 5
+(baseline and AgentHead context) against 4 and 4, which the data alone does not
+explain.
+
+The team vs single intervals use the same bootstrap as above, with team as the
+treated side and the single run as the baseline, in the team report's `tasks[]`
+order. With ten tasks and one repeat they say little about other task sets.
+
+The reports come from ten shard runs of two tasks each (`team-s0..4`,
+`single-s0..4`). Their settings were identical and none stopped early. They were
+merged by concatenating `attempts[]` in shard order and rebuilding `summary`,
+`groups` and `tasks` with `buildReport` from `packages/bench`; `config` is the
+shards' shared config, so `maxAttempts` (8) is the per-shard cap, not the merged
+total. Reports were scrubbed of local paths before committing: the Python
+venv path under a home directory became `<bench-venv>`, macOS temporary
+directories became `<tmp>/`, and the rest of the files are as generated. The
+repository's `SecretFilter` found nothing to redact in either file.
 
 ## Reproduce
 
