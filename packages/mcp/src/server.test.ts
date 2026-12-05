@@ -535,6 +535,66 @@ describe("cortex-mcp over stdio", () => {
       expect(enveloped(recovered.text).data.text).toContain("worker retrying");
     });
 
+    it("leads with pinned failures and recorded edit ranges when requested", async () => {
+      const content = "export const cache = 2;";
+      writeFileSync(join(project, "cache.ts"), "\n".repeat(40) + content);
+      const source = {
+        type: "file",
+        path: "cache.ts",
+        start_line: 41,
+        end_line: 41,
+      };
+      const implementation = JSON.parse(
+        (
+          await call(client, "ingest", {
+            kind: "source",
+            content,
+            source,
+            provenance: "observed",
+          })
+        ).text,
+      ).id;
+      const failure =
+        "FAIL cache\nExpected 3, received 2\npassword=veryPrivateValue";
+      const test = JSON.parse(
+        (
+          await call(client, "ingest", {
+            kind: "test_result",
+            content: failure,
+            source: { type: "command", command: "npm test", exit_code: 1 },
+            provenance: "executed",
+          })
+        ).text,
+      ).id;
+      const request = {
+        task: "Fix cache.ts",
+        ids: [implementation, test],
+        budget: 1000,
+      };
+      const baseline = enveloped(
+        (await call(client, "pack", request)).text,
+      ).data;
+      expect(baseline.items.map((item: { id: string }) => item.id)).toEqual([
+        implementation,
+        test,
+      ]);
+      const reply = await call(client, "pack", {
+        ...request,
+        includeEditContext: true,
+      });
+      expect(reply.isError).toBe(false);
+      const { data } = enveloped(reply.text);
+      expect(data.outputStyle).toBe("concise");
+      expect(data.items).toMatchObject([
+        { id: test, mode: "full", text: expect.stringContaining("FAIL cache") },
+        { id: implementation, mode: "full", source },
+      ]);
+      expect(data.items[0].text).toContain("[REDACTED:credential]");
+      expect(reply.text).not.toContain("veryPrivateValue");
+      expect(data.usedTokens).toBe(baseline.usedTokens);
+      expect(data.pinnedOverflow).toBe(0);
+    });
+
     it("reports when pinned evidence alone exceeds the budget", async () => {
       const { text } = await call(client, "ingest", {
         kind: "error",

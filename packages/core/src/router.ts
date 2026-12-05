@@ -237,7 +237,7 @@ export function classifyTask(
 }
 
 export type VerificationDepth = "none" | "light" | "strict";
-export type OutputStyle = "concise" | "detailed";
+export type OutputStyle = "concise" | "normal" | "detailed";
 
 export interface TaskPolicy {
   retention: Record<EvidenceKind, number>;
@@ -418,8 +418,14 @@ function validateOverrides(overrides: PolicyOverrides): void {
           );
         }
       } else if (field === "outputStyle") {
-        if (setting !== "concise" && setting !== "detailed") {
-          throw new TypeError(`${fieldPath} must be concise or detailed`);
+        if (
+          setting !== "concise" &&
+          setting !== "normal" &&
+          setting !== "detailed"
+        ) {
+          throw new TypeError(
+            `${fieldPath} must be concise, normal or detailed`,
+          );
         }
         if (taskClass === "security_review" && setting !== "detailed") {
           throw new TypeError(

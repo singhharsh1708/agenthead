@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { skill } from "./claude-code-skill.js";
 import { CommandError } from "./context.js";
+import { previousGuidanceHashes } from "./setup-guidance-hashes.js";
 import type { Decision } from "./setup-command.js";
 
 // Keep guidance aligned with the Claude Code skill, without client-specific
@@ -58,10 +60,30 @@ export function editAgents(
       "AGENTS.md has ambiguous Cortex markers; nothing was changed",
     );
   }
-  if (before.slice(from, to + end.length + 1) !== agentsSnippet) {
-    return { leave: "kept", note: "its Cortex block has local changes" };
+  const block = before.slice(from, to + end.length + 1);
+  if (
+    block !== agentsSnippet &&
+    !previousGuidanceHashes.agentsSnippet.includes(
+      createHash("sha256").update(block).digest("hex"),
+    )
+  ) {
+    return {
+      leave: "kept",
+      note: "its Cortex block has local changes; delete the block and run again to replace it",
+    };
   }
-  if (!remove) return { leave: "unchanged" };
+  if (!remove) {
+    return block === agentsSnippet
+      ? { leave: "unchanged" }
+      : {
+          write:
+            before.slice(0, from) +
+            agentsSnippet +
+            before.slice(to + end.length + 1),
+          created: agentsSnippet,
+          upgraded: true,
+        };
+  }
   // The extra separator belongs to the appended block, including when the
   // original document did not end in a newline.
   const prefix = before.slice(0, from > 0 ? from - 1 : from);
@@ -73,5 +95,5 @@ export function editAgents(
       ? "\n"
       : "";
   const after = prefix + separator + suffix;
-  return { write: after || undefined, created: agentsSnippet };
+  return { write: after || undefined, created: block };
 }

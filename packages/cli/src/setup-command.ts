@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   fchmodSync,
@@ -18,6 +18,7 @@ import { WorkspaceBoundary } from "@atelyohq/cortex-core";
 import { skill } from "./claude-code-skill.js";
 import { codexConfig } from "./setup-toml.js";
 import { cursorRule, editAgents } from "./setup-instructions.js";
+import { previousGuidanceHashes } from "./setup-guidance-hashes.js";
 import {
   CommandError,
   UsageError,
@@ -52,7 +53,8 @@ const hooks = [
 ] as const;
 const hookTimeout = 30;
 
-type Action = "created" | "updated" | "deleted" | "unchanged" | "kept";
+type Action =
+  "created" | "updated" | "upgraded" | "deleted" | "unchanged" | "kept";
 
 export interface FileResult {
   file: string;
@@ -78,7 +80,7 @@ interface Change {
  * is what setup writes into a new file: deleting exactly that needs no backup.
  */
 export type Decision =
-  | { write: string | undefined; created: string }
+  | { write: string | undefined; created: string; upgraded?: true }
   | { leave: "unchanged" | "kept"; note?: string };
 
 function isObject(value: Json | undefined): value is JsonObject {
@@ -289,6 +291,7 @@ function pruneEmpty(root: string, file: string): void {
 const describeAction: Record<Action, string> = {
   created: "created",
   updated: "updated",
+  upgraded: "upgraded",
   deleted: "deleted",
   unchanged: "unchanged",
   kept: "left as it is",
@@ -359,11 +362,21 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
       results.push(note ? { file, action, note } : { file, action });
       return;
     }
-    const { write: after, created } = decision;
+    const { write: after, created, upgraded } = decision;
     // A file setup created and nothing else touched holds nothing to back up.
     const backup =
       before !== undefined && (after !== undefined || before !== created);
-    const result: FileResult = { file, action: "deleted" };
+    const result: FileResult = {
+      file,
+      action:
+        after === undefined
+          ? "deleted"
+          : before === undefined
+            ? "created"
+            : upgraded
+              ? "upgraded"
+              : "updated",
+    };
     results.push(result);
     changes.push({ path, backupPath, before, after, backup, result });
   };
@@ -389,7 +402,7 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
     };
 
   const editOwned =
-    (text: string) =>
+    (text: string, previousHashes: readonly string[]) =>
     (before: string | undefined): Decision | undefined => {
       if (before === undefined) {
         return remove ? undefined : { write: text, created: text };
@@ -398,6 +411,15 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
         return remove
           ? { write: undefined, created: text }
           : { leave: "unchanged" };
+      }
+      if (
+        previousHashes.includes(
+          createHash("sha256").update(before).digest("hex"),
+        )
+      ) {
+        return remove
+          ? { write: undefined, created: before }
+          : { write: text, created: text, upgraded: true };
       }
       return {
         leave: "kept",
@@ -416,7 +438,7 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
         (config, notes) => removeServer(config, notes),
       ),
     );
-    plan(skillFile, editOwned(skill));
+    plan(skillFile, editOwned(skill, previousGuidanceHashes.skill));
     if (remove || values.hooks) {
       plan(settingsFile, editJson(settingsFile, addHooks, removeHooks));
     }
@@ -441,7 +463,10 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
         (config, notes) => removeServer(config, notes, file, cursorServer),
       ),
     );
-    plan(join(".cursor", "rules", "cortex.mdc"), editOwned(cursorRule));
+    plan(
+      join(".cursor", "rules", "cortex.mdc"),
+      editOwned(cursorRule, previousGuidanceHashes.cursorRule),
+    );
   }
 
   for (const { path, backupPath, before, after, backup, result } of changes) {
@@ -457,7 +482,6 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
       continue;
     }
     writeAtomic(path, after);
-    result.action = before === undefined ? "created" : "updated";
   }
 
   const lines = results.map(

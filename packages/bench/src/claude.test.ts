@@ -1449,6 +1449,7 @@ it("renders files whole, views without handles, and omissions once as a list of 
   const omitted = (id: string) =>
     ({ id, mode: "omitted", handle: `sha256:${id}:0:1`, tokens: 0 }) as const;
   const rendered = renderPack({
+    outputStyle: "concise",
     items: [
       { id: "a.ts", mode: "full", text: "x", tokens: 1 },
       omitted("b.log"),

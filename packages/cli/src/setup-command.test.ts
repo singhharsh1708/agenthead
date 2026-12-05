@@ -334,14 +334,47 @@ describe("cortex setup claude-code", () => {
     expect(read(mcpFile + ".bak")).toBe(compact);
   });
 
-  it("keeps a skill file with local changes", async () => {
-    place(skillFile, skill + "\nProject note.\n");
-    const setup = await cortex(["setup", "claude-code"]);
-    expect(setup.code).toBe(0);
-    expect(setup.stdout).toContain("local changes");
-    await cortex(["setup", "claude-code", "--remove"]);
-    expect(read(skillFile)).toBe(skill + "\nProject note.\n");
+  it("upgrades the origin/main skill and is then unchanged", async () => {
+    const previous = fixture("skill-origin-main.txt");
+    place(skillFile, previous);
+    const result = await cortex(["setup", "claude-code"]);
+    expect(result).toMatchObject({ code: 0, stderr: "" });
+    expect(result.stdout).toContain(`${skillFile}: upgraded`);
+    expect(read(skillFile)).toBe(skill);
+    expect(read(skillFile + ".bak")).toBe(previous);
+    const again = await cortex(["setup", "claude-code", "--json"]);
+    expect(JSON.parse(again.stdout).files).toContainEqual({
+      file: skillFile,
+      action: "unchanged",
+    });
   });
+
+  it("removes the origin/main skill without first upgrading it", async () => {
+    place(skillFile, fixture("skill-origin-main.txt"));
+    const result = await cortex(["setup", "claude-code", "--remove", "--json"]);
+    expect(result).toMatchObject({ code: 0, stderr: "" });
+    expect(JSON.parse(result.stdout).files).toEqual([
+      { file: skillFile, action: "deleted" },
+    ]);
+    expect(readdirSync(project)).toEqual([]);
+  });
+
+  it.each(["current", "origin/main"])(
+    "keeps the %s skill with local changes",
+    async (version) => {
+      const edited =
+        (version === "current" ? skill : fixture("skill-origin-main.txt")) +
+        "\nProject note.\n";
+      place(skillFile, edited);
+      const setup = await cortex(["setup", "claude-code"]);
+      expect(setup.code).toBe(0);
+      expect(setup.stdout).toContain("local changes");
+      expect(setup.stdout).toContain("delete it and run again");
+      const remove = await cortex(["setup", "claude-code", "--remove"]);
+      expect(remove.stdout).toContain("local changes");
+      expect(read(skillFile)).toBe(edited);
+    },
+  );
 
   it("refuses to write through a symbolic link", async () => {
     const outside = mkdtempSync(join(tmpdir(), "cortex-outside-"));
@@ -384,6 +417,43 @@ describe("cortex setup claude-code", () => {
   });
 });
 
+describe("setup output guidance", () => {
+  it.each([
+    ["claude-code", skillFile],
+    ["codex", "AGENTS.md"],
+    ["cursor", ".cursor/rules/cortex.mdc"],
+  ])("writes output-saving instructions for %s", async (target, file) => {
+    expect((await cortex(["setup", target])).code).toBe(0);
+    const text = read(file).replace(/\s+/g, " ");
+    expect(text).toContain(
+      "Edit files with small targeted replacements rather than rewriting whole files.",
+    );
+    expect(text).toContain(
+      "Run the project's required checks after editing and record the results. Stop",
+    );
+    expect(text).toContain(
+      "once those checks pass, the requested work is complete and `ledger_status` says verified.",
+    );
+    expect(text).toContain("No closing summary unless asked.");
+    expect(text).toContain(
+      "Recover omitted or compressed context only when needed for the task.",
+    );
+    expect(text).toContain("`includeEditContext: true`");
+    expect(text).toContain(
+      "source files with exact recorded line ranges as likely edit locations.",
+    );
+    expect(text).toContain(
+      "Follow the router's `outputStyle` returned by `pack`: `concise` for `question`, `bug_fix`, `feature` and `refactor`; `detailed` for `security_review`, `architecture` and `learning`.",
+    );
+    expect(text).not.toContain("`normal`");
+    if (target !== "claude-code") {
+      expect(text).not.toContain("mcp__cortex__");
+      expect(text).not.toContain("Cortex stop hook");
+      expect(text).toContain("this integration installs no hooks.");
+    }
+  });
+});
+
 describe("the skill", () => {
   const tools = [
     ...readFileSync(mcpServerSource, "utf8").matchAll(
@@ -404,6 +474,15 @@ describe("the skill", () => {
       "claim",
       "check_ids",
       "links",
+      "question",
+      "bug_fix",
+      "feature",
+      "refactor",
+      "security_review",
+      "architecture",
+      "learning",
+      "concise",
+      "detailed",
     ]);
     expect(named.filter((name) => !known.has(name))).toEqual([]);
   });
