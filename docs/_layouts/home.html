@@ -27,21 +27,23 @@ first %} {% if contact %}
   </div>
   <div class="section-body">
     <p>
-      We can set up AgentHead for your team, including custom routing and agent
-      integrations, benchmarks on your own repositories, security policy and
-      onboarding.
+      Need it set up for your company? We can do the full setup for your team on
+      contract: deployment across your repositories, custom routing and agent
+      integrations, benchmarks on your own code, security policy and onboarding.
     </p>
     <p class="company-links">
-      <a class="download-link" href="{{ contact.url | relative_url }}"
-        >Get in touch</a
+      <a
+        class="download-link"
+        href="mailto:singhharsha1708@gmail.com?subject=AgentHead%20setup%20for%20my%20company"
+        >Email singhharsha1708@gmail.com</a
       ><a
         href="https://github.com/{{ site.repository }}/issues/new?template=company.yml"
-        >Open a company request</a
-      >
+        >Or open a company request on GitHub</a
+      ><a href="{{ contact.url | relative_url }}">Contact details</a>
     </p>
     <p class="install-note">
-      A company request is a public GitHub issue, so leave out anything
-      confidential.
+      Email for anything private. A GitHub request is a public issue, so leave
+      out anything confidential there.
     </p>
   </div>
 </section>
