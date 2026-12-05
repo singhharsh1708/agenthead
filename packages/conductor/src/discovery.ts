@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import {
   ClaudeAgentAdapter,
@@ -11,6 +11,8 @@ import {
   type AgentAdapter,
 } from "./adapters.js";
 import { credentials } from "./codex-auth.js";
+import { binaryCandidates } from "./binary-candidates.js";
+import { agentLaunch } from "./windows-launch.js";
 
 export const agentRegistry = [
   {
@@ -58,27 +60,14 @@ export async function findBinary(
   env: Readonly<NodeJS.ProcessEnv>,
   cwd = process.cwd(),
 ): Promise<string | undefined> {
-  const paths =
-    isAbsolute(binary) || /[/\\]/.test(binary)
-      ? [resolve(cwd, binary)]
-      : (env.PATH ?? "")
-          .split(delimiter)
-          .filter(Boolean)
-          .map((directory) => resolve(cwd, directory, binary));
-  const extensions =
-    process.platform === "win32"
-      ? ["", ...(env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";")]
-      : [""];
-  for (const path of paths)
-    for (const extension of extensions) {
-      const candidate = path + extension;
-      try {
-        await access(candidate, constants.X_OK);
-        if ((await stat(candidate)).isFile()) return candidate;
-      } catch {
-        /* Keep searching PATH. */
-      }
+  for (const candidate of binaryCandidates(binary, env, cwd)) {
+    try {
+      await access(candidate, constants.X_OK);
+      if ((await stat(candidate)).isFile()) return candidate;
+    } catch {
+      /* Keep searching PATH. */
     }
+  }
   return undefined;
 }
 
@@ -114,7 +103,9 @@ async function claudeLoggedIn(
   cwd: string,
 ): Promise<boolean | null> {
   try {
-    const { stdout } = await exec(binary, ["auth", "status", "--json"], {
+    const launch = agentLaunch(binary, ["auth", "status", "--json"], env, cwd);
+    const { stdout } = await exec(launch.command, launch.args, {
+      ...launch.options,
       env,
       cwd,
       timeout: 2000,

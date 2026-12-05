@@ -5,3 +5,7 @@ coverage
 *.tsbuildinfo
 packages/*/LICENSE
 /artifacts/
+/_site/
+/.jekyll-cache/
+/.github/pages/.bundle/
+/.github/pages/vendor/

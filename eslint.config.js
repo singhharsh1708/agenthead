@@ -6,6 +6,7 @@ export default tseslint.config(
     ignores: [
       "**/dist/",
       "coverage/",
+      "_site/",
       "packages/graph/test-fixtures/repo/",
       // Benchmark repositories, with deliberate bugs, and their reference fixes.
       "packages/bench/tasks/coding/*/fixture/",

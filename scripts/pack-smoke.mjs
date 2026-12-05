@@ -9,10 +9,11 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, join, posix } from "node:path";
+import { basename, delimiter, dirname, join, posix, sep } from "node:path";
 import process from "node:process";
 import { createInterface } from "node:readline";
 import { clearTimeout, setTimeout } from "node:timers";
@@ -20,7 +21,7 @@ import { fileURLToPath, URL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const temp = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-pack-")));
-const project = join(temp, "consumer");
+const project = join(temp, "consumer with spaces");
 const tarballs = join(temp, "tarballs");
 const stage = join(temp, "stage");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -49,9 +50,19 @@ const env = {
   // Discovery falls back to USERPROFILE with HOME absent; keep credentials local.
   USERPROFILE: join(temp, "home"),
   AGENTHEAD_LSP: "off",
+  TMPDIR: temp,
+  TMP: temp,
+  TEMP: temp,
 };
 
+// npm is a .cmd shim on Windows. Invoke its JS entry with Node, without a shell.
+const npmCli = process.env.npm_execpath;
+assert.ok(npmCli, "Run this smoke test with npm run test:pack");
 function run(command, args, cwd = project) {
+  if (command === "npm") {
+    args = [npmCli, ...args];
+    command = process.execPath;
+  }
   return execFileSync(command, args, {
     cwd,
     env,
@@ -84,7 +95,11 @@ function resolveDependency(packages, location, name) {
 }
 
 async function handshake(bin) {
-  const child = spawn(bin, [project], { cwd: project, env, stdio: "pipe" });
+  const child = spawn(process.execPath, [bin, project], {
+    cwd: project,
+    env,
+    stdio: "pipe",
+  });
   const lines = createInterface({ input: child.stdout });
   let stderr = "";
   child.stderr.setEncoding("utf8").on("data", (text) => (stderr += text));
@@ -285,7 +300,7 @@ try {
     if (!location) continue;
     assert.ok(entry.resolved.startsWith("file:"), location);
     assert.ok(!lstatSync(join(project, location)).isSymbolicLink(), location);
-    assert.ok(realpathSync(join(project, location)).startsWith(project + "/"));
+    assert.ok(realpathSync(join(project, location)).startsWith(project + sep));
   }
   assert.ok(!installed["node_modules/@agenthead/bench"]);
   assert.ok(!installed["node_modules/@anthropic-ai/sdk"]);
@@ -317,6 +332,7 @@ const records: EvidenceRecord[] = store.search("smoke");
 const graph = new GraphStore(".");
 void [records, graph, packageName, createServer, runTask, lspOptionsFromEnv({})];
 store.close();
+graph.close();
 `,
   );
   run(process.execPath, [
@@ -339,15 +355,27 @@ store.close();
       .join("\n") + '\nawait import("@agenthead/graph/lsp");',
   ]);
 
-  const bin = (name) => join(project, "node_modules/.bin", name);
+  // Exercise the installed bin entries through Node: Windows cannot exec the
+  // extensionless shell shims, and .cmd files need a shell with different quoting.
+  const bin = (name) => {
+    const entry = workspaces.find(({ manifest }) => manifest.bin?.[name]);
+    assert.ok(entry, `Missing bin ${name}`);
+    return join(
+      project,
+      "node_modules",
+      entry.manifest.name,
+      entry.manifest.bin[name],
+    );
+  };
   env.PATH = [join(project, "node_modules/.bin"), env.PATH].join(delimiter);
-  const agenthead = (...args) => run(bin("agenthead"), args);
+  const agenthead = (...args) =>
+    run(process.execPath, [bin("agenthead"), ...args]);
   assert.equal(
     agenthead("--version").trim(),
     byName.get("@agenthead/cli").manifest.version,
   );
   assert.equal(
-    run(bin("agenthead-mcp"), ["--version"]).trim(),
+    run(process.execPath, [bin("agenthead-mcp"), "--version"]).trim(),
     byName.get("@agenthead/mcp").manifest.version,
   );
   const agents = agenthead("agents");
@@ -396,15 +424,30 @@ store.close();
         location.column === 14,
     ),
   );
+  // Windows directory links use junctions and need no symlink privilege.
+  const alias = join(temp, "linked consumer with spaces");
+  symlinkSync(
+    project,
+    alias,
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  const linkedStats = JSON.parse(
+    run(process.execPath, [bin("agenthead"), "stats", "--json"], alias),
+  );
+  assert.equal(linkedStats.records.total, 1);
   await handshake(bin("agenthead-mcp"));
   for (const target of ["claude-code", "codex", "cursor"])
     agenthead("setup", target);
-  const diagnosed = spawnSync(bin("agenthead"), ["doctor", "--json"], {
-    cwd: project,
-    env,
-    encoding: "utf8",
-    timeout: 60_000,
-  });
+  const diagnosed = spawnSync(
+    process.execPath,
+    [bin("agenthead"), "doctor", "--json"],
+    {
+      cwd: project,
+      env,
+      encoding: "utf8",
+      timeout: 60_000,
+    },
+  );
   assert.ok(
     [0, 2].includes(diagnosed.status),
     diagnosed.stderr || diagnosed.stdout,
@@ -413,9 +456,47 @@ store.close();
   assert.equal(health.schemaVersion, 1);
   assert.equal(health.summary.fail, 0);
   assert.equal(health.checks.find((check) => check.id === "mcp").status, "ok");
+  // A fresh git repo has failing doctor checks by design. Assert only the
+  // public JSON structure and a normal exit, not the machine's installed tools.
+  const doctorRepo = join(temp, "doctor repo with spaces");
+  mkdirSync(doctorRepo);
+  run("git", ["init", "--quiet"], doctorRepo);
+  const smoke = spawnSync(
+    process.execPath,
+    [bin("agenthead"), "doctor", "--json"],
+    {
+      cwd: doctorRepo,
+      env,
+      encoding: "utf8",
+      timeout: 60_000,
+    },
+  );
+  assert.equal(smoke.error, undefined);
+  assert.equal(smoke.signal, null);
+  assert.ok([0, 1, 2].includes(smoke.status), smoke.stderr || smoke.stdout);
+  const report = JSON.parse(smoke.stdout);
+  assert.equal(report.schemaVersion, 1);
+  assert.equal(report.projectRoot, realpathSync(doctorRepo));
+  assert.ok(Array.isArray(report.checks) && report.checks.length > 0);
+  assert.ok(
+    report.checks.every(
+      (check) =>
+        typeof check.id === "string" &&
+        ["ok", "warn", "fail", "skip"].includes(check.status) &&
+        typeof check.message === "string",
+    ),
+  );
+  for (const status of ["ok", "warn", "fail", "skip"])
+    assert.equal(typeof report.summary[status], "number");
+  assert.equal(report.exitCode, smoke.status);
   process.stdout.write(
     "Packed install passed: types, exports, versions, agents, route, init, ingest, pack, recover, graph, MCP initialize and doctor tools/list (offline, no API key).\n",
   );
 } finally {
-  rmSync(temp, { recursive: true, force: true });
+  rmSync(temp, {
+    recursive: true,
+    force: true,
+    maxRetries: 5,
+    retryDelay: 100,
+  });
 }
