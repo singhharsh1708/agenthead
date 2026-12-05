@@ -1,4 +1,4 @@
-export const packageName = "@atelyohq/cortex-mcp";
+export const packageName = "@singhharsh1708/cortex-mcp";
 export { createServer } from "./server.js";
 export type { CortexMcp, CortexMcpOptions } from "./server.js";
 export { untrusted } from "./envelope.js";

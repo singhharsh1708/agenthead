@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { EvidenceStore } from "@atelyohq/cortex-core";
+import { EvidenceStore } from "@singhharsh1708/cortex-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { skill } from "./claude-code-skill.js";
 import { run } from "./cli.js";

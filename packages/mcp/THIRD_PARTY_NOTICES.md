@@ -1,4 +1,4 @@
-# Third-party notices — @atelyohq/cortex-mcp
+# Third-party notices — @singhharsh1708/cortex-mcp
 
 Offline audit: 2026-12-05, Cortex revision `5518959e6339d078322254ad9c9ab0a529b661e1`. These notices accompany this package and its complete third-party runtime dependency closure. Exact versions are from the shared root package-lock.json and were matched to installed package metadata and supplied legal files. Dependencies remain separately installed npm packages; these notices also preserve the applicable terms for redistributed copies.
 

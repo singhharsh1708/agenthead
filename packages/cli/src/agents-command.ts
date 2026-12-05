@@ -1,4 +1,4 @@
-import { discoverAgents } from "@atelyohq/cortex-conductor";
+import { discoverAgents } from "@singhharsh1708/cortex-conductor";
 import { emit, parse, UsageError, type Context } from "./context.js";
 
 export async function agents(args: string[], ctx: Context): Promise<void> {

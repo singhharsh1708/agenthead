@@ -498,7 +498,7 @@ import {
   type AgentAdapter,
   type RunConfig,
   type Task,
-} from "@atelyohq/cortex-bench";
+} from "@singhharsh1708/cortex-bench";
 
 async function measure(tasks: Task[], config: RunConfig) {
   const adapter: AgentAdapter = new StubAgentAdapter();

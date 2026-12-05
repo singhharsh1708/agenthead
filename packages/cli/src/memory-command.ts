@@ -6,7 +6,7 @@ import {
   type EvidenceStore,
   type StaleLink,
   type Task,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 import { UsageError, emit, openStore, parse, type Context } from "./context.js";
 
 const listedDecisionStatuses = [...decisionStatuses, "superseded"] as const;

@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { buildPack, type EvidenceRecord } from "@atelyohq/cortex-core";
+import { buildPack, type EvidenceRecord } from "@singhharsh1708/cortex-core";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { GraphStore, loadGraphSignals } from "./index.js";

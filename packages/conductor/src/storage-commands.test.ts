@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { EvidenceStore, type RoutingRole } from "@atelyohq/cortex-core";
+import { EvidenceStore, type RoutingRole } from "@singhharsh1708/cortex-core";
 import { expect, it } from "vitest";
 import type { AgentAdapter } from "./adapters.js";
 import { runTask } from "./run.js";

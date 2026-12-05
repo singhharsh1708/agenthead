@@ -164,7 +164,7 @@ try {
     assert.equal(manifest.private, true, manifest.name);
     assert.equal(manifest.publishConfig, undefined, manifest.name);
     for (const [name, version] of Object.entries(manifest.dependencies ?? {})) {
-      if (!name.startsWith("@atelyohq/")) continue;
+      if (!name.startsWith("@singhharsh1708/")) continue;
       assert.equal(version, byName.get(name)?.manifest.version, name);
     }
     // Keep tsbuildinfo while removing output: prepack must rebuild missing dist.
@@ -287,7 +287,7 @@ try {
     assert.ok(!lstatSync(join(project, location)).isSymbolicLink(), location);
     assert.ok(realpathSync(join(project, location)).startsWith(project + "/"));
   }
-  assert.ok(!installed["node_modules/@atelyohq/cortex-bench"]);
+  assert.ok(!installed["node_modules/@singhharsh1708/cortex-bench"]);
   assert.ok(!installed["node_modules/@anthropic-ai/sdk"]);
   for (const { location, manifest } of workspaces) {
     const directory = join(project, "node_modules", manifest.name);
@@ -306,12 +306,12 @@ try {
 
   writeFileSync(
     join(project, "consumer.mts"),
-    `import { EvidenceStore, type EvidenceRecord } from "@atelyohq/cortex-core";
-import { GraphStore } from "@atelyohq/cortex-graph";
-import { lspOptionsFromEnv } from "@atelyohq/cortex-graph/lsp";
-import { packageName } from "@atelyohq/cortex-cli";
-import { createServer } from "@atelyohq/cortex-mcp";
-import { runTask } from "@atelyohq/cortex-conductor";
+    `import { EvidenceStore, type EvidenceRecord } from "@singhharsh1708/cortex-core";
+import { GraphStore } from "@singhharsh1708/cortex-graph";
+import { lspOptionsFromEnv } from "@singhharsh1708/cortex-graph/lsp";
+import { packageName } from "@singhharsh1708/cortex-cli";
+import { createServer } from "@singhharsh1708/cortex-mcp";
+import { runTask } from "@singhharsh1708/cortex-conductor";
 const store = new EvidenceStore(".");
 const records: EvidenceRecord[] = store.search("smoke");
 const graph = new GraphStore(".");
@@ -336,7 +336,7 @@ store.close();
     "-e",
     workspaces
       .map(({ manifest }) => `await import(${JSON.stringify(manifest.name)});`)
-      .join("\n") + '\nawait import("@atelyohq/cortex-graph/lsp");',
+      .join("\n") + '\nawait import("@singhharsh1708/cortex-graph/lsp");',
   ]);
 
   const bin = (name) => join(project, "node_modules/.bin", name);

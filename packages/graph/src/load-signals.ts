@@ -1,7 +1,7 @@
 import {
   type GraphSignals,
   type WorkspaceBoundaryOptions,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 import { GraphStore } from "./graph-store.js";
 
 export interface LoadGraphSignalsOptions extends WorkspaceBoundaryOptions {

@@ -2,8 +2,8 @@
 import { statSync } from "node:fs";
 import process from "node:process";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { resolveProjectRoot } from "@atelyohq/cortex-core";
-import { lspOptionsFromEnv } from "@atelyohq/cortex-graph/lsp";
+import { resolveProjectRoot } from "@singhharsh1708/cortex-core";
+import { lspOptionsFromEnv } from "@singhharsh1708/cortex-graph/lsp";
 import { createServer } from "./server.js";
 
 const usage = "Usage: cortex-mcp <project-root>  (or set CORTEX_PROJECT)";

@@ -16,8 +16,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { approximateTokenCounter, EvidenceStore } from "@atelyohq/cortex-core";
-import { GraphStore } from "@atelyohq/cortex-graph";
+import {
+  approximateTokenCounter,
+  EvidenceStore,
+} from "@singhharsh1708/cortex-core";
+import { GraphStore } from "@singhharsh1708/cortex-graph";
 import {
   afterAll,
   afterEach,

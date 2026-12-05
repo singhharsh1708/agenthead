@@ -8,14 +8,14 @@ The root `package-lock.json` (lockfile v3) is the shared lock for all six npm wo
 
 112 runtime install paths collapse to 107 distinct name/version pairs below. Nested duplicates retain their own lock entries; legal-text sections record all installed paths. Full licence texts and copyright notices ship in each package's `THIRD_PARTY_NOTICES.md`, including its transitive runtime closure, rather than requiring recipients to find this root file.
 
-| Workspace (0.0.0)            | Direct runtime dependencies                                                                                                                       | Shipped notices                                        |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `@atelyohq/cortex-core`      | `better-sqlite3@^13.2.0`, `@types/better-sqlite3@^9.6.0`, `@types/node@^22.20.7`                                                                  | [core](packages/core/THIRD_PARTY_NOTICES.md)           |
-| `@atelyohq/cortex-cli`       | `@atelyohq/cortex-conductor@0.0.0`, `@atelyohq/cortex-core@0.0.0`, `@atelyohq/cortex-graph@0.0.0`, `@types/node@^22.20.7`                         | [cli](packages/cli/THIRD_PARTY_NOTICES.md)             |
-| `@atelyohq/cortex-mcp`       | `@atelyohq/cortex-core@0.0.0`, `@atelyohq/cortex-graph@0.0.0`, `@modelcontextprotocol/sdk@1.32.2`, `zod@4.6.7`                                    | [mcp](packages/mcp/THIRD_PARTY_NOTICES.md)             |
-| `@atelyohq/cortex-graph`     | `@atelyohq/cortex-core@0.0.0`, `@vscode/tree-sitter-wasm@0.3.1`, `better-sqlite3@^13.2.0`, `@types/better-sqlite3@9.6.0`, `@types/node@^22.20.7`  | [graph](packages/graph/THIRD_PARTY_NOTICES.md)         |
-| `@atelyohq/cortex-bench`     | `@anthropic-ai/sdk@1.17.0`, `@atelyohq/cortex-core@0.0.0`, `@atelyohq/cortex-graph@0.0.0`, `@atelyohq/cortex-conductor@0.0.0`, `typescript@6.0.3` | [bench](packages/bench/THIRD_PARTY_NOTICES.md)         |
-| `@atelyohq/cortex-conductor` | `@atelyohq/cortex-core@0.0.0`, `@types/node@^22.20.7`                                                                                             | [conductor](packages/conductor/THIRD_PARTY_NOTICES.md) |
+| Workspace (0.0.0)                  | Direct runtime dependencies                                                                                                                                         | Shipped notices                                        |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `@singhharsh1708/cortex-core`      | `better-sqlite3@^13.2.0`, `@types/better-sqlite3@^9.6.0`, `@types/node@^22.20.7`                                                                                    | [core](packages/core/THIRD_PARTY_NOTICES.md)           |
+| `@singhharsh1708/cortex-cli`       | `@singhharsh1708/cortex-conductor@0.0.0`, `@singhharsh1708/cortex-core@0.0.0`, `@singhharsh1708/cortex-graph@0.0.0`, `@types/node@^22.20.7`                         | [cli](packages/cli/THIRD_PARTY_NOTICES.md)             |
+| `@singhharsh1708/cortex-mcp`       | `@singhharsh1708/cortex-core@0.0.0`, `@singhharsh1708/cortex-graph@0.0.0`, `@modelcontextprotocol/sdk@1.32.2`, `zod@4.6.7`                                          | [mcp](packages/mcp/THIRD_PARTY_NOTICES.md)             |
+| `@singhharsh1708/cortex-graph`     | `@singhharsh1708/cortex-core@0.0.0`, `@vscode/tree-sitter-wasm@0.3.1`, `better-sqlite3@^13.2.0`, `@types/better-sqlite3@9.6.0`, `@types/node@^22.20.7`              | [graph](packages/graph/THIRD_PARTY_NOTICES.md)         |
+| `@singhharsh1708/cortex-bench`     | `@anthropic-ai/sdk@1.17.0`, `@singhharsh1708/cortex-core@0.0.0`, `@singhharsh1708/cortex-graph@0.0.0`, `@singhharsh1708/cortex-conductor@0.0.0`, `typescript@6.0.3` | [bench](packages/bench/THIRD_PARTY_NOTICES.md)         |
+| `@singhharsh1708/cortex-conductor` | `@singhharsh1708/cortex-core@0.0.0`, `@types/node@^22.20.7`                                                                                                         | [conductor](packages/conductor/THIRD_PARTY_NOTICES.md) |
 
 ## Runtime dependency decisions
 
@@ -209,7 +209,7 @@ Cortex workspace packages are first-party code at version `0.0.0`, revision `551
 
 The fixture repositories are synthetic Cortex test material, recorded in this repository's history, rather than downloads of similarly named npm or Python projects. Fixture code, sample data, documentation, logs, changelogs, expected outputs, checks and reference fixes are covered by Apache-2.0 unless an embedded manifest explicitly declares MIT. Those MIT declarations are retained below. Names, example URLs and tool-output formats do not add dependencies.
 
-### @atelyohq/cortex-core
+### @singhharsh1708/cortex-core
 
 | Path within package                            | Git object at audited revision             | Licence    | Use                                                       | Decision                    |
 | ---------------------------------------------- | ------------------------------------------ | ---------- | --------------------------------------------------------- | --------------------------- |
@@ -225,7 +225,7 @@ The fixture repositories are synthetic Cortex test material, recorded in this re
 
 No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
 
-### @atelyohq/cortex-cli
+### @singhharsh1708/cortex-cli
 
 | Path within package         | Git object at audited revision             | Licence    | Use                                                                               | Decision                    |
 | --------------------------- | ------------------------------------------ | ---------- | --------------------------------------------------------------------------------- | --------------------------- |
@@ -233,13 +233,13 @@ No external reference-project source or checkout is included. Reference solution
 
 No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
 
-### @atelyohq/cortex-mcp
+### @singhharsh1708/cortex-mcp
 
 No standalone fixture or reference-project directory. Inline test data is Cortex-owned Apache-2.0 material.
 
 No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
 
-### @atelyohq/cortex-graph
+### @singhharsh1708/cortex-graph
 
 | Path within package                 | Git object at audited revision             | Licence    | Use                                                                                    | Decision                    |
 | ----------------------------------- | ------------------------------------------ | ---------- | -------------------------------------------------------------------------------------- | --------------------------- |
@@ -250,7 +250,7 @@ No external reference-project source or checkout is included. Reference solution
 
 No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
 
-### @atelyohq/cortex-bench
+### @singhharsh1708/cortex-bench
 
 | Path within package                   | Git object at audited revision             | Licence    | Use                                                                                                                                                    | Decision                    |
 | ------------------------------------- | ------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |

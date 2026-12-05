@@ -1,11 +1,11 @@
-import { GraphStore, type IndexReport } from "@atelyohq/cortex-graph";
+import { GraphStore, type IndexReport } from "@singhharsh1708/cortex-graph";
 import {
   LspBridge,
   lspOptionsFromEnv,
   type LspFailure,
   type LspPosition,
   type LspResult,
-} from "@atelyohq/cortex-graph/lsp";
+} from "@singhharsh1708/cortex-graph/lsp";
 import { UsageError, emit, parse, type Context } from "./context.js";
 
 const reasons: Record<LspFailure, string> = {

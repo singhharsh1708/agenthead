@@ -2,7 +2,10 @@ import process from "node:process";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { resolveProjectRoot, type TaskStatus } from "@atelyohq/cortex-core";
+import {
+  resolveProjectRoot,
+  type TaskStatus,
+} from "@singhharsh1708/cortex-core";
 import { readStdin } from "./commands.js";
 import { CommandError, openStore, parse, type Context } from "./context.js";
 

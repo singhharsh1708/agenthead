@@ -38,7 +38,7 @@ import {
   classifyTask,
   policyFor,
   type PolicyOverrides,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 
 const config: PolicyOverrides = {
   feature: {
@@ -242,7 +242,7 @@ raise `RangeError`.
 to use a model tokenizer instead.
 
 ```ts
-import { buildPack } from "@atelyohq/cortex-core";
+import { buildPack } from "@singhharsh1708/cortex-core";
 
 const pack = buildPack({
   task: "Fix cache expiry in src/cache.ts",
@@ -321,7 +321,7 @@ Missing or empty graph signals leave ranking
 unchanged. Providers must return deterministic results and nonnegative integer
 distances. Graph signals rank the supplied candidates; they do not ingest files.
 
-`@atelyohq/cortex-graph` implements this interface through `GraphStore.signals()`
+`@singhharsh1708/cortex-graph` implements this interface through `GraphStore.signals()`
 and `loadGraphSignals(project)`. CLI and MCP pack commands automatically use the
 last indexed `.cortex/graph.db` when present. They do not create or refresh an index.
 

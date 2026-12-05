@@ -5,7 +5,7 @@ import {
   routeTask,
   type ChangeRisk,
   type ChangeSize,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 import { emit, parse, UsageError, type Context } from "./context.js";
 
 export async function route(args: string[], ctx: Context): Promise<void> {

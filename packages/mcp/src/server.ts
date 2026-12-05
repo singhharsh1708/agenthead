@@ -11,14 +11,14 @@ import {
   type EvidenceInput,
   type EvidenceRecord,
   type LedgerInput,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 import { z } from "zod";
-import { GraphStore, loadGraphSignals } from "@atelyohq/cortex-graph";
+import { GraphStore, loadGraphSignals } from "@singhharsh1708/cortex-graph";
 import {
   LspBridge,
   type LspBridgeOptions,
   type LspPosition,
-} from "@atelyohq/cortex-graph/lsp";
+} from "@singhharsh1708/cortex-graph/lsp";
 import { untrusted } from "./envelope.js";
 import { packContext } from "./pack-adapter.js";
 import { pathScrubber } from "./scrub.js";

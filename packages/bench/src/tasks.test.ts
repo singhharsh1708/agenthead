@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EvidenceStore } from "@atelyohq/cortex-core";
+import { EvidenceStore } from "@singhharsh1708/cortex-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prepareContext } from "./context.js";
 import { checkWorkspace, digestTree, loadTasks, type Task } from "./tasks.js";

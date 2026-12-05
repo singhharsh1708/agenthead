@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { RoutingDecision } from "@atelyohq/cortex-core";
+import type { RoutingDecision } from "@singhharsh1708/cortex-core";
 import type { AgentAdapter, RunResult } from "./adapters.js";
 import { owns, validateOwnership } from "./ownership.js";
 

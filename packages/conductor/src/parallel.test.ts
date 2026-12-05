@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { classifyTask, routeTask } from "@atelyohq/cortex-core";
+import { classifyTask, routeTask } from "@singhharsh1708/cortex-core";
 import {
   CommandAgentAdapter,
   type AgentAdapter,

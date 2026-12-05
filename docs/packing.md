@@ -110,7 +110,7 @@ cached `tokenizer.json`, without model calls. These are proxy measurements, not
 calibration against the target Claude or Codex model. The frozen first-party
 corpus and exact counts are in core's `compressors/fixtures/token-calibration.json`.
 Its eight code samples cover TS, TSX, JS and Python; six prose samples come from
-the docs. Measured bytes per token were 3.285 for code and 4.344 for prose;
+the docs. Measured bytes per token were 3.285 for code and 4.338 for prose;
 the rounded rates conservatively overestimate both corpus totals by under 5%.
 These averages are estimates, not bounds for every text or model. UTF-8 handles
 multibyte text, but language and identifier density still affect error.

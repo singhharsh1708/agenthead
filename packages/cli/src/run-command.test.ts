@@ -12,8 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EvidenceStore, type RoutingConfig } from "@atelyohq/cortex-core";
-import type { RunSummary } from "@atelyohq/cortex-conductor";
+import { EvidenceStore, type RoutingConfig } from "@singhharsh1708/cortex-core";
+import type { RunSummary } from "@singhharsh1708/cortex-conductor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const bin = fileURLToPath(new URL("../bin/cortex.js", import.meta.url));

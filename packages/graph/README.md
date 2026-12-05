@@ -1,4 +1,4 @@
-# @atelyohq/cortex-graph
+# @singhharsh1708/cortex-graph
 
 A persistent, incremental **syntactic** code graph for one project. Requires
 Node 22 or newer. It parses `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.jsx`, `.mjs`,
@@ -6,7 +6,7 @@ Node 22 or newer. It parses `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.jsx`, `.mjs`
 compiler service or native parser build is required.
 
 ```ts
-import { GraphStore } from "@atelyohq/cortex-graph";
+import { GraphStore } from "@singhharsh1708/cortex-graph";
 
 const graph = new GraphStore("/path/to/project", {
   excludedPaths: [/^generated\//],
@@ -48,8 +48,8 @@ and all transitive importers in sorted order. Traversal handles cycles and
 duplicate imports; distances are cached for each supplied root array.
 
 ```ts
-import { buildPack } from "@atelyohq/cortex-core";
-import { loadGraphSignals } from "@atelyohq/cortex-graph";
+import { buildPack } from "@singhharsh1708/cortex-core";
+import { loadGraphSignals } from "@singhharsh1708/cortex-graph";
 
 const pack = buildPack({
   task: "Refactor Counter.run",
@@ -162,7 +162,7 @@ references to, the symbol at a position. When no server is available or healthy,
 it answers from the graph instead. It is optional: nothing starts until a query
 needs a server. It lives in this package because it answers from `GraphStore`
 and checks every path with the graph's boundary. It has its own entry point,
-`@atelyohq/cortex-graph/lsp`, so importing the package root never loads the code
+`@singhharsh1708/cortex-graph/lsp`, so importing the package root never loads the code
 that starts processes.
 
 The CLI's `cortex definitions` and `cortex references` and the MCP server's
@@ -178,8 +178,8 @@ keeps one for its lifetime, passes it every index report, and closes it on
 shutdown.
 
 ```ts
-import { GraphStore } from "@atelyohq/cortex-graph";
-import { LspBridge } from "@atelyohq/cortex-graph/lsp";
+import { GraphStore } from "@singhharsh1708/cortex-graph";
+import { LspBridge } from "@singhharsh1708/cortex-graph/lsp";
 
 const graph = new GraphStore("/path/to/project");
 await graph.index();

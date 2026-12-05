@@ -13,8 +13,8 @@ import {
   approximateTokenCounter,
   EvidenceStore,
   tokenContentKind,
-} from "@atelyohq/cortex-core";
-import { GraphStore } from "@atelyohq/cortex-graph";
+} from "@singhharsh1708/cortex-core";
+import { GraphStore } from "@singhharsh1708/cortex-graph";
 import { expect, it } from "vitest";
 import { prepareContext } from "./context.js";
 

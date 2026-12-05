@@ -4,13 +4,13 @@ import {
   type EvidenceRecord,
   type EvidenceStore,
   type GraphSignals,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 
 export type {
   ContextPack,
   OmittedPackItem,
   PackItem,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 
 /**
  * The only place the MCP server touches the context pack builder. The store is

@@ -2,4 +2,4 @@ export {
   activeAgents,
   killActiveAgents,
   killProcessGroup,
-} from "@atelyohq/cortex-conductor";
+} from "@singhharsh1708/cortex-conductor";

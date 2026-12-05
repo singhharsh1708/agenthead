@@ -16,7 +16,7 @@ import {
   WorkspaceBoundary,
   snapshotEvidenceRows,
   type EvidenceRowsSnapshot,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 
 interface FileState {
   bytes: Buffer;

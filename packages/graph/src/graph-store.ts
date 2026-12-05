@@ -10,7 +10,7 @@ import {
   WorkspaceBoundary,
   type GraphSignals,
   type WorkspaceBoundaryOptions,
-} from "@atelyohq/cortex-core";
+} from "@singhharsh1708/cortex-core";
 import { migrate, schemaVersion } from "./migrations.js";
 import { createGraphSignals } from "./graph-signals.js";
 import { languageFor, parseFile } from "./parser.js";

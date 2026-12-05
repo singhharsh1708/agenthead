@@ -1,5 +1,5 @@
 import { isAbsolute } from "node:path";
-import { SecretFilter } from "@atelyohq/cortex-core";
+import { SecretFilter } from "@singhharsh1708/cortex-core";
 import { credentials } from "./codex-auth.js";
 
 export const OUTPUT_TAIL_BYTES = 4096;

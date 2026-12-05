@@ -5,7 +5,7 @@ nav_order: 16
 
 # Conductor agents
 
-`@atelyohq/cortex-conductor` is a private package that can be
+`@singhharsh1708/cortex-conductor` is a private package that can be
 [installed from a local tarball](install.md). Its public name and scope are
 undecided. It runs installed coding agents through their own CLIs using the user's existing account;
 Cortex supplies no API key. Running an adapter submits work to that agent and
@@ -50,7 +50,7 @@ JSON includes `id`, `name`, `binary`, `installed`, `loggedIn` and `status`;
 After installing the local tarballs, a project can use the package:
 
 ```ts
-import { CodexAgentAdapter } from "@atelyohq/cortex-conductor";
+import { CodexAgentAdapter } from "@singhharsh1708/cortex-conductor";
 
 const adapter = new CodexAgentAdapter();
 const result = await adapter.run({
@@ -152,7 +152,7 @@ tails can still contain task text and code. Raw agent output is not persisted.
 ## Generic commands
 
 ```ts
-import { CommandAgentAdapter } from "@atelyohq/cortex-conductor";
+import { CommandAgentAdapter } from "@singhharsh1708/cortex-conductor";
 
 const adapter = new CommandAgentAdapter({
   name: "local-agent",
