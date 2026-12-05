@@ -1,6 +1,6 @@
 {
   "name": "agenthead",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local context, code navigation, project memory and verification for Claude Code. No API key required.",
   "author": {
     "name": "singhharsh1708",

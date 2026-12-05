@@ -9,36 +9,31 @@
     <p class="download-row">
       <a
         class="download-link"
-        href="https://github.com/{{ site.repository }}/releases/tag/v0.1.0"
-        >Download v0.1.0</a
-      ><span>Five tarballs and SHA256SUMS</span>
+        href="https://github.com/{{ site.repository }}/releases/tag/v0.2.0"
+        >Download v0.2.0</a
+      ><span>Six tarballs and SHA256SUMS</span>
     </p>
     <div class="source-install">
       <div class="code-heading">
-        <span>Install v0.1.0 / Node 22+</span
+        <span>Install v0.2.0 / Node 22+</span
         ><button class="copy" type="button" data-copy-target="source-command">
           Copy
         </button>
       </div>
       <pre
         id="source-command"
-      ><code>npm install --global ./agenthead-{core,graph,conductor,cli,mcp}-0.1.0.tgz</code></pre>
+      ><code>npm install --global @agenthead/cli @agenthead/mcp</code></pre>
     </div>
     <p class="install-note">
-      <strong>Not on npm yet.</strong> Run the command in the folder where you
-      saved the tarballs. Or
+      The CLI includes core, graph, conductor and security. You can also
+      <a href="{{ '/install.html#download-the-release' | relative_url }}"
+        >install release tarballs</a
+      >
+      or
       <a href="{{ '/install.html#build-from-source' | relative_url }}"
         >build from source</a
-      >: <code>git clone</code> the repository, then <code>npm ci</code>.
+      >.
     </p>
-    <details class="install-alt">
-      <summary>PowerShell or cmd?</summary>
-      <p class="install-note">
-        They do not expand the <code>{core,…}</code> list. Name the five files
-        instead:
-      </p>
-      <pre><code>npm install --global <span class="tok">./agenthead-core-0.1.0.tgz</span> <span class="tok">./agenthead-graph-0.1.0.tgz</span> <span class="tok">./agenthead-conductor-0.1.0.tgz</span> <span class="tok">./agenthead-cli-0.1.0.tgz</span> <span class="tok">./agenthead-mcp-0.1.0.tgz</span></code></pre>
-    </details>
     <div class="hero-links">
       <a href="{{ '/install.html' | relative_url }}">Full install steps</a
       ><a href="{{ '/quick-start.html' | relative_url }}"

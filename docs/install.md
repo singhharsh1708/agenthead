@@ -10,16 +10,34 @@ to a coding agent for an imperative install checklist. After installation, run
 `agenthead setup auto --dry-run`, then `agenthead setup auto` and
 `agenthead doctor --json`; see [Doctor](doctor.md) for diagnostics and safe fixes.
 
-> **Not on npm yet.** Install the v0.1.0 release tarballs, or build from source.
-
 Use Node 22 (the repository's `.nvmrc`), 24 or 26, with npm. The supported
-engine range is `^22.0.0 || ^24.0.0 || ^26.0.0`, matching the CI matrix. The packages are
-`@agenthead/core`, `@agenthead/graph`, `@agenthead/conductor`, `@agenthead/cli`
-and `@agenthead/mcp`. They are not on npm yet (`private: true`), so install them
-from the tarballs attached to the
-[v0.1.0 GitHub release](https://github.com/singhharsh1708/agenthead/releases/tag/v0.1.0)
-or built with `npm pack`. They share version `0.1.0`; internal dependencies
-use that exact version. The benchmark stays source-only.
+engine range is `^22.0.0 || ^24.0.0 || ^26.0.0`, matching the CI matrix.
+
+## Install from npm (recommended)
+
+```sh
+npm install --global @agenthead/cli @agenthead/mcp
+agenthead --version
+agenthead-mcp --version
+```
+
+This installs the `agenthead` and `agenthead-mcp` executables. The CLI pulls in
+`@agenthead/core`, `@agenthead/graph`, `@agenthead/conductor` and
+`@agenthead/security` automatically. All six packages share version `0.2.0`;
+internal dependencies use that exact version. The benchmark stays source-only.
+To select this release explicitly, install `@agenthead/cli@0.2.0` and
+`@agenthead/mcp@0.2.0`.
+
+Include npm's global binary directory in the `PATH` of your terminal and MCP
+client: `agenthead setup` writes the bare `agenthead-mcp` command into MCP configs.
+No AgentHead checkout or `npm link` is needed on the consuming machine.
+
+For a project-local installation, run `npm install @agenthead/cli @agenthead/mcp`
+in your project and use `./node_modules/.bin/agenthead`. Add the absolute path to
+the project's `node_modules/.bin` directory to your MCP client's `PATH`, or set
+an absolute executable path in its MCP config.
+
+Release tarballs and source builds are alternatives, described below.
 
 AgentHead's evidence commands and MCP server need no API key or subscription and
 make no model calls. Your agent
@@ -46,16 +64,16 @@ isolation limits.
 
 ## Download the release
 
-Download the five `agenthead-*-0.1.0.tgz` files and `SHA256SUMS` from the
-[v0.1.0 release](https://github.com/singhharsh1708/agenthead/releases/tag/v0.1.0)
+Download the six `agenthead-*-0.2.0.tgz` files and `SHA256SUMS` from the
+[v0.2.0 release](https://github.com/singhharsh1708/agenthead/releases/tag/v0.2.0)
 into one directory, then check them:
 
 ```sh
 shasum -a 256 -c SHA256SUMS
 ```
 
-Continue with [Install globally](#install-globally-recommended) or
-[Install in a project](#install-in-a-project), using that directory in place of
+Continue with [Install tarballs globally](#install-tarballs-globally) or
+[Install tarballs in a project](#install-tarballs-in-a-project), using that directory in place of
 `artifacts`. To build the tarballs yourself instead, see the next section.
 
 ## Build from source
@@ -69,7 +87,7 @@ git clone https://github.com/singhharsh1708/agenthead.git
 cd agenthead
 npm ci
 mkdir -p artifacts
-npm pack --workspace packages/core --workspace packages/graph --workspace packages/conductor --workspace packages/cli --workspace packages/mcp --pack-destination artifacts
+npm pack --workspace packages/core --workspace packages/graph --workspace packages/conductor --workspace packages/security --workspace packages/cli --workspace packages/mcp --pack-destination artifacts
 ```
 
 Each package's `prepack` hook forces a build of its JavaScript and TypeScript declarations,
@@ -80,21 +98,21 @@ API without adding them separately. The graph's
 `@agenthead/graph/lsp` export is included. No build hook runs when a consumer
 installs the tarballs.
 
-## Install globally (recommended)
+## Install tarballs globally
 
-Copy all five `.tgz` files to the machine where your agent or MCP client runs,
+Copy all six `.tgz` files to the machine where your agent or MCP client runs,
 then install them together:
 
 ```sh
-npm install --global /absolute/path/to/artifacts/agenthead-{core,graph,conductor,cli,mcp}-0.1.0.tgz
+npm install --global /absolute/path/to/artifacts/agenthead-{core,graph,conductor,security,cli,mcp}-0.2.0.tgz
 agenthead --help
 ```
 
-The `{core,graph,conductor,cli,mcp}` list is brace expansion, which bash, zsh and
-fish perform. PowerShell and cmd pass it through literally, so there name the five files:
+The `{core,graph,conductor,security,cli,mcp}` list is brace expansion, which bash, zsh and
+fish perform. PowerShell and cmd pass it through literally, so there name the six files:
 
 ```text
-npm install --global C:\path\to\artifacts\agenthead-core-0.1.0.tgz C:\path\to\artifacts\agenthead-graph-0.1.0.tgz C:\path\to\artifacts\agenthead-conductor-0.1.0.tgz C:\path\to\artifacts\agenthead-cli-0.1.0.tgz C:\path\to\artifacts\agenthead-mcp-0.1.0.tgz
+npm install --global C:\path\to\artifacts\agenthead-core-0.2.0.tgz C:\path\to\artifacts\agenthead-graph-0.2.0.tgz C:\path\to\artifacts\agenthead-conductor-0.2.0.tgz C:\path\to\artifacts\agenthead-security-0.2.0.tgz C:\path\to\artifacts\agenthead-cli-0.2.0.tgz C:\path\to\artifacts\agenthead-mcp-0.2.0.tgz
 ```
 
 This puts `agenthead` and `agenthead-mcp` in npm's global binary directory. Include that
@@ -102,19 +120,19 @@ directory in the `PATH` of your terminal and MCP client: `agenthead setup` write
 bare `agenthead-mcp` command into MCP configs, so the client needs to find it on
 `PATH`. No AgentHead checkout or `npm link` is needed on the consuming machine.
 
-Supplying all five tarballs lets npm resolve the exact internal versions locally.
+Supplying all six tarballs lets npm resolve the exact internal versions locally.
 Third-party dependencies are installed normally by npm. SQLite uses a native
 binding: if a compatible prebuilt binary is unavailable, its installation needs
 a C++ build toolchain and Node headers. An offline install additionally needs
 the third-party packages and a compatible SQLite binding available locally.
 
-## Install in a project
+## Install tarballs in a project
 
 For a project-local installation instead:
 
 ```sh
 cd /absolute/path/to/your/project
-npm install /absolute/path/to/artifacts/agenthead-{core,graph,conductor,cli,mcp}-0.1.0.tgz
+npm install /absolute/path/to/artifacts/agenthead-{core,graph,conductor,security,cli,mcp}-0.2.0.tgz
 ./node_modules/.bin/agenthead --help
 ```
 
@@ -143,8 +161,8 @@ agenthead stats
 For a project-local installation, use `./node_modules/.bin/agenthead` in these commands.
 
 The CLI's evidence commands need `agenthead init` first. The MCP server creates the
-store when it starts. Keep `.agenthead/` out of version control. For upgrades, install
-the matching set of new tarballs and restart your MCP client.
+store when it starts. Keep `.agenthead/` out of version control. For upgrades, update both CLI and MCP together (or install
+the matching set of new tarballs), then restart your MCP client.
 
 ## Verify packaging offline
 
@@ -154,7 +172,7 @@ From the development checkout after `npm ci`:
 npm run test:pack
 ```
 
-This removes each workspace's `dist` while retaining build metadata, packs the five
+This removes each workspace's `dist` while retaining build metadata, packs the six
 installable workspaces, checks their exports, types, executable
 bins, licenses and notices, then installs into a clean temporary project with
 `npm install --offline` and an empty cache. It reconstructs local third-party

@@ -1,7 +1,6 @@
 {
   "name": "@agenthead/graph",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -21,7 +20,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@agenthead/core": "0.1.0",
+    "@agenthead/core": "0.2.0",
     "@vscode/tree-sitter-wasm": "0.3.1",
     "better-sqlite3": "^13.2.0",
     "@types/better-sqlite3": "9.6.0",
@@ -33,5 +32,25 @@
   },
   "scripts": {
     "prepack": "tsc -b --force && node ../../scripts/prepare-package.mjs"
-  }
+  },
+  "description": "Incremental code graphs, symbol navigation and an optional LSP bridge for AgentHead.",
+  "keywords": [
+    "agenthead",
+    "code-graph",
+    "tree-sitter",
+    "lsp",
+    "code-navigation"
+  ],
+  "author": "Harsh Singh",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/singhharsh1708/agenthead.git",
+    "directory": "packages/graph"
+  },
+  "homepage": "https://singhharsh1708.github.io/agenthead/",
+  "bugs": "https://github.com/singhharsh1708/agenthead/issues"
 }

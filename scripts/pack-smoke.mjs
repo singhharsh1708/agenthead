@@ -129,6 +129,10 @@ async function handshake(bin) {
           assert.equal(message.error, undefined);
           assert.equal(message.result.protocolVersion, "2024-11-05");
           assert.equal(message.result.serverInfo.name, "agenthead");
+          assert.equal(
+            message.result.serverInfo.version,
+            byName.get("@agenthead/mcp").manifest.version,
+          );
           assert.ok(message.result.capabilities.tools);
           child.stdin.write(
             JSON.stringify({
@@ -178,8 +182,18 @@ try {
   const packages = {};
   const agentheadTarballs = [];
   for (const { location, manifest } of workspaces) {
-    assert.equal(manifest.private, true, manifest.name);
-    assert.equal(manifest.publishConfig, undefined, manifest.name);
+    assert.equal(manifest.private, undefined, manifest.name);
+    assert.equal(manifest.publishConfig?.access, "public", manifest.name);
+    assert.equal(manifest.publishConfig?.provenance, true, manifest.name);
+    assert.deepEqual(
+      manifest.repository,
+      {
+        type: "git",
+        url: "git+https://github.com/singhharsh1708/agenthead.git",
+        directory: location,
+      },
+      manifest.name,
+    );
     for (const [name, version] of Object.entries(manifest.dependencies ?? {})) {
       if (!name.startsWith("@agenthead/")) continue;
       assert.equal(version, byName.get(name)?.manifest.version, name);

@@ -1,7 +1,6 @@
 {
   "name": "@agenthead/cli",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -12,7 +11,7 @@
     }
   },
   "bin": {
-    "agenthead": "./bin/agenthead.js"
+    "agenthead": "bin/agenthead.js"
   },
   "files": [
     "bin",
@@ -21,11 +20,11 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@agenthead/conductor": "0.1.0",
-    "@agenthead/core": "0.1.0",
-    "@agenthead/graph": "0.1.0",
+    "@agenthead/conductor": "0.2.0",
+    "@agenthead/core": "0.2.0",
+    "@agenthead/graph": "0.2.0",
     "@types/node": "^22.20.7",
-    "@agenthead/security": "0.1.0"
+    "@agenthead/security": "0.2.0"
   },
   "license": "Apache-2.0",
   "engines": {
@@ -33,5 +32,26 @@
   },
   "scripts": {
     "prepack": "tsc -b --force && node ../../scripts/prepare-package.mjs"
-  }
+  },
+  "description": "Command-line tools for AgentHead context, code navigation, setup, diagnostics and security.",
+  "keywords": [
+    "agenthead",
+    "cli",
+    "context",
+    "coding-agents",
+    "mcp",
+    "security"
+  ],
+  "author": "Harsh Singh",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/singhharsh1708/agenthead.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://singhharsh1708.github.io/agenthead/",
+  "bugs": "https://github.com/singhharsh1708/agenthead/issues"
 }

@@ -2,27 +2,18 @@
 
 1. Use Node 22 or newer. AgentHead needs no API keys. Ask the user before
    installing anything globally; prefer a project-local install.
-2. Download all five `agenthead-*-0.1.0.tgz` files and `SHA256SUMS` from the
-   [v0.1.0 release](https://github.com/singhharsh1708/agenthead/releases/tag/v0.1.0).
-   Run `shasum -a 256 -c SHA256SUMS` in that directory. From the user's project,
-   install the five tarballs together:
+2. From the user's project, install the matching CLI and MCP packages:
 
    ```sh
-   npm install /absolute/path/to/artifacts/agenthead-{core,graph,conductor,cli,mcp}-0.1.0.tgz
+   npm install @agenthead/cli@0.2.0 @agenthead/mcp@0.2.0
    ```
 
-   Expand the five filenames explicitly in PowerShell or cmd: they do not
-   support this brace expansion. To build from source, clone this repository,
-   run `npm ci`, then:
-
-   ```sh
-   mkdir -p artifacts
-   npm pack --workspace packages/core --workspace packages/graph --workspace packages/conductor --workspace packages/cli --workspace packages/mcp --pack-destination artifacts
-   ```
-
-   Install those tarballs in the user's project as above. Put the project's
-   absolute `node_modules/.bin` directory on the terminal and MCP client's PATH.
-   Use the matching CLI and MCP versions. See [Install](docs/install.md).
+   The CLI pulls in core, graph, conductor and security automatically. Put the
+   project's absolute `node_modules/.bin` directory on the terminal and MCP
+   client's PATH. With the user's approval, a global install is also available:
+   `npm install --global @agenthead/cli @agenthead/mcp`.
+   See [Install](docs/install.md) for the six-package release tarball and source
+   alternatives. Use matching CLI and MCP versions.
 
 3. Run `agenthead setup auto --dry-run` in the project. Review the file plan,
    then run `agenthead setup auto`. Keep the `.bak` files. Restart the detected

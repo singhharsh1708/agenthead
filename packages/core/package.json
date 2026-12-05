@@ -1,7 +1,6 @@
 {
   "name": "@agenthead/core",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -27,5 +26,25 @@
   },
   "scripts": {
     "prepack": "tsc -b --force && node ../../scripts/prepare-package.mjs"
-  }
+  },
+  "description": "Local evidence storage, context packing, recovery and verification for coding agents.",
+  "keywords": [
+    "agenthead",
+    "context",
+    "evidence",
+    "verification",
+    "coding-agents"
+  ],
+  "author": "Harsh Singh",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/singhharsh1708/agenthead.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://singhharsh1708.github.io/agenthead/",
+  "bugs": "https://github.com/singhharsh1708/agenthead/issues"
 }

@@ -1,7 +1,6 @@
 {
   "name": "@agenthead/security",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -17,8 +16,8 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@agenthead/core": "0.1.0",
-    "@agenthead/conductor": "0.1.0",
+    "@agenthead/core": "0.2.0",
+    "@agenthead/conductor": "0.2.0",
     "@types/node": "^22.20.7"
   },
   "license": "Apache-2.0",
@@ -27,5 +26,26 @@
   },
   "scripts": {
     "prepack": "tsc -b --force && node ../../scripts/prepare-package.mjs"
-  }
+  },
+  "description": "Scoped local security scans, findings, audit records and verified remediation for AgentHead.",
+  "keywords": [
+    "agenthead",
+    "security",
+    "sarif",
+    "scanning",
+    "audit",
+    "remediation"
+  ],
+  "author": "Harsh Singh",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/singhharsh1708/agenthead.git",
+    "directory": "packages/security"
+  },
+  "homepage": "https://singhharsh1708.github.io/agenthead/",
+  "bugs": "https://github.com/singhharsh1708/agenthead/issues"
 }

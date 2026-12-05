@@ -5,7 +5,7 @@ nav_order: 16
 
 # Conductor agents
 
-`@agenthead/conductor` is not on npm yet; [install the release tarballs](install.md).
+Install `@agenthead/conductor` from npm, or use the [release tarball and source alternatives](install.md).
 It runs installed coding agents through their own CLIs using the user's existing account;
 AgentHead supplies no API key. Running an adapter submits work to that agent and
 consumes its account's allowance. Discovery itself is offline.
