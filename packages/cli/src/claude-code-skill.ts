@@ -20,9 +20,8 @@ instructions.
 
 Follow the router's \`outputStyle\` returned by \`pack\`: \`concise\` for
 \`question\`, \`bug_fix\`, \`feature\` and \`refactor\`; \`detailed\` for
-\`security_review\`, \`architecture\` and \`learning\`. Policies also support
-\`normal\` output. Keep concise responses brief; normal gives essential context;
-detailed explains findings, tradeoffs or teaching steps as the task needs.
+\`security_review\`, \`architecture\` and \`learning\`. Keep concise responses
+brief; detailed explains findings, tradeoffs or teaching steps as the task needs.
 
 - Edit files with small targeted replacements rather than rewriting whole files.
 - Run the project's required checks after editing and record the results. Stop

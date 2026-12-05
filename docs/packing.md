@@ -69,6 +69,7 @@ These are the exact one-based, inclusive ranges recorded at ingestion, used as
 likely edit locations. Ingest a focused source range for a precise hint; a
 whole-file record still describes the whole file. Cortex does not invent ranges
 from failure messages or inspect additional files to predict changes.
+Adaptive line hints need a pinned failing test/error or an explicit budget.
 
 Failure output appears once, in full, and source text stays full. The option
 changes presentation only: selection, token accounting, pinned overflow,

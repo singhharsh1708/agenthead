@@ -71,6 +71,7 @@ const clients = [
     config: ".codex/config.toml",
     instructions: "AGENTS.md",
     original: "codex/config.toml",
+    previous: "codex/agents-origin-main.txt",
     text: agentsSnippet,
   },
   {
@@ -78,6 +79,7 @@ const clients = [
     config: ".cursor/mcp.json",
     instructions: ".cursor/rules/cortex.mdc",
     original: "cursor/mcp.json",
+    previous: "cursor/cortex-origin-main.txt",
     text: cursorRule,
   },
 ];
@@ -250,17 +252,56 @@ for (const client of clients)
         stdout: "Nothing to remove.\n",
       });
     });
-    it("keeps edited instructions on setup and removal", async () => {
-      await setup();
-      place(
-        client.instructions,
-        client.text.replace("# Cortex", "# Cortex (team changes)"),
-      );
-      const edited = read(client.instructions);
-      expect((await setup()).stdout).toContain("local changes");
-      expect((await setup("--remove")).stdout).toContain("local changes");
-      expect(read(client.instructions)).toBe(edited);
+    it("upgrades origin/main instructions and is then unchanged", async () => {
+      const previous = fixture(client.previous);
+      place(client.instructions, previous);
+      const result = await setup("--json");
+      expect(result).toMatchObject({ code: 0, stderr: "" });
+      expect(JSON.parse(result.stdout).files).toContainEqual({
+        file: client.instructions,
+        action: "upgraded",
+        backup: client.instructions + ".bak",
+      });
+      expect(read(client.instructions)).toBe(client.text);
+      expect(read(client.instructions + ".bak")).toBe(previous);
+      const again = await setup("--json");
+      expect(JSON.parse(again.stdout).files).toContainEqual({
+        file: client.instructions,
+        action: "unchanged",
+      });
     });
+    it("removes origin/main instructions without first upgrading them", async () => {
+      place(client.instructions, fixture(client.previous));
+      const result = await setup("--remove", "--json");
+      expect(result).toMatchObject({ code: 0, stderr: "" });
+      expect(JSON.parse(result.stdout).files).toEqual([
+        { file: client.instructions, action: "deleted" },
+      ]);
+      expect(readdirSync(project)).toEqual([]);
+    });
+    it.each(["current", "origin/main"])(
+      "keeps edited %s instructions on setup and removal",
+      async (version) => {
+        await setup();
+        place(
+          client.instructions,
+          (version === "current"
+            ? client.text
+            : fixture(client.previous)
+          ).replace("# Cortex", "# Cortex (team changes)"),
+        );
+        const edited = read(client.instructions);
+        const result = await setup();
+        expect(result.stdout).toContain("local changes");
+        expect(result.stdout).toContain(
+          client.target === "codex"
+            ? "delete the block and run again"
+            : "delete it and run again",
+        );
+        expect((await setup("--remove")).stdout).toContain("local changes");
+        expect(read(client.instructions)).toBe(edited);
+      },
+    );
     it("refuses malformed config without creating instructions or backups", async () => {
       const broken =
         client.target === "codex"
@@ -445,6 +486,25 @@ describe("Codex --force", () => {
 });
 
 describe("Codex instruction merging", () => {
+  it.each(["# Team", "# Team\n", "# Team\r\n"])(
+    "upgrades and removes an origin/main block while preserving surrounding text: %j",
+    async (prefix) => {
+      const previous = fixture("codex/agents-origin-main.txt");
+      const suffix = "\n# Later notes\n";
+      const before = prefix + "\n" + previous + suffix;
+      place("AGENTS.md", before);
+      const result = await cortex(["setup", "codex"]);
+      expect(result).toMatchObject({ code: 0, stderr: "" });
+      expect(result.stdout).toContain("AGENTS.md: upgraded");
+      expect(read("AGENTS.md")).toBe(prefix + "\n" + agentsSnippet + suffix);
+      expect(read("AGENTS.md.bak")).toBe(before);
+      // Remove the earlier block directly too, without going through an upgrade.
+      place("AGENTS.md", before);
+      expect((await cortex(["setup", "codex", "--remove"])).code).toBe(0);
+      expect(read("AGENTS.md")).toBe(prefix + suffix);
+      expect(read("AGENTS.md.bak")).toBe(before);
+    },
+  );
   it.each(["", "# Team", "# Team\n", "# Team\r\n"])(
     "round trips existing instructions %j exactly",
     async (text) => {
