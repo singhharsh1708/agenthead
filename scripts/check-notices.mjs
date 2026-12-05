@@ -137,11 +137,11 @@ export function checkGrammarHashes(directory, notice) {
   for (const name of recorded.keys())
     if (!actual.has(name)) errors.push(`Obsolete grammar notice: ${name}`);
   // These four grammars are the ones loaded by parser.ts. Links are checked locally, never fetched.
-  for (const [grammar, upstream, tag] of [
-    ["typescript", "typescript", "0.23.2"],
-    ["tsx", "typescript", "0.23.2"],
-    ["javascript", "javascript", "0.25.0"],
-    ["python", "python", "0.25.0"],
+  for (const [grammar, upstream, tag, year] of [
+    ["typescript", "typescript", "0.23.2", 2017],
+    ["tsx", "typescript", "0.23.2", 2017],
+    ["javascript", "javascript", "0.25.0", 2014],
+    ["python", "python", "0.25.0", 2016],
   ]) {
     const row = section
       .split("\n")
@@ -149,7 +149,8 @@ export function checkGrammarHashes(directory, notice) {
     if (
       !row?.includes(
         `https://github.com/tree-sitter/tree-sitter-${upstream}/blob/v${tag}/LICENSE`,
-      )
+      ) ||
+      !row.includes(`Copyright (c) ${year} Max Brunsfeld`)
     )
       errors.push(`Missing upstream LICENSE credit: ${grammar}`);
   }

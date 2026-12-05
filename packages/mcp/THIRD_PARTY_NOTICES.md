@@ -163,19 +163,19 @@ Licence decision for every artifact: retain under the distribution's declared MI
 ### Upstream licences for the four loaded grammars
 
 The distributor's Microsoft MIT notice is accompanied by these upstream
-LICENSE references, including the upstream copyright lines and MIT terms. Both
+LICENSE references and inline upstream copyright lines. The links include the MIT terms. Both
 TypeScript and TSX use the tree-sitter-typescript project. The links use the
 lower-bound release tags from the distributor's declared source ranges; they do
 not assert the exact source revision used to build these WASM binaries. The
 artifact hashes and pinned distribution remain the binary identities. These
-references were added offline; no remote content was fetched or copied.
+copyright lines were checked against the linked release LICENSE files.
 
-| Loaded grammar | Upstream project and LICENSE                                                                                         |
-| -------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `typescript`   | [tree-sitter-typescript v0.23.2 LICENSE](https://github.com/tree-sitter/tree-sitter-typescript/blob/v0.23.2/LICENSE) |
-| `tsx`          | [tree-sitter-typescript v0.23.2 LICENSE](https://github.com/tree-sitter/tree-sitter-typescript/blob/v0.23.2/LICENSE) |
-| `javascript`   | [tree-sitter-javascript v0.25.0 LICENSE](https://github.com/tree-sitter/tree-sitter-javascript/blob/v0.25.0/LICENSE) |
-| `python`       | [tree-sitter-python v0.25.0 LICENSE](https://github.com/tree-sitter/tree-sitter-python/blob/v0.25.0/LICENSE)         |
+| Loaded grammar | Upstream project and LICENSE                                                                                         | Upstream copyright               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `typescript`   | [tree-sitter-typescript v0.23.2 LICENSE](https://github.com/tree-sitter/tree-sitter-typescript/blob/v0.23.2/LICENSE) | Copyright (c) 2017 Max Brunsfeld |
+| `tsx`          | [tree-sitter-typescript v0.23.2 LICENSE](https://github.com/tree-sitter/tree-sitter-typescript/blob/v0.23.2/LICENSE) | Copyright (c) 2017 Max Brunsfeld |
+| `javascript`   | [tree-sitter-javascript v0.25.0 LICENSE](https://github.com/tree-sitter/tree-sitter-javascript/blob/v0.25.0/LICENSE) | Copyright (c) 2014 Max Brunsfeld |
+| `python`       | [tree-sitter-python v0.25.0 LICENSE](https://github.com/tree-sitter/tree-sitter-python/blob/v0.25.0/LICENSE)         | Copyright (c) 2016 Max Brunsfeld |
 
 ## Supplied third-party legal texts
 

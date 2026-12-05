@@ -123,7 +123,7 @@ it("maps prefixed paths in task anchors, distances, changes and outlines", async
   ).toBeUndefined();
 });
 
-it("packs secondary outlines with exact durable recovery and refuses filtered or partial evidence", async () => {
+it("packs recoverable outlines and fallback excerpts and validates outline hashes", async () => {
   const root = project();
   const content =
     "export function compute(value: number): number {\n" +
@@ -165,6 +165,10 @@ it("packs secondary outlines with exact durable recovery and refuses filtered or
         "export function compute(value: number): number",
       ),
     });
+    expect(pack.items[0]).toHaveProperty(
+      "text",
+      expect.stringContaining("Tree-sitter outline"),
+    );
     expect(pack.usedTokens).toBeLessThanOrEqual(100);
     expect(store.recover((pack.items[0] as { handle: string }).handle)).toEqual(
       Buffer.from(content),
@@ -187,20 +191,25 @@ it("packs secondary outlines with exact durable recovery and refuses filtered or
     expect(
       signals.outline!("src/math.ts", hash(partial.content!)),
     ).toBeUndefined();
-    expect(
-      buildPack({
-        ...options,
-        graphSignals: {
-          ...signals,
-          outline() {
-            throw new Error("unavailable");
-          },
+    for (const graphSignals of [
+      {
+        ...signals,
+        outline() {
+          throw new Error("unavailable");
         },
-      }).items[0]?.mode,
-    ).toBe("omitted");
-    expect(
-      buildPack({ ...options, graphSignals: undefined }).items[0]?.mode,
-    ).toBe("omitted");
+      },
+      undefined,
+    ]) {
+      const fallback = buildPack({ ...options, graphSignals });
+      expect(fallback.items[0]).toMatchObject({
+        mode: "view",
+        text: expect.stringContaining("Source excerpt"),
+      });
+      expect(fallback.usedTokens).toBeLessThanOrEqual(options.budget);
+      expect(
+        store.recover((fallback.items[0] as { handle: string }).handle),
+      ).toEqual(Buffer.from(content));
+    }
   } finally {
     store.close();
   }

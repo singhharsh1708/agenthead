@@ -20,11 +20,10 @@ import { prepareContext } from "./context.js";
 
 const coding = fileURLToPath(new URL("../tasks/coding/", import.meta.url));
 
-// Without an index, oversized targets are omitted rather than arbitrary line excerpts.
-// The indexed case must retain the original 8/10 coverage using real syntax outlines.
+// Preserve offline target coverage with excerpt fallbacks and cached syntax outlines.
 it.each([
-  [false, 7],
-  [true, 8],
+  [false, 8],
+  [true, 9],
 ] as const)(
   "includes coding targets offline (existing graph: %s, minimum: %s/10)",
   async (indexed, minimum) => {
@@ -101,7 +100,8 @@ it.each([
           else {
             if (item.mode === "full")
               expect(item.text.length).toBeGreaterThan(100);
-            else expect(item.text).toContain("Tree-sitter outline");
+            else
+              expect(item.text).toMatch(/Tree-sitter outline|Source excerpt/);
             if (item.mode === "view")
               expect(store.recover(item.handle).toString("utf8")).toBe(
                 readFileSync(join(workspace, target), "utf8"),

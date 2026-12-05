@@ -172,8 +172,10 @@ function stem(word: string): string {
     if (next.length < 3) return root;
     root = next;
   }
-  // Keep short final-e words distinct from -er roots (time versus timer).
-  return root.length > 4 ? root.replace(/e$/, "") : root;
+  // Handle short -es roots (boxes -> box), keeping time/timer and axe/ax distinct.
+  return root.length > 4 || (root.length === 4 && /[xsz]e$/.test(root))
+    ? root.replace(/e$/, "")
+    : root;
 }
 
 function words(text: string): Set<string> {
@@ -318,6 +320,58 @@ function editContextFirst(entries: readonly Candidate[]): Candidate[] {
           ? 1
           : 2;
   return [...entries].sort((a, b) => priority(a) - priority(b));
+}
+
+/** Fallback for reserved targets without a syntax outline: a window around task matches. */
+function sourceExcerpt(
+  entry: Candidate,
+  taskWords: Set<string>,
+  limit: number,
+  counter: TokenCounter,
+): string {
+  const lines = entry.text.split("\n");
+  // A terminating newline closes the last line; it does not add another one.
+  if (lines.at(-1) === "") lines.pop();
+  const kind = tokenContentKind(entry.record);
+  let center = 0;
+  let best = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const matches = [...words(lines[i]!)].filter((word) =>
+      taskWords.has(word),
+    ).length;
+    if (matches > best) {
+      best = matches;
+      center = i;
+    }
+  }
+  let start = center;
+  let end = center + 1;
+  const render = (from: number, to: number) =>
+    `[Source excerpt: lines ${from + 1}-${to} of ${lines.length}; recover for full file]\n${lines.slice(from, to).join("\n")}`;
+  let view = render(start, end);
+  if (counter.count(view, kind) > limit) return "";
+  // Grow on both sides, retaining original line order and source text.
+  while (start > 0 || end < lines.length) {
+    let grew = false;
+    if (end < lines.length) {
+      const next = render(start, end + 1);
+      if (counter.count(next, kind) <= limit) {
+        end++;
+        view = next;
+        grew = true;
+      }
+    }
+    if (start > 0) {
+      const next = render(start - 1, end);
+      if (counter.count(next, kind) <= limit) {
+        start--;
+        view = next;
+        grew = true;
+      }
+    }
+    if (!grew) break;
+  }
+  return view;
 }
 
 function compare(a: Candidate, b: Candidate): number {
@@ -632,33 +686,51 @@ export function buildPack({
     }
     // Pinned overflow is the only permitted budget overflow.
     if (pinnedTokens <= budget) {
-      let result = registry.compress(entry.record);
+      const result = registry.compress(entry.record);
+      const kind = tokenContentKind(entry.record);
+      const available = budget - usedTokens;
+      let view = result.view;
+      let tokens = counter.count(view, kind);
+      let outline: string | undefined;
+      let excerpt = false;
       if (
         entry.record.kind === "source" &&
         entry.record.source.type === "file"
       ) {
         try {
-          const outline = graphSignals?.outline?.(
+          outline = graphSignals?.outline?.(
             entry.record.source.path,
             entry.hash,
           );
-          if (outline) result = { ...result, view: outline };
         } catch {
-          // Optional graph views fail back to the existing text compressors.
+          // Optional graph views fail back to compression or a reserved excerpt.
         }
       }
-      const tokens = counter.count(result.view, tokenContentKind(entry.record));
+      if (outline) {
+        const outlineTokens = counter.count(outline, kind);
+        if (outlineTokens < tokens && outlineTokens <= available) {
+          view = outline;
+          tokens = outlineTokens;
+        }
+      } else if (reserved.includes(entry) && tokens > available) {
+        const fallback = sourceExcerpt(entry, taskWords, available, counter);
+        if (fallback) {
+          view = fallback;
+          tokens = counter.count(view, kind);
+          excerpt = true;
+        }
+      }
       const savings = entry.tokens - tokens;
       if (
         savings > 0 &&
         savings >= settings.minSavingsTokens &&
-        savings / entry.tokens >= settings.minSavingsRatio &&
+        (excerpt || savings / entry.tokens >= settings.minSavingsRatio) &&
         usedTokens + tokens <= budget
       ) {
         selected.push({
           id: entry.record.id,
           mode: "view",
-          text: result.view,
+          text: view,
           handle: result.handle,
           tokens,
         });

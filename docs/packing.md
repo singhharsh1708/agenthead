@@ -36,14 +36,20 @@ When a secondary source file cannot fit in full, an injected graph provider can
 supply a Tree-sitter outline: declaration signatures, line numbers and nested
 class/interface members, with implementation bodies omitted. The outline uses
 the last indexed graph and must match the evidence's full-file SHA-256. Partial,
-stale or differently redacted evidence falls back to ordinary compression or
-omission. Packs never read extra source files or use arbitrary line excerpts.
+stale or differently redacted evidence cannot use that outline. The pack picks
+the smaller fitting view from the outline and ordinary compression. Without an
+outline, a reserved implementation file whose compressed view cannot fit falls
+back to a line excerpt around task matches, with line numbers and a recovery
+handle. Other files use ordinary compression or omission. Packs never read extra
+source files.
 Run `cortex graph index` after changes to refresh outlines.
 
 Compressors recognize test reports, unified diffs, logs and stack traces; other
 text uses duplicate folding. A view normally needs to save at least 16 tokens
-and 10% of the original. Pinned items lead; other selected evidence alternates
-between the start and end, with omissions in the middle.
+and 10% of the original. Reserved-target excerpts are exempt from the percentage
+threshold, but must still save at least 16 tokens and fit the remaining budget.
+Pinned items lead; other selected evidence alternates between the start and end,
+with omissions in the middle.
 
 ## Output style and edit context
 
@@ -96,11 +102,12 @@ such as tool output. Both full evidence and its compressed view use the same
 content category. Library callers can inject `TokenCounter.count(text, kind?)`
 for exact model-specific counts.
 
-The code and prose rates were calibrated offline against the real
-`Qwen/Qwen3.5-2B` tokenizer at revision
+The code and prose rates were calibrated offline using a local tokenizer proxy,
+`Qwen/Qwen3.5-2B`, not the target model's tokenizer, at revision
 `15852e8c16360a2fea060d615a32b45270f8a8fc`, using Python `tokenizers` and a locally
-cached `tokenizer.json`, without model calls. The frozen first-party corpus and
-exact counts are in core's `compressors/fixtures/token-calibration.json`.
+cached `tokenizer.json`, without model calls. These are proxy measurements, not
+calibration against the target Claude or Codex model. The frozen first-party
+corpus and exact counts are in core's `compressors/fixtures/token-calibration.json`.
 Its eight code samples cover TS, TSX, JS and Python; six prose samples come from
 the docs. Measured bytes per token were 3.285 for code and 4.344 for prose;
 the rounded rates conservatively overestimate both corpus totals by under 5%.

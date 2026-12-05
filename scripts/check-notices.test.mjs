@@ -137,14 +137,14 @@ describe("bundled grammar drift", () => {
     return (
       `## Tree-sitter distribution and grammar artifacts\n\nThe JavaScript binding \`wasm/tree-sitter.js\` has SHA-256 \`${digest("binding")}\`.\n\n| Artifact | SHA-256 |\n| --- | --- |\n| \`tree-sitter-typescript.wasm\` | \`${digest("grammar")}\` |\n\n### Upstream licences\n\n` +
       [
-        ["typescript", "typescript", "0.23.2"],
-        ["tsx", "typescript", "0.23.2"],
-        ["javascript", "javascript", "0.25.0"],
-        ["python", "python", "0.25.0"],
+        ["typescript", "typescript", "0.23.2", 2017],
+        ["tsx", "typescript", "0.23.2", 2017],
+        ["javascript", "javascript", "0.25.0", 2014],
+        ["python", "python", "0.25.0", 2016],
       ]
         .map(
-          ([grammar, upstream, version]) =>
-            `| \`${grammar}\` | [LICENSE](https://github.com/tree-sitter/tree-sitter-${upstream}/blob/v${version}/LICENSE) |`,
+          ([grammar, upstream, version, year]) =>
+            `| \`${grammar}\` | [LICENSE](https://github.com/tree-sitter/tree-sitter-${upstream}/blob/v${version}/LICENSE) | Copyright (c) ${year} Max Brunsfeld |`,
         )
         .join("\n") +
       "\n"
@@ -191,4 +191,24 @@ describe("bundled grammar drift", () => {
       "Missing upstream LICENSE credit: tsx",
     ]);
   });
+
+  it.each([2017, 2014, 2016])(
+    "fails when an inline %s copyright is removed",
+    (year) => {
+      const notice = fixture().replaceAll(
+        `Copyright (c) ${year} Max Brunsfeld`,
+        "",
+      );
+      expect(checkGrammarHashes(directory, notice)).toEqual(
+        year === 2017
+          ? [
+              "Missing upstream LICENSE credit: typescript",
+              "Missing upstream LICENSE credit: tsx",
+            ]
+          : [
+              `Missing upstream LICENSE credit: ${year === 2014 ? "javascript" : "python"}`,
+            ],
+      );
+    },
+  );
 });
