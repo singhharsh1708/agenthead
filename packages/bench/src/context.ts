@@ -34,6 +34,7 @@ async function collectEvidence(
   store: EvidenceStore,
   workspace: string,
   taskId: string,
+  sourcePrefix: string,
   directory = "",
 ): Promise<EvidenceRecord[]> {
   const records: EvidenceRecord[] = [];
@@ -45,7 +46,15 @@ async function collectEvidence(
     if ([".git", ".cortex", "node_modules"].includes(entry.name)) continue;
     const path = directory ? `${directory}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
-      records.push(...(await collectEvidence(store, workspace, taskId, path)));
+      records.push(
+        ...(await collectEvidence(
+          store,
+          workspace,
+          taskId,
+          sourcePrefix,
+          path,
+        )),
+      );
     } else if (entry.isFile()) {
       const bytes = await readFile(join(workspace, path));
       if (bytes.includes(0) || !isUtf8(bytes)) continue;
@@ -58,7 +67,7 @@ async function collectEvidence(
             content,
             source: {
               type: "file",
-              path: `workspace/${path}`,
+              path: `${sourcePrefix}${path}`,
               start_line: 1,
               end_line: content.split("\n").length,
             },
@@ -83,11 +92,20 @@ export async function prepareContext(
   task: { id: string; prompt: string },
   configuration: Configuration,
   budget: number | "adaptive",
+  sourcePrefix = "workspace/",
 ) {
-  const candidates = await collectEvidence(store, workspace, task.id);
+  const candidates = await collectEvidence(
+    store,
+    workspace,
+    task.id,
+    sourcePrefix,
+  );
   const signals =
     configuration === "cortex" ? loadGraphSignals(workspace) : undefined;
-  const graphPath = (path: string) => path.replace(/^workspace\//, "");
+  const graphPath = (path: string) =>
+    sourcePrefix && path.startsWith(sourcePrefix)
+      ? path.slice(sourcePrefix.length)
+      : path;
   const pack =
     configuration === "cortex"
       ? buildPack({

@@ -148,27 +148,30 @@ it("kills a hanging check and everything it started after the timeout", async ()
   );
 });
 
-it("runs checks without the Anthropic API key in their environment", async () => {
-  const saved = process.env.ANTHROPIC_API_KEY;
-  process.env.ANTHROPIC_API_KEY = "sk-ant-test-not-for-checks";
-  try {
-    const task: Task = {
-      id: "env",
-      group: "text",
-      prompt: "",
-      fixture: scratch,
-      check: [
-        "node",
-        "-e",
-        "process.exitCode = 'ANTHROPIC_API_KEY' in process.env || !process.env.PATH ? 1 : 0",
-      ],
-    };
-    expect(await checkWorkspace(task, scratch)).toBe("passed");
-  } finally {
-    if (saved === undefined) delete process.env.ANTHROPIC_API_KEY;
-    else process.env.ANTHROPIC_API_KEY = saved;
-  }
-});
+it.each(["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME"])(
+  "runs checks without %s in their environment",
+  async (name) => {
+    const saved = process.env[name];
+    process.env[name] = "test-not-for-checks";
+    try {
+      const task: Task = {
+        id: "env",
+        group: "text",
+        prompt: "",
+        fixture: scratch,
+        check: [
+          "node",
+          "-e",
+          `process.exitCode = ${JSON.stringify(name)} in process.env || !process.env.PATH ? 1 : 0`,
+        ],
+      };
+      expect(await checkWorkspace(task, scratch)).toBe("passed");
+    } finally {
+      if (saved === undefined) delete process.env[name];
+      else process.env[name] = saved;
+    }
+  },
+);
 
 describe("coding tasks", () => {
   const coding = fileURLToPath(new URL("../tasks/coding/", import.meta.url));
