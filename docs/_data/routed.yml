@@ -1,0 +1,65 @@
+# Routed team against one model, 2026-12-06: ten small coding tasks, one
+# repeat, Codex only, costs estimated from public prices. Raw reports:
+# bench-results/2026-12-06-routed/team.json, single.json and comparison.json.
+# The team runs bench-results/routing/team.json and the single model
+# bench-results/routing/single.json. Each row is the change of side a against
+# side b in USD per success (cost_a, cost_b); wall is the team's wall-time
+# change against the single model. Intervals follow
+# bench-results/2026-12-06-routed/team-vs-single.mjs: 20,000 task-paired
+# bootstrap resamples in tasks[] order. docs.test.ts checks the arithmetic
+# here and, with those reports in the repository, recomputes every value and
+# interval from them.
+- group: team
+  name: Baseline context
+  context: baseline
+  estimate: -36.4
+  low: -46.1
+  high: -22.7
+  change: "-36.4%"
+  interval: "-46.1% to -22.7%"
+  label_a: Team
+  cost_a: 0.634
+  label_b: Single
+  cost_b: 0.997
+  wall: "+59%"
+  source: 2026-12-06-routed/comparison.json
+- group: team
+  name: With AgentHead packs
+  context: agenthead
+  estimate: -39.5
+  low: -58.0
+  high: -20.4
+  change: "-39.5%"
+  interval: "-58.0% to -20.4%"
+  label_a: Team
+  cost_a: 0.591
+  label_b: Single
+  cost_b: 0.978
+  wall: "+36%"
+  source: 2026-12-06-routed/comparison.json
+- group: packs
+  name: Team
+  side: team
+  estimate: -6.8
+  low: -30.2
+  high: 14.4
+  change: "-6.8%"
+  interval: "-30.2% to +14.4%"
+  label_a: AgentHead
+  cost_a: 0.591
+  label_b: Baseline
+  cost_b: 0.634
+  source: 2026-12-06-routed/team.json
+- group: packs
+  name: Single model
+  side: single
+  estimate: -2.0
+  low: -10.3
+  high: 10.4
+  change: "-2.0%"
+  interval: "-10.3% to +10.4%"
+  label_a: AgentHead
+  cost_a: 0.978
+  label_b: Baseline
+  cost_b: 0.997
+  source: 2026-12-06-routed/single.json

@@ -614,13 +614,19 @@ gitleaks: completed; 0 findings
   <div class="section-head">
     <h2 id="benchmarks-title">Measured, with limits.</h2>
     <p class="section-lead">
-      Context-layer benchmarks from
-      <time datetime="2026-12-05">5 December 2026</time>: ten small coding
-      tasks, five TypeScript and five Python, with the same model and tools on
-      both sides and hidden checks.
+      Benchmarks from 5 and 6 December 2026 on ten small coding tasks, five
+      TypeScript and five Python, with hidden checks: a routed team against one
+      model, and AgentHead packs against baseline context.
     </p>
   </div>
-  <h3 class="bench-lead">Small savings, not yet statistically significant.</h3>
+  <h3 class="bench-lead">
+    A routed team cost an estimated <span class="nowrap">36–40%</span> less per
+    success than one model.
+  </h3>
+  {% include routed-plot.html %}
+  <h3 class="bench-lead">
+    AgentHead packs: small savings, not yet statistically significant.
+  </h3>
   {% include interval-plot.html %} {% include bench-notes.html %}
   <p class="section-more">
     <a href="{{ '/benchmarks.html' | relative_url }}"

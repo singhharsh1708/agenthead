@@ -20,6 +20,27 @@ with 17.6% cheaper on repeats 2 and 3. Read these historical figures separately 
 They describe the earlier 2026-12-05 adaptive run, not a general saving or a
 claim about future models.
 
+## Routed team against one model
+
+On 2026-12-06, a Codex-only routed team had a lower estimated cost per success
+than one model doing every role: -36.4% with baseline context and -39.5% with
+AgentHead packs, and **both 95% intervals exclude zero**. Within each side,
+AgentHead packs changed cost per success by -6.8% for the team and -2.0% for
+the single model; **both of those intervals cross zero**. All 40 attempts
+passed, with no verifier downgrades. The team took longer: +59% wall time with
+baseline context and +36% with packs.
+
+{% include routed-plot.html %}
+
+The team plans with `gpt-6.1-sol` at low effort, implements with it at high
+effort and verifies with `gpt-6.2-astra`; the single model, `gpt-6.2-astra`,
+does every role and reviews its own work in a fresh call. These runs do not
+separate routing from the cheaper planning and implementation model. They cover
+ten small tasks with one repeat, and their costs are estimates from public
+prices, not bills. The raw reports are under `bench-results/2026-12-06-routed/`;
+the [method section](#routed-team-vs-single-model-method) describes the
+harness.
+
 ## Method for the 2026-12-05 runs
 
 - Ten small coding tasks, five TypeScript and five Python, each with a hidden
@@ -208,8 +229,11 @@ node bench-results/compare.mjs
 ## Routed team vs single model: method
 
 The benchmark harness also supports conductor's routed team against a single
-strong model. **No results for this comparison or a large repository are
-claimed here.** The method uses `packages/bench`'s existing runner, coding
+strong model. The 2026-12-06 run above found the team cheaper per success
+than the single model (-36.4% with baseline context, -39.5% with AgentHead
+packs; both 95% intervals exclude zero) on ten small tasks with one repeat,
+using estimated costs, while taking longer. **No large-repository result is
+claimed.** The method uses `packages/bench`'s existing runner, coding
 tasks, isolated hidden checks, cold-cache prompts, pricing and reports.
 
 Both `--agent team --routing <file>` and `--agent single --routing <file>`
@@ -396,6 +420,10 @@ For the manifest, exact patch-hash command, cache lifecycle and limits, see the
   time accompany the saving; it did not come from sending less input.
 - The Claude runs measure one model, and the Codex runs one more. Other models
   have different prices and exploration behavior. Keep future per-model and per-method rows separate.
+- The routed comparison has ten small tasks, one repeat and estimated Codex
+  costs. The team plans and implements with a cheaper model than the single
+  side, so it does not separate routing from model price, and the team took
+  longer in wall time.
 - Hidden checks are not sandboxed ([issue #58](https://github.com/singhharsh1708/agenthead/issues/58)).
   They run trusted task code from private copies with the user's access. See
   [security](security.md).

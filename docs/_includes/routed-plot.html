@@ -1,0 +1,156 @@
+{% comment %} Routed team against one model, from _data/routed.yml. Each track
+spans -70% to +30%, so a value v sits at v + 70 percent and zero at 70%, as in
+interval-plot.html. The team rows compare the two routings within one context;
+the pack rows compare the two contexts within one routing. {% endcomment %} {%
+assign groups = "team,packs" | split: "," %}
+<figure class="interval-figure routed-figure">
+  <div class="plot">
+    <div class="plot-row plot-head" aria-hidden="true">
+      <span></span>
+      <svg class="plot-scale" width="100%" height="20" focusable="false">
+        <text x="70%" dx="-10" y="14" text-anchor="end">← Cheaper</text>
+        <text x="70%" dx="10" y="14">Costlier →</text>
+      </svg>
+    </div>
+    {% for group in groups %} {% assign rows = site.data.routed | where:
+    "group", group %}
+    <p class="plot-group">
+      {% if group == "team" %}Routed team against one model doing every role{%
+      else %}AgentHead packs against baseline context, within each side{% endif
+      %}
+    </p>
+    {% for run in rows %} {% assign low = run.low | plus: 70 | round: 2 %} {%
+    assign high = run.high | plus: 70 | round: 2 %} {% assign point =
+    run.estimate | plus: 70 | round: 2 %} {% assign change = run.change |
+    replace: "-", "−" %} {% assign interval = run.interval | replace: "-", "−"
+    %}
+    <div class="plot-row">
+      <p class="plot-label">
+        <a
+          href="https://github.com/{{ site.repository }}/blob/main/bench-results/{{ run.source }}"
+          >{{ run.name }}</a
+        >
+        <span
+          >{{ run.label_a }} ${{ run.cost_a }} vs {{ run.label_b | downcase }}
+          ${{ run.cost_b }}</span
+        >
+      </p>
+      <div class="plot-track">
+        <svg width="100%" height="100%" focusable="false" aria-hidden="true">
+          <line class="plot-grid" x1="10%" x2="10%" y1="0" y2="100%" />
+          <line class="plot-grid" x1="30%" x2="30%" y1="0" y2="100%" />
+          <line class="plot-grid" x1="50%" x2="50%" y1="0" y2="100%" />
+          <line class="plot-grid" x1="90%" x2="90%" y1="0" y2="100%" />
+          <line class="plot-zero" x1="70%" x2="70%" y1="0" y2="100%" />
+          <line
+            class="plot-ci"
+            x1="{{ low }}%"
+            x2="{{ high }}%"
+            y1="50%"
+            y2="50%"
+          />
+          <rect
+            class="plot-cap"
+            x="{{ low }}%"
+            y="50%"
+            width="2"
+            height="12"
+            transform="translate(-1 -6)"
+          />
+          <rect
+            class="plot-cap"
+            x="{{ high }}%"
+            y="50%"
+            width="2"
+            height="12"
+            transform="translate(-1 -6)"
+          />
+          <circle class="plot-point" cx="{{ point }}%" cy="50%" r="6" />
+        </svg>
+        <div class="plot-tip" style="--x: {{ point }}%" aria-hidden="true">
+          <strong>{{ run.name }}</strong>
+          <span></span><span>{{ run.label_b }}</span
+          ><span>{{ run.label_a }}</span> <span>Cost per success</span
+          ><span>${{ run.cost_b }}</span><span>${{ run.cost_a }}</span>
+          <em
+            >Cost {{ change }}, 95% interval {{ interval }}.{% if run.wall %}
+            Team wall time {{ run.wall }}.{% endif %} Ten tasks, one repeat;
+            estimated API cost.</em
+          >
+        </div>
+      </div>
+      <p class="plot-number">
+        <span>{{ change }}</span> <small>{{ interval }}</small>
+      </p>
+    </div>
+    {% endfor %} {% endfor %}
+    <div class="plot-row plot-axis" aria-hidden="true">
+      <span></span>
+      <svg width="100%" height="24" focusable="false">
+        <text x="10%" y="16" text-anchor="middle">−60%</text>
+        <text x="30%" y="16" text-anchor="middle">−40%</text>
+        <text x="50%" y="16" text-anchor="middle">−20%</text>
+        <text x="70%" y="16" text-anchor="middle">0</text>
+        <text x="90%" y="16" text-anchor="middle">+20%</text>
+      </svg>
+    </div>
+  </div>
+  <figcaption>
+    Points show the change in estimated cost per success; bars show 95%
+    intervals. The two team intervals exclude zero; the two pack intervals cross
+    it. Ten small tasks, one repeat, Codex only: for the team,
+    <code>gpt-6.1-sol</code> plans (low effort) and implements (high) and
+    <code>gpt-6.2-astra</code> verifies; the single model,
+    <code>gpt-6.2-astra</code>, does every role. Costs are estimated from public
+    prices, not bills. All 40 attempts passed with no verifier downgrades; the
+    team took 36–59% longer. Raw JSON:
+    <a
+      href="https://github.com/{{ site.repository }}/blob/main/bench-results/2026-12-06-routed/team.json"
+      >team</a
+    >,
+    <a
+      href="https://github.com/{{ site.repository }}/blob/main/bench-results/2026-12-06-routed/single.json"
+      >single</a
+    >,
+    <a
+      href="https://github.com/{{ site.repository }}/blob/main/bench-results/2026-12-06-routed/comparison.json"
+      >comparison</a
+    >.
+  </figcaption>
+  <details class="figure-table">
+    <summary>Show these numbers as a table</summary>
+    <div
+      class="table-wrapper"
+      role="region"
+      aria-label="Routed team against one model"
+      tabindex="0"
+    >
+      <table class="compact-table">
+        <thead>
+          <tr>
+            <th scope="col">Change</th>
+            <th scope="col">Against</th>
+            <th scope="col">USD/success</th>
+            <th scope="col">Against USD/success</th>
+            <th scope="col">Cost change</th>
+            <th scope="col">95% interval</th>
+            <th scope="col">Team wall time</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for run in site.data.routed %}
+          <tr>
+            <th scope="row">{{ run.label_a }}, {{ run.name | downcase }}</th>
+            <td>{{ run.label_b }}</td>
+            <td>${{ run.cost_a }}</td>
+            <td>${{ run.cost_b }}</td>
+            <td>{{ run.change | replace: "-", "−" }}</td>
+            <td>{{ run.interval | replace: "-", "−" }}</td>
+            <td>{% if run.wall %}{{ run.wall }}{% else %}n/a{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+</figure>
