@@ -88,12 +88,12 @@ loader discovers them at the site's build revision. It reads each report's
 `config.model`, `summary` and `tasks` directly. Additional model tables appear
 when runs exist; no results are implied for unmeasured models.
 
-Only one model has been measured so far:
+Two agents have been measured so far:
 
-| Model               | Evidence                                                              |
-| ------------------- | --------------------------------------------------------------------- |
-| `claude-sonnet-5-5` | Earlier pilot/adaptive reports and the three cold-cache reports above |
-| Codex               | Unmeasured; no benchmark report yet                                   |
+| Model               | Evidence                                                                                                                                                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude-sonnet-5-5` | Earlier pilot/adaptive reports and the three cold-cache reports above                                                                                                                                                  |
+| Codex `gpt-6.1-sol` | Codex CLI, medium effort, cold, 3 repeats: est. cost/success -5.9% (95% CI -19.6% to +11.6%), wall time -3.4%; see [Codex runs](https://github.com/singhharsh1708/cortex/blob/main/bench-results/README.md#codex-runs) |
 
 On github.com the live loader does not run, so see the cold tables above and the
 earlier-run snapshot below.

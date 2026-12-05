@@ -141,7 +141,10 @@ const repository = "singhharsh1708/cortex";
 const reportFiles = files(join(root, "bench-results")).map((path) =>
   relative(root, path),
 );
-const reportPaths = reportFiles.filter((path) => path.endsWith(".json"));
+// Reports live in dated folders; other JSON (such as price tables) is not a report.
+const reportPaths = reportFiles.filter((path) =>
+  /^bench-results\/\d{4}-\d{2}-\d{2}(?:-[^/]+)?\/[^/]+\.json$/.test(path),
+);
 const fixture = (path: string): Report => JSON.parse(read(join(root, path)));
 
 function requestFor(
