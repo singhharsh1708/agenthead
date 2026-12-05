@@ -200,10 +200,16 @@ agenthead security sbom --json
 agenthead security fix <finding-id> --approve <prior-operation-id>
 ```
 
-Scans default offline and are scoped to permitted local files. Default discovery
+Scans are offline-only and scoped to permitted local files. Default discovery
 skips missing tools; explicitly requested missing tools exit 2. Scanner errors
-exit 1; required, denied, expired or reused approvals exit 3. Online scanner
-lookups require bound, single-use approval. Remediation uses the existing conductor, scanner rechecks
+exit 1; required, denied, expired or reused approvals exit 3. Online OSV modes,
+Semgrep registry rulesets and remote configs are refused outright in phase 1.
+Remediation uses the existing conductor, scanner rechecks
 and project tests, then requests separate approval to apply the stored patch.
-Non-interactive execution defaults to deny. See [security module](security-module.md)
+Each request must first be authorised by the user running `agenthead security
+approve <request-id>` in their own terminal, with both stdin and stdout on TTYs.
+Then repeat the exact original operation with `--approve <request-id>` to consume
+that authorisation once, within 15 minutes of the request. A printed request ID
+alone is refused; execution and patch application require separate requests.
+See [security module](security-module.md)
 for the scope schema, tool installation, approvals and containment limits.

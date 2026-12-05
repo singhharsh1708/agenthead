@@ -14,7 +14,7 @@ import { EvidenceStore, snapshotEvidenceRows } from "@agenthead/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { adapters } from "./adapters.js";
 import { ApprovalRequired, events, requireApproval, audit } from "./audit.js";
-import { parseSarif } from "./findings.js";
+import { digest, parseSarif } from "./findings.js";
 import { cleanEnv, runProcess, scanWorkspace } from "./runner.js";
 import {
   ScopeGuard,
@@ -25,6 +25,7 @@ import {
 } from "./scope.js";
 import { Security, type ScanOptions } from "./security.js";
 import { loadTools, toolsFile } from "./tools.js";
+import { authorise } from "../test/approval.js";
 
 let root: string;
 let store: EvidenceStore;
@@ -153,7 +154,7 @@ it("refuses arbitrary options from JS and config before spawning", async () => {
   }
   expect(runner).not.toHaveBeenCalled();
 });
-it("accepts only configured rule files and explicitly configured registry rulesets", async () => {
+it("accepts only local rule files and refuses registry rulesets and remote configs before scanner invocation", async () => {
   write("rules.yaml", "rules: []\n");
   write(toolsFile, JSON.stringify({ semgrep: { configs: ["rules.yaml"] } }));
   const requests: string[][] = [];
@@ -177,48 +178,38 @@ it("accepts only configured rule files and explicitly configured registry rulese
   expect((await security.scan({ tools: ["semgrep"] })).tools[0]?.status).toBe(
     "completed",
   );
-  write(toolsFile, JSON.stringify({ semgrep: { configs: ["p/default"] } }));
-  await expect(security.scan({ tools: ["semgrep"] })).rejects.toBeInstanceOf(
-    ApprovalRequired,
-  );
+  for (const config of [
+    "p/default",
+    "r/python.lang.security",
+    "https://semgrep.dev/r/default",
+    "http://127.0.0.1/rules.yaml",
+    "auto",
+  ]) {
+    write(toolsFile, JSON.stringify({ semgrep: { configs: [config] } }));
+    await expect(security.scan({ tools: ["semgrep"] })).rejects.toThrow(
+      /phase 1/,
+    );
+  }
   expect(requests).toHaveLength(1);
-});
-it("OSV online requires an exact one-shot approval and MCP refuses the mode", async () => {
-  write(toolsFile, JSON.stringify({ "osv-scanner": { offline: false } }));
-  const runner = vi.fn(
-    async (request: import("./runner.js").ProcessRequest) => {
-      expect(request.argv).not.toContain("--offline");
-      return { stdout: '{"results":[]}', stderr: "", exitCode: 0 };
-    },
+  expect(events(store).some((e) => e.action === "approval_requested")).toBe(
+    false,
   );
-  const security = new Security(root, store, { runner, findBinary: binary });
-  let id = "";
-  await expect(
-    security.scan(
-      { tools: ["osv-scanner"] },
-      {
-        onRequest: (r) => {
-          id = r.id;
-        },
-      },
-    ),
-  ).rejects.toBeInstanceOf(ApprovalRequired);
-  expect(runner).not.toHaveBeenCalled();
-  expect(
-    (await security.scan({ tools: ["osv-scanner"] }, { approve: id })).tools[0]
-      ?.status,
-  ).toBe("completed");
-  expect(runner.mock.calls[0]?.[0].argv).not.toContain("--offline");
-  await expect(
-    security.scan({ tools: ["osv-scanner"] }, { approve: id }),
-  ).rejects.toBeInstanceOf(ApprovalRequired);
-  expect(
-    (await security.scan({ tools: ["osv-scanner"] }, {}, true)).tools[0]
-      ?.status,
-  ).toBe("error");
-  expect(runner).toHaveBeenCalledTimes(1);
 });
-it("binds approvals to argv, patch digest and exact scope bytes, expires at 15 minutes, and rejects reuse", async () => {
+it("refuses OSV online outright without an approval path or scanner invocation", async () => {
+  write(toolsFile, JSON.stringify({ "osv-scanner": { offline: false } }));
+  const runner = vi.fn();
+  const findBinary = vi.fn(binary);
+  const security = new Security(root, store, { runner, findBinary });
+  await expect(security.scan({ tools: ["osv-scanner"] })).rejects.toThrow(
+    /Online scanners are unavailable in phase 1/,
+  );
+  expect(findBinary).not.toHaveBeenCalled();
+  expect(runner).not.toHaveBeenCalled();
+  expect(events(store).some((e) => e.action === "approval_requested")).toBe(
+    false,
+  );
+});
+it("requires prior TTY authorisation, binds argv, patch digest and exact scope bytes, expires at 15 minutes, and rejects reuse", async () => {
   initScope(root);
   const context = {
     argv: ["osv-scanner", "scan", "source"],
@@ -236,6 +227,27 @@ it("binds approvals to argv, patch digest and exact scope bytes, expires at 15 m
     return id;
   };
   const id = await pending();
+  await expect(
+    requireApproval(store, new ScopeGuard(root), "operation", context, {
+      approve: id,
+    }),
+  ).rejects.toThrow(/unauthorised/);
+  for (const [stdin, stdout] of [
+    [false, false],
+    [true, false],
+    [false, true],
+  ]) {
+    const refused = await authorise(root, id, stdin, stdout);
+    expect(refused.code).toBe(3);
+    expect(refused.stderr).toContain(
+      "stdin and stdout must both be interactive TTYs",
+    );
+    expect(refused.stderr).not.toContain("--approve");
+  }
+  expect(events(store).some((e) => e.action === "approval_authorised")).toBe(
+    false,
+  );
+  expect((await authorise(root, id)).code).toBe(0);
   for (const changed of [
     { ...context, argv: [...context.argv, "--extra"] },
     { ...context, patchHash: "b".repeat(64) },
@@ -254,6 +266,7 @@ it("binds approvals to argv, patch digest and exact scope bytes, expires at 15 m
     }),
   ).rejects.toBeInstanceOf(ApprovalRequired);
   const whitespace = await pending();
+  expect((await authorise(root, whitespace)).code).toBe(0);
   write(scopeFile, readFileSync(join(root, scopeFile), "utf8") + "\n");
   await expect(
     requireApproval(store, new ScopeGuard(root), "operation", context, {
@@ -261,6 +274,7 @@ it("binds approvals to argv, patch digest and exact scope bytes, expires at 15 m
     }),
   ).rejects.toBeInstanceOf(ApprovalRequired);
   const expires = await pending();
+  expect((await authorise(root, expires)).code).toBe(0);
   const request = events(store).find(
     (e) => e.id === expires && e.action === "approval_requested",
   )!;
@@ -272,17 +286,37 @@ it("binds approvals to argv, patch digest and exact scope bytes, expires at 15 m
       approve: expires,
     }),
   ).rejects.toBeInstanceOf(ApprovalRequired);
+  expect((await authorise(root, expires)).code).toBe(3);
   now.mockRestore();
-  const prompt = vi.fn(async () => true);
-  await expect(
-    requireApproval(store, new ScopeGuard(root), "operation", context, {
-      isTTY: false,
-      prompt,
-    }),
-  ).rejects.toBeInstanceOf(ApprovalRequired);
-  expect(prompt).not.toHaveBeenCalled();
 });
-it("refuses third-party targets even when listed, honours expiry/excludes and drops escaping scope paths", async () => {
+it("refuses authorisation events written before their request", async () => {
+  const id = "security-early-authorisation";
+  const guard = new ScopeGuard(root);
+  const context = {};
+  const binding = digest(
+    JSON.stringify({
+      root: guard.boundary.root,
+      scope: guard.scope,
+      scopeHash: guard.scopeHash,
+      operation: "operation",
+      context,
+    }),
+  );
+  audit(store, "approval_authorised", {
+    id,
+    binding,
+    command: "agenthead security approve",
+  });
+  audit(store, "approval_requested", {
+    id,
+    binding,
+    expiresAt: Date.now() + 60_000,
+  });
+  await expect(
+    requireApproval(store, guard, "operation", context, { approve: id }),
+  ).rejects.toThrow(/unauthorised/);
+});
+it("refuses third-party targets even when listed, honours expiry/excludes and rejects escaping scope paths", async () => {
   for (const target of [
     "https://example.com",
     "http://192.168.1.2",
@@ -306,10 +340,21 @@ it("refuses third-party targets even when listed, honours expiry/excludes and dr
   write("src/ok.ts", "ok");
   write("src/skip.ts", "skip");
   symlinkSync(tmpdir(), join(root, "outside"));
+  for (const key of ["paths", "allowedPaths"]) {
+    for (const path of [
+      "../outside",
+      join(tmpdir(), "outside"),
+      "outside/file",
+    ]) {
+      expect(() =>
+        validateScope({ version: 1, [key]: ["src/**", path] }, root),
+      ).toThrow(/Invalid security scope path .*inside the project boundary/);
+    }
+  }
   const scoped = validateScope(
     {
       version: 1,
-      paths: ["src/**", "../outside", "outside/file"],
+      paths: ["src/**"],
       exclude: ["**/skip.ts"],
       samples: [],
       network_targets: [],

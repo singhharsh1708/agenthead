@@ -118,17 +118,18 @@ export function validateScope(value: unknown, root: string): SecurityScope {
     (v.allowNetwork !== undefined && typeof v.allowNetwork !== "boolean")
   )
     throw new ScopeError("Scope requires version 1 and a boolean allowNetwork");
-  const allowedPaths = strings(
-    v.paths ?? v.allowedPaths ?? ["."],
-    "paths",
-  ).filter((path) => {
+  const allowedPaths = strings(v.paths ?? v.allowedPaths ?? ["."], "paths");
+  for (const path of allowedPaths) {
     try {
+      if (path.split(/[\\/]/).includes(".."))
+        throw new ScopeError("Parent traversal is refused");
       if (path !== ".") boundary.resolveSource(path);
-      return !path.split(/[\\/]/).includes("..");
-    } catch {
-      return false;
+    } catch (error) {
+      throw new ScopeError(
+        `Invalid security scope path ${JSON.stringify(path)}: paths must stay inside the project boundary and avoid protected files (${String(error)})`,
+      );
     }
-  });
+  }
   const exclude = strings(v.exclude ?? [], "exclude");
   const samples = strings(v.samples ?? [], "samples");
   if (samples.length)
@@ -140,9 +141,6 @@ export function validateScope(value: unknown, root: string): SecurityScope {
       !Number.isFinite(Date.parse(v.expires)))
   )
     throw new ScopeError("Scope expires must be an ISO date");
-  for (const path of allowedPaths) {
-    if (path !== ".") boundary.resolveSource(path);
-  }
   const networkTargets = strings(
     v.network_targets ?? v.networkTargets ?? [],
     "network_targets",

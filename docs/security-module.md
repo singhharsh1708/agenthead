@@ -56,8 +56,9 @@ The canonical file is `.agenthead/security/scope.json`:
 
 No file means the project root only, no network targets and no samples. Paths
 are project-relative files, directories or globs. Exclusions apply to each
-copied file. Paths containing `..` and symlinks escaping the boundary are dropped
-from scope and scanner results; unsafe explicit scan paths are refused. Core's
+copied file. Scope entries containing `..`, paths outside the project and symlinks
+escaping the boundary raise a clear error; unsafe explicit scan paths are also
+refused. Unsafe locations in scanner results are dropped. Core's
 credential, store and Git metadata exclusions remain authoritative. Results
 outside the supplied regular-file set are dropped and counted in the audit.
 Expiry empties the permitted paths and blocks scanning and execution targets.
@@ -67,9 +68,9 @@ Network targets must be HTTP(S) URLs on `localhost`, `127.0.0.0/8` or `::1`, wit
 no URL credentials. Non-loopback targets are always refused, even if explicitly
 listed. Network targets require `authorised_by` and `expires`. Declaring a
 loopback target does not expose a network scanner; dynamic scanning, sample
-execution and PoCs are unavailable in phase 1. Online vulnerability database
-and explicitly configured rule-registry lookups use the separate scanner
-approval gate described below.
+execution and PoCs are unavailable in phase 1. Scanners must operate offline:
+online OSV lookups, Semgrep registry rulesets and all remote configs are refused
+outright, including loopback config URLs. Approval cannot enable these modes.
 
 The earlier `.agenthead/security-scope.json` is read only when the canonical
 file is absent. The normalized scope returned by `scope show` uses the earlier
@@ -131,28 +132,28 @@ options:
 Absent configuration allows all four adapters with offline defaults. Pins use
 space-separated `=`, `>=`, `>`, `<=` or `<` comparisons against numeric versions;
 a mismatch or unparseable version blocks the scan. Local Semgrep rule files
-must be in the copied scan scope. Explicit `p/…` or `r/…` registry rulesets are
-accepted with network approval. `auto` is always refused. Unknown options,
+must be in the copied scan scope. `p/…` and `r/…` registry rulesets, remote
+configs and `auto` are refused in phase 1. Unknown options,
 free-form `args`/`argv`, alternate executables and shell options are refused.
 CLI and MCP callers can select tools and paths; they cannot supply scanner argv.
 
 Each adapter constructs a fixed template:
 
-| Tool          | Fixed scan argv                                                                                                             |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Semgrep       | `scan --oss-only --sarif --metrics=off --disable-version-check --config <local-rules-or-explicit-config> --no-git-ignore .` |
-| Gitleaks 8    | `dir --no-banner --redact=100 --report-format json --report-path <temporary-report> .`                                      |
-| OSV-Scanner 2 | `scan source --offline --format=json --recursive .`                                                                         |
-| Syft          | `scan dir:. --config <empty-config> -o cyclonedx-json --quiet`                                                              |
+| Tool          | Fixed scan argv                                                                                          |
+| ------------- | -------------------------------------------------------------------------------------------------------- |
+| Semgrep       | `scan --oss-only --sarif --metrics=off --disable-version-check --config <local-rules> --no-git-ignore .` |
+| Gitleaks 8    | `dir --no-banner --redact=100 --report-format json --report-path <temporary-report> .`                   |
+| OSV-Scanner 2 | `scan source --offline --format=json --recursive .`                                                      |
+| Syft          | `scan dir:. --config <empty-config> -o cyclonedx-json --quiet`                                           |
 
 Multiple configured Semgrep rulesets repeat `--config`. Without configuration,
 a small first-party local SQL-concatenation ruleset is used. This is a limited
 starting ruleset. Gitleaks scans current files, excluding Git history. OSV
 requires manually provisioned offline databases under the scoped
 `security-osv-db/osv-scalibr/<ecosystem>/all.zip` directory. Setting
-`osv-scanner.offline` to `false` removes exactly `--offline` and requires a
-single-use approval before package/version lookups. MCP refuses online modes,
-including configured registry rulesets, and cannot grant approvals.
+`osv-scanner.offline` to `false` is a configuration error, before any scanner
+process starts. CLI and MCP enforce the same offline-only scanner policy.
+There is no approval-gated scanner network path. MCP cannot grant approvals.
 
 Scanners run without a shell on disposable copies of permitted regular files.
 Git metadata, node_modules, credentials, storage and automatically discovered
@@ -189,6 +190,15 @@ anchored cryptographic log or perform a historical hash-chain verification.
 Scope changes are recorded with an exact file-byte hash when next observed.
 The tools configuration participates in the same approval binding.
 
+Anyone with write access to `.agenthead/agenthead.db` can INSERT forged audit
+rows, including approval authorisations. The triggers protect existing rows;
+they do not authenticate inserts. **Database write access equals approval
+authority. Agents must not be given direct write access to `.agenthead`.**
+During `agenthead run`, the conductor's storage audit detects protected file
+writes, schema changes and modifications to existing database rows. It permits
+append-only additions, so it cannot authenticate newly inserted approval rows.
+This detection is not a substitute for restricting direct storage access.
+
 Fingerprints use tool, rule, canonical relative path and a scanner partial
 fingerprint or normalized snippet, falling back to the filtered message.
 Dependency identities include package name, version and advisory. Line numbers
@@ -208,23 +218,28 @@ and scans of disposable candidates do not clear findings elsewhere.
 Approvals bind the workspace, operation, exact argv or patch digest, input
 snapshot and hash of the exact scope/config bytes. They expire 15 minutes after
 request creation and are single-use. A database uniqueness constraint prevents
-concurrent consumption. Interactive approval requires a TTY answer of `yes`.
-Non-interactive and JSON runs fail closed with exit 3 and print the request,
+concurrent consumption. Creating a request does not authorise it, including on
+an interactive terminal. Pending operations fail closed with exit 3 and print the request,
 including its operation ID, exact context, binding and expiry:
 
 ```sh
-agenthead security scan --approve security-<printed-request-id>
-agenthead security fix <finding-id> --approve security-<printed-request-id>
-agenthead security approve security-<printed-request-id>  # review on a TTY
-agenthead security deny security-<printed-request-id>     # revoke on a TTY
+agenthead security fix <finding-id>
+# The user reviews and authorises in their own terminal, with stdin AND stdout on a TTY:
+agenthead security approve <request-id>
+# After authorisation, repeat the exact original operation and arguments:
+agenthead security fix <finding-id> --approve <request-id>
+agenthead security deny <request-id>  # revoke on a TTY
 ```
 
-`approve` records TTY review; repeat the exact original operation with its ID
-to consume it. Direct replay of a printed ID is also supported. The ID is a
-local capability: someone able to invoke the CLI with it can submit it. There
-is no environment-variable bypass or MCP approval tool. Changed bytes, inputs,
-argv, revoked IDs, expiry and reuse fail closed. Application and execution are
-separate approvals.
+Only `agenthead security approve <request-id>`, with both stdin and stdout
+interactive TTYs, writes the matching `approval_authorised` audit event. A
+consuming `--approve` call requires that event after the request, with the same
+binding. A printed ID alone never authorises an operation. Non-TTY errors direct
+the user to this terminal command and never print a ready-to-paste `--approve`
+hint. There is no inline prompt, environment-variable bypass or MCP approval
+tool. Changed bytes, inputs, argv, revoked IDs, expiry and reuse fail closed.
+Application and execution are separate approvals and each needs terminal
+authorisation before its ID can be consumed.
 
 ## Remediation
 
@@ -235,7 +250,7 @@ Defensive prompts require a minimal fix and prohibit third-party targeting,
 malware, evasion, credential attacks, samples and PoC execution.
 
 An execution approval binds the finding, input snapshot, configured agents,
-routing and test argv. `--agents <local-module>` follows `agenthead run`'s
+routing, test argv and `--max-rounds`. `--agents <local-module>` follows `agenthead run`'s
 adapter API; the source must be in scope and its content digest is approved
 before executable module code is imported. Native model-agent service traffic
 remains the agent's responsibility, as with the conductor; those services are
@@ -263,8 +278,9 @@ The candidate diff is a ledger change, host results are executed checks and the
 fixed claim links those checks under `sec-<fingerprint8>`. Failed verification
 stays unverified. A successful UTF-8 patch is archived as immutable evidence.
 A separate approval binds that patch digest before applying to the main tree.
-Retried application uses the stored candidate, with the original input snapshot
-and scope rechecked. Removed secrets are filtered from the audit diff; exact
+Retried application uses the stored candidate, with the original input snapshot,
+scope and invocation options rechecked. Its approval must also be authorised by
+the user in their terminal. Removed secrets are filtered from the audit diff; exact
 safe replacement bytes and base hashes drive application. Binary or
 secret-filter-altered replacements are refused. There is no automatic merge
 or commit of the user's project. Applying a candidate does not claim that tests

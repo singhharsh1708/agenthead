@@ -5,6 +5,7 @@ import { EvidenceStore } from "@agenthead/core";
 
 export interface Writable {
   write(chunk: string | Uint8Array): unknown;
+  isTTY?: boolean;
 }
 
 export interface Context {

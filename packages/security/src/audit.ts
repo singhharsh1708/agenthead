@@ -37,17 +37,13 @@ export interface ApprovalRequest {
 }
 export interface ApprovalOptions {
   approve?: string;
-  /** Must reflect the actual human-facing input terminal. Never set by MCP. */
-  isTTY?: boolean;
-  /** Only a human-facing TTY callback belongs here; MCP never supplies one. */
-  prompt?: (request: ApprovalRequest) => Promise<boolean>;
   onRequest?: (request: ApprovalRequest) => void;
 }
 export class ApprovalRequired extends Error {
   override name = "ApprovalRequired";
   constructor(readonly request: ApprovalRequest) {
     super(
-      `Human approval required for ${request.operation}. Operation ${request.id}; review its exact request, then repeat with --approve ${request.id} (unknown, stale, mismatched, expired or consumed IDs are refused)`,
+      `Human approval required for ${request.operation}. Run 'agenthead security approve ${request.id}' in your own terminal to review and authorise this request (stdin and stdout must both be interactive TTYs; unknown, unauthorised, stale, mismatched, expired or consumed IDs are refused)`,
     );
   }
 }
@@ -84,14 +80,28 @@ export async function requireApproval(
   let request: ApprovalRequest;
   if (options.approve) {
     const history = events(store);
-    const old = history.find(
+    const requestedIndex = history.findIndex(
       (event) =>
         event.action === "approval_requested" && event.id === options.approve,
     );
+    const old = history[requestedIndex];
+    // Audit rows are ordered by their database sequence, not wall-clock time.
+    // A request ID alone is never authority to execute an operation.
+    const authorised = history
+      .slice(requestedIndex + 1)
+      .some(
+        (event) =>
+          event.action === "approval_authorised" &&
+          event.id === options.approve &&
+          event.binding === binding &&
+          event.command === "agenthead security approve",
+      );
     if (
       !old ||
+      !authorised ||
       old.binding !== binding ||
       typeof old.expiresAt !== "number" ||
+      !Number.isFinite(old.expiresAt) ||
       Date.now() >= old.expiresAt ||
       history.some(
         (event) =>
@@ -105,7 +115,8 @@ export async function requireApproval(
       audit(store, "approval_denied", {
         id: options.approve,
         operation,
-        reason: "unknown, stale, mismatched or consumed operation",
+        reason:
+          "unknown, unauthorised, stale, mismatched, expired or consumed operation",
       });
       throw new ApprovalRequired({
         id: options.approve,
@@ -138,16 +149,12 @@ export async function requireApproval(
     };
     audit(store, "approval_requested", { ...request });
     options.onRequest?.(request);
-    if (!options.isTTY || !options.prompt || !(await options.prompt(request))) {
-      audit(store, "approval_denied", {
-        id: request.id,
-        operation,
-        reason: options.prompt
-          ? "human denied"
-          : "non-interactive default deny",
-      });
-      throw new ApprovalRequired(request);
-    }
+    audit(store, "approval_denied", {
+      id: request.id,
+      operation,
+      reason: "awaiting human terminal authorisation",
+    });
+    throw new ApprovalRequired(request);
   }
   if (
     Date.now() >= request.expiresAt ||
@@ -160,7 +167,7 @@ export async function requireApproval(
     operation,
     binding,
     expiresAt: request.expiresAt,
-    provenance: options.approve ? "explicit operation-id flag" : "human TTY",
+    provenance: "TTY-authorised operation-id flag",
   });
   return request;
 }

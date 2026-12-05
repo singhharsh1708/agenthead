@@ -1,12 +1,7 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { SecretFilter, type EvidenceStore } from "@agenthead/core";
-import {
-  audit,
-  events,
-  requireApproval,
-  type ApprovalOptions,
-} from "./audit.js";
+import { audit, events } from "./audit.js";
 import { adapters, outputFilter, outputPatterns } from "./adapters.js";
 import {
   finding as identify,
@@ -22,7 +17,7 @@ import {
   type ProcessRunner,
 } from "./runner.js";
 import { ScopeGuard, scannerTools, type ScannerTool } from "./scope.js";
-import { isRegistryRuleset, loadTools, matchesPin } from "./tools.js";
+import { loadTools, matchesPin } from "./tools.js";
 
 export interface ScanOptions {
   tools?: readonly string[];
@@ -201,12 +196,8 @@ export class Security {
     });
     return decision;
   }
-  /** Approval hooks are supplied by the human-facing CLI only. MCP supplies none. */
-  async scan(
-    options: ScanOptions = {},
-    approval: ApprovalOptions = {},
-    offlineOnly = false,
-  ): Promise<ScanReport> {
+  /** Phase 1 scanners are offline-only, through both CLI and MCP. */
+  async scan(options: ScanOptions = {}): Promise<ScanReport> {
     if (Object.keys(options).some((key) => !["tools", "paths"].includes(key)))
       throw new Error("Extra scanner arguments are refused");
     const guard = this.guard();
@@ -308,33 +299,9 @@ export class Security {
               );
           }
           for (const c of config.semgrep.configs)
-            if (
-              name === "semgrep" &&
-              !isRegistryRuleset(c) &&
-              !w.files.includes(c)
-            )
+            if (name === "semgrep" && !w.files.includes(c))
               throw new Error("Semgrep rules must be inside scan scope");
           const argv = adapter.argv(w, config);
-          const network =
-            (name === "osv-scanner" && !config["osv-scanner"].offline) ||
-            (name === "semgrep" &&
-              config.semgrep.configs.some(isRegistryRuleset));
-          if (network) {
-            if (offlineOnly)
-              throw new Error("MCP scanner network modes are refused");
-            await requireApproval(
-              this.store,
-              guard,
-              "scanner network lookup",
-              {
-                tool: name,
-                argv: [binary, ...argv],
-                targets,
-                sandbox: "host static scanner, scoped copy",
-              },
-              approval,
-            );
-          }
           const result = await invoke(
             this.store,
             guard,
@@ -487,8 +454,6 @@ export class Security {
             },
           );
         } catch (error) {
-          if (error instanceof Error && error.name === "ApprovalRequired")
-            throw error;
           const reason =
             name === "gitleaks"
               ? "Gitleaks report unavailable, invalid, failed or over limit"

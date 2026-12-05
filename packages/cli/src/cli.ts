@@ -24,9 +24,9 @@ export const help = `Usage: agenthead <command> [options]
   security ingest <report.sarif>           Archive and ingest a scoped SARIF report
   security suppress <finding-id>           Propose suppression (--reason required)
   security audit                           List append-only security audit events
-  security approve <request-id>            Review a pending request on a TTY
+  security approve <request-id>            Authorise a request; stdin and stdout must be TTYs
   security deny <request-id>               Revoke a pending request on a TTY
-  security fix <finding-id>                Verify a defensive patch; --approve <operation-id>
+  security fix <finding-id>                Verify a patch; --approve consumes prior TTY authorisation
   agents                                  List installed coding agents and local login status
   doctor [--fix]                          Check installation, clients, MCP, graph and routing
   init                                    Create .agenthead/ in the current directory

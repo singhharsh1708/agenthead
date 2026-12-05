@@ -80,16 +80,25 @@ export function loadTools(root: string): ToolConfig {
       )
     )
       throw new ScopeError(
-        "semgrep.configs must contain local rule files or explicit registry rulesets; auto is refused",
+        "Semgrep requires local rule files in phase 1; auto and remote configs are refused",
       );
     defaults.semgrep.configs = semgrep.configs as string[];
-    for (const c of defaults.semgrep.configs)
-      if (!isRegistryRuleset(c)) new WorkspaceBoundary(root).resolveSource(c);
+    for (const c of defaults.semgrep.configs) {
+      if (isRegistryRuleset(c) || /^[a-z][a-z\d+.-]*:/i.test(c))
+        throw new ScopeError(
+          "Online scanners are unavailable in phase 1: Semgrep registry rulesets and remote configs are refused; use local rule files",
+        );
+      new WorkspaceBoundary(root).resolveSource(c);
+    }
   }
   if (config["osv-scanner"] !== undefined) {
     const osv = obj(config["osv-scanner"], ["offline"]);
     if (typeof osv.offline !== "boolean")
       throw new ScopeError("osv-scanner.offline must be boolean");
+    if (!osv.offline)
+      throw new ScopeError(
+        "Online scanners are unavailable in phase 1: osv-scanner.offline must be true; provision a local offline database",
+      );
     defaults["osv-scanner"].offline = osv.offline;
   }
   return defaults;

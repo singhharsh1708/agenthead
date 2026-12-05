@@ -232,15 +232,16 @@ The [defensive security module](security-module.md) validates
 `.agenthead/security/scope.json`, with legacy scope compatibility. No file means
 project-root static reads only, no network targets and no samples. Expiry blocks
 work; exclusions and the core workspace boundary remain authoritative. Escaping
-symlinks and `..` paths are dropped. Non-loopback network targets are hard-coded
+symlinks, paths outside the project and `..` paths in scope entries raise errors;
+unsafe scanner result locations are dropped. Non-loopback network targets are hard-coded
 refusals even when listed. Phase 1 exposes no dynamic, sample or PoC execution.
 
 Scanners run on host copies of permitted regular files, without a shell,
 credentials, Git metadata, node_modules or discovered scanner configuration.
 Each shipped adapter constructs fixed argv; callers cannot add arguments.
-Semgrep uses local rules or explicit approved registry rulesets, SARIF and
-metrics off; Gitleaks redacts; OSV defaults offline. Online scanner lookups need
-an exact bound approval and are unavailable through MCP. Timeouts and output
+Semgrep uses local rules, SARIF and metrics off; Gitleaks redacts; OSV is always
+offline. Online OSV, Semgrep registry rulesets and all remote configs are refused
+outright in phase 1, through both CLI and MCP. Approval cannot enable them. Timeouts and output
 caps terminate the process group. Reports are filtered and archived before
 finding parsing, including unsuccessful reports. Gitleaks-detected secret values
 also filter diagnostics; malformed secret reports withhold diagnostics.
@@ -255,11 +256,21 @@ Security audit and finding records are append-only SQLite tables, with triggers
 rejecting UPDATE, DELETE and replacement. Existing append-boundary storage audits
 cover their rows and schema. Audit events also appear in the verification
 ledger. Approval IDs bind exact argv or patch/input digests plus exact scope and
-tool-config bytes, expire after 15 minutes and are consumed once. TTY review or
-submission of a printed request ID is required; non-interactive requests fail
-closed with exit 3. IDs are local capabilities, not cryptographic human identity.
-A direct database writer could forge new records; prior-record tampering is
-detectable by the existing audit snapshots.
+tool-config bytes, expire after 15 minutes and are consumed once. Only
+`agenthead security approve <id>` with interactive TTYs on both stdin and stdout
+can authorise a request. Consumption requires its matching `approval_authorised`
+audit event after the request; submitting a printed ID alone is refused.
+Requests fail closed with exit 3 and direct the user to authorise in their own
+terminal. Remediation execution and stored-patch application each require this
+flow, including resumed fixes. IDs do not establish cryptographic human identity.
+
+**Database write access equals approval authority.** Anyone who can write
+`.agenthead/agenthead.db` can INSERT forged approval audit rows; triggers prevent
+UPDATE and DELETE of existing rows, not forged inserts. Agents must not be given
+direct write access to `.agenthead`. During `agenthead run`, the conductor's
+storage audit detects protected file writes, schema changes and changes to
+existing database rows. Its append boundary permits new rows and cannot
+authenticate forged inserts. Restricting storage access remains necessary.
 
 Finding state is computed from immutable observations, later applied changes,
 covering scans and accepted non-stale memory decisions. Fingerprints exclude

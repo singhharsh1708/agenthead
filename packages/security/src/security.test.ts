@@ -36,6 +36,7 @@ import {
   validateScope,
 } from "./scope.js";
 import { Security } from "./security.js";
+import { authorise, withApprovals } from "../test/approval.js";
 
 const fixture = (name: string) =>
   readFileSync(
@@ -373,6 +374,16 @@ describe("audit and approval", () => {
         },
       ),
     ).rejects.toBeInstanceOf(ApprovalRequired);
+    await expect(
+      requireApproval(
+        store,
+        guard,
+        "execute sample",
+        { sample: "fake" },
+        { approve: id },
+      ),
+    ).rejects.toThrow(/unauthorised/);
+    expect((await authorise(root, id)).code).toBe(0);
     await requireApproval(
       store,
       guard,
@@ -390,13 +401,7 @@ describe("audit and approval", () => {
       ),
     ).rejects.toThrow(/consumed/);
     await expect(
-      requireApproval(
-        store,
-        guard,
-        "network",
-        {},
-        { isTTY: true, prompt: async () => false },
-      ),
+      requireApproval(store, guard, "network", {}),
     ).rejects.toBeInstanceOf(ApprovalRequired);
     await expect(
       requireApproval(
@@ -427,6 +432,7 @@ describe("audit and approval", () => {
       expect.arrayContaining([
         "approval_requested",
         "approval_denied",
+        "approval_authorised",
         "approval_granted",
       ]),
     );
@@ -530,24 +536,38 @@ describe("security remediation with fake agents and scanner", () => {
   it("uses conductor routing and review, verifies scanner/tests, defaults deny and resumes a stored patch", async () => {
     const { service, finding } = await fixService();
     const dependencies = fakeAgents();
-    const approval = async (request: { operation: string }) =>
+    const approval = (request: { operation: string }) =>
       request.operation === "execute security remediation";
     let patchApproval = "";
     await expect(
       fixFinding(service, finding.id, dependencies),
     ).rejects.toBeInstanceOf(ApprovalRequired);
     await expect(
-      fixFinding(service, finding.id, dependencies, {
-        isTTY: true,
-        prompt: approval,
-        onRequest: (request) => {
-          if (request.operation === "apply security patch")
-            patchApproval = request.id;
-        },
-      }),
+      withApprovals(
+        root,
+        (options) =>
+          fixFinding(service, finding.id, dependencies, {
+            ...options,
+            onRequest: (request) => {
+              if (request.operation === "apply security patch")
+                patchApproval = request.id;
+            },
+          }),
+        approval,
+      ),
     ).rejects.toBeInstanceOf(ApprovalRequired);
     expect(patchApproval).toMatch(/^security-/);
     expect(readFileSync(join(root, "app.py"), "utf8")).toContain("unsafe SQL");
+    await expect(
+      fixFinding(service, finding.id, dependencies, { approve: patchApproval }),
+    ).rejects.toThrow(/unauthorised/);
+    expect((await authorise(root, patchApproval)).code).toBe(0);
+    await expect(
+      fixFinding(service, finding.id, dependencies, {
+        approve: patchApproval,
+        maxRounds: 3,
+      }),
+    ).rejects.toThrow(/mismatched/);
     const result = await fixFinding(service, finding.id, dependencies, {
       approve: patchApproval,
     });
@@ -561,14 +581,16 @@ describe("security remediation with fake agents and scanner", () => {
     expect(events(store).map((event) => event.action)).toContain(
       "remediation_verified",
     );
+    await expect(
+      fixFinding(service, finding.id, dependencies, { approve: patchApproval }),
+    ).rejects.toThrow();
   });
   it("refuses patches when project tests fail", async () => {
     const { service, finding } = await fixService(true);
     await expect(
-      fixFinding(service, finding.id, fakeAgents(), {
-        isTTY: true,
-        prompt: async () => true,
-      }),
+      withApprovals(root, (options) =>
+        fixFinding(service, finding.id, fakeAgents(), options),
+      ),
     ).rejects.toThrow(/Project tests failed/);
     expect(readFileSync(join(root, "app.py"), "utf8")).toContain("unsafe SQL");
   });
@@ -576,13 +598,17 @@ describe("security remediation with fake agents and scanner", () => {
     const { service, finding } = await fixService();
     let id = "";
     await expect(
-      fixFinding(service, finding.id, fakeAgents(), {
-        isTTY: true,
-        prompt: async (request) => request.operation.startsWith("execute"),
-        onRequest: (request) => {
-          id = request.id;
-        },
-      }),
+      withApprovals(
+        root,
+        (options) =>
+          fixFinding(service, finding.id, fakeAgents(), {
+            ...options,
+            onRequest: (request) => {
+              id = request.id;
+            },
+          }),
+        (request) => request.operation.startsWith("execute"),
+      ),
     ).rejects.toThrow(/approval required/);
     source("check.cjs", "// changed after verification\n");
     await expect(
@@ -615,10 +641,9 @@ it("can apply a secret-removal patch without persisting the removed credential",
     ),
   )[0]!;
   secretService.recordFinding(secretService.guard(), finding, "fixture");
-  const result = await fixFinding(secretService, finding.id, fakeAgents(), {
-    isTTY: true,
-    prompt: async () => true,
-  });
+  const result = await withApprovals(root, (options) =>
+    fixFinding(secretService, finding.id, fakeAgents(), options),
+  );
   expect(result.status).toBe("applied");
   expect(store.get(result.evidenceId)?.content).not.toContain(
     "AKIAFAKEFAKEFAKEFAKE",
@@ -642,10 +667,9 @@ it("keeps a verifier's SHIP unverified when the host rescan still finds the orig
         : runProcess(request),
   });
   await expect(
-    fixFinding(security, finding.id, fakeAgents(), {
-      isTTY: true,
-      prompt: async () => true,
-    }),
+    withApprovals(root, (options) =>
+      fixFinding(security, finding.id, fakeAgents(), options),
+    ),
   ).rejects.toThrow(/Originating scanner/);
   expect(
     store.taskStatus(`sec-${finding.fingerprint.slice(0, 8)}`).verified,
@@ -681,10 +705,9 @@ it("blocks new findings of equal or higher severity in touched files", async () 
     },
   });
   await expect(
-    fixFinding(security, finding.id, fakeAgents(), {
-      isTTY: true,
-      prompt: async () => true,
-    }),
+    withApprovals(root, (options) =>
+      fixFinding(security, finding.id, fakeAgents(), options),
+    ),
   ).rejects.toThrow(/regression/);
   expect(
     store.taskStatus(`sec-${finding.fingerprint.slice(0, 8)}`).verified,
@@ -726,10 +749,9 @@ it("keeps an unfamiliar secret out of conductor diffs when gitleaks fully redact
   });
   const finding = (await secretService.scan({ tools: ["gitleaks"] }))
     .findings[0]!;
-  const result = await fixFinding(secretService, finding.id, fakeAgents(), {
-    isTTY: true,
-    prompt: async () => true,
-  });
+  const result = await withApprovals(root, (options) =>
+    fixFinding(secretService, finding.id, fakeAgents(), options),
+  );
   expect(result.status).toBe("applied");
   const { readdirSync } = await import("node:fs");
   const files = (directory: string): string[] =>

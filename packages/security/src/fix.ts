@@ -28,7 +28,7 @@ import { digest, severities, type Finding } from "./findings.js";
 import { cleanEnv, installed, invoke, scanWorkspace } from "./runner.js";
 import { ScopeGuard, scannerTools, scopeFile, scopeHash } from "./scope.js";
 import { Security } from "./security.js";
-import { loadTools, isRegistryRuleset, toolsFile } from "./tools.js";
+import { loadTools, toolsFile } from "./tools.js";
 
 interface PatchFile {
   path: string;
@@ -90,14 +90,25 @@ export async function fixFinding(
     );
   guard.tool(finding.tool);
   const toolConfig = loadTools(security.root);
-  if (
-    (finding.tool === "osv-scanner" && !toolConfig["osv-scanner"].offline) ||
-    (finding.tool === "semgrep" &&
-      toolConfig.semgrep.configs.some(isRegistryRuleset))
-  )
-    throw new Error(
-      "Security remediation requires offline scanner configuration",
-    );
+  const projectRouting = loadRoutingConfig(security.root);
+  const targets = options.networkTargets ?? [];
+  if (targets.length) guard.network(targets);
+  if (typeof dependencies !== "function")
+    for (const adapter of dependencies.adapters) guard.tool(adapter.name);
+  const invocation = {
+    findingId,
+    networkTargets: targets,
+    agents:
+      typeof dependencies === "function"
+        ? options.agentConfiguration
+        : dependencies.adapters.map((adapter) => adapter.name),
+    tests: guard.scope.sandbox.testCommand,
+    routing:
+      typeof dependencies === "function"
+        ? projectRouting
+        : (dependencies.routingConfig ?? projectRouting),
+    maxRounds: options.maxRounds,
+  };
   // Resume an already verified candidate, without asking agents to recreate a different patch.
   const pending = options.approve
     ? events(security.store).find(
@@ -114,13 +125,8 @@ export async function fixFinding(
     };
     if (context.findingId !== findingId)
       throw new Error("Approval belongs to another finding");
-    return apply(security, context.evidenceId, options);
+    return apply(security, context.evidenceId, invocation, options);
   }
-  const projectRouting = loadRoutingConfig(security.root);
-  const targets = options.networkTargets ?? [];
-  if (targets.length) guard.network(targets);
-  if (typeof dependencies !== "function")
-    for (const adapter of dependencies.adapters) guard.tool(adapter.name);
   const baselineWorkspace = scanWorkspace(guard, guard.scope.allowedPaths);
   try {
     const baseline = fingerprint(baselineWorkspace);
@@ -130,19 +136,9 @@ export async function fixFinding(
       guard,
       "execute security remediation",
       {
-        findingId,
+        ...invocation,
         baseline,
         scopeHash: guard.scopeHash,
-        networkTargets: targets,
-        agents:
-          typeof dependencies === "function"
-            ? options.agentConfiguration
-            : dependencies.adapters.map((adapter) => adapter.name),
-        tests: guard.scope.sandbox.testCommand,
-        routing:
-          typeof dependencies === "function"
-            ? projectRouting
-            : (dependencies.routingConfig ?? projectRouting),
       },
       options,
     );
@@ -326,7 +322,7 @@ export async function fixFinding(
       exit_code: 0,
       output: "VERDICT: SHIP",
     });
-    const scanned = await candidate.scan({ tools: [finding.tool] }, {}, true);
+    const scanned = await candidate.scan({ tools: [finding.tool] });
     const scanPassed =
       scanned.tools.every((tool) => tool.status === "completed") &&
       !scanned.findings.some((f) => f.fingerprint === finding.fingerprint) &&
@@ -420,7 +416,10 @@ export async function fixFinding(
       conductorTask: summary.taskId,
       taskId,
     });
-    return apply(security, evidence.id, { ...options, approve: undefined });
+    return apply(security, evidence.id, invocation, {
+      ...options,
+      approve: undefined,
+    });
   } finally {
     baselineWorkspace.dispose();
   }
@@ -428,6 +427,7 @@ export async function fixFinding(
 async function apply(
   security: Security,
   evidenceId: string,
+  invocation: unknown,
   options: ApprovalOptions,
 ): Promise<FixResult> {
   const guard = security.guard();
@@ -463,6 +463,7 @@ async function apply(
       evidenceId,
       patchHash: digest(content),
       files: patch.files.map((file) => file.path),
+      invocation,
     },
     options,
   );

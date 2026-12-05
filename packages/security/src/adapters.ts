@@ -9,7 +9,7 @@ import {
   record,
   type Finding,
 } from "./findings.js";
-import { isRegistryRuleset, type ToolConfig } from "./tools.js";
+import type { ToolConfig } from "./tools.js";
 import type { ScannerTool } from "./scope.js";
 import type { scanWorkspace } from "./runner.js";
 
@@ -63,10 +63,7 @@ export const adapters: Record<ScannerTool, ScannerAdapter> = {
         ...(settings?.semgrep.configs.length
           ? settings.semgrep.configs
           : [config]
-        ).flatMap((c) => [
-          "--config",
-          isRegistryRuleset(c) ? c : c === config ? c : join(w.cwd, c),
-        ]),
+        ).flatMap((c) => ["--config", c === config ? c : join(w.cwd, c)]),
         "--no-git-ignore",
         ".",
       ];
@@ -98,10 +95,10 @@ export const adapters: Record<ScannerTool, ScannerAdapter> = {
   "osv-scanner": {
     tool: "osv-scanner",
     successCodes: [0, 1],
-    argv: (_w, settings) => [
+    argv: () => [
       "scan",
       "source",
-      ...(settings?.["osv-scanner"].offline === false ? [] : ["--offline"]),
+      "--offline",
       "--format=json",
       "--recursive",
       ".",

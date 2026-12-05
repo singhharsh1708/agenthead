@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { createInterface } from "node:readline/promises";
-import type { Readable, Writable } from "node:stream";
 import { EvidenceStore } from "@agenthead/core";
 import {
   Security,
@@ -77,31 +75,10 @@ export async function security(args: string[], ctx: Context): Promise<number> {
     const service = new Security(ctx.cwd, store);
     const approval: ApprovalOptions = {
       approve: values.approve,
-      isTTY: !!ctx.stdin.isTTY,
       onRequest: (request) =>
         ctx.stderr.write(
           `Security approval request: ${JSON.stringify(request)}\n`,
         ),
-      prompt:
-        ctx.stdin.isTTY && !values.json
-          ? async (request) => {
-              const terminal = createInterface({
-                input: ctx.stdin as Readable,
-                output: ctx.stderr as Writable,
-              });
-              try {
-                return (
-                  (
-                    await terminal.question(
-                      `Approve ${request.operation} (${request.id})? Type yes: `,
-                    )
-                  ).trim() === "yes"
-                );
-              } finally {
-                terminal.close();
-              }
-            }
-          : undefined,
     };
     if (command === "audit") {
       const log = events(store);
@@ -114,7 +91,10 @@ export async function security(args: string[], ctx: Context): Promise<number> {
       );
       if (
         !ctx.stdin.isTTY ||
+        !ctx.stdout.isTTY ||
         !request ||
+        typeof request.expiresAt !== "number" ||
+        !Number.isFinite(request.expiresAt) ||
         Number(request.expiresAt) <= Date.now() ||
         request.scopeHash !== service.guard().scopeHash ||
         events(store).some(
@@ -135,7 +115,11 @@ export async function security(args: string[], ctx: Context): Promise<number> {
       ctx.stderr.write(
         `Reviewed security request: ${JSON.stringify(request)}\n`,
       );
-      audit(store, "approval_authorised", { id: argument });
+      audit(store, "approval_authorised", {
+        id: argument,
+        binding: request.binding,
+        command: "agenthead security approve",
+      });
       emit(
         ctx,
         values.json,
@@ -200,16 +184,13 @@ export async function security(args: string[], ctx: Context): Promise<number> {
       return 0;
     }
     if (command === "scan" || command === "sbom") {
-      const report = await service.scan(
-        {
-          paths: values.path ? [values.path] : undefined,
-          tools:
-            command === "sbom"
-              ? ["syft"]
-              : values.tools?.split(/[\s,]+/).filter(Boolean),
-        },
-        approval,
-      );
+      const report = await service.scan({
+        paths: values.path ? [values.path] : undefined,
+        tools:
+          command === "sbom"
+            ? ["syft"]
+            : values.tools?.split(/[\s,]+/).filter(Boolean),
+      });
       emit(
         ctx,
         values.json,

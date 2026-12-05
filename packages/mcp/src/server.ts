@@ -258,7 +258,7 @@ export function createServer(
       annotations: { destructiveHint: false },
     },
     guard(async (input) =>
-      text(untrusted("security-scan", await security.scan(input, {}, true))),
+      text(untrusted("security-scan", await security.scan(input))),
     ),
   );
 
