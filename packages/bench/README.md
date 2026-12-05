@@ -505,27 +505,35 @@ base tree SHA, checked before any attempt. `testPaths` is a nonempty list of
 relative Git paths, directories or globs; traversal, absolute paths, `.git`
 and Git pathspec magic are rejected. `patchSha256` is required.
 
-Before attempts, `materializeRepo` creates a run-private cache under
-`--cache-dir` (default: `agenthead-bench-cache` in the OS temporary directory).
-One `git clone --bare --filter=blob:none` per URL is shared for the run. Missing
-pinned commits are fetched by SHA. Each distinct base gets a pristine detached
-worktree with verified commit/tree identity. Base files and the test-only diff
-are hydrated before agents start. Local paths and `file://` URLs work too;
-all automated tests use a tiny local remote and never the network.
+Before attempts, `materializeRepo` creates a private `mkdtemp` cache under
+`--cache-dir` (default: `~/.cache/agenthead-bench`, outside the workspace's
+temporary parent). Each URL/base pair gets a separate bare repository, initialized
+empty and fetched by the base SHA without tags or other branches. It contains
+only objects reachable from `baseCommit`, with a pristine detached base worktree
+and verified commit/tree identity. Materialisation never fetches `fixCommit`.
+Local paths and `file://` URLs work too; automated repo tests use a local remote.
 
 Each attempt copies the pristine base with copy-on-write where available,
 removing `.git` before packing or starting an agent. Fixes, later history and
 new regression tests are absent from this workspace. Existing base tests remain
 available. Repo symlinks are preserved rather than followed into host files.
-Mirrors and worktrees stay outside attempt workspaces and are removed after
-the run. Integrity checks hash the task set and compare cached commit/tree
+Cache and workspaces have separate randomly named parents; environment variables
+naming either private parent are stripped from commands and checks, as are inherited
+temporary-directory variables. Mirrors and worktrees are removed after the run.
+Integrity checks hash the task set and compare cached commit/tree
 identities instead of hashing full repo checkouts after every attempt.
 
-At each `run_check` and final scoring check, the harness makes a separate copy,
-verifies the test diff's SHA-256, restores tracked `testPaths` to base (including
+At each `run_check` and final scoring check, the harness creates a fresh `0700`
+scoring directory under the private cache, separate from the base mirror and
+outside the workspace's temporary parent. It fetches the fix into a new scoring
+repository, generates and verifies the test diff's SHA-256, makes a check copy,
+restores tracked `testPaths` to base (including
 unchanged tests an agent edited), and applies only their base-to-fix diff.
 Added, removed and binary tests are supported. Tests and everything the check
-writes stay in that copy; only pass/fail/timeout returns. The check still runs
+writes stay in that copy; only pass/fail/timeout returns. The entire scoring
+directory, including the fix objects, is deleted before the next agent step.
+Commands and scoring are serialized even if an adapter calls them concurrently;
+native agent processes must exit before repo scoring starts. The check still runs
 the manifest's existing argv, with `{taskDir}` support and `checkModules`.
 `checkTimeout` overrides the run default and may be up to **1800 seconds** for
 repo tasks. Prepare language runtimes and dependencies before a run; there is
@@ -561,9 +569,33 @@ with no shell, from the attempt workspace root, with sanitized environment
 variables as for checks. Combined stdout/stderr is capped at 100,000 bytes.
 A deadline or excess output kills the process group and returns an error result;
 nonzero exits also return errors. Read-only runs refuse commands. This is
-ordinary trusted command execution with a chosen cwd, **not an OS sandbox**;
-use an isolated environment to enforce filesystem/network restrictions. Codex
-already executes commands with its native tools and does not use this flag.
+confined with macOS `sandbox-exec` or Linux `bwrap` when a working platform sandbox
+is available. The workspace is writable; only the system/runtime paths needed to
+execute binaries are readable outside it. Home, task sources, caches and other
+temporary workspaces are inaccessible. The macOS profile denies network access;
+Linux uses `--unshare-net` and exposes only the workspace and read-only system
+mounts. Prepare dependencies inside the workspace or supported system paths.
+
+Repo tasks refuse `--run-command` if the sandbox is unavailable (including a
+binary installed on a host that prohibits sandbox creation). To explicitly accept
+unrestricted host filesystem and network access, pass
+`--allow-unsandboxed-run-command`. An installed, working sandbox is always used;
+the flag only permits a fallback when none works. Each attempt records the actual
+`commandSandbox` (`sandbox-exec`, `bwrap`, or `none`), also shown in Markdown.
+Fixture tasks retain the existing fallback when sandboxing is unavailable.
+Codex uses its native command tools and sandbox settings rather than this flag.
+
+The threat model includes an agent trying to enumerate workspace parents, open a
+cache mirror with `git --git-dir ... show FIX_COMMIT`, or read hidden files by
+absolute path. A private random cache path and `0700` permissions alone cannot
+isolate processes running as the same user; the command sandbox provides that
+boundary. Fix objects exist only during scoring, when agent command processes
+are stopped. Hidden checks remain trusted code running with the user's access
+(see "Task sets are trusted code"); this is not a sandbox for hostile task sets.
+As in SWE-bench, an agent with network access could still fetch the public upstream
+fix itself. The command sandbox therefore blocks the network by default. Native
+agents and explicitly unsandboxed commands need equivalent external isolation if
+that threat is relevant to the run.
 
 Reports include `packTokens` and `commandCalls` per attempt and in each task's
 metrics, with matching Markdown columns. Pack tokens are core's evidence text

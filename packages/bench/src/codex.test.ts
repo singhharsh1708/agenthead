@@ -224,7 +224,9 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       expect(call.auth).toBe('{"fake":"offline-login"}');
       expect(call.key).toBeUndefined();
       expect(call.anthropic).toBeUndefined();
-      expect(call.cwd).toMatch(/agenthead-bench-.*\/workspace$/);
+      expect(call.cwd).toMatch(
+        /agenthead-workspaces-.*\/attempt-.*\/workspace$/,
+      );
       await expect(access(call.cwd)).rejects.toThrow();
       await expect(access(call.home)).rejects.toThrow();
     }

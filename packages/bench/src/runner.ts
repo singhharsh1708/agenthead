@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,8 +14,17 @@ import {
   CODEX_MAX_ATTEMPTS,
   validateCodexConfig,
 } from "./codex-config.js";
-import { killActiveAgents } from "./processes.js";
-import { runWorkspaceCommand, type CommandResult } from "./command.js";
+import {
+  activeAgents,
+  killActiveAgents,
+  killProcessGroup,
+} from "./processes.js";
+import {
+  detectCommandSandbox,
+  runWorkspaceCommand,
+  type CommandResult,
+  type CommandSandbox,
+} from "./command.js";
 import {
   cleanupRepoCaches,
   copyTaskWorkspace,
@@ -44,6 +54,7 @@ import {
   digestTree,
   killActiveChecks,
   taskRoots,
+  taskPrivatePaths,
   type CheckOutcome,
   type Task,
 } from "./tasks.js";
@@ -92,6 +103,8 @@ export interface RunConfig {
   readonly prefixCache?: boolean;
   /** Offer argv-only command execution in the Claude loop. */
   readonly runCommand?: boolean;
+  /** Explicitly accept host command execution when repo-task sandboxing is unavailable. */
+  readonly allowUnsandboxedRunCommand?: boolean;
   /** Parent directory for run-private repository mirrors and worktrees. */
   readonly cacheDir?: string;
 }
@@ -160,6 +173,8 @@ export interface Attempt extends AttemptResult {
   packTokens?: number;
   /** Invocations handed to Claude run_command, including invalid/failed commands. */
   commandCalls?: number;
+  /** Actual command executor selected for this attempt, present with runCommand. */
+  commandSandbox?: CommandSandbox["kind"] | "none";
   /** AgentHead decided to send no pack, so the attempt got baseline's input. */
   noop: boolean;
   reason?: FailureReason;
@@ -270,9 +285,11 @@ async function runAttempt(
   config: RunConfig,
   agent: AgentAdapter,
   remainingRunBudget: number,
+  workspaceParent: string,
+  sandbox: CommandSandbox | undefined,
   taskFingerprint?: string,
 ): Promise<{ attempt?: Attempt; stopRun: boolean }> {
-  const directory = await mkdtemp(join(tmpdir(), "agenthead-bench-"));
+  const directory = await mkdtemp(join(workspaceParent, "attempt-"));
   const workspace = join(directory, "workspace");
   activeWorkspaces.add(directory);
   let store: EvidenceStore | undefined;
@@ -311,6 +328,41 @@ async function runAttempt(
     let timedOut = false;
     let reported = false;
     let check: ReturnType<typeof checkWorkspace> | undefined;
+    // All agent command processes have exited before importing fix objects, and
+    // each check's finally removes those objects before another command starts.
+    let pending = Promise.resolve();
+    let acceptingTools = true;
+    function exclusive<T>(operation: () => Promise<T>): Promise<T> {
+      const result = pending.then(operation);
+      pending = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
+    }
+    async function score(): Promise<CheckOutcome> {
+      // Native adapters may request a check at a turn boundary before their CLI
+      // has exited. Do not import a fix while that process can still run tools.
+      if (task.repo)
+        await Promise.all(
+          [...activeAgents].map(async (child) => {
+            if (child.exitCode === null && child.signalCode === null)
+              await once(child, "close");
+            killProcessGroup(child);
+          }),
+        );
+      return checkWorkspace(checkTask, workspace, checkTimeoutMs, [
+        workspaceParent,
+      ]);
+    }
+    function runCheck(): Promise<CheckOutcome> {
+      if (!acceptingTools)
+        return Promise.reject(new Error("Attempt has finished"));
+      return exclusive(score);
+    }
+    const commandIsolation = config.runCommand
+      ? { commandSandbox: sandbox?.kind ?? ("none" as const) }
+      : {};
     // The usage most recently reported to finish(), kept in case the agent throws.
     let conductor: RoutedTelemetry | undefined;
     const price = (usage: Usage) =>
@@ -347,7 +399,7 @@ async function runAttempt(
         ...reasoning,
       };
       reported = true;
-      check ??= checkWorkspace(checkTask, workspace, checkTimeoutMs);
+      check ??= exclusive(score);
       const outcome = await check;
       timedOut = outcome === "timeout";
       return {
@@ -406,26 +458,34 @@ async function runAttempt(
               fileRecoveries++;
           },
           recordRequest: (request) => requests.push({ ...request }),
-          runCheck: () => checkWorkspace(checkTask, workspace, checkTimeoutMs),
+          runCheck,
           runCommand: async (argv, timeoutMs) => {
             if (!config.runCommand) throw new Error("run_command is disabled");
             if (config.permissions !== "workspace-write")
               throw new Error("The workspace is read-only in this run");
+            if (!acceptingTools) throw new Error("Attempt has finished");
             commandCalls++;
-            return runWorkspaceCommand(
-              workspace,
-              argv,
-              timeoutMs,
-              checkEnvironment(task),
+            return exclusive(() =>
+              runWorkspaceCommand(
+                workspace,
+                argv,
+                timeoutMs,
+                checkEnvironment(task, [workspaceParent]),
+                sandbox,
+                taskPrivatePaths(task),
+              ),
             );
           },
           finish,
         },
       );
+      acceptingTools = false;
       result = await finish(usage);
     } catch (error) {
       // A broken agent fails its own attempt; the rest of the run carries on
       // unless the adapter says every later attempt would fail the same way.
+      acceptingTools = false;
+      await pending;
       await check?.catch(() => undefined);
       const budget = error instanceof BudgetExhaustedError;
       const stopRun = budget || error instanceof StopRunError;
@@ -442,6 +502,7 @@ async function runAttempt(
           noop,
           packTokens,
           commandCalls,
+          ...commandIsolation,
           ...known,
           ...telemetry(),
           ...(conductor ? { conductor } : {}),
@@ -470,6 +531,7 @@ async function runAttempt(
         noop,
         packTokens,
         commandCalls,
+        ...commandIsolation,
         ...result,
         ...(timedOut ? { reason: "timeout" as const } : {}),
       },
@@ -561,10 +623,23 @@ export async function runTasks(
         }
       : {}),
   });
+  const sandbox = fixed.runCommand ? await detectCommandSandbox() : undefined;
+  if (
+    fixed.runCommand &&
+    tasks.some((task) => task.repo) &&
+    !sandbox &&
+    !fixed.allowUnsandboxedRunCommand
+  )
+    throw new Error(
+      "--run-command for repo tasks requires an available platform sandbox (sandbox-exec on macOS or bwrap on Linux). To accept host filesystem and network access, pass --allow-unsandboxed-run-command.",
+    );
   const cache = tasks.some((task) => task.repo)
     ? await RepoCache.create(fixed.cacheDir)
     : undefined;
+  let workspaceParent: string | undefined;
   try {
+    workspaceParent = await mkdtemp(join(tmpdir(), "agenthead-workspaces-"));
+    activeWorkspaces.add(workspaceParent);
     const resolved: Task[] = [];
     for (const task of tasks)
       resolved.push(
@@ -627,6 +702,8 @@ export async function runTasks(
             fixed,
             agent,
             runBudget - spent,
+            workspaceParent,
+            sandbox,
             isRoutedAgent(fixed.agent) ? fingerprints.get(task) : undefined,
           );
           await verifyTaskFiles();
@@ -640,6 +717,10 @@ export async function runTasks(
     }
     return attempts;
   } finally {
+    if (workspaceParent) {
+      await rm(workspaceParent, { recursive: true, force: true });
+      activeWorkspaces.delete(workspaceParent);
+    }
     await cache?.close();
   }
 }

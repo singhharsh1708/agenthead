@@ -1,11 +1,11 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   copyFixWorkspace,
   copyTaskWorkspace,
   materializeRepo,
   RepoCache,
+  scoringDirectory,
 } from "./repo.js";
 import {
   checkWorkspace,
@@ -32,7 +32,7 @@ export async function validateTasks(
     const results: ValidationResult[] = [];
     for (const task of tasks) {
       if (!task.repo) continue;
-      const root = await mkdtemp(join(tmpdir(), "agenthead-validate-"));
+      const root = await scoringDirectory(cache.root);
       const result: ValidationResult = { taskId: task.id, valid: false };
       try {
         const resolved = {

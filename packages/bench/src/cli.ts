@@ -93,6 +93,7 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
   --edit-tool                          Offer edit_file (old_string/new_string)
   --prefix-cache                       Cache system prompt and tools explicitly
   --run-command                        Offer argv-only run_command to Claude (opt-in)
+  --allow-unsandboxed-run-command      Accept repo commands without filesystem/network isolation
   --cache-dir <dir>                    Parent directory for run-private repo caches
   --out <file>                         JSON report path (default report.json)
 
@@ -167,6 +168,7 @@ export async function runCli(
       tasks: { type: "string" },
       "cache-dir": { type: "string" },
       "run-command": { type: "boolean", default: false },
+      "allow-unsandboxed-run-command": { type: "boolean", default: false },
       routing: { type: "string" },
       team: { type: "string" },
       single: { type: "string" },
@@ -244,6 +246,8 @@ export async function runCli(
   const { agent } = values;
   if (values["run-command"] && agent !== "claude")
     throw new Error("--run-command applies only to --agent claude");
+  if (values["allow-unsandboxed-run-command"] && !values["run-command"])
+    throw new Error("--allow-unsandboxed-run-command requires --run-command");
   if (
     agent !== "fake" &&
     agent !== "claude" &&
@@ -400,6 +404,9 @@ export async function runCli(
     editTool: values["edit-tool"],
     prefixCache: values["prefix-cache"],
     runCommand: values["run-command"],
+    ...(values["allow-unsandboxed-run-command"]
+      ? { allowUnsandboxedRunCommand: true }
+      : {}),
     ...(values["cache-dir"] ? { cacheDir: values["cache-dir"] } : {}),
     contextBudget:
       values["context-budget"] === "adaptive"

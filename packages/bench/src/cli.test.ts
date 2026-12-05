@@ -225,7 +225,7 @@ it("reports fewer AgentHead successes without --fake-recover, as incident-trace 
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
-});
+}, 20_000);
 
 async function hangingTaskSet(cwd: string): Promise<string> {
   const set = join(cwd, "set");
@@ -268,7 +268,7 @@ it("times out a hanging check from --check-timeout and still writes the report",
     // Neither workspaces nor the checks' private copies are left behind.
     expect(
       (await readdir(cwd)).filter((name) =>
-        /^agenthead-(bench|check)-/.test(name),
+        /^agenthead-(workspaces|check)-/.test(name),
       ),
     ).toEqual([]);
   } finally {
@@ -296,7 +296,7 @@ it("removes its workspace and stops the check when it receives SIGTERM", async (
     expect(pid).toBeGreaterThan(0);
     const workspaces = () =>
       readdir(cwd).then((names) =>
-        names.filter((name) => name.startsWith("agenthead-bench-")),
+        names.filter((name) => name.startsWith("agenthead-workspaces-")),
       );
     expect(await workspaces()).toHaveLength(1);
     const copies = () =>

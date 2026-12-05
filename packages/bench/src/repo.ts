@@ -1,8 +1,16 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, rmSync } from "node:fs";
-import { cp, lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import {
+  chmod,
+  cp,
+  lstat,
+  mkdir,
+  mkdtemp,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { activeAgents, killProcessGroup } from "./processes.js";
 import type { Task } from "./tasks.js";
@@ -88,17 +96,29 @@ async function git(
   options: { cwd?: string; env?: NodeJS.ProcessEnv; offline?: boolean } = {},
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const child = spawn("git", ["-c", "core.hooksPath=/dev/null", ...args], {
-      cwd: options.cwd,
-      env: {
-        ...process.env,
-        GIT_TERMINAL_PROMPT: "0",
-        ...(options.offline ? { GIT_NO_LAZY_FETCH: "1" } : {}),
-        ...options.env,
+    const child = spawn(
+      "git",
+      [
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        ...args,
+      ],
+      {
+        cwd: options.cwd,
+        env: {
+          ...process.env,
+          GIT_TERMINAL_PROMPT: "0",
+          ...(options.offline ? { GIT_NO_LAZY_FETCH: "1" } : {}),
+          ...options.env,
+        },
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
       },
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    );
     activeAgents.add(child);
     const chunks: Buffer[] = [];
     const errors: Buffer[] = [];
@@ -135,7 +155,18 @@ async function git(
   });
 }
 
-export const DEFAULT_BENCH_CACHE_DIR = join(tmpdir(), "agenthead-bench-cache");
+// Never put secrets in a predictable sibling of an agent's temporary workspace.
+export const DEFAULT_BENCH_CACHE_DIR = join(
+  homedir(),
+  ".cache",
+  "agenthead-bench",
+);
+
+export async function scoringDirectory(cacheRoot: string): Promise<string> {
+  const root = await mkdtemp(join(cacheRoot, "score-"));
+  await chmod(root, 0o700);
+  return root;
+}
 
 /** Mirrors and pristine worktrees are shared by tasks/attempts within one run only. */
 export class RepoCache {
@@ -146,22 +177,30 @@ export class RepoCache {
   }
 
   static async create(directory = DEFAULT_BENCH_CACHE_DIR): Promise<RepoCache> {
-    await mkdir(directory, { recursive: true });
-    return new RepoCache(await mkdtemp(join(resolve(directory), "run-")));
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    const root = await mkdtemp(join(resolve(directory), "run-"));
+    await chmod(root, 0o700);
+    return new RepoCache(root);
   }
 
-  async mirror(url: string): Promise<string> {
-    let mirror = this.mirrors.get(url);
+  private async mirror(url: string, baseCommit: string): Promise<string> {
+    // Different bases must never accumulate each other's objects or refs.
+    const key = JSON.stringify([url, baseCommit.toLowerCase()]);
+    let mirror = this.mirrors.get(key);
     if (!mirror) {
       mirror = (async () => {
         const path = join(
           this.root,
-          createHash("sha256").update(url).digest("hex") + ".git",
+          createHash("sha256").update(key).digest("hex") + ".git",
         );
-        await git(["clone", "--bare", "--filter=blob:none", "--", url, path]);
+        await git(["init", "--bare", path]);
+        await fetchCommit(path, url, baseCommit, "base");
+        // Discard any unreachable delta bases a server may include in its pack.
+        await git(["--git-dir", path, "repack", "-Ad"]);
+        await git(["--git-dir", path, "prune", "--expire=now"]);
         return path;
       })();
-      this.mirrors.set(url, mirror);
+      this.mirrors.set(key, mirror);
     }
     return mirror;
   }
@@ -176,8 +215,7 @@ export class RepoCache {
     let tree = this.trees.get(key);
     if (!tree) {
       tree = (async () => {
-        const mirror = await this.mirror(repo.url);
-        await ensureCommit(mirror, repo.baseCommit);
+        const mirror = await this.mirror(repo.url, repo.baseCommit);
         const pristine = join(
           this.root,
           createHash("sha256").update(key).digest("hex"),
@@ -214,13 +252,25 @@ export class RepoCache {
   }
 }
 
-async function ensureCommit(mirror: string, commit: string): Promise<void> {
-  try {
-    await git(["--git-dir", mirror, "cat-file", "-e", `${commit}^{commit}`]);
-  } catch {
-    await git(["--git-dir", mirror, "fetch", "origin", commit]);
-    await git(["--git-dir", mirror, "cat-file", "-e", `${commit}^{commit}`]);
-  }
+async function fetchCommit(
+  mirror: string,
+  url: string,
+  commit: string,
+  ref: string,
+): Promise<void> {
+  // Fetch one explicit object graph, with no advertised branches, tags, local
+  // clone hardlinks, alternates or lazy fetches that could import future history.
+  await git([
+    "--git-dir",
+    mirror,
+    "fetch",
+    "--no-tags",
+    "--no-recurse-submodules",
+    "--no-write-fetch-head",
+    "--",
+    url,
+    `${commit}:refs/heads/${ref}`,
+  ]);
   const actual = (
     await git(["--git-dir", mirror, "rev-parse", `${commit}^{commit}`])
   )
@@ -247,11 +297,23 @@ export async function materializeRepo(
   cache: RepoCache,
 ): Promise<MaterializedRepo> {
   if (!task.repo) throw new Error(`Task ${task.id} is not a repo task`);
-  const materialized = await cache.materialize(task.repo);
-  // Hydrate the test-only diff before attempts: scoring never needs a fetch.
-  await ensureCommit(materialized.mirror, task.repo.fixCommit);
-  await repoTestPatch(task.repo, materialized.mirror);
-  return materialized;
+  return cache.materialize(task.repo);
+}
+
+/** Only scoring/validation may call this, while agent commands are stopped. */
+async function scoringRepo(task: Task, root: string): Promise<string> {
+  if (!task.repo || !task.materialized)
+    throw new Error(`Repo task ${task.id} has not been materialized`);
+  const mirror = join(root, "scoring.git");
+  await git(["init", "--bare", mirror]);
+  await fetchCommit(
+    mirror,
+    task.materialized.mirror,
+    task.repo.baseCommit,
+    "base",
+  );
+  await fetchCommit(mirror, task.repo.url, task.repo.fixCommit, "fix");
+  return mirror;
 }
 
 /** Attempts receive plain base files, never worktree metadata or hidden patches. */
@@ -332,10 +394,8 @@ export async function applyHiddenTests(
 ): Promise<void> {
   if (!task.repo || !task.materialized)
     throw new Error(`Repo task ${task.id} has not been materialized`);
-  const {
-    repo,
-    materialized: { mirror },
-  } = task;
+  const { repo } = task;
+  const mirror = await scoringRepo(task, root);
   const patch = await repoTestPatch(repo, mirror, true);
   if (
     createHash("sha256").update(patch).digest("hex") !==
@@ -405,10 +465,24 @@ export async function copyFixWorkspace(
   workspace: string,
 ): Promise<void> {
   if (!task.repo) throw new Error("Expected repo task");
-  const fix = await cache.materialize({
-    ...task.repo,
-    baseCommit: task.repo.fixCommit,
-    treeSha: undefined,
-  });
-  await copyTaskWorkspace({ ...task, materialized: fix }, workspace);
+  const root = await scoringDirectory(cache.root);
+  try {
+    const mirror = await scoringRepo(task, root);
+    const pristine = join(root, "fix");
+    await git([
+      "--git-dir",
+      mirror,
+      "worktree",
+      "add",
+      "--detach",
+      pristine,
+      task.repo.fixCommit,
+    ]);
+    await copyTaskWorkspace(
+      { ...task, materialized: { ...task.materialized!, pristine } },
+      workspace,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 }

@@ -389,6 +389,12 @@ export function renderMarkdown(report: Report): string {
       ]),
     ),
     "",
+    ...(report.config.runCommand
+      ? [
+          `Command sandbox: ${[...new Set(report.attempts.map((attempt) => attempt.commandSandbox ?? "unknown"))].join(", ") || "no attempts"}.`,
+          "",
+        ]
+      : []),
     ...(routed
       ? [
           `${report.config.agent === "single" ? "Single uses self-verification by the same agent and model in a separate fresh call." : "Team uses an independent verifier agent/model."} All costs are estimated API-equivalent USD, not subscription invoices. Missing usage is estimated from visible prompt/output only and may undercount tool traffic. Hidden isolated checks decide success, separately from conductor verdicts.`,

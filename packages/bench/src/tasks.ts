@@ -25,6 +25,7 @@ import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { killProcessGroup } from "./processes.js";
 import {
   applyHiddenTests,
+  scoringDirectory,
   validateRepo,
   type MaterializedRepo,
   type RepoSpec,
@@ -232,7 +233,11 @@ async function copyForCheck(
   task: Task,
   workspace: string,
 ): Promise<{ root: string; cwd: string; taskDir?: string }> {
-  const root = await mkdtemp(join(tmpdir(), "agenthead-check-"));
+  if (task.repo && !task.materialized)
+    throw new Error(`Repo task ${task.id} has not been materialized`);
+  const root = task.repo
+    ? await scoringDirectory(task.materialized!.cacheRoot)
+    : await mkdtemp(join(tmpdir(), "agenthead-check-"));
   activeCopies.add(root);
   const cwd = join(root, "workspace");
   try {
@@ -267,9 +272,13 @@ function realOrSame(path: string): string {
 }
 
 /** The task set, the repository holding it, and the fixture, in every spelling. */
-function hiddenPaths(task: Task): string[] {
+export function taskPrivatePaths(task: Task): string[] {
   const roots = task.fixture ? [task.fixture] : [];
-  if (task.materialized) roots.push(task.materialized.cacheRoot);
+  if (task.materialized)
+    roots.push(
+      task.materialized.cacheRoot,
+      dirname(task.materialized.cacheRoot),
+    );
   if (task.directory) {
     let directory = dirname(task.directory);
     roots.push(directory);
@@ -310,8 +319,14 @@ function mentions(value: string, paths: readonly string[]): boolean {
  * or anything that says where the task set lives: npm's script variables, the working
  * directory variables, PATH entries and any other value naming those paths.
  */
-export function checkEnvironment(task: Task): NodeJS.ProcessEnv {
-  const hidden = hiddenPaths(task);
+export function checkEnvironment(
+  task: Task,
+  privatePaths: readonly string[] = [],
+): NodeJS.ProcessEnv {
+  const hidden = [
+    ...taskPrivatePaths(task),
+    ...privatePaths.flatMap((path) => [resolve(path), realOrSame(path)]),
+  ];
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (
@@ -319,7 +334,7 @@ export function checkEnvironment(task: Task): NodeJS.ProcessEnv {
       /^(ANTHROPIC_API_KEY|OPENAI_API_KEY|CODEX_API_KEY|CODEX_HOME)$/.test(
         name,
       ) ||
-      /^(PWD|OLDPWD|INIT_CWD|_)$/.test(name) ||
+      /^(PWD|OLDPWD|INIT_CWD|_|TMPDIR|TMP|TEMP)$/.test(name) ||
       /^npm_/i.test(name)
     )
       continue;
@@ -339,6 +354,7 @@ export async function checkWorkspace(
   task: Task,
   workspace: string,
   timeoutMs: number = task.checkTimeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
+  privatePaths: readonly string[] = [],
 ): Promise<CheckOutcome> {
   if (!task.check[0]) throw new Error(`Task ${task.id} has no check command`);
   if (!task.directory && task.check.some((arg) => arg.includes("{taskDir}")))
@@ -354,7 +370,7 @@ export async function checkWorkspace(
       args,
       {
         cwd: copy.cwd,
-        env: checkEnvironment(task),
+        env: checkEnvironment(task, [...privatePaths, copy.root]),
         stdio: "ignore",
         detached: true,
       },
@@ -371,6 +387,7 @@ export async function checkWorkspace(
       return code === 0 ? "passed" : "failed";
     } finally {
       clearTimeout(timer);
+      killProcessGroup(child);
       activeChecks.delete(child);
     }
   } finally {

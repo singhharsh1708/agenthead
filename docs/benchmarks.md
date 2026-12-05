@@ -324,12 +324,20 @@ The harness accepts a pinned `repo` in place of `fixture`: `url`, full 40-hex
 required `patchSha256` of the test-only diff. Branches and tags are rejected.
 No repository benchmark tasks or large-repository results are bundled yet.
 
-Each run caches a blobless bare repository per URL under `--cache-dir` and
-creates pristine detached base worktrees. Attempts copy base files and remove
+Each run initializes a separate bare repository for each URL/base pair and
+fetches only history reachable from `baseCommit`, without tags or other branches.
+Materialisation never fetches the fix. Private `0700` caches live under
+`--cache-dir` (default `~/.cache/agenthead-bench`), with a randomly named parent
+separate from the randomly named temporary workspace parent. Environment
+variables naming either private parent, and inherited temporary-directory
+variables, are stripped from commands and checks. Attempts copy base files and remove
 `.git` before packing, so fix history and new hidden regression tests are not
-in the agent workspace. At check time, a separate copy restores tracked test
-paths to base and applies the hash-verified test-only diff from the fix commit.
-Only the existing check's outcome returns; the check copy is discarded.
+in the agent workspace. At check time, a fresh `0700` scoring directory under the
+cache fetches the fix into a separate repository. A check copy restores tracked
+test paths to base and applies the hash-verified test-only diff. Only the existing
+check's outcome returns. The scoring directory and all fix objects are deleted
+before the next agent step. Scoring is serialized with agent commands and waits
+for native agent processes to exit, including turn-boundary checks.
 Repo checks support per-task `checkTimeout` up to 1800 seconds.
 
 ```sh
@@ -345,9 +353,23 @@ revalidate after changing pins, tests, checks or the runtime environment.
 Claude can use local language/build commands with the optional `--run-command`
 flag (disabled by default). The tool accepts argv, runs without a shell in the
 attempt workspace, and bounds runtime (default 60 seconds, maximum 1800) and
-combined output (100,000 bytes). Read-only runs refuse it. Commands and hidden
-checks are trusted code; use a container or VM to enforce isolation and offline
-execution. Codex already has native command tools.
+combined output (100,000 bytes). Read-only runs refuse it. A working macOS
+`sandbox-exec` profile or Linux `bwrap` confines commands to the writable workspace
+and read-only system/runtime paths. Both block network access by default
+(`--unshare-net` on Linux). Repo tasks refuse commands when no sandbox works,
+unless `--allow-unsandboxed-run-command` explicitly accepts host filesystem and
+network access. Attempts record `commandSandbox` as `sandbox-exec`, `bwrap`, or
+`none`, also shown in Markdown. Codex uses its native sandbox settings and tools.
+
+The threat model includes parent-directory/cache discovery, reading a cached fix
+with `git show`, and absolute-path access to hidden tests. Random private cache
+paths reduce discovery, while the command sandbox enforces the filesystem
+boundary for processes running as the same user. As in SWE-bench, an agent with
+network access could fetch the public upstream fix itself; this is why command
+sandboxing blocks the network by default. Native agents and explicitly
+unsandboxed commands require equivalent external isolation for that guarantee.
+Hidden checks still run trusted task code with the user's access, from disposable
+private copies; use a container or VM for untrusted task sets.
 
 Reports show pack evidence tokens and Claude command calls per task and
 attempt. Baseline/noop pack tokens are zero; task totals include repeats.
