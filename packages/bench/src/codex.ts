@@ -77,7 +77,8 @@ function executable(value: string): string {
 
 const loginMessage =
   "Codex authentication failed; run 'codex login' with file-backed credentials before benchmarking";
-const authError = /refresh token|401|log in|sign in/i;
+const authError =
+  /refresh token (?:was already used|has been used|expired|is invalid)|\b401\b|\bunauthori[sz]ed\b|not logged in|please (?:log|sign) in/i;
 const stderrLimit = 4096;
 
 /** Collect literal credentials as well as using core's pattern-based scrubber. */

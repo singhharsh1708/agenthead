@@ -436,6 +436,22 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     },
   );
 
+  it("does not treat an ordinary failure that mentions 1401ms as a login failure", async () => {
+    await fake(
+      completed() +
+        `process.stderr.write("WARN codex_core: stream retry after 1401ms\\n");` +
+        emit({
+          type: "turn.failed",
+          error: { message: "stream disconnected before completion" },
+        }),
+    );
+    const attempts = await runTasks([task, task], adapter(), config);
+    expect(attempts.length).toBeGreaterThan(1);
+    for (const attempt of attempts) {
+      expect(attempt.error ?? "").not.toContain("codex login");
+    }
+  });
+
   it("retains a capped, scrubbed stderr tail and detects auth errors outside that tail", async () => {
     const loginToken = "short-login-token";
     await writeFile(
@@ -645,9 +661,11 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       setInterval(() => {}, 1000);
     `,
     );
+    // Long enough for the fake to start and report usage under load, so the
+    // tiny run budget is spent and only one attempt runs.
     const attempts = await runTasks([task], adapter(), {
       ...config,
-      attemptTimeoutMs: 500,
+      attemptTimeoutMs: 3000,
       runBudget: 0.000001,
     });
     expect(attempts).toHaveLength(1);
@@ -660,7 +678,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     expect(
       await readFile(join(env.CODEX_HOME!, "auth.json"), "utf8"),
     ).toContain("rotated-on-timeout");
-  });
+  }, 15_000);
 
   it("runs isolated checks at turn boundaries and stops on pass", async () => {
     await fake(solve + completed() + `setInterval(()=>{},1000);`);
