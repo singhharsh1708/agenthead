@@ -8,14 +8,14 @@ Pages build; no workflow, local Jekyll install, Gemfile or npm dependency is nee
    **Deploy from a branch**, branch **main**, folder **/docs**, and save. This
    repository setting requires maintainer access; committing files does not set it.
 3. Wait for GitHub's Pages build/deployment to succeed, then visit
-   `https://singhharsh1708.github.io/agenthead/`. Check the grouped sidebar, previous/next links, code copying,
+   `https://singhharsh1708.github.io/agenthead/`. Check the grouped sidebar, search, previous/next links, code copying,
    and the benchmark page's loaded-data status.
 
-`_config.yml` uses `jekyll-remote-theme` and a pinned Just the Docs release,
-both resolved by GitHub during its build. Local `_layouts/`, `_includes/` and
-`assets/site.css` provide the site theme; no remote fonts or theme CSS are loaded.
-Navigation groups live in `_data/navigation.yml`; page `nav_order` controls the
-previous/next links. The URL/baseurl describe a project site;
+The site is self-contained: local `_layouts/`, `_includes/` and `assets/site.css`
+are the theme, and no remote theme, fonts or CSS are loaded. Navigation groups live
+in `_data/navigation.yml`, which also sets the previous/next links. Search is
+client-side (`assets/search.js`) over `search.json`, which Jekyll generates from
+the page titles and text. The URL/baseurl describe a project site;
 update them when moving the repository or using a custom domain.
 
 GitHub builds push updates to the configured source branch, including new reports
@@ -34,8 +34,7 @@ caveats remain visible. The site needs no authentication or embedded API token.
 
 Run the repository's five gates before merging. The offline docs test validates
 navigation, local links, report loading with committed fixtures and future model
-discovery. It does not fetch the remote theme or replace the actual GitHub Pages
-build. After publishing, the GitHub deployment result is the final build check.
+discovery. It does not replace the actual GitHub Pages build. After publishing, the GitHub deployment result is the final build check.
 
 For a local Jekyll installation with its dependencies available, run
 `bundle exec jekyll build --source docs --destination /tmp/agenthead-site`

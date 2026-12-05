@@ -30,11 +30,19 @@ function links(content: string): string[] {
 }
 
 describe("documentation site", () => {
-  it("configures a GitHub Pages remote theme and makes every page reachable from README", () => {
+  it("builds from its own layouts on GitHub Pages and makes every page reachable from README", () => {
     const config = read(join(docs, "_config.yml"));
-    expect(config).toMatch(/^remote_theme: just-the-docs\/just-the-docs@/m);
-    expect(config).toContain("jekyll-remote-theme");
+    // No remote theme: the local layouts are the whole site.
+    expect(config).not.toMatch(/remote_theme|jekyll-remote-theme/);
+    expect(config).toMatch(/^ {6}layout: default$/m);
     expect(config).toContain("baseurl: /agenthead");
+    for (const layout of ["default", "home"])
+      expect(existsSync(join(docs, "_layouts", `${layout}.html`))).toBe(true);
+    // The home layout hands off to the local default layout.
+    expect(read(join(docs, "_layouts/home.html"))).toMatch(
+      /^---\nlayout: default\n---/,
+    );
+    expect(read(join(docs, "index.md"))).toMatch(/^layout: home$/m);
     const reachable = new Set<string>();
     const visit = (page: string) => {
       if (reachable.has(page)) return;
@@ -56,6 +64,16 @@ describe("documentation site", () => {
       expect(reachable, relative(root, page)).toContain(page);
     }
     expect(new Set(orders).size).toBe(pages.length);
+  });
+
+  it("lists every page once in navigation.yml, which drives the sidebar and previous/next links", () => {
+    const listed = [
+      ...read(join(docs, "_data/navigation.yml")).matchAll(/^ {4}- (\S+)$/gm),
+    ].map((match) => match[1]!);
+    expect(new Set(listed).size).toBe(listed.length);
+    expect(listed.sort()).toEqual(
+      pages.map((page) => relative(docs, page)).sort(),
+    );
   });
 
   it("resolves README, site, asset and GitHub repository links offline", () => {

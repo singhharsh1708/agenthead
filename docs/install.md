@@ -67,6 +67,13 @@ npm install --global /absolute/path/to/artifacts/agenthead-{core,graph,conductor
 agenthead --help
 ```
 
+The `{core,graph,conductor,cli,mcp}` list is brace expansion, which bash, zsh and
+fish perform. PowerShell and cmd pass it through literally, so there name the five files:
+
+```text
+npm install --global C:\path\to\artifacts\agenthead-core-0.1.0.tgz C:\path\to\artifacts\agenthead-graph-0.1.0.tgz C:\path\to\artifacts\agenthead-conductor-0.1.0.tgz C:\path\to\artifacts\agenthead-cli-0.1.0.tgz C:\path\to\artifacts\agenthead-mcp-0.1.0.tgz
+```
+
 This puts `agenthead` and `agenthead-mcp` in npm's global binary directory. Include that
 directory in the `PATH` of your terminal and MCP client: `agenthead setup` writes the
 bare `agenthead-mcp` command into MCP configs, so the client needs to find it on

@@ -61,6 +61,7 @@
     <link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}" />
     <link rel="canonical" href="{{ page.url | absolute_url }}" />
     <script src="{{ '/assets/site.js' | relative_url }}" defer></script>
+    <script src="{{ '/assets/search.js' | relative_url }}" defer></script>
   </head>
   <body
     class="{% if page.layout == 'home' %}landing{% else %}documentation{% endif %}"
@@ -82,6 +83,25 @@
           />
           AgentHead
         </a>
+        <div class="site-search" role="search" hidden>
+          <label class="visually-hidden" for="site-search-input"
+            >Search the documentation</label
+          >
+          <input
+            id="site-search-input"
+            type="search"
+            placeholder="Search the docs"
+            autocomplete="off"
+            data-search-index="{{ '/search.json' | relative_url }}"
+            aria-controls="site-search-results"
+          />
+          <ul id="site-search-results" class="search-results" hidden></ul>
+          <span
+            id="site-search-status"
+            class="visually-hidden"
+            role="status"
+          ></span>
+        </div>
         <nav class="header-nav" aria-label="Main navigation">
           <a href="{{ '/quick-start.html' | relative_url }}">Docs</a>
           <a href="{{ '/benchmarks.html' | relative_url }}">Benchmarks</a>
@@ -100,7 +120,7 @@
       </div>
       {% endif %}
       <footer class="site-footer">
-        <span>AgentHead 0.1.0, Apache-2.0</span>
+        <span>AgentHead 0.1.0</span>
         <span
           ><a href="https://github.com/{{ site.repository }}/blob/main/LICENSE"
             >Apache-2.0</a

@@ -119,6 +119,65 @@ main:focus {
   text-decoration: underline;
 }
 
+.site-search {
+  position: relative;
+  flex: 0 1 18rem;
+  margin-left: auto;
+  font-size: 0.875rem;
+}
+
+.site-search input {
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.search-results {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  width: min(30rem, calc(100vw - 42px));
+  max-height: 70vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+}
+
+.search-results li {
+  padding: 0.6rem 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+
+.search-results li:first-child {
+  border-top: 0;
+}
+
+.search-results a {
+  display: block;
+  font-weight: 600;
+}
+
+.search-results span,
+.search-empty {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.search-results span {
+  display: block;
+  margin-top: 0.15rem;
+  overflow-wrap: anywhere;
+}
+
 h1,
 h2,
 h3,
@@ -320,6 +379,7 @@ figcaption {
 .install-note code {
   background: var(--code);
   padding: 0.1em 0.25em;
+  overflow-wrap: anywhere;
 }
 
 .download-row {
@@ -1107,6 +1167,11 @@ summary {
     gap: 1rem;
   }
 
+  .site-search {
+    flex-basis: 100%;
+    order: 3;
+  }
+
   .brand {
     font-size: 0.9375rem;
     gap: 0.4rem;
@@ -1210,6 +1275,7 @@ summary {
 
   .sidebar,
   .header-nav,
+  .site-search,
   .copy,
   .page-pagination,
   .edit-page {

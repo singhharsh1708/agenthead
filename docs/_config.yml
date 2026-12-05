@@ -3,14 +3,11 @@ description: A local context layer for coding agents
 url: https://singhharsh1708.github.io
 baseurl: /agenthead
 repository: singhharsh1708/agenthead
-remote_theme: just-the-docs/just-the-docs@v0.10.0
-plugins:
-  - jekyll-remote-theme
 defaults:
   - scope:
       path: ""
     values:
       layout: default
-# Local layouts and assets override the remote theme.
+# The site is self-contained: _layouts/, _includes/ and assets/ are the theme.
 exclude:
   - PUBLISHING.md
