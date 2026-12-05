@@ -1,0 +1,510 @@
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type AgentAdapter as NativeAdapter,
+  type RunOptions,
+} from "@atelyohq/cortex-conductor";
+import { runCli } from "./cli.js";
+import { calculateCost, type PricingTable } from "./pricing.js";
+import {
+  buildReport,
+  buildRoutedComparison,
+  renderMarkdown,
+  renderRoutedComparison,
+  serializeReport,
+  type Report,
+  type RoutedComparison,
+} from "./report.js";
+import { RoutedAgentAdapter } from "./routed.js";
+import {
+  benchRoute,
+  parseBenchRouting,
+  validateRoutedConfig,
+} from "./routing-config.js";
+import { runTasks, type RunConfig } from "./runner.js";
+import { digestTree, loadTasks, type Task } from "./tasks.js";
+
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+const teamRouting = parseBenchRouting(
+  JSON.parse(
+    await readFile(join(root, "bench-results/routing/team.json"), "utf8"),
+  ),
+);
+const singleRouting = parseBenchRouting(
+  JSON.parse(
+    await readFile(join(root, "bench-results/routing/single.json"), "utf8"),
+  ),
+);
+// Synthetic prices only. Never contact an agent or load real credentials.
+const pricing: PricingTable = {
+  "gpt-6.1-sol": { input: 1, output: 2, cached: 0.25 },
+  "gpt-6.2-astra": { input: 10, output: 20, cached: 2.5 },
+};
+const usage = {
+  inputTokens: 100,
+  outputTokens: 20,
+  cachedTokens: 40,
+  cacheWriteTokens: 10,
+  reasoningTokens: 5,
+};
+function config(
+  agent: "team" | "single",
+  extra: Partial<RunConfig> = {},
+): RunConfig {
+  return {
+    agent,
+    model: agent === "team" ? "routed-team" : singleRouting.implement.model,
+    routing: agent === "team" ? teamRouting : singleRouting,
+    pricing,
+    rates: pricing["gpt-6.2-astra"]!,
+    repeats: 1,
+    budget: Infinity,
+    permissions: "workspace-write",
+    checkTimeoutMs: 10_000,
+    contextBudget: "adaptive",
+    ...extra,
+  };
+}
+
+let directory: string;
+let tasks: Task[];
+beforeEach(async () => {
+  directory = await mkdtemp(join(tmpdir(), "bench-routed-test-"));
+  const taskDir = join(directory, "set/task");
+  await mkdir(join(taskDir, "fixture"), { recursive: true });
+  await writeFile(join(taskDir, "fixture/value.txt"), "broken");
+  await writeFile(
+    join(taskDir, "check.mjs"),
+    `import { readFileSync, writeFileSync } from 'node:fs';
+const value = readFileSync('value.txt', 'utf8');
+writeFileSync('check-leak', 'HIDDEN CHECK');
+process.exit(value === 'fixed' ? 0 : 1);`,
+  );
+  await writeFile(
+    join(taskDir, "task.json"),
+    JSON.stringify({
+      id: "task",
+      group: "coding",
+      prompt: "Fix value.txt",
+      fixture: "fixture",
+      check: ["node", "{taskDir}/check.mjs"],
+    }),
+  );
+  tasks = await loadTasks(join(directory, "set"));
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await rm(directory, { recursive: true, force: true });
+});
+
+function fake({
+  fix = true,
+  wrong = false,
+  blockOnce = false,
+  alwaysBlock = false,
+  missingUsage = false,
+  fail = false,
+  timeout = false,
+} = {}) {
+  const calls: RunOptions[] = [];
+  const reviews = new Map<string, number>();
+  const adapter: NativeAdapter = {
+    name: "codex",
+    async run(options) {
+      calls.push(options);
+      expect(await readdir(options.cwd)).not.toContain("check-leak");
+      expect(await readdir(options.cwd)).not.toContain("check.mjs");
+      expect(options.prompt).not.toContain("HIDDEN CHECK");
+      let finalMessage = "Plan: fix value and run local checks.";
+      if (/^(Implement|Fix the review)/.test(options.prompt)) {
+        if (fix)
+          await writeFile(
+            join(options.cwd, "value.txt"),
+            wrong ? "wrong" : "fixed",
+          );
+        finalMessage = "Implemented.";
+      } else if (options.prompt.startsWith("Independently")) {
+        const id = options.env!.CORTEX_TASK!;
+        const count = reviews.get(id) ?? 0;
+        reviews.set(id, count + 1);
+        // Verifier edits must never reach implementation or scoring workspace.
+        await writeFile(join(options.cwd, "value.txt"), "verifier-only");
+        const block = alwaysBlock || (blockOnce && count === 0);
+        finalMessage = `Inspected the value.\nCHECK: {"command":"local check","exitCode":${block ? 1 : 0},"output":"fake result"}\nVERDICT: ${block ? "BLOCK" : "SHIP"}`;
+      }
+      return {
+        exitCode: fail ? 1 : 0,
+        usage: missingUsage ? undefined : usage,
+        changedFiles: [],
+        timedOut: timeout,
+        finalMessage,
+        stdoutTail: "",
+        stderrTail: "",
+      };
+    },
+  };
+  return { calls, adapter };
+}
+
+describe("routed conductor benchmark", () => {
+  it("runs both modes through real conductor fixes, fresh verification and isolated hidden scoring", async () => {
+    const before = await digestTree(join(directory, "set"));
+    for (const mode of ["team", "single"] as const) {
+      const { calls, adapter } = fake({ blockOnce: true });
+      const cfg = config(mode, { repeats: 2 });
+      const attempts = await runTasks(
+        tasks,
+        new RoutedAgentAdapter(mode, [adapter]),
+        cfg,
+      );
+      expect(attempts).toHaveLength(4);
+      expect(calls).toHaveLength(20);
+      const nonces = new Set<string>();
+      for (const attempt of attempts) {
+        expect(attempt.passed).toBe(true);
+        expect(attempt.conductor).toMatchObject({
+          status: "ship",
+          fixRounds: 1,
+          rounds: 2,
+          tokensByRole: { plan: 120, implement: 240, verify: 240 },
+          verification: mode === "team" ? "independent" : "self",
+          estimatedUsage: false,
+        });
+        expect(
+          attempt.conductor!.calls.map((call) => call.verdict).filter(Boolean),
+        ).toEqual(["BLOCK", "SHIP"]);
+        const expected = attempt.conductor!.calls.reduce(
+          (sum, call) => sum + calculateCost(usage, pricing[call.model]!),
+          0,
+        );
+        expect(attempt.cost).toBeCloseTo(expected, 12);
+        expect(attempt.inputTokens).toBe(500);
+        expect(attempt.outputTokens).toBe(100);
+        expect(attempt.reasoningTokens).toBe(25);
+        expect(attempt.wallTimeMs).toBeGreaterThan(0);
+        for (const call of attempt.conductor!.calls)
+          expect(call.wallTimeMs).toBeGreaterThan(0);
+      }
+      for (let i = 0; i < calls.length; i += 5) {
+        const group = calls.slice(i, i + 5);
+        const route = cfg.routing!;
+        expect(group.map((call) => [call.model, call.effort])).toEqual(
+          [
+            route.plan,
+            route.implement,
+            route.verify,
+            route.implement,
+            route.verify,
+          ].map((target) => [target.model, target.effort]),
+        );
+        expect(group[0]!.permissions).toBe("read-only");
+        expect(group[1]!.cwd).toBe(group[3]!.cwd);
+        expect(group[2]!.cwd).not.toBe(group[1]!.cwd);
+        expect(group[2]!.cwd).not.toBe(group[4]!.cwd);
+        const nonce = group[0]!.prompt.match(/Attempt nonce: ([^\n]+)/)![1]!;
+        nonces.add(nonce);
+        for (const call of group)
+          expect(call.prompt).toContain(`Attempt nonce: ${nonce}`);
+        for (const call of group)
+          await expect(access(call.cwd)).rejects.toThrow();
+      }
+      expect(nonces.size).toBe(4);
+      const report = buildReport(cfg, attempts);
+      expect(report.costBasis).toBe("estimated");
+      expect(report.summary.baseline).toMatchObject({
+        successes: 2,
+        rounds: 4,
+        fixRounds: 2,
+      });
+      expect(renderMarkdown(report)).toContain("estimated API-equivalent USD");
+    }
+    expect(await digestTree(join(directory, "set"))).toBe(before);
+  }, 30_000);
+
+  it("scores hidden failures despite SHIP and hidden passes despite BLOCK", async () => {
+    const bad = fake({ wrong: true });
+    const failed = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [bad.adapter]),
+      config("team", { maxRounds: 0 }),
+    );
+    expect(failed.every((attempt) => !attempt.passed)).toBe(true);
+    expect(
+      failed.every((attempt) => attempt.conductor?.status === "ship"),
+    ).toBe(true);
+    const blocked = fake({ alwaysBlock: true });
+    const passed = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("single", [blocked.adapter]),
+      config("single", { maxRounds: 0 }),
+    );
+    expect(
+      passed.every(
+        (attempt) => attempt.passed && attempt.conductor?.status === "block",
+      ),
+    ).toBe(true);
+  });
+
+  it("retains cost on failures, timeouts, token stops, and estimates missing usage", async () => {
+    for (const options of [
+      { fail: true },
+      { timeout: true },
+      { missingUsage: true },
+    ]) {
+      const { adapter } = fake(options);
+      const attempts = await runTasks(
+        tasks,
+        new RoutedAgentAdapter("single", [adapter]),
+        config("single", { maxRounds: 0 }),
+      );
+      for (const attempt of attempts) {
+        expect(attempt.cost).toBeGreaterThan(0);
+        expect(attempt.conductor!.calls.length).toBeGreaterThan(0);
+        if (options.missingUsage)
+          expect(attempt.conductor!.estimatedUsage).toBe(true);
+        else
+          expect(attempt).toMatchObject({
+            passed: false,
+            reason: options.timeout ? "timeout" : "agent_error",
+          });
+      }
+    }
+    const { adapter, calls } = fake();
+    const stopped = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [adapter]),
+      config("team", { budgetTokens: 1 }),
+    );
+    expect(calls).toHaveLength(0);
+    expect(
+      stopped.every(
+        (attempt) => !attempt.passed && attempt.conductor?.status === "budget",
+      ),
+    ).toBe(true);
+  });
+
+  it("uses warm task prompts only on explicit opt-out and enforces read-only", async () => {
+    const { calls, adapter } = fake({ fix: false });
+    await runTasks(
+      tasks,
+      new RoutedAgentAdapter("single", [adapter]),
+      config("single", {
+        coldCache: false,
+        permissions: "read-only",
+        maxRounds: 0,
+      }),
+    );
+    expect(
+      calls.every(
+        (call) =>
+          !call.prompt.includes("Attempt nonce:") &&
+          call.permissions === "read-only",
+      ),
+    ).toBe(true);
+  });
+
+  it("sends packs only in Cortex and applies estimated USD limits through the existing runner", async () => {
+    const packed = fake();
+    await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [packed.adapter]),
+      config("team", { contextBudget: 4000 }),
+    );
+    expect(
+      packed.calls
+        .slice(0, 3)
+        .every((call) => !call.prompt.includes("Cortex selected this context")),
+    ).toBe(true);
+    expect(
+      packed.calls
+        .slice(3)
+        .every((call) => call.prompt.includes("Cortex selected this context")),
+    ).toBe(true);
+    const capped = fake();
+    const attempts = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [capped.adapter]),
+      config("team", { runBudget: 0.000001 }),
+    );
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]!.cost).toBeGreaterThan(0.000001);
+    const rejected = fake();
+    const rejectedAttempts = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("single", [rejected.adapter]),
+      config("single", { budget: 0 }),
+    );
+    expect(
+      rejectedAttempts.every((attempt) => !attempt.passed && attempt.cost > 0),
+    ).toBe(true);
+  });
+
+  it("validates routes, all model prices, caps and unsupported flags before dispatch", async () => {
+    expect(() => parseBenchRouting({ ...teamRouting, typo: true })).toThrow(
+      /only plan/,
+    );
+    expect(() => parseBenchRouting({ plan: teamRouting.plan })).toThrow();
+    expect(() =>
+      parseBenchRouting({
+        ...teamRouting,
+        verify: { ...teamRouting.verify, effort: "low" },
+      }),
+    ).toThrow(/medium or high/);
+    expect(() =>
+      validateRoutedConfig(config("single", { routing: teamRouting })),
+    ).toThrow(/same agent and model/);
+    expect(() =>
+      validateRoutedConfig(config("team", { routing: singleRouting })),
+    ).toThrow(/different agent or model/);
+    const { calls, adapter } = fake();
+    for (const extra of [
+      { pricing: { "gpt-6.1-sol": pricing["gpt-6.1-sol"]! } },
+      { repeats: 51 },
+      { maxRounds: 3 },
+      { attemptTimeoutMs: 600_001 },
+      { stopOnPass: true },
+      { maxAttempts: 0 },
+    ]) {
+      await expect(
+        runTasks(
+          tasks,
+          new RoutedAgentAdapter("team", [adapter]),
+          config("team", extra),
+        ),
+      ).rejects.toThrow();
+    }
+    expect(calls).toHaveLength(0);
+    // Core still rejects self-verification; only the explicit control bypasses it.
+    const input = {
+      task: "Fix a bug",
+      taskClass: "bug_fix" as const,
+      agents: [{ agent: "codex" }],
+    };
+    expect(() => benchRoute(input, singleRouting, false)).toThrow(
+      /independent verifier/,
+    );
+    expect(benchRoute(input, singleRouting, true)).toHaveLength(3);
+  });
+
+  it("caps fix rounds and retains spend before a per-attempt token stop", async () => {
+    const blocked = fake({ alwaysBlock: true });
+    const attempts = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [blocked.adapter]),
+      config("team"),
+    );
+    expect(blocked.calls).toHaveLength(14);
+    for (const attempt of attempts)
+      expect(attempt.conductor).toMatchObject({
+        status: "block",
+        fixRounds: 2,
+        rounds: 3,
+      });
+    const limited = fake();
+    const stopped = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [limited.adapter]),
+      config("team", { budgetTokens: 120 }),
+    );
+    for (const attempt of stopped) {
+      expect(attempt.reason).toBe("budget");
+      expect(attempt.cost).toBeGreaterThan(0);
+      expect(attempt.conductor!.calls).toHaveLength(1);
+    }
+  });
+
+  it("runs CLI team/single and compare offline, with comparable estimated reports", async () => {
+    const output: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      output.push(String(chunk));
+      return true;
+    });
+    const prices = join(directory, "prices.json");
+    await writeFile(prices, JSON.stringify(pricing));
+    const reports: Report[] = [];
+    for (const mode of ["team", "single"] as const) {
+      const { adapter } = fake();
+      await runCli(
+        [
+          "run",
+          "--agent",
+          mode,
+          "--routing",
+          join(root, `bench-results/routing/${mode}.json`),
+          "--pricing",
+          prices,
+          "--tasks",
+          join(directory, "set"),
+          "--out",
+          join(directory, `${mode}.json`),
+        ],
+        { conductorAdapters: [adapter] },
+      );
+      reports.push(
+        JSON.parse(await readFile(join(directory, `${mode}.json`), "utf8")),
+      );
+    }
+    await runCli([
+      "compare",
+      "--team",
+      join(directory, "team.json"),
+      "--single",
+      join(directory, "single.json"),
+      "--out",
+      join(directory, "comparison.json"),
+    ]);
+    const comparison: RoutedComparison = JSON.parse(
+      await readFile(join(directory, "comparison.json"), "utf8"),
+    );
+    expect(comparison.kind).toBe("routed-team-vs-single");
+    const markdown = renderRoutedComparison(comparison);
+    for (const text of [
+      "team Estimated USD/success",
+      "single Estimated USD/success",
+      "team Success rate",
+      "single Wall time (s)",
+      "single Fix rounds",
+      "self-verification",
+      "baseline",
+      "cortex",
+    ])
+      expect(markdown).toContain(text);
+    expect(output.join("")).toContain(markdown);
+    expect(JSON.parse(serializeReport(comparison))).toEqual(comparison);
+    expect(() => buildRoutedComparison(reports[1]!, reports[0]!)).toThrow(
+      /requires/,
+    );
+    expect(() =>
+      buildRoutedComparison(reports[0]!, {
+        ...reports[1]!,
+        config: { ...reports[1]!.config, coldCache: false },
+      }),
+    ).toThrow(/coldCache/);
+    expect(() =>
+      buildRoutedComparison(reports[0]!, { ...reports[1]!, tasks: [] }),
+    ).toThrow(/task sets/);
+    expect(() =>
+      buildRoutedComparison(reports[0]!, {
+        ...reports[1]!,
+        attempts: reports[1]!.attempts.map((attempt) => ({
+          ...attempt,
+          taskFingerprint: "changed",
+        })),
+      }),
+    ).toThrow(/fingerprints differ/);
+    await expect(runCli(["run", "--agent", "team"])).rejects.toThrow(
+      /--routing is required/,
+    );
+  });
+});

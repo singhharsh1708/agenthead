@@ -18,11 +18,26 @@ import {
   type MessagesClient,
 } from "./claude.js";
 import { CodexAgentAdapter } from "./codex.js";
+import { RoutedAgentAdapter } from "./routed.js";
+import {
+  isRoutedAgent,
+  parseBenchRouting,
+  validateRoutedConfig,
+} from "./routing-config.js";
+import type { AgentAdapter as NativeAdapter } from "@atelyohq/cortex-conductor";
 import { fakeAgent } from "./fake.js";
 import { killActiveAgents } from "./processes.js";
-import { examplePricing, parsePricingTable, type Rates } from "./pricing.js";
+import {
+  examplePricing,
+  parsePricingTable,
+  type Rates,
+  type PricingTable,
+} from "./pricing.js";
 import {
   buildReport,
+  buildRoutedComparison,
+  renderRoutedComparison,
+  type Report,
   renderMarkdown,
   serializeReport,
   type Stopped,
@@ -39,19 +54,23 @@ import {
 import { DEFAULT_CHECK_TIMEOUT_MS, loadTasks } from "./tasks.js";
 
 const help = `Usage: cortex-bench run [--tasks <dir>] [options]
+       cortex-bench compare --team <report.json> --single <report.json> [--out comparison.json]
 
-  --agent fake|claude|codex            The local dry-run agent (default), or Claude
-                                       through the Messages API (needs ANTHROPIC_API_KEY);
-                                       codex uses a local Codex CLI login
+  --agent fake|claude|codex|team|single
+                                       fake is offline (default); claude uses the API;
+                                       codex/team/single use a local Codex CLI login
+  --routing <file>                     Fixed plan/implement/verify JSON targets (team/single)
+  --budget-tokens <n>                  Conductor token budget (default 100000)
+  --max-rounds <n>                     Conductor fix rounds, 0 to 2 (default 2)
   --tasks <dir>                        Task set (default: the bundled dry-run tasks for
-                                       fake, the bundled coding tasks for claude/codex)
+                                       fake, the bundled coding tasks for other agents)
   --repeats <count>                    Attempts per task (default 1)
   --model <name>                       Model (default fake, or claude-sonnet-5-5 for claude)
   --effort <name>                      Codex reasoning effort (required with --agent codex)
   --pricing <file>                     JSON rates in USD per million tokens (required for
-                                       codex estimates; Claude prices are built in)
-  --max-attempts <count>               Codex total attempt cap (default and hard maximum 100)
-  --attempt-timeout <seconds>          Codex wall-time per attempt (default 300, maximum 600)
+                                       codex/team/single estimates; Claude prices are built in)
+  --max-attempts <count>               Native agent total attempt cap (default and hard maximum 100)
+  --attempt-timeout <seconds>          Native agent wall-time per attempt (default 300, maximum 600)
   --budget <usd>                       Per-attempt USD limit (default 1; Codex: unlimited,
                                        or an explicit estimate acceptance threshold)
   --budget-usd <usd>                   Run cap (required for claude; Codex: estimated,
@@ -80,6 +99,8 @@ The side-by-side Markdown table is written to stdout.
 export interface CliOptions {
   /** Replaces the Anthropic client, so tests never reach the network. */
   claudeClient?: MessagesClient;
+  /** Inject fake conductor adapters for offline tests. */
+  conductorAdapters?: readonly NativeAdapter[];
 }
 
 const bundledTasks = (set: string) =>
@@ -106,6 +127,8 @@ const numericFlags = new Set([
   "--context-budget",
   "--max-attempts",
   "--attempt-timeout",
+  "--budget-tokens",
+  "--max-rounds",
 ]);
 
 /**
@@ -137,6 +160,11 @@ export async function runCli(
     options: {
       help: { type: "boolean", short: "h" },
       tasks: { type: "string" },
+      routing: { type: "string" },
+      team: { type: "string" },
+      single: { type: "string" },
+      "budget-tokens": { type: "string" },
+      "max-rounds": { type: "string" },
       agent: { type: "string", default: "fake" },
       repeats: { type: "string", default: "1" },
       model: { type: "string" },
@@ -162,13 +190,28 @@ export async function runCli(
     process.stdout.write(help);
     return;
   }
+  if (positionals.length === 1 && positionals[0] === "compare") {
+    if (!values.team || !values.single)
+      throw new Error("compare requires --team and --single report files");
+    const team = JSON.parse(await readFile(values.team, "utf8")) as Report;
+    const single = JSON.parse(await readFile(values.single, "utf8")) as Report;
+    const comparison = buildRoutedComparison(team, single);
+    await writeJsonReport(values.out, serializeReport(comparison));
+    process.stdout.write(renderRoutedComparison(comparison));
+    return;
+  }
   if (positionals.length !== 1 || positionals[0] !== "run") {
     throw new Error("Expected 'run'. See --help for options.");
   }
   const { agent } = values;
-  if (agent !== "fake" && agent !== "claude" && agent !== "codex") {
+  if (
+    agent !== "fake" &&
+    agent !== "claude" &&
+    agent !== "codex" &&
+    !isRoutedAgent(agent)
+  ) {
     throw new Error(
-      `Unknown agent '${agent}'. Available agents: fake, claude, codex.`,
+      `Unknown agent '${agent}'. Available agents: fake, claude, codex, team, single.`,
     );
   }
   if (
@@ -176,6 +219,29 @@ export async function runCli(
     values.permissions !== "workspace-write"
   ) {
     throw new Error("--permissions must be read-only or workspace-write");
+  }
+  const routed = isRoutedAgent(agent);
+  if (
+    !routed &&
+    (values.routing !== undefined ||
+      values["budget-tokens"] !== undefined ||
+      values["max-rounds"] !== undefined)
+  )
+    throw new Error(
+      "--routing, --budget-tokens and --max-rounds require --agent team or single",
+    );
+  if (routed && !values.routing)
+    throw new Error("--routing is required with --agent team or single");
+  const routing = routed
+    ? parseBenchRouting(
+        JSON.parse(await readFile(values.routing ?? "", "utf8")),
+      )
+    : undefined;
+  if (routed) {
+    if (!values.pricing)
+      throw new Error("--pricing is required for per-model routed estimates");
+    if (values.model !== undefined || values.effort !== undefined)
+      throw new Error("Routed models and efforts come from --routing");
   }
   if (agent === "codex") {
     if (!values.model?.trim())
@@ -191,17 +257,26 @@ export async function runCli(
         "--fake-recover, --edit-tool and --prefix-cache are not Codex options",
       );
   } else if (
-    values.effort !== undefined ||
-    values["max-attempts"] !== undefined ||
-    values["attempt-timeout"] !== undefined
+    !routed &&
+    (values.effort !== undefined ||
+      values["max-attempts"] !== undefined ||
+      values["attempt-timeout"] !== undefined)
   ) {
     throw new Error(
       "--effort, --max-attempts and --attempt-timeout apply only to --agent codex",
     );
   }
   const model =
-    values.model ?? (agent === "claude" ? DEFAULT_CLAUDE_MODEL : "fake");
+    values.model ??
+    (routing
+      ? agent === "single"
+        ? routing.implement.model
+        : "routed-team"
+      : agent === "claude"
+        ? DEFAULT_CLAUDE_MODEL
+        : "fake");
   let rates: Rates | undefined;
+  let pricing: PricingTable | undefined;
   if (agent === "claude") {
     if (values.pricing !== undefined)
       throw new Error(
@@ -218,11 +293,11 @@ export async function runCli(
       );
     }
   } else {
-    const pricing =
+    pricing =
       values.pricing === undefined
         ? examplePricing
         : parsePricingTable(JSON.parse(await readFile(values.pricing, "utf8")));
-    rates = pricing[model];
+    rates = pricing[routing?.implement.model ?? model];
     if (!rates) {
       throw new Error(`Missing pricing for model '${model}'`);
     }
@@ -243,7 +318,7 @@ export async function runCli(
   const config: RunConfig = {
     agent,
     model,
-    ...(agent === "codex"
+    ...(agent === "codex" || routed
       ? {
           effort: values.effort,
           ...(values["max-attempts"] === undefined
@@ -254,9 +329,21 @@ export async function runCli(
             : { attemptTimeoutMs: Number(values["attempt-timeout"]) * 1000 }),
         }
       : {}),
+    ...(routing
+      ? {
+          routing,
+          pricing,
+          ...(values["budget-tokens"] === undefined
+            ? {}
+            : { budgetTokens: Number(values["budget-tokens"]) }),
+          ...(values["max-rounds"] === undefined
+            ? {}
+            : { maxRounds: Number(values["max-rounds"]) }),
+        }
+      : {}),
     budget:
       values.budget === undefined
-        ? agent === "codex"
+        ? agent === "codex" || routed
           ? Infinity
           : 1
         : values.budget.trim()
@@ -278,18 +365,27 @@ export async function runCli(
         : values["context-budget"].trim()
           ? Number(values["context-budget"])
           : NaN,
-    ...(agent === "fake" ? { fakeRecover: values["fake-recover"] } : {}),
+    ...(agent === "fake" || routed
+      ? { fakeRecover: values["fake-recover"] }
+      : {}),
     checkTimeoutMs:
       checkTimeoutSeconds === undefined
         ? DEFAULT_CHECK_TIMEOUT_MS
         : checkTimeoutSeconds * 1000,
   };
+  if (routed) validateRoutedConfig(config);
   const tasks = await loadTasks(
     values.tasks ?? bundledTasks(agent === "fake" ? "dry-run" : "coding"),
   );
   // The key is read, and checked, before any task runs.
-  const adapter: AgentAdapter =
-    agent === "claude"
+  const cancellation = new AbortController();
+  const adapter: AgentAdapter = routed
+    ? new RoutedAgentAdapter(
+        agent as "team" | "single",
+        options.conductorAdapters,
+        cancellation.signal,
+      )
+    : agent === "claude"
       ? new ClaudeAgentAdapter({ client: options.claudeClient })
       : agent === "codex"
         ? new CodexAgentAdapter()
@@ -317,8 +413,9 @@ export async function runCli(
   let running: ReturnType<typeof runTasks> | undefined;
   const handlers = signals.map((signal) => {
     const handler = async () => {
-      if (agent === "codex") {
+      if (agent === "codex" || routed) {
         interrupted = true;
+        cancellation.abort();
         killActiveAgents();
         // Let the adapter preserve refreshed credentials before removing home.
         await running?.catch(() => undefined);
