@@ -86,6 +86,17 @@ first and reports its source. The default is syntactic name matches; setting
 `CORTEX_LSP=on` enables installed language servers, which can run project code.
 See [graph](graph.md).
 
+## Agent discovery
+
+```sh
+cortex agents
+cortex agents --json
+```
+
+List Claude Code, Codex CLI and Cursor CLI with their installed and local login
+status. No model call or agent subprocess is made. See [conductor](conductor.md)
+for status meanings, adapter commands and the library interface.
+
 ## Agent setup
 
 ```text

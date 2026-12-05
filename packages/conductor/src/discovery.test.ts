@@ -1,0 +1,110 @@
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { agentRegistry, discoverAgents } from "./discovery.js";
+
+let root: string;
+let env: NodeJS.ProcessEnv;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "conductor-discovery-"));
+  env = { PATH: join(root, "bin"), HOME: join(root, "home") };
+  await mkdir(env.PATH!);
+  await mkdir(env.HOME!);
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+async function fake(name: string) {
+  const path = join(env.PATH!, name);
+  // Discovery must never execute this, including --help/status invocations.
+  await writeFile(
+    path,
+    `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(join(root, "was-executed"))}, 'bad'); process.exit(99);`,
+  );
+  await chmod(path, 0o755);
+}
+async function auth(directory: string, file: string, content: unknown) {
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, file), JSON.stringify(content));
+}
+
+describe("offline discovery", () => {
+  it("reports missing agents and ignores non-executable files and directories", async () => {
+    await writeFile(join(env.PATH!, "claude"), "not executable");
+    await mkdir(join(env.PATH!, "codex"));
+    expect(
+      (await discoverAgents({ env })).map(({ id, status }) => ({ id, status })),
+    ).toEqual([
+      { id: "claude", status: "not-installed" },
+      { id: "codex", status: "not-installed" },
+      { id: "cursor", status: "not-installed" },
+    ]);
+    expect(agentRegistry.map((agent) => agent.create().name)).toEqual([
+      "claude",
+      "codex",
+      "cursor",
+    ]);
+  });
+  it("detects installed binaries and auth file evidence without executing anything", async () => {
+    for (const name of ["claude", "codex", "cursor-agent"]) await fake(name);
+    env.CODEX_HOME = join(root, "codex-home");
+    env.CLAUDE_CONFIG_DIR = join(root, "claude-home");
+    env.XDG_CONFIG_HOME = join(root, "config");
+    await auth(env.CODEX_HOME, "auth.json", {
+      tokens: { access_token: "offline" },
+    });
+    await auth(env.CLAUDE_CONFIG_DIR, ".credentials.json", {
+      claudeAiOauth: { accessToken: "offline" },
+    });
+    await auth(join(env.XDG_CONFIG_HOME, "cursor"), "cli-config.json", {
+      apiKey: "offline",
+    });
+    const result = await discoverAgents({ env });
+    expect(
+      result.every(
+        (agent) =>
+          agent.installed &&
+          agent.loggedIn === true &&
+          agent.status === "available",
+      ),
+    ).toBe(true);
+    for (const agent of result)
+      expect(agent.binary).toBe(
+        join(env.PATH!, agent.id === "cursor" ? "cursor-agent" : agent.id),
+      );
+    await expect(
+      import("node:fs/promises").then(({ stat }) =>
+        stat(join(root, "was-executed")),
+      ),
+    ).rejects.toThrow();
+  });
+  it("distinguishes missing file-backed Codex login from unknown keychain auth and rejects empty/invalid config", async () => {
+    for (const name of ["claude", "codex", "cursor-agent"]) await fake(name);
+    await auth(join(env.HOME!, ".codex"), "auth.json", { tokens: {} });
+    await auth(join(env.HOME!, ".cursor"), "cli-config.json", {
+      theme: "dark",
+    });
+    await mkdir(join(env.HOME!, ".claude"));
+    await writeFile(
+      join(env.HOME!, ".claude", ".credentials.json"),
+      "{bad json",
+    );
+    expect((await discoverAgents({ env })).map(({ status }) => status)).toEqual(
+      ["auth-unknown", "login-required", "auth-unknown"],
+    );
+    env.CLAUDE_CODE_OAUTH_TOKEN = "existing-login-token";
+    env.CURSOR_API_KEY = "existing-user-key";
+    const result = await discoverAgents({ env });
+    expect(result[0]?.loggedIn).toBe(true);
+    expect(result[2]?.loggedIn).toBe(true);
+    expect(JSON.stringify(result)).not.toContain("existing-login-token");
+  });
+  it("requires cursor-agent even when a cursor editor launcher is installed", async () => {
+    await fake("cursor");
+    expect(
+      (await discoverAgents({ env })).find((agent) => agent.id === "cursor")
+        ?.status,
+    ).toBe("not-installed");
+  });
+});

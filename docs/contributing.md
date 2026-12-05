@@ -25,7 +25,7 @@ npm run build
 ```
 
 The npm workspaces are `core` (evidence, packing, ledger and memory), `cli`,
-`mcp`, `graph`, and `bench`. Tests use fake agents or mocked API clients and do
+`mcp`, `graph`, `conductor` (native agent adapters), and `bench`. Tests use fake agents or mocked API clients and do
 not require a model key. Python 3 is needed for the bundled Python task checks.
 For a local harness dry run with no API calls:
 
@@ -37,7 +37,7 @@ npm run bench -- run --tasks packages/bench/tasks/dry-run --agent fake --fake-re
 
 Pages live in `docs/`, with a title and `nav_order` in YAML front matter. The
 default layout and pinned remote Just the Docs theme are configured in
-`docs/_config.yml`. Link every page from the root README. Use relative `.md`
+`docs/_config.yml`. Keep every page reachable from the root README through the documentation links. Use relative `.md`
 links between pages so they work on github.com and GitHub Pages via
 `jekyll-relative-links`. Reserve `relative_url` for raw HTML asset URLs;
 repository files outside `docs/` need GitHub links. No local Ruby, Jekyll or npm

@@ -21,6 +21,6 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck
-      - name: Test all workspaces (including graph fixture and incremental reuse)
+      - name: Test all workspaces (including conductor fake binaries and graph fixtures)
         run: npm test
       - run: npm run build

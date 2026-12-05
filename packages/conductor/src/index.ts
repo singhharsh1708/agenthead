@@ -1,4 +1,23 @@
 export {
+  ClaudeAgentAdapter,
+  CodexAgentAdapter,
+  CursorAgentAdapter,
+  CommandAgentAdapter,
+  DEFAULT_TIMEOUT_MS,
+  type AgentAdapter,
+  type AdapterOptions,
+  type CommandAdapterOptions,
+  type RunOptions,
+  type RunResult,
+} from "./adapters.js";
+export {
+  agentRegistry,
+  discoverAgents,
+  findBinary,
+  type AgentStatus,
+  type DiscoveryOptions,
+} from "./discovery.js";
+export {
   renderPack,
   sentPack,
   renderTaskPrompt,

@@ -13,6 +13,9 @@
     },
     {
       "path": "../graph"
+    },
+    {
+      "path": "../conductor"
     }
   ]
 }

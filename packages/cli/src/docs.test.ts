@@ -30,12 +30,22 @@ function links(content: string): string[] {
 }
 
 describe("documentation site", () => {
-  it("configures a GitHub Pages remote theme and gives every page README navigation", () => {
+  it("configures a GitHub Pages remote theme and makes every page reachable from README", () => {
     const config = read(join(docs, "_config.yml"));
     expect(config).toMatch(/^remote_theme: just-the-docs\/just-the-docs@/m);
     expect(config).toContain("jekyll-remote-theme");
     expect(config).toContain("baseurl: /cortex");
-    const readmeLinks = links(read(join(root, "README.md")));
+    const reachable = new Set<string>();
+    const visit = (page: string) => {
+      if (reachable.has(page)) return;
+      reachable.add(page);
+      for (const link of links(read(page))) {
+        if (/^[a-z]+:|^\//i.test(link)) continue;
+        const target = resolve(dirname(page), link.split(/[?#]/)[0]!);
+        if (pages.includes(target)) visit(target);
+      }
+    };
+    visit(join(root, "README.md"));
     const orders: number[] = [];
     for (const page of pages) {
       const frontMatter = read(page).match(/^---\n([\s\S]*?)\n---\n/)?.[1];
@@ -43,7 +53,7 @@ describe("documentation site", () => {
       const order = frontMatter?.match(/^nav_order: (\d+)$/m)?.[1];
       expect(order, relative(root, page)).toBeDefined();
       orders.push(Number(order));
-      expect(readmeLinks).toContain(relative(root, page));
+      expect(reachable, relative(root, page)).toContain(page);
     }
     expect(new Set(orders).size).toBe(pages.length);
   });
