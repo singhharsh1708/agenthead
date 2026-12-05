@@ -11,6 +11,8 @@ Run commands in the project root. Every command accepts `--json`. Errors go to
 stderr and exit 2 for usage errors or 1 otherwise. `--help` or `-h` prints the
 shared help, including after a command name.
 
+> **On main, not in v0.1.0 yet.** `--version`, `doctor`, `setup auto` and `security` ship in the next release; build from source to use them now.
+
 `agenthead --version` and `agenthead-mcp --version` print package versions.
 `agenthead doctor [--fix] [--json]` checks the install and reports a fix command
 for every check. It exits 0 for all ok, 1 for failures, 2 for warnings only.
