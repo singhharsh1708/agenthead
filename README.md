@@ -172,7 +172,7 @@ against `summary`; task counts use `tasks[]`.
 | [cold-loop-5x](bench-results/2026-12-05-cold/cold-loop-5x.json) | -33.0%    | -19.1%        | -25.3%       | 53                | 8/10          |
 
 The loop runs add `--stop-on-pass --edit-tool` to **both configurations**. They
-reduce work on both sides: both have lower cost per success, output and wall time
+reduce work on both sides: both have lower cost per success, and lower output and wall time per attempt,
 than in `cold-default`. These separate runs do not isolate the flag effects from
 run variance, and the improvement is not solely a Cortex change.
 

@@ -22,7 +22,7 @@ paths.
 All three ran on **2026-12-05**, using **`claude-sonnet-5-5`** at
 **`9396e3a1562c5b8719b70b7fe28156a685e1ac52`**, main after PRs #78 and #84.
 The commit and date are run provenance supplied with the reports, rather than
-fields in the JSON. The commit is present in the local Git history.
+fields in the JSON. The commit is on main.
 
 | Run          | Files                                                                                  | Commit    | Model               | Date       | Spend |
 | ------------ | -------------------------------------------------------------------------------------- | --------- | ------------------- | ---------- | ----- |
@@ -80,7 +80,10 @@ built into the code as of 2026-12-04; see
 node bench-results/compare.mjs
 ```
 
-It defaults to all five reports; paths can also be supplied explicitly. It
+It defaults to all five reports; paths can also be supplied explicitly. The
+script also prints intervals for the pilot and adaptive runs. The adaptive
+interval (-20.1% to -1.9%) is inflated by warm caching across repeats and is not
+a cold-start result. It
 recomputes totals from `attempts[]`, checks them against `summary` and `tasks[]`,
 and prints config, successes, spend, cost per success, wall time, token changes,
 recoveries, noops, tasks cheaper and each task's cost per success.
