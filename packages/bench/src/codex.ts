@@ -1,19 +1,15 @@
-import { spawn } from "node:child_process";
-import {
-  access,
-  chmod,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { access, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { SecretFilter } from "@atelyohq/cortex-core";
+import {
+  copyCodexAuth,
+  executable,
+  object,
+  parseCodexUsage,
+  startAgentProcess,
+  scrubOutputTail,
+} from "@atelyohq/cortex-conductor";
 import { renderTaskPrompt } from "./agent-context.js";
 import {
   CODEX_DEFAULT_TIMEOUT_MS,
@@ -39,40 +35,8 @@ export interface CodexAgentOptions {
   env?: Readonly<NodeJS.ProcessEnv>;
 }
 
-function object(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function tokens(
-  usage: Record<string, unknown>,
-  name: string,
-  optional = false,
-): number {
-  const count = usage[name] ?? (optional ? 0 : undefined);
-  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
-    throw new Error("Codex reported invalid token usage");
-  return count;
-}
-
-/** Codex's input includes cache subsets; reasoning is already part of output. */
 function parseUsage(value: unknown): CompleteUsage {
-  const usage = object(value);
-  if (!usage) throw new Error("Codex turn.completed did not report usage");
-  return {
-    inputTokens: tokens(usage, "input_tokens"),
-    cachedTokens: tokens(usage, "cached_input_tokens", true),
-    cacheWriteTokens: tokens(usage, "cache_write_input_tokens", true),
-    outputTokens: tokens(usage, "output_tokens"),
-    reasoningTokens: tokens(usage, "reasoning_output_tokens", true),
-    unreportedCost: 0,
-  };
-}
-
-/** Resolve configured paths before changing cwd; bare commands use PATH. */
-function executable(value: string): string {
-  return /[/\\]/.test(value) ? resolve(value) : value;
+  return { ...parseCodexUsage(value), unreportedCost: 0 };
 }
 
 const loginMessage =
@@ -80,49 +44,6 @@ const loginMessage =
 const authError =
   /refresh token (?:was already used|has been used|expired|is invalid)|\b401\b|\bunauthori[sz]ed\b|not logged in|please (?:log|sign) in/i;
 const stderrLimit = 4096;
-
-/** Collect literal credentials as well as using core's pattern-based scrubber. */
-function credentials(value: unknown): string[] {
-  const fields = object(value);
-  if (!fields) return [];
-  return Object.entries(fields).flatMap(([key, value]) =>
-    typeof value === "string" && /token|key|secret|password/i.test(key)
-      ? [value].filter(Boolean)
-      : credentials(value),
-  );
-}
-
-/** A rotated refresh token must survive removal of the isolated CODEX_HOME. */
-async function preserveAuth(
-  source: string,
-  copy: string,
-  original: Buffer,
-  mode: number,
-): Promise<string[]> {
-  const updated = await readFile(copy).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return undefined;
-    throw error;
-  });
-  if (!updated || updated.equals(original)) return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(updated.toString("utf8"));
-  } catch {
-    // Never replace working credentials with a partial or malformed write.
-    return [];
-  }
-  const staging = await mkdtemp(join(dirname(source), ".codex-auth-"));
-  try {
-    const file = join(staging, "auth.json");
-    await writeFile(file, updated, { mode });
-    // writeFile's mode is affected by umask; preserve the source's exact mode.
-    await chmod(file, mode);
-    await rename(file, source);
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-  }
-  return credentials(parsed);
-}
 
 /**
  * Runs a fresh Codex CLI session. No user config, skills, sessions or MCP
@@ -158,39 +79,18 @@ export class CodexAgentAdapter implements AgentAdapter {
 
     const home = join(dirname(context.workspace), "codex-home");
     await mkdir(home, { mode: 0o700 });
-    const source = join(
-      this.#env.CODEX_HOME || join(homedir(), ".codex"),
-      "auth.json",
-    );
-    const copy = join(home, "auth.json");
-    let auth: Buffer;
-    let mode: number;
-    let secrets: string[];
+    let auth: Awaited<ReturnType<typeof copyCodexAuth>>;
     try {
-      auth = await readFile(source);
-      mode = (await stat(source)).mode & 0o777;
-      secrets = credentials(JSON.parse(auth.toString("utf8")));
-      await writeFile(copy, auth, {
-        mode: 0o600,
-        flag: "wx",
+      auth = await copyCodexAuth(home, {
+        ...this.#env,
+        CODEX_HOME: this.#env.CODEX_HOME || join(homedir(), ".codex"),
       });
     } catch {
       throw new StopRunError(
         `Cannot copy file-backed Codex auth.json into the isolated attempt. ${loginMessage}`,
       );
     }
-    const env: NodeJS.ProcessEnv = { ...this.#env, CODEX_HOME: home };
-    // Use the existing Codex login, never accidentally switch to API-key billing.
-    for (const name of [
-      "OPENAI_API_KEY",
-      "CODEX_API_KEY",
-      "ANTHROPIC_API_KEY",
-      "PWD",
-      "OLDPWD",
-      "INIT_CWD",
-      "_",
-    ])
-      delete env[name];
+    const { env, secrets } = auth;
     const args = [
       "exec",
       "--json",
@@ -215,21 +115,15 @@ export class CodexAgentAdapter implements AgentAdapter {
       );
     }
     args.push("-");
-    const child = spawn(
-      executable(this.#env.CORTEX_BENCH_CODEX_BIN || "codex"),
+    const { child, closed, stdinError } = startAgentProcess(
+      this.#env.CORTEX_BENCH_CODEX_BIN || "codex",
       args,
       {
         cwd: context.workspace,
         env,
-        stdio: ["pipe", "pipe", "pipe"],
-        detached: true,
+        prompt: renderTaskPrompt(task.prompt, context),
       },
     );
-    activeAgents.add(child);
-    let stdinError: Error | undefined;
-    // Early exits can close the pipe before a large prompt has finished writing.
-    child.stdin!.on("error", (error: Error) => (stdinError = error));
-    child.stdin!.end(renderTaskPrompt(task.prompt, context), "utf8");
     let stderr = Buffer.alloc(0);
     let truncated = false;
     let authenticationFailed = false;
@@ -243,12 +137,6 @@ export class CodexAgentAdapter implements AgentAdapter {
       truncated ||= bytes.length > stderrLimit;
       stderr = bytes.subarray(-stderrLimit);
     });
-    const closed = new Promise<{ code: number | null; error?: Error }>(
-      (done) => {
-        child.once("error", (error) => done({ code: null, error }));
-        child.once("close", (code) => done({ code }));
-      },
-    );
     let timedOut = false;
     let termination: Promise<void> | undefined;
     const timeout = context.config.attemptTimeoutMs ?? CODEX_DEFAULT_TIMEOUT_MS;
@@ -349,7 +237,7 @@ export class CodexAgentAdapter implements AgentAdapter {
         throw new Error(
           `Codex exited unsuccessfully (code ${result.code ?? "signal"})`,
         );
-      if (!stoppedOnPass && stdinError)
+      if (!stoppedOnPass && stdinError())
         throw new Error("Cannot write the Codex prompt to stdin");
       if (!completed)
         throw new Error("Codex exited without turn.completed usage");
@@ -367,7 +255,7 @@ export class CodexAgentAdapter implements AgentAdapter {
       await closed;
       activeAgents.delete(child);
       try {
-        secrets.push(...(await preserveAuth(source, copy, auth, mode)));
+        await auth.preserve();
       } catch {
         failure = new StopRunError(
           `Cannot preserve refreshed Codex auth.json. ${loginMessage}`,
@@ -384,32 +272,7 @@ export class CodexAgentAdapter implements AgentAdapter {
     if (failure) {
       if (authenticationFailed && !(failure instanceof StopRunError))
         failure = new StopRunError(loginMessage);
-      const filter = new SecretFilter({
-        patterns: [
-          {
-            type: "credential",
-            pattern:
-              /\b(?:bearer\s+|authorization["']?\s*[:=]\s*["']?(?:bearer\s+)?|(?:[\w-]*(?:token|api[_-]?key|secret|password))["']?\s*[:=]\s*["']?)[^\s"',;}]+/i,
-          },
-        ],
-      });
-      const known = [...secrets, ...credentials(this.#env)].sort(
-        (a, b) => b.length - a.length,
-      );
-      let tail = stderr.toString("utf8");
-      // A cut line could start halfway through a credential, beyond its label.
-      if (truncated) {
-        const newline = tail.indexOf("\n");
-        tail = newline < 0 ? "" : tail.slice(newline + 1);
-      }
-      tail = filter.redact(
-        known.reduce(
-          (text, secret) => text.replaceAll(secret, "[REDACTED]"),
-          tail,
-        ),
-      );
-      tail = tail.slice(-stderrLimit);
-      while (Buffer.byteLength(tail) > stderrLimit) tail = tail.slice(1);
+      const tail = scrubOutputTail(stderr, truncated, this.#env, secrets);
       if (failure instanceof Error && tail.trim())
         failure.message += `\nCodex stderr (last ${stderrLimit} bytes, scrubbed):\n${tail.trim()}`;
       throw failure;

@@ -1,4 +1,5 @@
 import process from "node:process";
+import { agents } from "./agents-command.js";
 import { UsageError, type Context } from "./context.js";
 import { ingest, init, pack, recover, stats } from "./commands.js";
 import { definitions, graph, references } from "./graph-command.js";
@@ -10,6 +11,7 @@ import { route } from "./route-command.js";
 
 export const help = `Usage: cortex <command> [options]
 
+  agents                                  List installed coding agents and local login status
   init                                    Create .cortex/ in the current directory
   ingest <file | ->                       Store a file, or piped output, as evidence.
                                           Secrets are redacted first. Piped input is a
@@ -96,6 +98,7 @@ Cortex runs locally and needs no API key. Only the real-agent benchmark needs on
 `;
 
 const commands = {
+  agents,
   init,
   ingest,
   pack,
