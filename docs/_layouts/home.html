@@ -11,6 +11,42 @@ layout: default
   <div class="section-body prose">{{ content }}</div>
 </section>
 
+{% comment %} Shown once docs/contact.md exists, so the link is never dead. {%
+endcomment %} {% assign contact = site.pages | where: "path", "contact.md" |
+first %} {% if contact %}
+<section
+  class="section-layout"
+  id="companies"
+  aria-labelledby="companies-title"
+>
+  <div class="section-head">
+    <h2 id="companies-title">Custom setup for your company</h2>
+    <p class="section-aside">
+      AgentHead stays free and open source under Apache-2.0.
+    </p>
+  </div>
+  <div class="section-body">
+    <p>
+      We can set up AgentHead for your team, including custom routing and agent
+      integrations, benchmarks on your own repositories, security policy and
+      onboarding.
+    </p>
+    <p class="company-links">
+      <a class="download-link" href="{{ contact.url | relative_url }}"
+        >Get in touch</a
+      ><a
+        href="https://github.com/{{ site.repository }}/issues/new?template=company.yml"
+        >Open a company request</a
+      >
+    </p>
+    <p class="install-note">
+      A company request is a public GitHub issue, so leave out anything
+      confidential.
+    </p>
+  </div>
+</section>
+{% endif %}
+
 <div class="closing">
   <div>
     <h2>Start with one project.</h2>

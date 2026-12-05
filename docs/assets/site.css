@@ -157,6 +157,46 @@ main:focus {
   text-decoration-thickness: 2px;
 }
 
+/* Sponsor: a quiet outlined link; the heart fills on hover. */
+.sponsor-link,
+.header-nav .sponsor-link,
+.sidebar .menu-sponsor a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  text-decoration: none;
+  transition:
+    border-color 0.16s var(--ease),
+    color 0.16s var(--ease);
+}
+
+.sponsor-link:hover,
+.sidebar .menu-sponsor a:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.heart {
+  flex: none;
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  transition: fill 0.16s var(--ease);
+}
+
+.sponsor-link:hover .heart {
+  fill: var(--green);
+}
+
+/* Phones keep the header to one row: the docs menu and footer carry it. */
+.menu-sponsor {
+  display: none;
+}
+
 .site-search {
   position: relative;
   flex: 0 1 18rem;
@@ -779,6 +819,15 @@ summary:hover {
 
 .works-note {
   max-width: var(--measure);
+}
+
+.company-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  margin: 1.5rem 0 0;
+  font-size: 0.9375rem;
 }
 
 .closing {
@@ -2131,6 +2180,16 @@ td.num {
   .section-aside {
     max-width: 50ch;
   }
+
+  .site-header {
+    flex-wrap: wrap;
+    row-gap: 0.75rem;
+  }
+
+  .site-search {
+    flex-basis: 100%;
+    order: 3;
+  }
 }
 
 @media (max-width: 640px) {
@@ -2141,16 +2200,21 @@ td.num {
   .site-header {
     gap: 0.75rem;
     padding-block: 1rem;
-    flex-wrap: wrap;
   }
 
   .header-nav {
     gap: 1.25rem;
   }
 
-  .site-search {
-    flex-basis: 100%;
-    order: 3;
+  .header-nav .sponsor-link {
+    display: none;
+  }
+
+  .menu-sponsor {
+    display: block;
+    margin: 0;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--rule);
   }
 
   .site-search input {
