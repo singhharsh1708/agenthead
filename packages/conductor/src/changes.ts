@@ -27,7 +27,10 @@ export type Snapshot = Map<string, FileState>;
 interface StorageSnapshot {
   files: Map<string, string>;
   database?: EvidenceRowsSnapshot;
+  cliEventsSize?: number;
 }
+
+const cliEvents = ".cortex/cli-events.jsonl";
 
 /** Audit ignored storage too, without following links or diffing private data. */
 export function snapshotStorage(
@@ -35,6 +38,7 @@ export function snapshotStorage(
   baseline?: StorageSnapshot,
 ): StorageSnapshot {
   const files = new Map<string, string>();
+  let cliEventsSize: number | undefined;
   const visit = (path: string) => {
     const absolute = join(cwd, path);
     const stat = lstatSync(absolute, { throwIfNoEntry: false });
@@ -47,11 +51,17 @@ export function snapshotStorage(
         throw new Error(`Not a regular storage file: ${path}`);
       return;
     }
-    const content = stat.isSymbolicLink()
-      ? readlinkSync(absolute)
-      : stat.isFile()
-        ? createHash("sha256").update(readFileSync(absolute)).digest("hex")
-        : "";
+    let content = "";
+    if (stat.isSymbolicLink()) content = readlinkSync(absolute);
+    else if (stat.isFile()) {
+      let bytes = readFileSync(absolute);
+      if (path === cliEvents) {
+        cliEventsSize = bytes.length;
+        // Compare the old prefix's hash; additions alone may change this file.
+        bytes = bytes.subarray(0, baseline?.cliEventsSize);
+      }
+      content = createHash("sha256").update(bytes).digest("hex");
+    }
     files.set(path, `${stat.mode}:${content}`);
     if (stat.isDirectory())
       for (const name of readdirSync(absolute)) visit(`${path}/${name}`);
@@ -59,6 +69,7 @@ export function snapshotStorage(
   visit(".cortex");
   return {
     files,
+    cliEventsSize,
     database: lstatSync(join(cwd, ".cortex/cortex.db"), {
       throwIfNoEntry: false,
     })
@@ -67,12 +78,20 @@ export function snapshotStorage(
   };
 }
 
-/** Allow new blobs and database rows; protect everything already recorded. */
+/** Allow Cortex appends and explicit mutable fields; protect all other state. */
 export function storageChanges(cwd: string, before: StorageSnapshot): string[] {
   const after = snapshotStorage(cwd, before);
   const paths = [
     ...new Set([...before.files.keys(), ...after.files.keys()]),
   ].filter((path) => {
+    if (path === cliEvents && after.cliEventsSize !== undefined) {
+      if (!before.files.has(path)) return false;
+      if (
+        before.cliEventsSize !== undefined &&
+        after.cliEventsSize < before.cliEventsSize
+      )
+        return true;
+    }
     if (
       (path === ".cortex" ||
         path === ".cortex/blobs" ||

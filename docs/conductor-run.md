@@ -132,13 +132,18 @@ of inline bytes. Existing source boundaries and secret filtering apply.
 
 The runner separately audits `.cortex/` around each agent call, including ignored
 files. Routing configuration and other non-database files must remain byte for
-byte unchanged, including modes and symlink targets. Existing blobs must retain
-their names and content hashes; new blobs are allowed. The evidence database is
-opened read-only for a logical row audit: each table's rows at or below its pre-call
-maximum numeric ID must hash identically. Content-hash IDs and composite-key tables
-use their SQLite row IDs for this boundary. Appends are allowed; deleting or changing
-existing rows fails. FTS index data and SQLite counters are derived from those rows
-and excluded. Database and WAL/SHM file bytes are not compared. `graph.db*` is a
+byte unchanged, including modes and symlink targets. The CLI event log
+(`cli-events.jsonl`) may grow only if its old bytes remain an identical prefix.
+Existing blobs must retain their names and content hashes; new blobs are allowed.
+The evidence database is opened read-only for a logical row audit: each table's
+rows at or below its pre-call maximum numeric ID are hashed. Content-hash IDs and
+composite-key tables use their SQLite row IDs for this boundary. Appends, including
+memory links, are allowed. Existing rows must remain unchanged except that evidence
+may become stale (`0` to `1`), and task title, status, notes, updated time and links
+may change. Task IDs and creation times remain protected, as do all other columns.
+Schema definitions, `PRAGMA user_version` and `PRAGMA application_id` must not change.
+The FTS index is not audited.
+SQLite counters and database/WAL/SHM file bytes are not compared. `graph.db*` is a
 derived cache and ignored. A protected storage change fails the run immediately,
 without trying another agent or recording more evidence in the potentially
 modified store. The summary lists affected paths and returns the ledger status

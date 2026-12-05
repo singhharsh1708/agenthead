@@ -164,6 +164,8 @@ it.each([
   "deleted database",
   "rewritten ledger row",
   "deleted ledger row",
+  "user_version",
+  "application_id",
   "mode",
   "directory rename",
   "symlink",
@@ -196,14 +198,18 @@ it.each([
       await symlink("moved-storage", storage);
     } else if (
       kind === "rewritten ledger row" ||
-      kind === "deleted ledger row"
+      kind === "deleted ledger row" ||
+      kind === "user_version" ||
+      kind === "application_id"
     ) {
       const db = new Database(join(storage, "cortex.db"));
       try {
         db.exec(
-          kind === "rewritten ledger row"
-            ? "UPDATE ledger SET text = 'tampered-private-content' WHERE id = (SELECT MIN(id) FROM ledger)"
-            : "DELETE FROM ledger WHERE id = (SELECT MIN(id) FROM ledger)",
+          kind === "user_version" || kind === "application_id"
+            ? `PRAGMA ${kind} = 123`
+            : kind === "rewritten ledger row"
+              ? "UPDATE ledger SET text = 'tampered-private-content' WHERE id = (SELECT MIN(id) FROM ledger)"
+              : "DELETE FROM ledger WHERE id = (SELECT MIN(id) FROM ledger)",
         );
       } finally {
         db.close();

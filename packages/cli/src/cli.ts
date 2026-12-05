@@ -93,7 +93,7 @@ export const help = `Usage: cortex <command> [options]
   setup codex [--remove] [--force]        Merge .codex/config.toml and an AGENTS.md snippet;
                                           --force rewrites a different directory or removes
                                           a customized Cortex server with --remove
-  setup cursor [--remove]                Merge .cursor/mcp.json and add a Cortex rule
+  setup cursor [--remove]                 Merge .cursor/mcp.json and add a Cortex rule
   setup generic                           Print MCP JSON for any client; writes no files
   hook post-tool | stop [--task <id>]     Claude Code hooks, reading the event on stdin:
                                           post-tool stores Bash output as evidence; stop, when
