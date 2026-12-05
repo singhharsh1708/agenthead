@@ -188,9 +188,11 @@ const originalBytes = store.recover(handle);
 ```
 
 Each entry in `registry.compressors` also exposes `name`, `applies(record)`
-and `compress(record)`. The default token counter estimates one token per four
-UTF-16 code units, rounding up. Pass a `TokenCounter` as the registry's second
-constructor argument to supply another estimate.
+and `compress(record)`. The default token counter estimates one token per three
+UTF-8 bytes, rounding up. This adds about a third to ASCII code estimates versus
+the old four-character rule and accounts for multibyte text. Pass a `TokenCounter`
+as the registry's second constructor argument to supply an exact tokenizer or
+another estimate.
 
 A handle identifies the archived SHA-256 digest and a half-open byte range.
 Compression snapshots inline text on demand and leaves the evidence row and
@@ -282,7 +284,8 @@ If pinned text alone exceeds the budget, `pinnedOverflow` reports the excess
 and unpinned items are omitted. This is the only budget overflow permitted.
 
 Otherwise, task word matches in a file's path or basename rank first, ahead of
-body-only matches. Within equal path relevance, candidates are ranked by task
+body-only matches. Matching splits camelCase and snake_case and stems common
+English endings, so `limit`, `limits` and `limiter` match. Within equal path relevance, candidates are ranked by task
 word overlap, recency relative to the newest candidate, exact-content duplication,
 policy kind weights, and optional graph signals.
 Invalid timestamps and stale records receive no recency boost. Ties use record
@@ -290,18 +293,29 @@ IDs, so packing does not depend on the wall clock or candidate order. Pinned
 items form the first block. Remaining selected items alternate between the
 start and end in descending importance, with omission placeholders in the
 middle. Selection considers full text first, then a worthwhile view, then
-omission, in priority order.
+omission, in priority order. After pins, up to two highest-ranked implementation
+files get first choice of space, ahead of documents and other evidence. These
+reservations cannot overflow the budget. When one cannot fit, the builder can
+send a labeled source excerpt around its strongest matching line, with original
+line numbers and a recovery handle. It is an excerpt, not a syntax outline.
+
+Generic `README`, `package.json` and `__init__.py` files are omitted unless the
+task names them, concerns their role (such as installation, dependencies or
+exports), or the graph connects them to the task. Incidental body mentions of
+the task's topic do not qualify, even when every candidate would fit.
 
 Pass `graphSignals?: GraphSignals` to add graph ranking without coupling core to
 a graph package. The provider resolves task-named files and symbols with
 `resolveTaskFiles(task)`, returns a shortest directed dependency distance with
 `distance(fromFiles, toFile)` (`undefined` for unknown/unreachable files), and
 returns change roots plus transitive dependents with `impacted(files)`.
-Distances add `4 / (1 + distance)` to the score. Impacted files receive another
-2 points for bug-fix, feature and refactor tasks. `changedFiles` supplies explicit
+Distances add `16 / (1 + distance)` to the score. Impacted files receive another
+8 points for bug-fix, feature and refactor tasks. `changedFiles` supplies explicit
 change roots for any task class; an empty array disables inferred change impact.
 Explicit changes also join the distance anchors. The default change roots are
-the task's resolved graph anchors. Missing or empty graph signals leave ranking
+the task's resolved graph anchors. When no explicit path or qualified symbol
+resolves, the two strongest lexical source matches also anchor traversal.
+Missing or empty graph signals leave ranking
 unchanged. Providers must return deterministic results and nonnegative integer
 distances. Graph signals rank the supplied candidates; they do not ingest files.
 
@@ -332,7 +346,7 @@ pack. An explicit `budget` is used as given, and no
 noop rule applies unless the policy asks for one, so callers that pass a budget
 get the earlier behaviour.
 
-When all full text fits the budget, every candidate is sent in full and in input
+When all full text fits the budget and no filler needs suppression, every candidate is sent in full and in input
 order, and compressors are not called; this is a pack, not a noop (earlier
 versions set `noop` here). Otherwise, a view must save at least 16 tokens and
 10% of the original by default. Smaller savings retain full text if it fits;

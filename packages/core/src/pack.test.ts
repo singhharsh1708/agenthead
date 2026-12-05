@@ -48,6 +48,215 @@ function included(items: PackItem[]) {
   return items.filter((item) => item.mode !== "omitted");
 }
 
+function source(path: string, text: string): EvidenceRecord {
+  return record(path, text, {
+    kind: "source",
+    source: {
+      type: "file",
+      path,
+      start_line: 1,
+      end_line: text.split("\n").length,
+    },
+  });
+}
+
+describe("target-first selection", () => {
+  it.each([
+    ["Fix rate limits", "gatekeeper/limiter.py"],
+    ["Fix CSV parsing", "src/csv/parser.ts"],
+    ["Fix retry delays", "src/retries.ts"],
+    ["Fix order pagination", "src/orderPagination.ts"],
+    ["Fix token buckets", "src/token_bucket.py"],
+  ])("stems task and path words and splits identifiers: %s", (task, path) => {
+    const candidates = [
+      source("src/other.ts", "unrelated"),
+      source(path, "implementation"),
+    ];
+    const pack = buildPack({
+      task,
+      candidates,
+      budget: 14,
+      tokenCounter: chars,
+    });
+    expect(included(pack.items).map((item) => item.id)).toEqual([path]);
+  });
+
+  it("stems body words as well as paths", () => {
+    const pack = buildPack({
+      task: "limit",
+      candidates: [record("a", "widgets"), record("z", "limiter")],
+      budget: 7,
+      tokenCounter: chars,
+    });
+    expect(included(pack.items).map((item) => item.id)).toEqual(["z"]);
+  });
+
+  it("reserves room for two source files before a higher-ranked document", () => {
+    const candidates = [
+      source("src/a.ts", "cache"),
+      source("src/b.ts", "cache"),
+      record("guide", "cache", {
+        source: {
+          type: "file",
+          path: "docs/cache.md",
+          start_line: 1,
+          end_line: 1,
+        },
+      }),
+    ];
+    const options = {
+      task: "Fix cache",
+      candidates,
+      budget: 10,
+      tokenCounter: chars,
+    };
+    const pack = buildPack(options);
+    expect(included(pack.items).map((item) => item.id)).toEqual([
+      "src/a.ts",
+      "src/b.ts",
+    ]);
+    expect(pack.omitted.map((item) => item.id)).toEqual(["guide"]);
+    expect(pack.pinnedOverflow).toBe(0);
+    expect(
+      buildPack({ ...options, candidates: [...candidates].reverse() }),
+    ).toEqual(pack);
+    // Pins still take precedence over reservations.
+    const error = record("error", "boom!", { kind: "error" });
+    const pinned = buildPack({
+      ...options,
+      candidates: [...candidates, error],
+    });
+    expect(pinned.items[0]?.id).toBe("error");
+    expect(pinned.usedTokens).toBe(10);
+  });
+
+  it.each(["README.md", "package.json", "pkg/__init__.py"])(
+    "suppresses %s even when it mentions the topic and everything fits",
+    (path) => {
+      const candidate = source(path, "cache expiry");
+      const pack = buildPack({
+        task: "Fix cache expiry",
+        candidates: [candidate],
+        budget: 100,
+        tokenCounter: chars,
+      });
+      expect(pack.items[0]?.mode).toBe("omitted");
+      expect(pack.usedTokens).toBe(0);
+      expect(
+        buildPack({
+          task: `Change ${path}`,
+          candidates: [candidate],
+          budget: 0,
+        }).items[0]?.mode,
+      ).toBe("full");
+    },
+  );
+
+  it.each([
+    ["Explain installation", "README.md"],
+    ["Update dependencies", "package.json"],
+    ["Fix package exports", "pkg/__init__.py"],
+  ])("keeps generic files for relevant work: %s", (task, path) => {
+    expect(
+      buildPack({ task, candidates: [source(path, "details")], budget: 100 })
+        .items[0]?.mode,
+    ).toBe("full");
+  });
+
+  it("keeps graph-relevant initializers despite filler suppression", () => {
+    const pack = buildPack({
+      task: "Explain Widget",
+      candidates: [source("pkg/__init__.py", "from .widget import Widget")],
+      budget: 100,
+      graphSignals: {
+        resolveTaskFiles: () => ["pkg/__init__.py"],
+        distance: (from, to) => (from.includes(to) ? 0 : undefined),
+        impacted: () => [],
+      },
+    });
+    expect(pack.items[0]?.mode).toBe("full");
+  });
+
+  it("keeps an oversized target as a labeled source excerpt around a task match", () => {
+    const text = Array.from({ length: 80 }, (_, n) =>
+      n === 40 ? "def release_reservation():" : `    value_${n} = ${n}`,
+    ).join("\n");
+    const pack = buildPack({
+      task: "Fix releasing reservations",
+      candidates: [source("inventory.py", text)],
+      budget: 250,
+      tokenCounter: chars,
+    });
+    expect(pack.items[0]).toMatchObject({
+      mode: "view",
+      text: expect.stringContaining("def release_reservation():"),
+    });
+    expect(pack.items[0]).toMatchObject({
+      text: expect.stringContaining("Source excerpt: lines"),
+    });
+    expect(pack.usedTokens).toBeLessThanOrEqual(250);
+    expect(pack.pinnedOverflow).toBe(0);
+  });
+
+  it("fuzzes budgets, Unicode, pins, excerpts, counters and input permutations", () => {
+    let seed = 63;
+    const random = (max: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed % max;
+    };
+    for (let iteration = 0; iteration < 250; iteration++) {
+      const candidates = Array.from({ length: 2 + random(8) }, (_, n) =>
+        source(
+          `src/limiter_${n}.ts`,
+          Array.from(
+            { length: 1 + random(20) },
+            (_, line) =>
+              `const limit_${line} = ${random(100)}; // café 🍎 ${"x".repeat(random(40))}`,
+          ).join("\n"),
+        ),
+      );
+      candidates.push(source("README.md", "limit modules overview"));
+      if (random(2))
+        candidates.push(
+          record("error", "failure".repeat(1 + random(15)), { kind: "error" }),
+        );
+      const tokenCounter = [
+        chars,
+        approximateTokenCounter,
+        {
+          count: (text: string) =>
+            text.length === 0 ? 0 : Math.ceil(Buffer.byteLength(text) / 2) + 3,
+        },
+      ][random(3)]!;
+      const budget = random(700);
+      const options = {
+        task: "Fix rate limits",
+        candidates,
+        budget,
+        tokenCounter,
+      };
+      const pack = buildPack(options);
+      expect(pack.usedTokens).toBe(
+        pack.items.reduce((sum, item) => sum + item.tokens, 0),
+      );
+      expect(pack.usedTokens).toBeLessThanOrEqual(budget + pack.pinnedOverflow);
+      const pinned = candidates
+        .filter((entry) => entry.kind === "error")
+        .reduce((sum, entry) => sum + tokenCounter.count(entry.content!), 0);
+      expect(pack.pinnedOverflow).toBe(Math.max(0, pinned - budget));
+      expect(pack.items).toHaveLength(candidates.length);
+      expect(new Set(pack.items.map((item) => item.id)).size).toBe(
+        candidates.length,
+      );
+      for (const item of included(pack.items))
+        expect(item.tokens).toBe(tokenCounter.count(item.text!));
+      expect(
+        buildPack({ ...options, candidates: [...candidates].reverse() }),
+      ).toEqual(pack);
+    }
+  });
+});
+
 describe("context pack", () => {
   it("leaves fitting items intact, in input order, without running compressors", () => {
     const spy = vi.spyOn(CompressorRegistry.prototype, "compress");

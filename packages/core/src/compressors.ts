@@ -14,9 +14,13 @@ export interface TokenCounter {
   count(text: string): number;
 }
 
-/** Estimate one token per four UTF-16 code units, rounding up. */
+/**
+ * Estimate one token per three UTF-8 bytes, rounding up. The old four-character
+ * estimate undercounted code by about 35%; this adds a third to ASCII estimates
+ * and accounts for multibyte text. Inject a model tokenizer for exact counts.
+ */
 export const approximateTokenCounter: TokenCounter = {
-  count: (text) => Math.ceil(text.length / 4),
+  count: (text) => Math.ceil(Buffer.byteLength(text, "utf8") / 3),
 };
 
 export interface CompressionResult {

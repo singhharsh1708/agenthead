@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { EvidenceStore } from "@atelyohq/cortex-core";
+import { approximateTokenCounter, EvidenceStore } from "@atelyohq/cortex-core";
 import { GraphStore } from "@atelyohq/cortex-graph";
 import {
   afterAll,
@@ -352,7 +352,10 @@ describe("cortex-mcp over stdio", () => {
       } finally {
         store.close();
       }
-      const request = { task: "Refactor entry.ts ranking", budget: 10 };
+      const request = {
+        task: "Refactor entry.ts ranking",
+        budget: approximateTokenCounter.count(sources[1]!.content),
+      };
       const without = await call(client, "pack", request);
       expect(without.isError).toBe(false);
       expect(
