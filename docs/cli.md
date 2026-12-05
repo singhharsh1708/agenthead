@@ -34,6 +34,19 @@ headers, task text and omission notes; pinned evidence can overflow it. CLI pack
 recheck matching file hashes and skip stale records. See
 [packing](packing.md).
 
+## Agent routing
+
+```sh
+cortex route "Implement CSV export" [--size tiny|small|medium|large] [--risk low|medium|high]
+cortex route "Review authentication security" --json
+```
+
+Explains agent, model and effort choices for planning, implementation and
+independent verification, with ordered fallbacks. Uses `.cortex/routing.json`
+project overrides and caller-configured availability. Requires no initialized
+store and never runs an agent or calls a model. See [agent routing](routing.md)
+for defaults, configuration and fallback safety.
+
 ## Verification ledger
 
 ```text

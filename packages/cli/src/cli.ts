@@ -7,6 +7,7 @@ import { hook } from "./hook-command.js";
 import { ledger } from "./ledger-command.js";
 import { decision, links, task } from "./memory-command.js";
 import { setup } from "./setup-command.js";
+import { route } from "./route-command.js";
 
 export const help = `Usage: cortex <command> [options]
 
@@ -28,6 +29,11 @@ export const help = `Usage: cortex <command> [options]
                                           it would keep in full is files the task names.
   recover <handle>                        Print the original behind a recovery handle
   stats                                   Store size, records by kind, recoveries, tokens saved
+  route "<task>" [--size <size>] [--risk <risk>]
+                                          Explain plan, implement and independent verify choices
+                                          and fallbacks. Sizes: tiny, small, medium, large;
+                                          risks: low, medium, high. Uses .cortex/routing.json
+                                          overrides; never runs an agent or calls a model
   ledger add <kind> --task <id> ...       Record a fact, inference, change, check or claim for
                                           a task. Secrets are redacted first.
       fact | inference | claim   --text <t>   (a claim may take --check <id>, repeatable)
@@ -98,6 +104,7 @@ const commands = {
   pack,
   recover,
   stats,
+  route,
   ledger,
   decision,
   task,
