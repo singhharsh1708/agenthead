@@ -126,9 +126,13 @@ export async function discoverAgents({
       if (agent.id === "codex") {
         const codexHome = env.CODEX_HOME || join(home, ".codex");
         loggedIn =
-          !!(env.OPENAI_API_KEY?.trim() || env.CODEX_API_KEY?.trim()) ||
+          !!env.CODEX_API_KEY?.trim() ||
           (await hasCredentials(join(codexHome, "auth.json")));
-        if (!loggedIn && (await usesCodexOsStore(codexHome))) loggedIn = null;
+        if (
+          !loggedIn &&
+          (env.OPENAI_API_KEY?.trim() || (await usesCodexOsStore(codexHome)))
+        )
+          loggedIn = null;
       } else if (agent.id === "claude") {
         loggedIn =
           !!(

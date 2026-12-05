@@ -1,15 +1,12 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { promisify } from "node:util";
 import type { RoutingDecision } from "@atelyohq/cortex-core";
 import type { AgentAdapter, RunResult } from "./adapters.js";
 import { owns, validateOwnership } from "./ownership.js";
-
-const execute = promisify(execFile);
 
 export interface ParallelPart {
   id: string;
@@ -65,7 +62,7 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
   );
-  const { stdout } = await execute(
+  const child = spawn(
     "git",
     [
       "-c",
@@ -81,10 +78,48 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
     {
       cwd,
       env: { ...env, GIT_TERMINAL_PROMPT: "0" },
-      maxBuffer: 16 * 1024 * 1024,
+      // In particular, cleanup must survive a second terminal/process-group
+      // signal while the CLI waits for Git to remove its worktrees and refs.
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
     },
   );
-  return stdout;
+  return new Promise((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    let failure: Error | undefined;
+    for (const [stream, append] of [
+      [child.stdout, (text: string) => (stdout += text)],
+      [child.stderr, (text: string) => (stderr += text)],
+    ] as const) {
+      stream.setEncoding("utf8");
+      stream.on("data", (text: string) => {
+        if (failure) return;
+        append(text);
+        if (
+          Buffer.byteLength(stdout) + Buffer.byteLength(stderr) >
+          16 * 1024 * 1024
+        ) {
+          failure = new Error("Git output exceeded 16 MiB");
+          child.kill();
+        }
+      });
+    }
+    child.once("error", (error) => (failure = error));
+    child.once("close", (code, signal) => {
+      if (failure) reject(failure);
+      else if (code !== 0)
+        reject(
+          Object.assign(
+            new Error(
+              `git ${args.join(" ")} failed (${signal ?? code}): ${stderr.trim()}`,
+            ),
+            { code },
+          ),
+        );
+      else resolve(stdout);
+    });
+  });
 }
 
 const paths = (output: string) => output.split("\0").filter(Boolean);
@@ -378,14 +413,22 @@ export async function runParallel(
     for (const worktree of worktrees) {
       try {
         await git(cwd, "worktree", "remove", "--force", "--force", worktree);
-      } catch (error) {
-        cleanupErrors.push(`Remove ${worktree}: ${message(error)}`);
+      } catch {
+        try {
+          await git(cwd, "worktree", "prune", "--expire", "now");
+          await git(cwd, "worktree", "remove", "--force", "--force", worktree);
+        } catch (error) {
+          cleanupErrors.push(`Remove ${worktree}: ${message(error)}`);
+        }
       }
     }
     if (directory)
       await rm(directory, { recursive: true, force: true }).catch((error) =>
         cleanupErrors.push(message(error)),
       );
+    await git(cwd, "worktree", "prune", "--expire", "now").catch((error) =>
+      cleanupErrors.push(`Prune worktrees: ${message(error)}`),
+    );
     // Retain only commits needing recovery, including when a later merge failed.
     if (report)
       for (const part of report.parts) {

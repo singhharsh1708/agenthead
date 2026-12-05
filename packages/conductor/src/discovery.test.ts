@@ -138,7 +138,7 @@ describe("offline discovery", () => {
     },
   );
 
-  it.each(["OPENAI_API_KEY", "CODEX_API_KEY"])(
+  it.each(["CODEX_API_KEY"])(
     "detects Codex environment auth from %s without returning credentials",
     async (key) => {
       await fake("codex");
@@ -152,6 +152,14 @@ describe("offline discovery", () => {
       expect((await discoverAgents({ env }))[1]?.status).toBe("login-required");
     },
   );
+
+  it("does not count OPENAI_API_KEY alone as a Codex login", async () => {
+    await fake("codex");
+    env.OPENAI_API_KEY = "offline-openai-secret";
+    const result = await discoverAgents({ env });
+    expect(result[1]).toMatchObject({ loggedIn: null, status: "auth-unknown" });
+    expect(JSON.stringify(result)).not.toContain("offline-openai-secret");
+  });
 
   it.each([
     '# cli_auth_credentials_store = "keyring"\n',

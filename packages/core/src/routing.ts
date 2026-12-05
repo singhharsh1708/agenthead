@@ -422,7 +422,8 @@ export function routeTask(
           agent.toLowerCase() === author.agent.toLowerCase()
             ? "same agent as implementer, different model."
             : "",
-          role === "verify"
+          role === "verify" &&
+          sameIdentity({ agent, model, effort }, choices.plan[0]!)
             ? "The planner may also verify if it did not implement or modify files."
             : "",
           role === "verify" ? rejectedOverrides : "",

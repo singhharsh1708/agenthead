@@ -14,6 +14,8 @@ import {
   OutsideProjectError,
   StoreSourceError,
   WorkspaceBoundary,
+  snapshotEvidenceRows,
+  type EvidenceRowsSnapshot,
 } from "@atelyohq/cortex-core";
 
 interface FileState {
@@ -22,15 +24,29 @@ interface FileState {
 }
 export type Snapshot = Map<string, FileState>;
 
-/** Audit storage separately from source evidence, including ignored entries.
- * Never follow symlinks or include database/blob contents in a source diff.
- */
-export function snapshotStorage(cwd: string): Map<string, string> {
+interface StorageSnapshot {
+  files: Map<string, string>;
+  database?: EvidenceRowsSnapshot;
+}
+
+/** Audit ignored storage too, without following links or diffing private data. */
+export function snapshotStorage(
+  cwd: string,
+  baseline?: StorageSnapshot,
+): StorageSnapshot {
   const files = new Map<string, string>();
   const visit = (path: string) => {
     const absolute = join(cwd, path);
     const stat = lstatSync(absolute, { throwIfNoEntry: false });
     if (!stat) return;
+    if (path === ".cortex" && !stat.isDirectory())
+      throw new Error("Not a storage directory: .cortex");
+    if (/^\.cortex\/graph\.db[^/]*$/.test(path)) return;
+    if (/^\.cortex\/cortex\.db(?:-wal|-shm)?$/.test(path)) {
+      if (!stat.isFile())
+        throw new Error(`Not a regular storage file: ${path}`);
+      return;
+    }
     const content = stat.isSymbolicLink()
       ? readlinkSync(absolute)
       : stat.isFile()
@@ -41,7 +57,42 @@ export function snapshotStorage(cwd: string): Map<string, string> {
       for (const name of readdirSync(absolute)) visit(`${path}/${name}`);
   };
   visit(".cortex");
-  return files;
+  return {
+    files,
+    database: lstatSync(join(cwd, ".cortex/cortex.db"), {
+      throwIfNoEntry: false,
+    })
+      ? snapshotEvidenceRows(join(cwd, ".cortex/cortex.db"), baseline?.database)
+      : undefined,
+  };
+}
+
+/** Allow new blobs and database rows; protect everything already recorded. */
+export function storageChanges(cwd: string, before: StorageSnapshot): string[] {
+  const after = snapshotStorage(cwd, before);
+  const paths = [
+    ...new Set([...before.files.keys(), ...after.files.keys()]),
+  ].filter((path) => {
+    if (
+      (path === ".cortex" ||
+        path === ".cortex/blobs" ||
+        path.startsWith(".cortex/blobs/")) &&
+      !before.files.has(path)
+    )
+      return false;
+    return before.files.get(path) !== after.files.get(path);
+  });
+  const rows = after.database;
+  if (
+    before.database &&
+    (!rows ||
+      rows.schema !== before.database.schema ||
+      [...before.database.tables].some(
+        ([name, table]) => rows.tables.get(name)?.hash !== table.hash,
+      ))
+  )
+    paths.push(".cortex/cortex.db");
+  return paths;
 }
 
 /** Capture actual worktree bytes, including staged and untracked files. */

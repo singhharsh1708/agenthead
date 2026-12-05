@@ -19,7 +19,12 @@ import {
   type RunResult,
 } from "./adapters.js";
 import type { TokenUsage } from "./usage.js";
-import { changes, snapshot, snapshotStorage } from "./changes.js";
+import {
+  changes,
+  snapshot,
+  snapshotStorage,
+  storageChanges,
+} from "./changes.js";
 import { parseReview, type Review } from "./review.js";
 import { responseText } from "./response.js";
 import { verificationWorkspace } from "./verification-workspace.js";
@@ -63,6 +68,7 @@ export interface RunAttempt {
   verdict?: "SHIP" | "BLOCK";
   changedFiles: string[];
   error?: string;
+  notes?: string[];
 }
 
 export interface RunSummary {
@@ -247,7 +253,10 @@ export async function runTask(
     let failure: { error: unknown } | undefined;
     let workspace: ReturnType<typeof verificationWorkspace> | undefined;
     try {
-      if (step.role === "verify") workspace = verificationWorkspace(cwd);
+      if (step.role === "verify") {
+        workspace = verificationWorkspace(cwd);
+        if (workspace.notes.length) attempt.notes = workspace.notes.map(clean);
+      }
       result = await adapter.run({
         prompt,
         cwd: workspace?.cwd ?? cwd,
@@ -296,15 +305,13 @@ export async function runTask(
     }
     workspace?.dispose();
     tokensUsed += attempt.tokens;
-    let protectedPaths: string[] = [];
+    let protectedPaths: string[];
     try {
-      const storageAfter = snapshotStorage(cwd);
-      protectedPaths = [
-        ...new Set([...storageBefore.keys(), ...storageAfter.keys()]),
-      ].filter((path) => storageBefore.get(path) !== storageAfter.get(path));
+      protectedPaths = storageChanges(cwd, storageBefore);
       if (protectedPaths.length)
         storageFailure = `Agent modified protected .cortex storage: ${protectedPaths.join(", ")}`;
     } catch (error) {
+      protectedPaths = [".cortex/cortex.db"];
       storageFailure = `Cannot audit protected .cortex storage: ${message(error)}`;
     }
     if (storageFailure) {
@@ -483,7 +490,7 @@ export async function runTask(
     const basePrompt = `Task:\n${task}\n\nPlan:\n${plan}`;
     let work = await execute(
       "implement",
-      `Implement the task in the current project. Do not modify .cortex/; it contains protected evidence and routing state.\n\n${basePrompt}`,
+      `Implement the task in the current project. Do not modify .cortex/ routing files or existing evidence and blobs. Cortex hooks and tools may append evidence.\n\n${basePrompt}`,
     );
     implementer = work.step;
     for (;;) {
@@ -510,7 +517,7 @@ export async function runTask(
       fixRounds++;
       work = await execute(
         "implement",
-        `Fix the review findings in the current project. Do not modify .cortex/; it contains protected evidence and routing state.\n\n${basePrompt}\n\nVerifier findings:\n${findings}`,
+        `Fix the review findings in the current project. Do not modify .cortex/ routing files or existing evidence and blobs. Cortex hooks and tools may append evidence.\n\n${basePrompt}\n\nVerifier findings:\n${findings}`,
       );
       implementer = work.step;
     }

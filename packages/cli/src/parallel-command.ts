@@ -161,6 +161,8 @@ export async function parallel(args: string[], ctx: Context): Promise<void> {
       signal: controller.signal,
     });
     report = await running;
+    for (const error of report.cleanupErrors)
+      ctx.stderr.write(`Cleanup: ${error}\n`);
     if (controller.signal.aborted) return;
   } finally {
     signals.forEach((signal, i) => process.off(signal, handlers[i]!));

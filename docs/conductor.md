@@ -24,12 +24,13 @@ prompt or calls a model. The output includes all three registered agents:
 | ID       | Required executable | Login evidence                                                                  |
 | -------- | ------------------- | ------------------------------------------------------------------------------- |
 | `claude` | `claude`            | `.claude/.credentials.json` or an existing auth environment variable            |
-| `codex`  | `codex`             | `.codex/auth.json` with credential fields, `OPENAI_API_KEY` or `CODEX_API_KEY`  |
+| `codex`  | `codex`             | `.codex/auth.json` with credential fields or `CODEX_API_KEY`                    |
 | `cursor` | `cursor-agent`      | `.cursor/cli-config.json`, `.config/cursor/cli-config.json` or `CURSOR_API_KEY` |
 
 Paths are relative to the user's home. `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
 `XDG_CONFIG_HOME` override their respective directories. The `cursor` editor
 launcher alone does not provide the Cursor adapter.
+`OPENAI_API_KEY` alone is not Codex login evidence and yields `auth-unknown`.
 
 `available` means the binary and local credential evidence were found. It does
 not validate expiration, account entitlement or service connectivity.

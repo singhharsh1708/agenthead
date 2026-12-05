@@ -30,6 +30,8 @@ and pushes through inherited remotes. It is not a sandbox against a hostile agen
 an agent still runs as your user and could write to, or push to, the source's
 absolute path. Edits inside the verifier copy are discarded, including when
 verification fails. No verifier edits are merged back into the project.
+If a nested repository cannot be cloned (for example, a stale `.git` file), its
+files remain available without `.git`, and the verify attempt records a note.
 Symlinks are copied verbatim, preserving relative workspace links, dangling links
 and cycles inside the copy. Links that escape the copy are retained only when
 they resolve to an existing regular file outside the project with no write bits
@@ -128,15 +130,22 @@ files, and exclude pre-existing dirt. Git-ignored files, credential paths and
 the `.cortex/` store are excluded. Binary changes record content hashes instead
 of inline bytes. Existing source boundaries and secret filtering apply.
 
-The runner separately snapshots all `.cortex/` entries around each agent call,
-including ignored files, database sidecars, blobs, routing configuration, modes
-and symlink targets. Any change to the project's storage fails the run immediately,
+The runner separately audits `.cortex/` around each agent call, including ignored
+files. Routing configuration and other non-database files must remain byte for
+byte unchanged, including modes and symlink targets. Existing blobs must retain
+their names and content hashes; new blobs are allowed. The evidence database is
+opened read-only for a logical row audit: each table's rows at or below its pre-call
+maximum numeric ID must hash identically. Content-hash IDs and composite-key tables
+use their SQLite row IDs for this boundary. Appends are allowed; deleting or changing
+existing rows fails. FTS index data and SQLite counters are derived from those rows
+and excluded. Database and WAL/SHM file bytes are not compared. `graph.db*` is a
+derived cache and ignored. A protected storage change fails the run immediately,
 without trying another agent or recording more evidence in the potentially
 modified store. The summary lists affected paths and returns the ledger status
 captured before that call. Storage contents are never included in source diffs.
 These checks detect changes left behind by a call; they are not a filesystem
-sandbox and cannot detect changes reverted before the call returns. Concurrent
-tools must not write to `.cortex/` while a conductor agent is running.
+sandbox and cannot detect changes reverted before the call returns. Cortex hooks,
+MCP tools and ledger commands can append evidence during an agent call.
 
 Verifier checks have provenance `reported`, not `executed`: the conductor does
 not observe their execution. They do not make the ledger `verified` or back

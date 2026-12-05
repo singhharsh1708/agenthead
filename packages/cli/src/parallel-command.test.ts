@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -125,15 +126,88 @@ it("prints part failures and exits nonzero with a structured report", async () =
   expect(git("branch", "--list", "cortex/parallel-*")).toBe("");
   expect(signals.map((signal) => process.listeners(signal))).toEqual(handlers);
 });
-it.each([
-  { signal: "SIGINT", repeat: null },
-  { signal: "SIGTERM", repeat: null },
-  { signal: "SIGINT", repeat: "SIGINT" },
-  { signal: "SIGINT", repeat: "SIGTERM" },
+it.skipIf(process.platform === "win32").each([
+  {
+    signal: "SIGINT",
+    repeat: null,
+    processGroup: false,
+    cleanupFailure: false,
+  },
+  {
+    signal: "SIGTERM",
+    repeat: null,
+    processGroup: false,
+    cleanupFailure: false,
+  },
+  {
+    signal: "SIGINT",
+    repeat: "SIGINT",
+    processGroup: false,
+    cleanupFailure: false,
+  },
+  {
+    signal: "SIGINT",
+    repeat: "SIGTERM",
+    processGroup: false,
+    cleanupFailure: false,
+  },
+  {
+    signal: "SIGINT",
+    repeat: "SIGINT",
+    processGroup: true,
+    cleanupFailure: false,
+  },
+  {
+    signal: "SIGINT",
+    repeat: "SIGINT",
+    processGroup: true,
+    cleanupFailure: true,
+  },
 ] as const)(
-  "stops agent groups and cleans worktrees, branches and lock on $signal (repeat: $repeat)",
-  async ({ signal, repeat }) => {
+  "cleans up on $signal (repeat: $repeat, process group: $processGroup, cleanup failure: $cleanupFailure)",
+  async ({ signal, repeat, processGroup, cleanupFailure }) => {
     const pidFile = join(directory, "agents.jsonl");
+    const cleanupStarted = join(directory, "cleanup-started.json");
+    const releaseCleanup = join(directory, "release-cleanup");
+    const gitCalls = join(directory, "git-calls.jsonl");
+    const failedOnce = join(directory, "failed-once");
+    let env = process.env;
+    if (processGroup) {
+      const realGit = execFileSync("which", ["git"], {
+        encoding: "utf8",
+      }).trim();
+      const bin = join(directory, "bin");
+      mkdirSync(bin);
+      const wrapper = join(bin, "git");
+      writeFileSync(
+        wrapper,
+        `#!${process.execPath}
+        const fs = require('node:fs');
+        const { spawnSync } = require('node:child_process');
+        const args = process.argv.slice(2);
+        fs.appendFileSync(${JSON.stringify(gitCalls)}, JSON.stringify(args) + '\\n');
+        const removing = args.includes('worktree') && args.includes('remove');
+        const first = removing && !fs.existsSync(${JSON.stringify(cleanupStarted)});
+        if (first) fs.writeFileSync(${JSON.stringify(cleanupStarted)}, JSON.stringify({ pid: process.pid }));
+        const run = () => {
+          if (removing && (${cleanupFailure} || !fs.existsSync(${JSON.stringify(failedOnce)}))) {
+            fs.writeFileSync(${JSON.stringify(failedOnce)}, 'failed');
+            process.stderr.write('injected cleanup removal failure\\n');
+            process.exit(1);
+          }
+          const result = spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit' });
+          process.exit(result.status ?? 1);
+        };
+        if (first) {
+          const timer = setInterval(() => {
+            if (fs.existsSync(${JSON.stringify(releaseCleanup)})) { clearInterval(timer); run(); }
+          }, 10);
+        } else run();
+      `,
+      );
+      chmodSync(wrapper, 0o755);
+      env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+    }
     const sleeper = `
       const fs = require('node:fs');
       const { spawn } = require('node:child_process');
@@ -152,11 +226,20 @@ it.each([
         "parallel",
         planFile,
       ],
-      { cwd: repo, stdio: ["ignore", "pipe", "pipe"] },
+      {
+        cwd: repo,
+        env,
+        detached: processGroup,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
     );
     let output = "";
+    let stderr = "";
     child.stdout.on("data", (chunk) => (output += chunk));
-    child.stderr.on("data", (chunk) => (output += chunk));
+    child.stderr.on("data", (chunk) => {
+      output += chunk;
+      stderr += chunk;
+    });
     const exited = new Promise<{ code: number | null; signal: string | null }>(
       (resolve, reject) => {
         child.once("error", reject);
@@ -187,10 +270,21 @@ it.each([
         running.every(({ pid, childPid }) => alive(pid) && alive(childPid)),
       ).toBe(true);
       expect(existsSync(join(repo, ".git/cortex-parallel.lock"))).toBe(true);
-      expect(child.kill(signal)).toBe(true);
+      const send = (value: NodeJS.Signals) =>
+        processGroup ? process.kill(-child.pid!, value) : child.kill(value);
+      expect(send(signal)).toBe(true);
       if (repeat) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        expect(child.kill(repeat)).toBe(true);
+        if (processGroup) {
+          await vi.waitFor(() => expect(existsSync(cleanupStarted)).toBe(true));
+          const cleanup = JSON.parse(readFileSync(cleanupStarted, "utf8"));
+          expect(send(repeat)).toBe(true);
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          expect(alive(cleanup.pid)).toBe(true);
+          writeFileSync(releaseCleanup, "continue");
+        } else {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          expect(send(repeat)).toBe(true);
+        }
       }
       expect(await exited, output).toEqual({
         code: 128 + constants.signals[signal],
@@ -202,6 +296,21 @@ it.each([
       for (const { cwd } of running) expect(existsSync(cwd)).toBe(false);
       expect(git("branch", "--list", "cortex/parallel-*")).toBe("");
       expect(existsSync(join(repo, ".git/cortex-parallel.lock"))).toBe(false);
+      if (processGroup) {
+        const calls: string[][] = readFileSync(gitCalls, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line));
+        expect(calls.some((args) => args.includes("prune"))).toBe(true);
+        const removals = calls.filter((args) => args.includes("remove"));
+        expect(
+          removals.filter((args) => args.at(-1) === removals[0]!.at(-1)),
+        ).toHaveLength(2);
+        if (cleanupFailure) {
+          expect(stderr).toContain("Cleanup: Remove");
+          expect(stderr).toContain("injected cleanup removal failure");
+        } else expect(stderr).not.toContain("Cleanup:");
+      }
       // The third part stays queued; neither agents nor their children survive.
       expect(agents()).toHaveLength(2);
       await vi.waitFor(() =>
@@ -210,6 +319,7 @@ it.each([
         ).toEqual([]),
       );
     } finally {
+      writeFileSync(releaseCleanup, "continue");
       child.kill("SIGKILL");
       for (const { pid, childPid, cwd } of agents()) {
         for (const target of [-pid, childPid]) {

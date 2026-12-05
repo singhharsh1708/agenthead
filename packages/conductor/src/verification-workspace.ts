@@ -54,6 +54,7 @@ function safeLink(path: string, source: string, target: string): boolean {
 /** An independent repository, including dirty/ignored files needed by checks. */
 export function verificationWorkspace(cwd: string): {
   cwd: string;
+  notes: string[];
   dispose(): void;
 } {
   const git = (...args: string[]) =>
@@ -66,6 +67,7 @@ export function verificationWorkspace(cwd: string): {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "cortex-verify-")));
   const target = join(directory, "project");
   const dispose = () => rmSync(directory, { recursive: true, force: true });
+  const notes: string[] = [];
   const clone = (from: string, to: string) => {
     git("clone", "--no-hardlinks", "--no-checkout", "--", from, to);
     for (const remote of git("-C", to, "remote").split("\n").filter(Boolean))
@@ -111,14 +113,23 @@ export function verificationWorkspace(cwd: string): {
     // Replace all nested Git metadata with independent, remote-free clones too.
     for (const [index, repository] of repositories.entries()) {
       const temporary = join(directory, `repository-${index}`);
-      clone(repository, temporary);
-      renameSync(
-        join(temporary, ".git"),
-        join(target, relative(source, repository), ".git"),
-      );
+      try {
+        clone(repository, temporary);
+        renameSync(
+          join(temporary, ".git"),
+          join(target, relative(source, repository), ".git"),
+        );
+      } catch {
+        // Stale gitfiles and otherwise unusable nested repositories must not
+        // prevent checks from running on the copied files. Never share metadata.
+        notes.push(
+          `Could not clone nested repository ${relative(source, repository)}; copied files without .git.`,
+        );
+      }
     }
     return {
       cwd: join(target, relative(source, realpathSync(cwd))),
+      notes,
       dispose,
     };
   } catch (error) {

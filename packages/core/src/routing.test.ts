@@ -219,6 +219,33 @@ describe("routeTask", () => {
     expect(plan[2]!.reason).toContain("The planner may also verify");
   });
 
+  it("only mentions the planner for a matching verifier identity", () => {
+    const plan = routeTask(input("Implement export"), {
+      classes: {
+        feature: {
+          plan: [
+            {
+              agent: "claude-code",
+              model: "claude-sonnet-5-5",
+              effort: "high",
+            },
+          ],
+        },
+      },
+    });
+    expect([plan[0]!.agent, plan[0]!.model]).not.toEqual([
+      plan[2]!.agent,
+      plan[2]!.model,
+    ]);
+    expect(plan[2]!.reason).not.toContain("The planner may also verify");
+    for (const choice of [plan[2]!, ...plan[2]!.fallbacks]) {
+      expect(choice.reason.includes("The planner may also verify")).toBe(
+        choice.agent.toLowerCase() === plan[0]!.agent.toLowerCase() &&
+          choice.model.toLowerCase() === plan[0]!.model.toLowerCase(),
+      );
+    }
+  });
+
   it("matches inventory and models without case, deduplicates identities and rejects unsafe overrides", () => {
     const config: RoutingConfig = {
       profiles: {
