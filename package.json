@@ -17,7 +17,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "pretest": "tsc -b",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:pack": "node scripts/pack-smoke.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

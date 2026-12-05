@@ -11,8 +11,8 @@ recovery. A verification ledger records changes and checks; project memory share
 explicit decisions and tasks between agents.
 
 It ships as a TypeScript library, the `cortex` CLI, and the `cortex-mcp` stdio
-server. It is in early development. The npm workspace packages are private;
-[install from a checkout](install.md).
+server. It is in early development. All npm packages remain private while the
+public name and scope are undecided; [build and install local tarballs](install.md).
 
 Cortex needs no API key or subscription and makes no model calls. Your agent
 (Claude Code on any plan or API account, Codex, Cursor or any MCP client) uses its
