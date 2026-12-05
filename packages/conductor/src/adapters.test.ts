@@ -41,7 +41,7 @@ const codexUsage = {
 };
 const emit = (value: unknown) =>
   `console.log(${JSON.stringify(JSON.stringify(value))});`;
-const record = `fs.writeFileSync('record.json', JSON.stringify({ args: process.argv.slice(2), prompt: fs.readFileSync(0, 'utf8'), cwd: process.cwd(), env: process.env }));`;
+const record = `fs.writeFileSync(require('node:path').join(require('node:path').dirname(process.argv[1]), 'record.json'), JSON.stringify({ args: process.argv.slice(2), prompt: fs.readFileSync(0, 'utf8'), cwd: process.cwd(), env: process.env }));`;
 
 async function fake(body: string): Promise<void> {
   await writeFile(
@@ -51,7 +51,7 @@ async function fake(body: string): Promise<void> {
   await chmod(binary, 0o755);
 }
 async function recordings() {
-  return JSON.parse(await readFile(join(cwd, "record.json"), "utf8")) as {
+  return JSON.parse(await readFile(join(root, "record.json"), "utf8")) as {
     args: string[];
     prompt: string;
     cwd: string;
@@ -118,6 +118,9 @@ describe("native adapters (fake binaries only)", () => {
     const call = await recordings();
     expect(call.args).toEqual([
       "-p",
+      "--permission-mode",
+      "acceptEdits",
+      "--no-session-persistence",
       "--model",
       "test-model",
       "--output-format",
@@ -155,6 +158,9 @@ describe("native adapters (fake binaries only)", () => {
     });
     expect((await recordings()).args).toEqual([
       "-p",
+      "--permission-mode",
+      "acceptEdits",
+      "--no-session-persistence",
       "--output-format",
       "json",
     ]);
@@ -162,12 +168,12 @@ describe("native adapters (fake binaries only)", () => {
     expect(result.usage?.inputTokens).toBe(125);
   });
 
-  it("runs Codex with an isolated login, stdin and cumulative usage, preserving refreshed auth", async () => {
+  it("runs Codex with real user config, stdin and cumulative usage, redacting refreshed auth", async () => {
     const source = join(env.CODEX_HOME!, "auth.json");
     await chmod(source, 0o640);
     await writeFile(
       join(env.CODEX_HOME!, "config.toml"),
-      "never copy personal settings",
+      'model = "personal-model"\n[mcp_servers.personal]\ncommand = "personal-mcp"\n',
     );
     await fake(
       record +
@@ -192,6 +198,9 @@ describe("native adapters (fake binaries only)", () => {
       "exec",
       "--json",
       "--ephemeral",
+      "--skip-git-repo-check",
+      "-s",
+      "workspace-write",
       "-m",
       "test-model",
       "-c",
@@ -199,12 +208,11 @@ describe("native adapters (fake binaries only)", () => {
       "-",
     ]);
     expect(call.prompt).toBe("test prompt");
-    expect(call.env.CODEX_HOME).not.toBe(env.CODEX_HOME);
-    expect(call.env.OPENAI_API_KEY).toBeUndefined();
+    expect(call.env.CODEX_HOME).toBe(env.CODEX_HOME);
+    expect(call.env.OPENAI_API_KEY).toBe(env.OPENAI_API_KEY);
     expect(
       JSON.parse(await readFile(join(cwd, "home-files.json"), "utf8")),
-    ).toEqual(["auth.json"]);
-    await expect(stat(call.env.CODEX_HOME!)).rejects.toThrow();
+    ).toEqual(["auth.json", "config.toml"]);
     expect(
       JSON.parse(await readFile(source, "utf8")).tokens.refresh_token,
     ).toBe("rotated-login-secret");
@@ -228,17 +236,22 @@ describe("native adapters (fake binaries only)", () => {
     );
   });
 
-  it("fails before starting Codex without a file-backed login", async () => {
+  it("runs Codex without requiring file-backed credentials or setting CODEX_HOME", async () => {
     await rm(join(env.CODEX_HOME!, "auth.json"));
+    await writeFile(
+      join(env.CODEX_HOME!, "config.toml"),
+      'cli_auth_credentials_store = "keyring"\n',
+    );
+    delete env.CODEX_HOME;
     await fake(record);
     const result = await new CodexAgentAdapter({ binary, env }).run({
       prompt: "task",
       cwd,
     });
-    expect(result.exitCode).toBeNull();
-    expect(result.stderrTail).toContain("codex login");
-    expect(result.usage).toBeUndefined();
-    await expect(stat(join(cwd, "record.json"))).rejects.toThrow();
+    expect(result.exitCode).toBe(0);
+    expect(result.stderrTail).toBe("");
+    expect((await recordings()).env.CODEX_HOME).toBeUndefined();
+    expect((await recordings()).env.HOME).toBe(env.HOME);
   });
 
   it("runs cursor-agent headless and leaves missing usage unknown", async () => {
@@ -251,6 +264,7 @@ describe("native adapters (fake binaries only)", () => {
     });
     expect((await recordings()).args).toEqual([
       "-p",
+      "--force",
       "--model",
       "cursor-model",
       "--output-format",
@@ -281,7 +295,42 @@ describe("native adapters (fake binaries only)", () => {
     await expect(stat(join(cwd, "escaped"))).rejects.toThrow();
   });
 
-  it("reports staged and unstaged tracked paths (including newlines), excludes untracked files", async () => {
+  it.each([
+    [
+      ClaudeAgentAdapter,
+      [
+        "-p",
+        "--permission-mode",
+        "plan",
+        "--no-session-persistence",
+        "--output-format",
+        "json",
+      ],
+    ],
+    [
+      CodexAgentAdapter,
+      [
+        "exec",
+        "--json",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "-s",
+        "read-only",
+        "-",
+      ],
+    ],
+    [CursorAgentAdapter, ["-p", "--output-format", "json"]],
+  ] as const)("maps read-only permissions for %s", async (Adapter, args) => {
+    await fake(record);
+    await new Adapter({ binary, env }).run({
+      prompt: "review",
+      cwd,
+      permissions: "read-only",
+    });
+    expect((await recordings()).args).toEqual(args);
+  });
+
+  it("reports status changes and new untracked files, excluding untouched dirty paths", async () => {
     const path = "line\nbreak.txt";
     await writeFile(join(cwd, path), "original");
     await git("add", path);
@@ -294,40 +343,111 @@ describe("native adapters (fake binaries only)", () => {
       "-qm",
       "path fixture",
     );
-    await fake(
-      `fs.writeFileSync('tracked.txt', 'changed'); fs.writeFileSync('untracked.txt', 'new');` +
-        record,
-    );
     await writeFile(join(cwd, "staged.txt"), "staged");
-    await writeFile(join(cwd, path), "changed");
     await git("add", "staged.txt");
+    await writeFile(join(cwd, path), "dirty before run");
+    await writeFile(join(cwd, "old-untracked.txt"), "already here");
+    await fake(`
+      fs.writeFileSync('tracked.txt', 'changed');
+      fs.writeFileSync('staged.txt', 'also unstaged');
+      fs.mkdirSync('new');
+      fs.writeFileSync('new/untracked.txt', 'new');
+      fs.writeFileSync('new/line\\nbreak.txt', 'new');
+    `);
     const result = await new CommandAgentAdapter({
       command: [binary],
       env,
     }).run({ prompt: "task", cwd });
-    expect(result.changedFiles.sort()).toEqual(
-      [path, "staged.txt", "tracked.txt"].sort(),
+    expect(result.changedFiles).toEqual([
+      "new/line\nbreak.txt",
+      "new/untracked.txt",
+      "staged.txt",
+      "tracked.txt",
+    ]);
+  });
+
+  it("reports paths that become clean or disappear and parses rename sources", async () => {
+    await writeFile(join(cwd, "tracked.txt"), "dirty");
+    await git("mv", "staged.txt", "old name.txt");
+    await fake(`
+      const {execFileSync} = require('node:child_process');
+      execFileSync('git', ['restore', 'tracked.txt']);
+      execFileSync('git', ['mv', 'old name.txt', 'new name.txt']);
+    `);
+    const result = await new CommandAgentAdapter({
+      command: [binary],
+      env,
+    }).run({ prompt: "task", cwd });
+    expect(result.changedFiles).toEqual([
+      "new name.txt",
+      "old name.txt",
+      "tracked.txt",
+    ]);
+  });
+
+  it("reports paths relative to a repository subdirectory and ignores its siblings", async () => {
+    const subdirectory = join(cwd, "sub dir");
+    await mkdir(subdirectory);
+    await fake(
+      `fs.writeFileSync('local.txt', 'new'); fs.writeFileSync('../tracked.txt', 'outside cwd');`,
     );
+    const result = await new CommandAgentAdapter({
+      command: [binary],
+      env,
+    }).run({ prompt: "task", cwd: subdirectory });
+    expect(result.changedFiles).toEqual(["local.txt"]);
   });
 
   it("handles an unborn repository, a non-git cwd and a missing binary", async () => {
     await rm(join(cwd, ".git"), { recursive: true });
-    await fake(record);
+    await fake(record + `fs.writeFileSync('created.txt', 'new');`);
     const adapter = new CommandAgentAdapter({ command: [binary], env });
-    expect((await adapter.run({ prompt: "task", cwd })).changedFiles).toEqual(
-      [],
-    );
+    const nonGit = await adapter.run({ prompt: "task", cwd });
+    expect(nonGit.changedFiles).toEqual([]);
+    expect(nonGit.stderrTail).toContain("non-Git cwd");
     await git("init", "-q");
     await git("add", "tracked.txt");
+    await fake(`
+      const {execFileSync} = require('node:child_process');
+      fs.writeFileSync('staged.txt', 'changed');
+      execFileSync('git', ['add', 'staged.txt']);
+      fs.writeFileSync('new.txt', 'new');
+    `);
     expect((await adapter.run({ prompt: "task", cwd })).changedFiles).toEqual([
-      "tracked.txt",
+      "new.txt",
+      "staged.txt",
     ]);
     const missing = await new CursorAgentAdapter({
       binary: join(root, "missing"),
       env,
     }).run({ prompt: "task", cwd });
     expect(missing.exitCode).toBeNull();
+    expect(missing.changedFiles).toEqual([]);
     expect(missing.stderrTail).toContain("Cannot start agent binary");
+  });
+
+  it("does not redact short or obvious non-secret environment values", async () => {
+    Object.assign(env, {
+      TOKENIZERS_PARALLELISM: "1",
+      SHORT_TOKEN: "seven77",
+      BOOLEAN_TOKEN: "false",
+      TRUE_TOKEN: "true",
+      NUMERIC_TOKEN: "1234567890",
+      SECRET_PATH: "/some/long/path",
+      TOKEN_DIRECTORY: "./relative/path",
+      KEY_FILE: "C:\\some\\long\\path",
+      SECRET_VALUE: "eight888",
+    });
+    await fake(
+      `console.log('1 seven77 true false 1234567890 /some/long/path ./relative/path C:\\\\some\\\\long\\\\path eight888');`,
+    );
+    const result = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+    });
+    expect(result.stdoutTail).toBe(
+      "1 seven77 true false 1234567890 /some/long/path ./relative/path C:\\some\\long\\path [REDACTED]\n",
+    );
   });
 
   it("scrubs both output streams, caps byte tails and drops a partial first line", async () => {

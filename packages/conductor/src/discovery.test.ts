@@ -107,4 +107,47 @@ describe("offline discovery", () => {
         ?.status,
     ).toBe("not-installed");
   });
+
+  it.each([undefined, "custom"])(
+    "reports unknown Codex keyring auth without auth.json (home: %s)",
+    async (custom) => {
+      await fake("codex");
+      const home = custom
+        ? join(root, "custom-codex")
+        : join(env.HOME!, ".codex");
+      if (custom) env.CODEX_HOME = home;
+      await mkdir(home);
+      await writeFile(
+        join(home, "config.toml"),
+        "cli_auth_credentials_store = 'keyring' # OS login\n[other]\n",
+      );
+      expect((await discoverAgents({ env }))[1]).toMatchObject({
+        loggedIn: null,
+        status: "auth-unknown",
+      });
+      await auth(home, "auth.json", { tokens: { access_token: "offline" } });
+      expect((await discoverAgents({ env }))[1]).toMatchObject({
+        loggedIn: true,
+        status: "available",
+      });
+    },
+  );
+
+  it.each([
+    '# cli_auth_credentials_store = "keyring"\n',
+    '[profiles.example]\ncli_auth_credentials_store = "keyring"\n',
+    'cli_auth_credentials_store = "file"\n',
+  ])(
+    "does not mistake comments or nested settings for keyring auth: %s",
+    async (config) => {
+      await fake("codex");
+      const home = join(env.HOME!, ".codex");
+      await mkdir(home);
+      await writeFile(join(home, "config.toml"), config);
+      expect((await discoverAgents({ env }))[1]).toMatchObject({
+        loggedIn: false,
+        status: "login-required",
+      });
+    },
+  );
 });

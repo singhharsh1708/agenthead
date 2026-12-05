@@ -1,9 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { promisify } from "node:util";
-import { copyCodexAuth } from "./codex-auth.js";
+import { readCodexCredentials } from "./codex-auth.js";
 import { OutputTail } from "./output.js";
 import {
   activeAgents,
@@ -22,17 +19,19 @@ export interface RunOptions {
   cwd: string;
   model?: string;
   effort?: string;
+  /** Defaults to workspace-write for implementation tasks. */
+  permissions?: "read-only" | "workspace-write";
   timeoutMs?: number;
   /** Overrides the adapter's environment (process.env by default). */
   env?: Readonly<NodeJS.ProcessEnv>;
 }
 
 export interface RunResult {
-  /** Null for a signal, launch failure or an auth preparation failure. */
+  /** Null for a signal or launch failure. */
   exitCode: number | null;
   /** Absent when no valid token usage was reported. */
   usage?: TokenUsage;
-  /** Tracked staged and unstaged paths under cwd, relative to cwd. */
+  /** Paths whose Git status changed during the run, relative to cwd. */
   changedFiles: string[];
   stdoutTail: string;
   stderrTail: string;
@@ -53,45 +52,43 @@ export interface AdapterOptions {
 const exec = promisify(execFile);
 export const DEFAULT_TIMEOUT_MS = 300_000;
 
-async function changedFiles(
+async function gitStatus(
   cwd: string,
   env: NodeJS.ProcessEnv,
-): Promise<string[]> {
+): Promise<Map<string, string> | undefined> {
   try {
-    const { stdout } = await exec(
-      "git",
-      ["diff", "--name-only", "-z", "--relative", "HEAD", "--", "."],
-      {
-        cwd,
-        env,
-        encoding: "utf8",
-        timeout: 5000,
-        maxBuffer: 4 * 1024 * 1024,
-      },
-    );
-    return stdout.split("\0").filter(Boolean);
-  } catch {
-    // Also support an unborn repository. Outside Git there are no diff paths.
-    const paths: string[] = [];
-    for (const extra of [[], ["--cached"]]) {
-      try {
-        const { stdout } = await exec(
-          "git",
-          ["diff", ...extra, "--name-only", "-z", "--relative", "--", "."],
-          {
-            cwd,
-            env,
-            encoding: "utf8",
-            timeout: 5000,
-            maxBuffer: 4 * 1024 * 1024,
-          },
-        );
-        paths.push(...stdout.split("\0").filter(Boolean));
-      } catch {
-        /* Not a Git workspace. */
-      }
+    const options = {
+      cwd,
+      env,
+      encoding: "utf8" as const,
+      timeout: 5000,
+      maxBuffer: 4 * 1024 * 1024,
+    };
+    const [{ stdout }, { stdout: prefixLine }] = await Promise.all([
+      exec(
+        "git",
+        ["status", "--porcelain", "-z", "--untracked-files=all", "--", "."],
+        options,
+      ),
+      exec("git", ["rev-parse", "--show-prefix"], options),
+    ]);
+    // Porcelain v1 paths are repository-relative, even from a subdirectory.
+    const prefix = prefixLine.slice(0, -1);
+    const files = new Map<string, string>();
+    const records = stdout.split("\0");
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i]!;
+      if (!record) continue;
+      const status = record.slice(0, 2);
+      const path = record.slice(3);
+      // In -z output a rename/copy destination precedes its source path.
+      const source = /[RC]/.test(status) ? records[++i] : "";
+      if (path.startsWith(prefix))
+        files.set(path.slice(prefix.length), `${status}\0${source}`);
     }
-    return [...new Set(paths)].sort();
+    return files;
+  } catch {
+    return undefined;
   }
 }
 
@@ -181,11 +178,15 @@ class NativeAdapter implements AgentAdapter {
   }
 
   args(options: RunOptions): string[] {
+    const permissions = options.permissions ?? "workspace-write";
     if (this.kind === "codex")
       return [
         "exec",
         "--json",
         "--ephemeral",
+        "--skip-git-repo-check",
+        "-s",
+        permissions,
         ...(options.model ? ["-m", options.model] : []),
         ...(options.effort
           ? ["-c", `model_reasoning_effort=${options.effort}`]
@@ -194,6 +195,15 @@ class NativeAdapter implements AgentAdapter {
       ];
     return [
       "-p",
+      ...(this.kind === "claude"
+        ? [
+            "--permission-mode",
+            permissions === "workspace-write" ? "acceptEdits" : "plan",
+            "--no-session-persistence",
+          ]
+        : permissions === "workspace-write"
+          ? ["--force"]
+          : []),
       ...(options.model ? ["--model", options.model] : []),
       "--output-format",
       "json",
@@ -215,27 +225,18 @@ class NativeAdapter implements AgentAdapter {
     const stdout = new OutputTail();
     const stderr = new OutputTail();
     const reader = new UsageReader(this.kind);
-    let home: string | undefined;
-    let auth: Awaited<ReturnType<typeof copyCodexAuth>> | undefined;
+    const before = await gitStatus(options.cwd, env);
+    const secrets =
+      this.kind === "codex" ? await readCodexCredentials(env) : [];
     let exitCode: number | null = null;
     let timedOut = false;
     try {
-      if (this.kind === "codex") {
-        home = await mkdtemp(join(tmpdir(), "cortex-conductor-"));
-        try {
-          auth = await copyCodexAuth(home, env);
-        } catch {
-          throw new Error(
-            "Cannot copy Codex auth.json; run 'codex login' with file-backed credentials",
-          );
-        }
-      }
       const { child, closed, stdinError } = startAgentProcess(
         this.binary,
         this.args(options),
         {
           cwd: options.cwd,
-          env: auth?.env ?? env,
+          env,
           prompt: options.prompt,
         },
       );
@@ -274,20 +275,27 @@ class NativeAdapter implements AgentAdapter {
         `\n${error instanceof Error ? error.message : "Cannot run agent"}\n`,
       );
     } finally {
-      try {
-        await auth?.preserve();
-      } catch {
-        stderr.append("\nCannot preserve refreshed Codex auth.json\n");
-      }
-      if (home) await rm(home, { recursive: true, force: true });
+      if (this.kind === "codex")
+        secrets.push(...(await readCodexCredentials(env)));
     }
+    const after = await gitStatus(options.cwd, env);
+    const changedFiles =
+      before && after
+        ? [...new Set([...before.keys(), ...after.keys()])]
+            .filter((path) => before.get(path) !== after.get(path))
+            .sort()
+        : [];
+    if (!before || !after)
+      stderr.append(
+        "\nGit status unavailable (non-Git cwd or failed snapshot); changedFiles is empty.\n",
+      );
     return {
       exitCode,
       usage: reader.finish(),
-      changedFiles: await changedFiles(options.cwd, env),
+      changedFiles,
       timedOut,
-      stdoutTail: stdout.scrub(env, auth?.secrets),
-      stderrTail: stderr.scrub(env, auth?.secrets),
+      stdoutTail: stdout.scrub(env, secrets),
+      stderrTail: stderr.scrub(env, secrets),
     };
   }
 }

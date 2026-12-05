@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import { SecretFilter } from "@atelyohq/cortex-core";
 import { credentials } from "./codex-auth.js";
 
@@ -27,7 +28,19 @@ export class OutputTail {
     env: Readonly<NodeJS.ProcessEnv>,
     secrets: readonly string[] = [],
   ): string {
-    return scrubOutputTail(this.#bytes, this.#truncated, env, secrets);
+    const envSecrets = credentials(env).filter(
+      (value) =>
+        value.length >= 8 &&
+        !/^(?:true|false|\d+)$/i.test(value) &&
+        !isAbsolute(value) &&
+        !/^(?:[a-z]:[/\\]|\.{1,2}[/\\]|~[/\\]|\\\\)/i.test(value),
+    );
+    // Conductor filters environment literals; bench keeps the shared scrubber's
+    // existing behavior by calling scrubOutputTail directly.
+    return scrubOutputTail(this.#bytes, this.#truncated, {}, [
+      ...secrets,
+      ...envSecrets,
+    ]);
   }
 }
 

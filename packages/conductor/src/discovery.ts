@@ -90,6 +90,20 @@ async function hasCredentials(file: string): Promise<boolean> {
   }
 }
 
+async function usesCodexKeyring(home: string): Promise<boolean> {
+  try {
+    const file = join(home, "config.toml");
+    if ((await stat(file)).size > 1024 * 1024) return false;
+    // This setting is a top-level TOML key, not a profile/table setting.
+    const topLevel = (await readFile(file, "utf8")).split(/^\s*\[/m)[0]!;
+    return /^\s*cli_auth_credentials_store\s*=\s*(?:"keyring"|'keyring')\s*(?:#.*)?$/m.test(
+      topLevel,
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** No status command, subprocess or model request is needed for discovery. */
 export async function discoverAgents({
   env = process.env,
@@ -110,9 +124,9 @@ export async function discoverAgents({
         };
       let loggedIn: boolean | null;
       if (agent.id === "codex") {
-        loggedIn = await hasCredentials(
-          join(env.CODEX_HOME || join(home, ".codex"), "auth.json"),
-        );
+        const codexHome = env.CODEX_HOME || join(home, ".codex");
+        loggedIn = await hasCredentials(join(codexHome, "auth.json"));
+        if (!loggedIn && (await usesCodexKeyring(codexHome))) loggedIn = null;
       } else if (agent.id === "claude") {
         loggedIn =
           !!(

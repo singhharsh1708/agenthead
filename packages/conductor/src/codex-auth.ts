@@ -22,6 +22,22 @@ export function credentials(value: unknown): string[] {
   );
 }
 
+/** Observe file-backed credentials for redaction without changing the real home. */
+export async function readCodexCredentials(
+  env: Readonly<NodeJS.ProcessEnv>,
+): Promise<string[]> {
+  try {
+    const source = join(
+      env.CODEX_HOME || join(env.HOME || homedir(), ".codex"),
+      "auth.json",
+    );
+    return credentials(JSON.parse(await readFile(source, "utf8")));
+  } catch {
+    // Keyring, API-key and logged-out users need not have a readable auth.json.
+    return [];
+  }
+}
+
 /** A rotated refresh token must survive removal of the isolated CODEX_HOME. */
 export async function preserveAuth(
   source: string,
@@ -54,7 +70,7 @@ export async function preserveAuth(
   return credentials(parsed);
 }
 
-/** Copy only the login; preserve rotated credentials before deleting the copy. */
+/** Opt into isolation by copying only the login; bench explicitly uses this. */
 export async function copyCodexAuth(
   home: string,
   env: Readonly<NodeJS.ProcessEnv>,
