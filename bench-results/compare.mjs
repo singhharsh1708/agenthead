@@ -209,6 +209,8 @@ if (
           "bench-results/2026-12-05-cold/cold-default.json",
           "bench-results/2026-12-05-cold/cold-loop-3x.json",
           "bench-results/2026-12-05-cold/cold-loop-5x.json",
+          "bench-results/2026-12-05-codex/codex-pilot.json",
+          "bench-results/2026-12-05-codex/codex-3x.json",
         ];
   for (const file of files) printReport(file);
 }

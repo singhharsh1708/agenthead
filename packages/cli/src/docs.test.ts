@@ -141,7 +141,10 @@ const repository = "singhharsh1708/cortex";
 const reportFiles = files(join(root, "bench-results")).map((path) =>
   relative(root, path),
 );
-const reportPaths = reportFiles.filter((path) => path.endsWith(".json"));
+// Reports live in dated folders; other JSON (such as price tables) is not a report.
+const reportPaths = reportFiles.filter((path) =>
+  /^bench-results\/\d{4}-\d{2}-\d{2}(?:-[^/]+)?\/[^/]+\.json$/.test(path),
+);
 const fixture = (path: string): Report => JSON.parse(read(join(root, path)));
 
 function requestFor(
@@ -212,6 +215,8 @@ describe("benchmark page data", () => {
       "-7.3%",
       "50/50",
       "cold task cache; stop-on-pass=true; edit-tool=true; prefix-cache=false",
+      "(estimated USD)",
+      "gpt-6.1-sol",
       "30/30",
       "Raw JSON",
       "Markdown report",
@@ -221,6 +226,16 @@ describe("benchmark page data", () => {
       expect(html).toContain(run.url);
       for (const task of run.report.tasks) expect(html).toContain(task.taskId);
     }
+    // Estimated (subscription) costs are labelled in the summary row and the
+    // details heading, and metered runs are never labelled.
+    const estimated = runs.filter(
+      (run) => (run.report as { costBasis?: string }).costBasis === "estimated",
+    );
+    expect(estimated.length).toBeGreaterThan(0);
+    expect(html.split("(estimated USD)").length - 1).toBe(estimated.length * 2);
+    expect(
+      benchmarks.renderReports(runs.filter((run) => !estimated.includes(run))),
+    ).not.toContain("(estimated USD)");
     const page = read(join(docs, "benchmarks.md"));
     expect(page).toContain(
       "Most of the adaptive run's -11% comes from prompt caching across repeats.",

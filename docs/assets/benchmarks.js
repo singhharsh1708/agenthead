@@ -105,10 +105,11 @@ export function renderReports(runs) {
           "Cost change",
           "Total USD",
         ],
-        matching.map(({ path, report: { config, summary } }) => {
+        matching.map(({ path, report: { config, summary, costBasis } }) => {
           const { baseline, cortex } = summary;
+          const basis = costBasis === "estimated" ? " (estimated USD)" : "";
           return [
-            `${path.slice("bench-results/".length)} / ${config.contextBudget} / ${config.repeats}`,
+            `${path.slice("bench-results/".length)} / ${config.contextBudget} / ${config.repeats}${basis}`,
             `${config.coldCache === true ? "cold task cache" : config.coldCache === false ? "warm repeats" : "legacy cache defaults"}; stop-on-pass=${config.stopOnPass ?? false}; edit-tool=${config.editTool ?? false}; prefix-cache=${config.prefixCache ?? false}`,
             success(baseline),
             success(cortex),
@@ -177,7 +178,9 @@ export function renderReports(runs) {
           const stopped = report.stopped
             ? `<p><strong>Stopped early:</strong> ${escape(report.stopped.reason)} (planned attempts: ${escape(report.stopped.plannedAttempts)})</p>`
             : "";
-          return `<details><summary>${escape(path)} — per-task results and metrics</summary>
+          const estimated =
+            report.costBasis === "estimated" ? " (estimated USD)" : "";
+          return `<details><summary>${escape(path)} — per-task results and metrics${estimated}</summary>
             <p><a href="${escape(url)}">Raw JSON</a>${markdownUrl ? ` · <a href="${escape(markdownUrl)}">Markdown report</a>` : ""}</p>
             ${stopped}${metrics}${tasks}</details>`;
         })
