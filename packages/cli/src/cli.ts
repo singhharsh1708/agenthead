@@ -38,7 +38,7 @@ export const help = `Usage: cortex <command> [options]
                                           and fallbacks. Sizes: tiny, small, medium, large;
                                           risks: low, medium, high. Uses .cortex/routing.json
                                           overrides; never runs an agent or calls a model
-  run "<task>"                           Plan, implement and independently verify a task
+  run "<task>"                            Plan, implement and independently verify a task
       --budget-tokens <tokens>            Dispatch budget (default 100000; usage may be estimated)
       --max-rounds <0|1|2>                Fix rounds after implementation (default 2)
       --agents <module>                   Override native adapters with a trusted local module;
@@ -90,11 +90,11 @@ export const help = `Usage: cortex <command> [options]
                                           skill; --hooks adds hooks to .claude/settings.json.
                                           Merges with existing entries and backs files up;
                                           --remove takes out the Cortex entries
-  setup codex [--remove] [--force]       Merge .codex/config.toml and an AGENTS.md snippet;
+  setup codex [--remove] [--force]        Merge .codex/config.toml and an AGENTS.md snippet;
                                           --force rewrites a different directory or removes
                                           a customized Cortex server with --remove
-  setup cursor [--remove]                Merge .cursor/mcp.json and add a Cortex rule
-  setup generic                         Print MCP JSON for any client; writes no files
+  setup cursor [--remove]                 Merge .cursor/mcp.json and add a Cortex rule
+  setup generic                           Print MCP JSON for any client; writes no files
   hook post-tool | stop [--task <id>]     Claude Code hooks, reading the event on stdin:
                                           post-tool stores Bash output as evidence; stop, when
                                           a task is set (--task or CORTEX_TASK), keeps Claude

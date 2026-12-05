@@ -159,3 +159,97 @@ describe("verification workspace symlinks", () => {
     );
   });
 });
+
+it("isolates nested submodule gitfiles and repository directories, preserving dirty indexes", () => {
+  const directory = realpathSync(
+    mkdtempSync(join(tmpdir(), "cortex-verify-submodules-")),
+  );
+  const source = join(directory, "source");
+  const leaf = join(directory, "leaf");
+  const module = join(directory, "module");
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "commit.gpgSign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        ...args,
+      ],
+      { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    ).trim();
+  const init = (path: string) => {
+    mkdirSync(path, { recursive: true });
+    git(path, "init", "-qb", "main");
+    writeFileSync(join(path, "file.txt"), "committed\n");
+    git(path, "add", ".");
+    git(path, "commit", "-qm", "base");
+  };
+  let workspace: ReturnType<typeof verificationWorkspace> | undefined;
+  try {
+    init(leaf);
+    init(module);
+    git(module, "submodule", "add", leaf, "leaf");
+    git(module, "commit", "-qam", "nested module");
+    init(source);
+    git(source, "submodule", "add", module, "modules/pkg");
+    git(source, "commit", "-qam", "module");
+    git(source, "submodule", "update", "--init", "--recursive");
+    init(join(source, "tools/local"));
+    const paths = ["modules/pkg", "modules/pkg/leaf", "tools/local"];
+    for (const path of paths) {
+      const cwd = join(source, path);
+      writeFileSync(join(cwd, "file.txt"), "staged\n");
+      git(cwd, "add", "file.txt");
+      writeFileSync(join(cwd, "file.txt"), "dirty\n");
+      writeFileSync(join(cwd, "untracked.txt"), "untracked\n");
+    }
+    const originals = paths.map((path) => {
+      const cwd = join(source, path);
+      return {
+        head: git(cwd, "rev-parse", "HEAD"),
+        staged: git(cwd, "diff", "--cached"),
+        dirty: git(cwd, "diff"),
+        config: git(cwd, "config", "--local", "--list"),
+      };
+    });
+    expect(lstatSync(join(source, "modules/pkg/.git")).isFile()).toBe(true);
+    expect(lstatSync(join(source, "modules/pkg/leaf/.git")).isFile()).toBe(
+      true,
+    );
+    workspace = verificationWorkspace(source);
+    for (const [index, path] of paths.entries()) {
+      const cwd = join(workspace.cwd, path);
+      expect(lstatSync(join(cwd, ".git")).isDirectory()).toBe(true);
+      expect(git(cwd, "rev-parse", "--absolute-git-dir")).toBe(
+        join(cwd, ".git"),
+      );
+      expect(git(cwd, "remote")).toBe("");
+      expect(git(cwd, "diff", "--cached")).toBe(originals[index]!.staged);
+      expect(git(cwd, "diff")).toBe(originals[index]!.dirty);
+      expect(readFileSync(join(cwd, "untracked.txt"), "utf8")).toBe(
+        "untracked\n",
+      );
+      git(cwd, "add", ".");
+      git(cwd, "commit", "-qm", "verifier edit");
+      const original = join(source, path);
+      expect(git(original, "rev-parse", "HEAD")).toBe(originals[index]!.head);
+      expect(git(original, "diff", "--cached")).toBe(originals[index]!.staged);
+      expect(git(original, "diff")).toBe(originals[index]!.dirty);
+      expect(git(original, "config", "--local", "--list")).toBe(
+        originals[index]!.config,
+      );
+      expect(readFileSync(join(original, "file.txt"), "utf8")).toBe("dirty\n");
+    }
+  } finally {
+    workspace?.dispose();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

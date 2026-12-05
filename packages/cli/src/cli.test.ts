@@ -1891,6 +1891,14 @@ describe("cortex graph, definitions and references", () => {
 });
 
 describe("the command line", () => {
+  it("aligns the setup cursor help description at column 43", async () => {
+    const { stdout } = await cortex(["--help"]);
+    const line = stdout
+      .split("\n")
+      .find((line) => line.startsWith("  setup cursor"))!;
+    expect(line.indexOf("Merge")).toBe(42);
+  });
+
   it("prints help and exits 0", async () => {
     for (const args of [["--help"], ["help"], ["pack", "--help"]]) {
       const result = await cortex(args);

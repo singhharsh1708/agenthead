@@ -129,14 +129,17 @@ export async function parallel(args: string[], ctx: Context): Promise<void> {
   const controller = new AbortController();
   const signals = ["SIGINT", "SIGTERM"] as const;
   let running: ReturnType<typeof runParallel> | undefined;
+  let stopping = false;
   const handlers = signals.map((signal) => {
     const handler = async () => {
+      if (stopping) return;
+      stopping = true;
       controller.abort();
       killActiveAgents();
       await running?.catch(() => undefined);
       process.exit(128 + constants.signals[signal]);
     };
-    process.once(signal, handler);
+    process.on(signal, handler);
     return handler;
   });
   let report: ParallelReport;
@@ -158,6 +161,8 @@ export async function parallel(args: string[], ctx: Context): Promise<void> {
       signal: controller.signal,
     });
     report = await running;
+    for (const error of report.cleanupErrors)
+      ctx.stderr.write(`Cleanup: ${error}\n`);
     if (controller.signal.aborted) return;
   } finally {
     signals.forEach((signal, i) => process.off(signal, handlers[i]!));

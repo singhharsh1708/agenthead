@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
+  mkdirSync,
   mkdtempSync,
   rmSync,
   symlinkSync,
@@ -9,7 +11,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { changes, snapshot } from "./changes.js";
+import {
+  changes,
+  snapshot,
+  snapshotStorage,
+  storageChanges,
+} from "./changes.js";
 
 let cwd: string;
 beforeEach(() => {
@@ -63,5 +70,67 @@ describe("worktree evidence", () => {
       files: ["script"],
       diff: expect.stringContaining("mode 644 -> 755"),
     });
+  });
+});
+
+describe("CLI event log storage", () => {
+  const path = () => join(cwd, ".cortex/cli-events.jsonl");
+  const original = Buffer.from([0, 255, 10, 65]);
+  beforeEach(() => {
+    mkdirSync(join(cwd, ".cortex"));
+  });
+
+  it.each([false, true])(
+    "allows creation and prefix-preserving appends (existing: %s)",
+    (existing) => {
+      if (existing) writeFileSync(path(), original);
+      const before = snapshotStorage(cwd);
+      appendFileSync(path(), "new pack event\n");
+      expect(storageChanges(cwd, before)).toEqual([]);
+      const next = snapshotStorage(cwd);
+      appendFileSync(path(), "another pack event\n");
+      expect(storageChanges(cwd, next)).toEqual([]);
+      writeFileSync(path(), "rewritten pack event\n");
+      expect(storageChanges(cwd, next)).toEqual([".cortex/cli-events.jsonl"]);
+    },
+  );
+
+  it.each([
+    "rewrite",
+    "rewrite and grow",
+    "truncate",
+    "empty",
+    "delete",
+    "mode",
+    "symlink",
+    "directory",
+  ])("rejects event log %s", (kind) => {
+    writeFileSync(path(), original);
+    const before = snapshotStorage(cwd);
+    if (kind === "rewrite")
+      writeFileSync(path(), Buffer.from([0, 254, 10, 65]));
+    if (kind === "rewrite and grow")
+      writeFileSync(path(), "changed prefix and extra events\n");
+    if (kind === "truncate") writeFileSync(path(), original.subarray(0, 2));
+    if (kind === "empty") writeFileSync(path(), "");
+    if (kind === "mode") chmodSync(path(), 0o444);
+    if (["delete", "symlink", "directory"].includes(kind)) rmSync(path());
+    if (kind === "symlink") {
+      writeFileSync(join(cwd, "target"), original);
+      symlinkSync(join(cwd, "target"), path());
+    }
+    if (kind === "directory") mkdirSync(path());
+    expect(storageChanges(cwd, before)).toEqual([".cortex/cli-events.jsonl"]);
+  });
+
+  it("rejects a new event-log symlink and other new storage files", () => {
+    const before = snapshotStorage(cwd);
+    writeFileSync(join(cwd, "target"), "event\n");
+    symlinkSync(join(cwd, "target"), path());
+    writeFileSync(join(cwd, ".cortex/unrecognized.jsonl"), "event\n");
+    expect(storageChanges(cwd, before).sort()).toEqual([
+      ".cortex/cli-events.jsonl",
+      ".cortex/unrecognized.jsonl",
+    ]);
   });
 });

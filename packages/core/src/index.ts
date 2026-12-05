@@ -35,6 +35,8 @@ export {
   UnknownRecordError,
 } from "./errors.js";
 export { EvidenceStore } from "./evidence-store.js";
+export { snapshotEvidenceRows } from "./evidence-audit.js";
+export type { EvidenceRowsSnapshot } from "./evidence-audit.js";
 export {
   decisionStatuses,
   memoryLimits,

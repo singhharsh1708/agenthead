@@ -110,6 +110,9 @@ describe("routeTask", () => {
         effort: "high",
       });
       expect(plan[1]?.reason).toContain(`Skipped claude-code: ${status}`);
+      expect(plan[2]?.reason).toContain(
+        "same agent as implementer, different model",
+      );
       expect(
         plan
           .flatMap((entry) => [entry, ...entry.fallbacks])
@@ -174,6 +177,10 @@ describe("routeTask", () => {
     expect(plan[1]?.effort).toBe("xhigh");
     expect(plan[0]?.reason).toContain("Project override for feature.plan");
     expect(plan[1]?.reason).toContain("Project coding profile");
+    expect(plan[0]?.reason).toContain("plan preference group 0");
+    expect(plan[1]?.reason).toContain("implement preference group 1");
+    expect(plan[2]?.reason).toContain("verify preference group 1");
+    expect(plan[2]?.reason).not.toMatch(/priority \d/);
   });
 
   it("skips an unsafe verifier override and falls back independently", () => {
@@ -190,8 +197,94 @@ describe("routeTask", () => {
         },
       },
     };
-    expect(routeTask(input("Implement export"), config)[2]?.model).toBe(
-      "gpt-6.2-astra",
+    const verify = routeTask(input("Implement export"), config)[2]!;
+    expect(verify.model).toBe("gpt-6.2-astra");
+    expect(verify.reason).toContain(
+      "Rejected project verifier override claude-code/claude-sonnet-5-5: same agent/model as implementer",
+    );
+  });
+
+  it("allows a planner to verify when it is independent of implementation", () => {
+    const plan = routeTask(input("Implement export"), {
+      classes: {
+        feature: {
+          plan: [{ agent: "codex", model: "gpt-6.2-astra", effort: "high" }],
+        },
+      },
+    });
+    expect([plan[0]!.agent, plan[0]!.model]).toEqual([
+      plan[2]!.agent,
+      plan[2]!.model,
+    ]);
+    expect(plan[2]!.reason).toContain("The planner may also verify");
+  });
+
+  it("only mentions the planner for a matching verifier identity", () => {
+    const plan = routeTask(input("Implement export"), {
+      classes: {
+        feature: {
+          plan: [
+            {
+              agent: "claude-code",
+              model: "claude-sonnet-5-5",
+              effort: "high",
+            },
+          ],
+        },
+      },
+    });
+    expect([plan[0]!.agent, plan[0]!.model]).not.toEqual([
+      plan[2]!.agent,
+      plan[2]!.model,
+    ]);
+    expect(plan[2]!.reason).not.toContain("The planner may also verify");
+    for (const choice of [plan[2]!, ...plan[2]!.fallbacks]) {
+      expect(choice.reason.includes("The planner may also verify")).toBe(
+        choice.agent.toLowerCase() === plan[0]!.agent.toLowerCase() &&
+          choice.model.toLowerCase() === plan[0]!.model.toLowerCase(),
+      );
+    }
+  });
+
+  it("matches inventory and models without case, deduplicates identities and rejects unsafe overrides", () => {
+    const config: RoutingConfig = {
+      profiles: {
+        coding: [
+          { agent: "LOCAL", model: "Author", effort: "high" },
+          { agent: "local", model: "AUTHOR", effort: "medium" },
+        ],
+        strongest: [{ agent: "Local", model: "Review", effort: "high" }],
+      },
+      classes: {
+        feature: {
+          verify: [{ agent: "local", model: "aUTHOR", effort: "high" }],
+        },
+      },
+    };
+    const request = input("Implement export", {
+      agents: [{ agent: "local", models: ["author", "REVIEW"] }],
+    });
+    const [, implement, verify] = routeTask(request, config);
+    expect(implement).toMatchObject({
+      agent: "LOCAL",
+      model: "Author",
+      effort: "high",
+      fallbacks: [],
+    });
+    expect(verify).toMatchObject({ agent: "Local", model: "Review" });
+    expect(verify!.reason).toContain(
+      "same agent as implementer, different model",
+    );
+    expect(verify!.reason).toContain(
+      "Rejected project verifier override local/aUTHOR",
+    );
+    expect(() =>
+      routeTask(
+        { ...request, agents: [{ agent: "local", models: ["AUTHOR"] }] },
+        config,
+      ),
+    ).toThrow(
+      /No independent verifier available.*Rejected project verifier override local\/aUTHOR/,
     );
   });
 
@@ -338,6 +431,7 @@ describe("routeTask", () => {
     { risk: "none" },
     { agents: [{ agent: "codex", status: "busy" }] },
     { agents: [{ agent: "codex" }, { agent: "codex" }] },
+    { agents: [{ agent: "codex" }, { agent: "CODEX" }] },
   ])("rejects invalid runtime input %j", (invalid) => {
     expect(() =>
       routeTask({ ...input("Task"), ...invalid } as RoutingInput),

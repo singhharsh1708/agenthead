@@ -231,7 +231,7 @@ describe("parallel worktrees", () => {
         "--reverse",
         `${initial}..HEAD`,
       ).split("\n"),
-    ).toEqual(report.parts.map((p) => `Merge commit '${p.commit}'`));
+    ).toEqual(report.parts.map((p) => `Merge ${p.branch}`));
     for (const id of ["a", "b", "c"])
       expect(readFileSync(join(repo, `${id}.txt`), "utf8")).toBe(id);
     expect(git(repo, "branch", "--list", "cortex/parallel-*")).toBe("");
@@ -379,8 +379,9 @@ describe("parallel worktrees", () => {
     );
     expect(existsSync(join(repo, "c.txt"))).toBe(false);
     expect(existsSync(join(repo, ".git/MERGE_HEAD"))).toBe(false);
-    for (const p of report.parts)
-      expect(git(repo, "rev-parse", "--verify", p.branch)).toBeTruthy();
+    expect(git(repo, "branch", "--list", report.parts[0]!.branch)).toBe("");
+    for (const p of report.parts.slice(1))
+      expect(git(repo, "rev-parse", "--verify", p.branch)).toBe(p.commit);
     clean();
   });
   it("waits for running workers before cleanup when another throws", async () => {

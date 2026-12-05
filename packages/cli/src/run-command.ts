@@ -85,8 +85,9 @@ async function nativeAgents(cwd: string): Promise<RunDependencies> {
       routingConfig.agents?.map((entry) => ({
         ...entry,
         status:
-          discovered.find((agent) => agent.agent === entry.agent)?.status ===
-          "available"
+          discovered.find(
+            (agent) => agent.agent.toLowerCase() === entry.agent.toLowerCase(),
+          )?.status === "available"
             ? (entry.status ?? "available")
             : "unavailable",
       })) ?? discovered,

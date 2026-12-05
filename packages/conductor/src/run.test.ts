@@ -1,9 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import type { RoutingRole } from "@atelyohq/cortex-core";
+import { EvidenceStore, type RoutingRole } from "@atelyohq/cortex-core";
+import Database from "better-sqlite3";
 import type { AgentAdapter, RunOptions } from "./adapters.js";
 import { runTask } from "./run.js";
 
@@ -142,4 +153,257 @@ it("labels malformed usage as estimated with separately priced input and output 
     expect(call.usage.inputTokens).toBeGreaterThan(0);
     expect(call.usage.outputTokens).toBeGreaterThan(0);
   }
+});
+
+it.each([
+  "routing",
+  "ignored blob",
+  "deleted blob",
+  "renamed blob",
+  "deleted file",
+  "deleted database",
+  "rewritten ledger row",
+  "deleted ledger row",
+  "user_version",
+  "application_id",
+  "mode",
+  "directory rename",
+  "symlink",
+  "throw after edit",
+])("fails closed on a protected storage change: %s", async (kind) => {
+  await writeFile(join(cwd, ".gitignore"), ".cortex/\n");
+  await mkdir(join(cwd, ".cortex/blobs"), { recursive: true });
+  await writeFile(join(cwd, ".cortex/routing.json"), "{}");
+  await writeFile(join(cwd, ".cortex/blobs/hidden"), "existing blob");
+  const { adapter, calls } = fake();
+  const original = adapter.run.bind(adapter);
+  adapter.run = async (options) => {
+    const result = await original(options);
+    if (!options.prompt.startsWith("Implement")) return result;
+    expect(options.prompt).toContain("Do not modify .cortex/");
+    const storage = join(cwd, ".cortex");
+    if (kind === "deleted file") await rm(join(storage, "routing.json"));
+    else if (kind === "deleted blob") await rm(join(storage, "blobs/hidden"));
+    else if (kind === "renamed blob")
+      await rename(
+        join(storage, "blobs/hidden"),
+        join(storage, "blobs/renamed"),
+      );
+    else if (kind === "deleted database") await rm(join(storage, "cortex.db"));
+    else if (kind === "mode") await chmod(join(storage, "routing.json"), 0o444);
+    else if (kind === "directory rename")
+      await rename(storage, join(cwd, "moved-storage"));
+    else if (kind === "symlink") {
+      await rename(storage, join(cwd, "moved-storage"));
+      await symlink("moved-storage", storage);
+    } else if (
+      kind === "rewritten ledger row" ||
+      kind === "deleted ledger row" ||
+      kind === "user_version" ||
+      kind === "application_id"
+    ) {
+      const db = new Database(join(storage, "cortex.db"));
+      try {
+        db.exec(
+          kind === "user_version" || kind === "application_id"
+            ? `PRAGMA ${kind} = 123`
+            : kind === "rewritten ledger row"
+              ? "UPDATE ledger SET text = 'tampered-private-content' WHERE id = (SELECT MIN(id) FROM ledger)"
+              : "DELETE FROM ledger WHERE id = (SELECT MIN(id) FROM ledger)",
+        );
+      } finally {
+        db.close();
+      }
+    } else {
+      const path = kind === "ignored blob" ? "blobs/hidden" : "routing.json";
+      await writeFile(join(storage, path), "tampered-private-content");
+    }
+    if (kind === "throw after edit") throw new Error("agent crashed");
+    return result;
+  };
+  const summary = await runTask(
+    { task: "Fix value", cwd },
+    {
+      adapters: [adapter],
+      routeTask: () =>
+        route().map((step) => ({
+          ...step,
+          model: step.role === "verify" ? "reviewer" : "author",
+          fallbacks: [{ ...step, model: "fallback" }],
+        })),
+      routingConfig: {},
+    },
+  );
+  expect(summary.status).toBe("failed");
+  expect(summary.reason).toContain("protected .cortex storage");
+  expect(summary.attempts).toHaveLength(2);
+  expect(calls).toHaveLength(2);
+  expect(summary.attempts[1]!.error).toContain("protected .cortex storage");
+  expect(summary.changedFiles.some((path) => path.startsWith(".cortex"))).toBe(
+    true,
+  );
+  expect(summary.ledger.changes).toBe(0);
+  expect(JSON.stringify(summary)).not.toContain("tampered-private-content");
+});
+
+it.each(["post-tool", "status", "stop", "all"])(
+  "allows real Cortex %s calls inside an implementer",
+  async (command) => {
+    const store = new EvidenceStore(cwd);
+    store.put({
+      id: "zz-existing-evidence",
+      ...(command === "post-tool"
+        ? { kind: "doc" as const, content: "existing output" }
+        : {
+            kind: "tool_output" as const,
+            raw: Buffer.from("existing output"),
+          }),
+      source: { type: "command", command: "old check", exit_code: 0 },
+      provenance: "executed",
+      produced_by: "fixture",
+      task_id: "hooks",
+    });
+    store.close();
+    const { adapter } = fake();
+    const original = adapter.run.bind(adapter);
+    adapter.run = async (options) => {
+      const result = await original(options);
+      if (!options.prompt.startsWith("Implement")) return result;
+      const cli = fileURLToPath(
+        new URL("../../cli/bin/cortex.js", import.meta.url),
+      );
+      const call = (args: string[], input = "{}") =>
+        execFileSync(process.execPath, [cli, ...args], {
+          cwd: options.cwd,
+          env: {
+            ...process.env,
+            ...options.env,
+            CLAUDE_PROJECT_DIR: options.cwd,
+          },
+          input,
+          encoding: "utf8",
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+      if (command === "post-tool" || command === "all") {
+        expect(
+          call(
+            ["hook", "post-tool"],
+            JSON.stringify({
+              hook_event_name: "PostToolUse",
+              tool_name: "Bash",
+              tool_input: { command: "npm test" },
+              tool_response: { stdout: "new passing output" },
+            }),
+          ),
+        ).toBe("");
+      }
+      if (command === "status" || command === "all")
+        expect(call(["ledger", "status", "--task", "hooks"])).toContain(
+          "Task hooks:",
+        );
+      if (command === "stop" || command === "all")
+        expect(
+          JSON.parse(call(["hook", "stop", "--task", "hooks"])).decision,
+        ).toBe("block");
+      // A derived graph cache may be created or rewritten freely.
+      await writeFile(join(cwd, ".cortex/graph.db"), "derived cache");
+      return result;
+    };
+    const summary = await runTask(
+      { task: "Fix value", cwd },
+      {
+        adapters: [adapter],
+        routeTask: route,
+        routingConfig: {},
+        verificationMode: "self",
+      },
+    );
+    expect(summary.status, summary.reason).toBe("ship");
+    const reopened = new EvidenceStore(cwd);
+    try {
+      expect(reopened.get("zz-existing-evidence")?.produced_by).toBe("fixture");
+      if (command === "post-tool" || command === "all")
+        expect(reopened.search("new passing output")).toHaveLength(1);
+    } finally {
+      reopened.close();
+    }
+  },
+);
+
+it("continues verification and records a note for a stale nested gitfile", async () => {
+  await mkdir(join(cwd, "ignored/nested"), { recursive: true });
+  await writeFile(join(cwd, ".gitignore"), "ignored/\n");
+  await writeFile(
+    join(cwd, "ignored/nested/.git"),
+    "gitdir: /missing/cortex-git-dir\n",
+  );
+  await writeFile(join(cwd, "ignored/nested/input.txt"), "check input");
+  const { adapter } = fake();
+  const original = adapter.run.bind(adapter);
+  adapter.run = async (options) => {
+    if (options.prompt.startsWith("Independently")) {
+      expect(
+        await readFile(join(options.cwd, "ignored/nested/input.txt"), "utf8"),
+      ).toBe("check input");
+      await expect(
+        readFile(join(options.cwd, "ignored/nested/.git")),
+      ).rejects.toThrow();
+    }
+    return original(options);
+  };
+  const summary = await runTask(
+    { task: "Fix value", cwd },
+    {
+      adapters: [adapter],
+      routeTask: route,
+      routingConfig: {},
+      verificationMode: "self",
+    },
+  );
+  expect(summary.status, summary.reason).toBe("ship");
+  expect(summary.attempts[2]!.notes).toEqual([
+    "Could not clone nested repository ignored/nested; copied files without .git.",
+  ]);
+  expect(await readFile(join(cwd, "ignored/nested/.git"), "utf8")).toContain(
+    "gitdir:",
+  );
+});
+
+it("rejects self-verification identities disguised by agent and model case", async () => {
+  const { adapter, calls } = fake();
+  const summary = await runTask(
+    { task: "Fix value", cwd },
+    {
+      adapters: [adapter],
+      routingConfig: {},
+      routeTask: () =>
+        route().map((step) =>
+          step.role === "verify"
+            ? { ...step, agent: "FAKE", model: "SAME-MODEL" }
+            : step,
+        ),
+    },
+  );
+  expect(summary.status).toBe("failed");
+  expect(calls).toHaveLength(0);
+});
+
+it("dispatches case-insensitive inventory and routed adapter names", async () => {
+  const { adapter, calls } = fake();
+  const summary = await runTask(
+    { task: "Fix value", cwd },
+    {
+      adapters: [adapter],
+      agents: [{ agent: "FAKE" }],
+      routingConfig: {},
+      routeTask: () =>
+        route().map((step) => ({
+          ...step,
+          agent: "FaKe",
+          model: step.role === "verify" ? "reviewer" : "author",
+        })),
+    },
+  );
+  expect(summary.status).toBe("ship");
+  expect(calls).toHaveLength(3);
 });

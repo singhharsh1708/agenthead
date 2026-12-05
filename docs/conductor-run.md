@@ -24,9 +24,14 @@ To override the native adapters, use `--agents /path/to/local-agents.mjs` or
 Module paths resolve relative to the project directory.
 Implementation happens directly in that directory. Verification runs in an
 independent temporary copy, including dirty and ignored files needed by checks.
-The copy has its own Git metadata and no remotes or push URLs, so a verifier's
-`git push origin` cannot update the project. All verifier edits are discarded,
-including when verification fails. No verifier edits are merged back into the project.
+The copy, including initialized submodules and nested repositories, has independent
+Git metadata and no remotes or push URLs. This protects against accidental edits
+and pushes through inherited remotes. It is not a sandbox against a hostile agent:
+an agent still runs as your user and could write to, or push to, the source's
+absolute path. Edits inside the verifier copy are discarded, including when
+verification fails. No verifier edits are merged back into the project.
+If a nested repository cannot be cloned (for example, a stale `.git` file), its
+files remain available without `.git`, and the verify attempt records a note.
 Symlinks are copied verbatim, preserving relative workspace links, dangling links
 and cycles inside the copy. Links that escape the copy are retained only when
 they resolve to an existing regular file outside the project with no write bits
@@ -83,7 +88,8 @@ runner opens and closes an evidence store. `timeoutMs` uses the adapters'
 300,000 ms default and is passed to each call; adapters enforce it. Each request
 receives `CORTEX_TASK` in its environment overrides, and `permissions` is
 `read-only` for planning and `workspace-write` for implementation and verification.
-The verifier can build, test and write artifacts inside its disposable copy.
+The verifier can build, test and write artifacts inside its disposable copy,
+subject to its CLI's [permission controls](conductor.md#run-an-adapter).
 
 Adapters capture `finalMessage` while streaming stdout, separately from the
 4 KiB diagnostic tails. Claude supplies its JSON result text; Codex supplies the
@@ -123,6 +129,28 @@ and archived output. Captures include staged changes, deletions and untracked
 files, and exclude pre-existing dirt. Git-ignored files, credential paths and
 the `.cortex/` store are excluded. Binary changes record content hashes instead
 of inline bytes. Existing source boundaries and secret filtering apply.
+
+The runner separately audits `.cortex/` around each agent call, including ignored
+files. Routing configuration and other non-database files must remain byte for
+byte unchanged, including modes and symlink targets. The CLI event log
+(`cli-events.jsonl`) may grow only if its old bytes remain an identical prefix.
+Existing blobs must retain their names and content hashes; new blobs are allowed.
+The evidence database is opened read-only for a logical row audit: each table's
+rows at or below its pre-call maximum numeric ID are hashed. Content-hash IDs and
+composite-key tables use their SQLite row IDs for this boundary. Appends, including
+memory links, are allowed. Existing rows must remain unchanged except that evidence
+may become stale (`0` to `1`), and task title, status, notes, updated time and links
+may change. Task IDs and creation times remain protected, as do all other columns.
+Schema definitions, `PRAGMA user_version` and `PRAGMA application_id` must not change.
+The FTS index is not audited.
+SQLite counters and database/WAL/SHM file bytes are not compared. `graph.db*` is a
+derived cache and ignored. A protected storage change fails the run immediately,
+without trying another agent or recording more evidence in the potentially
+modified store. The summary lists affected paths and returns the ledger status
+captured before that call. Storage contents are never included in source diffs.
+These checks detect changes left behind by a call; they are not a filesystem
+sandbox and cannot detect changes reverted before the call returns. Cortex hooks,
+MCP tools and ledger commands can append evidence during an agent call.
 
 Verifier checks have provenance `reported`, not `executed`: the conductor does
 not observe their execution. They do not make the ledger `verified` or back
