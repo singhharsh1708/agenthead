@@ -114,9 +114,9 @@ The benchmark asks whether Cortex lowers what a coding agent spends to get a tas
 
 Raw reports, commits and reproduction commands are in [`bench-results/`](bench-results/README.md).
 
-### Results
+### Earlier runs
 
-Both runs solved every attempt in both configurations. Percentages are Cortex against baseline, from the `summary` object of each JSON report. The adaptive run's -11% is inflated by prompt caching across repeats; on cold first attempts alone the difference is about 1% and not significant (see Limitations).
+Both earlier runs solved every attempt in both configurations. Percentages are Cortex against baseline, from the `summary` object of each JSON report. The adaptive run's -11% is inflated by prompt caching across repeats; on cold first attempts alone the difference is about 1% and not significant (see Limitations).
 
 | Run                                                      | Attempts per side | Success, baseline / Cortex | Cost per success, baseline | Cost per success, Cortex | Change in cost per success | Wall time | Output tokens | Input tokens | Recoveries |
 | -------------------------------------------------------- | ----------------- | -------------------------- | -------------------------- | ------------------------ | -------------------------- | --------- | ------------- | ------------ | ---------- |
@@ -142,6 +142,56 @@ Per task in the adaptive run, three attempts per side. Cost per success is in US
 
 Cortex was cheaper on eight tasks and lost on two, `inventory-reservations` and `rate-limit-refill`, each by 7.5%. In the pilot it lost on all ten.
 
+### Cold-cache runs
+
+Cortex was cheaper in all three cold runs (-4% to -16%) and consistently faster
+(-22% to -37% wall time), but the cost difference is not statistically significant
+at 30 to 50 attempts per side. **Every cold-run 95% interval still crosses zero:
+the effect is suggestive, not yet significant.**
+
+All ran on 2026-12-05 with `claude-sonnet-5-5` at
+`9396e3a1562c5b8719b70b7fe28156a685e1ac52` (main after PRs #78 and #84): cold
+task-content caches (the default since #78), target-first packs (#84), adaptive
+context budgets, a $5 run cap and a $1 per-attempt cap. Conversation caching
+within an attempt remains enabled; `prefixCache` is false in all three JSONs.
+
+Changes are Cortex against baseline; cost per success is USD. Each linked JSON
+is the source for its row. Totals are recomputed from `attempts[]` and checked
+against `summary`; task counts use `tasks[]`.
+
+| Run / raw JSON                                                  | Repeats | Success, baseline / Cortex | Cost/success, baseline | Cost/success, Cortex | Cost change | 95% task-paired CI | Spend |
+| --------------------------------------------------------------- | ------- | -------------------------- | ---------------------- | -------------------- | ----------- | ------------------ | ----- |
+| [cold-default](bench-results/2026-12-05-cold/cold-default.json) | 3       | 30/30 vs 30/30             | $0.0238                | $0.0229              | -4.0%       | -10.9% to +3.9%    | $1.40 |
+| [cold-loop-3x](bench-results/2026-12-05-cold/cold-loop-3x.json) | 3       | 30/30 vs 30/30             | $0.0171                | $0.0144              | -15.9%      | -31.2% to +1.0%    | $0.94 |
+| [cold-loop-5x](bench-results/2026-12-05-cold/cold-loop-5x.json) | 5       | 50/50 vs 50/50             | $0.0159                | $0.0147              | -7.3%       | -15.7% to +2.4%    | $1.53 |
+
+| Run / raw JSON                                                  | Wall time | Output tokens | Input tokens | Cortex recoveries | Tasks cheaper |
+| --------------------------------------------------------------- | --------- | ------------- | ------------ | ----------------- | ------------- |
+| [cold-default](bench-results/2026-12-05-cold/cold-default.json) | -21.8%    | -11.9%        | -6.2%        | 33                | 6/10          |
+| [cold-loop-3x](bench-results/2026-12-05-cold/cold-loop-3x.json) | -36.5%    | -21.7%        | -35.6%       | 29                | 7/10          |
+| [cold-loop-5x](bench-results/2026-12-05-cold/cold-loop-5x.json) | -33.0%    | -19.1%        | -25.3%       | 53                | 8/10          |
+
+The loop runs add `--stop-on-pass --edit-tool` to **both configurations**. They
+reduce work on both sides: both have lower cost per success, output and wall time
+than in `cold-default`. These separate runs do not isolate the flag effects from
+run variance, and the improvement is not solely a Cortex change.
+
+The intervals use 20,000 task-paired bootstrap resamples, seed 1, Mulberry32,
+report task order and linearly interpolated percentiles. Each draw keeps both
+configurations and all repeats of a task together, then recomputes the ratio of
+pooled cost per success. There are only ten task pairs. Run
+`node bench-results/compare.mjs` offline for the totals and intervals; see
+[method, exact commands and provenance](bench-results/README.md#check-the-numbers).
+
+### Results by model
+
+Only one model has been measured so far. Keep different models and methods separate.
+
+| Model               | Evidence                                                        |
+| ------------------- | --------------------------------------------------------------- |
+| `claude-sonnet-5-5` | Earlier pilot/adaptive runs and the three cold-cache runs above |
+| Codex               | Unmeasured; no benchmark report yet                             |
+
 ### What changed between the runs
 
 The pilot sent a fixed 4,000-token pack, with a 64-character recovery handle on every item, on every turn, and the agent never recovered anything. PR #60 changed three things:
@@ -154,8 +204,8 @@ Bench numbers from before and after PR #60 are not comparable, because the promp
 
 ### Limitations
 
-- **Most of the -11% comes from prompt caching across repeats.** The three repeats of each task ran back to back, within the five-minute cache lifetime, so repeats 2 and 3 read the first prompt from cache. Cortex's pack makes that prompt larger, so it gains more from the cache. Split by repeat, Cortex was 1.3% cheaper on the first, cold repeat (95% CI -6.0% to +3.7%, no real difference) and 17.6% cheaper on repeats 2 and 3. Read the cold figure as the honest one for this historical run. New comparisons default to `--cold-cache`, isolating task-content caches between attempts; these published results predate that default.
-- The tasks are small, 6,000 to 15,000 tokens of repository each, and each side has 30 attempts.
+- **Most of the -11% comes from prompt caching across repeats.** The three repeats of each task ran back to back, within the five-minute cache lifetime, so repeats 2 and 3 read the first prompt from cache. Cortex's pack makes that prompt larger, so it gains more from the cache. Split by repeat, Cortex was 1.3% cheaper on the first, cold repeat (95% CI -6.0% to +3.7%, no real difference) and 17.6% cheaper on repeats 2 and 3. Read the cold figure as the honest one for this historical run. New comparisons default to `--cold-cache`, isolating task-content caches between attempts; the pilot and earlier adaptive run predate that default. The fully cold runs above still have intervals crossing zero.
+- The tasks are small, 6,000 to 15,000 tokens of repository each, with 10 to 50 attempts per side across the published runs.
 - Runs vary. The baseline cost per success was $0.0247 in the pilot and $0.0202 in the adaptive run for the same configuration, a swing larger than the effect measured. The pilot had one attempt per task and the adaptive run three, so the two are not a like-for-like pair, but the gap is a fair guide to the noise.
 - Input tokens went up by 5.5% in the adaptive run. The saving comes from fewer output tokens and shorter wall time, not from sending less.
 - One model: `claude-sonnet-5-5`. Other models have other prices and may explore differently.

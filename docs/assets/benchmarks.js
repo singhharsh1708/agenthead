@@ -57,7 +57,9 @@ export async function loadReports(
       .map((entry) => entry.path),
   );
   const paths = [...files]
-    .filter((path) => /^bench-results\/\d{4}-\d{2}-\d{2}\/.+\.json$/.test(path))
+    .filter((path) =>
+      /^bench-results\/\d{4}-\d{2}-\d{2}(?:-[\w-]+)?\/.+\.json$/.test(path),
+    )
     .sort();
   if (paths.length === 0) throw new Error("No committed reports found");
   return Promise.all(
@@ -95,6 +97,7 @@ export function renderReports(runs) {
       const summary = table(
         [
           "Run / context budget / repeats",
+          "Cache / loop settings",
           "Success baseline",
           "Success Cortex",
           "Baseline USD/success",
@@ -106,6 +109,7 @@ export function renderReports(runs) {
           const { baseline, cortex } = summary;
           return [
             `${path.slice("bench-results/".length)} / ${config.contextBudget} / ${config.repeats}`,
+            `${config.coldCache === true ? "cold task cache" : config.coldCache === false ? "warm repeats" : "legacy cache defaults"}; stop-on-pass=${config.stopOnPass ?? false}; edit-tool=${config.editTool ?? false}; prefix-cache=${config.prefixCache ?? false}`,
             success(baseline),
             success(cortex),
             money(baseline.costPerSuccess),
@@ -191,7 +195,7 @@ export async function mountBenchmarks(document, request = globalThis.fetch) {
     const { repository, revision } = results.dataset;
     const runs = await loadReports(repository, revision, request);
     results.innerHTML = renderReports(runs);
-    status.textContent = `Loaded ${runs.length} committed reports at ${revision}. Changes compare Cortex with baseline; negative means less. See the caching caveat above.`;
+    status.textContent = `Loaded ${runs.length} committed reports at ${revision}. Changes compare Cortex with baseline; negative means less. See the cold-cache intervals and historical caching caveats on this page.`;
   } catch {
     status.textContent =
       "Could not load committed reports from GitHub (unavailable or rate-limited). Showing the historical 2026-12-05 snapshot; follow the raw-results links for newer runs.";

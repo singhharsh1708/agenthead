@@ -1,0 +1,4696 @@
+{
+  "config": {
+    "agent": "claude",
+    "model": "claude-sonnet-5-5",
+    "budget": 1,
+    "runBudget": 5,
+    "permissions": "workspace-write",
+    "repeats": 5,
+    "rates": {
+      "input": 2,
+      "cacheWrite": 2.5,
+      "cached": 0.1,
+      "output": 10
+    },
+    "coldCache": true,
+    "stopOnPass": true,
+    "editTool": true,
+    "prefixCache": false,
+    "contextBudget": "adaptive",
+    "checkTimeoutMs": 60000
+  },
+  "summary": {
+    "baseline": {
+      "attempts": 50,
+      "successes": 50,
+      "successRate": 1,
+      "inputTokens": 354584,
+      "outputTokens": 37559,
+      "cachedTokens": 194924,
+      "cacheWriteTokens": 159220,
+      "unreportedCost": 0,
+      "recoveries": 0,
+      "noopAttempts": 0,
+      "wallTimeMs": 415784.29033399984,
+      "totalCost": 0.7940124,
+      "costPerSuccess": 0.015880248,
+      "tasks": 10,
+      "tasksSolved": 10
+    },
+    "cortex": {
+      "attempts": 50,
+      "successes": 50,
+      "successRate": 1,
+      "inputTokens": 264878,
+      "outputTokens": 30393,
+      "cachedTokens": 95915,
+      "cacheWriteTokens": 168695,
+      "unreportedCost": 0,
+      "recoveries": 53,
+      "noopAttempts": 0,
+      "wallTimeMs": 278666.2558340004,
+      "totalCost": 0.735795,
+      "costPerSuccess": 0.0147159,
+      "tasks": 10,
+      "tasksSolved": 10
+    }
+  },
+  "groups": [
+    {
+      "group": "typescript",
+      "baseline": {
+        "attempts": 25,
+        "successes": 25,
+        "successRate": 1,
+        "inputTokens": 196648,
+        "outputTokens": 18396,
+        "cachedTokens": 110627,
+        "cacheWriteTokens": 85793,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 212215.64670799984,
+        "totalCost": 0.4099612,
+        "costPerSuccess": 0.016398448
+      },
+      "cortex": {
+        "attempts": 25,
+        "successes": 25,
+        "successRate": 1,
+        "inputTokens": 131819,
+        "outputTokens": 14085,
+        "cachedTokens": 47736,
+        "cacheWriteTokens": 83949,
+        "unreportedCost": 0,
+        "recoveries": 31,
+        "noopAttempts": 0,
+        "wallTimeMs": 136159.32120800024,
+        "totalCost": 0.3557641,
+        "costPerSuccess": 0.014230564
+      }
+    },
+    {
+      "group": "python",
+      "baseline": {
+        "attempts": 25,
+        "successes": 25,
+        "successRate": 1,
+        "inputTokens": 157936,
+        "outputTokens": 19163,
+        "cachedTokens": 84297,
+        "cacheWriteTokens": 73427,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 203568.64362600003,
+        "totalCost": 0.3840512,
+        "costPerSuccess": 0.015362048
+      },
+      "cortex": {
+        "attempts": 25,
+        "successes": 25,
+        "successRate": 1,
+        "inputTokens": 133059,
+        "outputTokens": 16308,
+        "cachedTokens": 48179,
+        "cacheWriteTokens": 84746,
+        "unreportedCost": 0,
+        "recoveries": 22,
+        "noopAttempts": 0,
+        "wallTimeMs": 142506.93462600018,
+        "totalCost": 0.3800309,
+        "costPerSuccess": 0.015201236
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "group": "typescript",
+      "taskId": "csv-quoted-fields",
+      "baseline": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 24410,
+        "outputTokens": 4366,
+        "cachedTokens": 13460,
+        "cacheWriteTokens": 10910,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 41060.32496,
+        "totalCost": 0.072361,
+        "costPerSuccess": 0.0144722,
+        "passedAny": true,
+        "passedAll": true
+      },
+      "cortex": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 13738,
+        "outputTokens": 4184,
+        "cachedTokens": 0,
+        "cacheWriteTokens": 13718,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 30683.416832,
+        "totalCost": 0.076175,
+        "costPerSuccess": 0.015235,
+        "passedAny": true,
+        "passedAll": true
+      }
+    },
+    {
+      "group": "typescript",
+      "taskId": "flag-rollout",
+      "baseline": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 39052,
+        "outputTokens": 2088,
+        "cachedTokens": 25955,
+        "cacheWriteTokens": 13045,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 39732.62741700001,
+        "totalCost": 0.056192,
+        "costPerSuccess": 0.0112384,
+        "passedAny": true,
+        "passedAll": true
+      },
+      "cortex": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 29433,
+        "outputTokens": 1076,
+        "cachedTokens": 14209,
+        "cacheWriteTokens": 15194,
+        "unreportedCost": 0,
+        "recoveries": 5,
+        "noopAttempts": 0,
+        "wallTimeMs": 21034.960999999996,
+        "totalCost": 0.0502259,
+        "costPerSuccess": 0.01004518,
+        "passedAny": true,
+        "passedAll": true
+      }
+    },
+    {
+      "group": "typescript",
+      "taskId": "invoice-tax",
+      "baseline": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 32772,
+        "outputTokens": 1860,
+        "cachedTokens": 13694,
+        "cacheWriteTokens": 19038,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 28605.74408200002,
+        "totalCost": 0.0676444,
+        "costPerSuccess": 0.01352888,
+        "passedAny": true,
+        "passedAll": true
+      },
+      "cortex": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 20706,
+        "outputTokens": 966,
+        "cachedTokens": 5802,
+        "cacheWriteTokens": 14880,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 16493.199250000034,
+        "totalCost": 0.0474882,
+        "costPerSuccess": 0.00949764,
+        "passedAny": true,
+        "passedAll": true
+      }
+    },
+    {
+      "group": "typescript",
+      "taskId": "order-pagination",
+      "baseline": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 66098,
+        "outputTokens": 7582,
+        "cachedTokens": 40811,
+        "cacheWriteTokens": 25233,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 67502.81941600004,
+        "totalCost": 0.1430916,
+        "costPerSuccess": 0.02861832,
+        "passedAny": true,
+        "passedAll": true
+      },
+      "cortex": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 35359,
+        "outputTokens": 6004,
+        "cachedTokens": 14050,
+        "cacheWriteTokens": 21279,
+        "unreportedCost": 0,
+        "recoveries": 16,
+        "noopAttempts": 0,
+        "wallTimeMs": 43193.81137400004,
+        "totalCost": 0.1147025,
+        "costPerSuccess": 0.0229405,
+        "passedAny": true,
+        "passedAll": true
+      }
+    },
+    {
+      "group": "typescript",
+      "taskId": "retry-backoff",
+      "baseline": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 34316,
+        "outputTokens": 2500,
+        "cachedTokens": 16707,
+        "cacheWriteTokens": 17567,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 35314.13083299977,
+        "totalCost": 0.0706722,
+        "costPerSuccess": 0.01413444,
+        "passedAny": true,
+        "passedAll": true
+      },
+      "cortex": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 32583,
+        "outputTokens": 1855,
+        "cachedTokens": 13675,
+        "cacheWriteTokens": 18878,
+        "unreportedCost": 0,
+        "recoveries": 10,
+        "noopAttempts": 0,
+        "wallTimeMs": 24753.932752000168,
+        "totalCost": 0.0671725,
+        "costPerSuccess": 0.0134345,
+        "passedAny": true,
+        "passedAll": true
+      }
+    },
+    {
+      "group": "python",
+      "taskId": "inventory-reservations",
+      "baseline": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 31782,
+        "outputTokens": 5562,
+        "cachedTokens": 16033,
+        "cacheWriteTokens": 15707,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 50523.50866599998,
+        "totalCost": 0.0965748,
+        "costPerSuccess": 0.01931496,
+        "passedAny": true,
+        "passedAll": true
+      },
+      "cortex": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 36145,
+        "outputTokens": 5625,
+        "cachedTokens": 13055,
+        "cacheWriteTokens": 23060,
+        "unreportedCost": 0,
+        "recoveries": 10,
+        "noopAttempts": 0,
+        "wallTimeMs": 39819.34354099998,
+        "totalCost": 0.1152655,
+        "costPerSuccess": 0.0230531,
+        "passedAny": true,
+        "passedAll": true
+      }
+    },
+    {
+      "group": "python",
+      "taskId": "markdown-toc",
+      "baseline": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 34267,
+        "outputTokens": 5254,
+        "cachedTokens": 19300,
+        "cacheWriteTokens": 14923,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 50650.650501000055,
+        "totalCost": 0.0918655,
+        "costPerSuccess": 0.0183731,
+        "passedAny": true,
+        "passedAll": true
+      },
+      "cortex": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 23750,
+        "outputTokens": 4737,
+        "cachedTokens": 8616,
+        "cacheWriteTokens": 15108,
+        "unreportedCost": 0,
+        "recoveries": 3,
+        "noopAttempts": 0,
+        "wallTimeMs": 38084.17541699996,
+        "totalCost": 0.0860536,
+        "costPerSuccess": 0.01721072,
+        "passedAny": true,
+        "passedAll": true
+      }
+    },
+    {
+      "group": "python",
+      "taskId": "rate-limit-refill",
+      "baseline": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 35700,
+        "outputTokens": 2002,
+        "cachedTokens": 20381,
+        "cacheWriteTokens": 15273,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 31483.88079200004,
+        "totalCost": 0.0603326,
+        "costPerSuccess": 0.01206652,
+        "passedAny": true,
+        "passedAll": true
+      },
+      "cortex": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 16738,
+        "outputTokens": 1235,
+        "cachedTokens": 2730,
+        "cacheWriteTokens": 13986,
+        "unreportedCost": 0,
+        "recoveries": 1,
+        "noopAttempts": 0,
+        "wallTimeMs": 14918.650000000023,
+        "totalCost": 0.047632,
+        "costPerSuccess": 0.0095264,
+        "passedAny": true,
+        "passedAll": true
+      }
+    },
+    {
+      "group": "python",
+      "taskId": "settings-merge",
+      "baseline": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 28150,
+        "outputTokens": 2608,
+        "cachedTokens": 13570,
+        "cacheWriteTokens": 14540,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 30819.722291999846,
+        "totalCost": 0.063867,
+        "costPerSuccess": 0.0127734,
+        "passedAny": true,
+        "passedAll": true
+      },
+      "cortex": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 29862,
+        "outputTokens": 2164,
+        "cachedTokens": 14275,
+        "cacheWriteTokens": 15557,
+        "unreportedCost": 0,
+        "recoveries": 5,
+        "noopAttempts": 0,
+        "wallTimeMs": 25120.75349999999,
+        "totalCost": 0.06202,
+        "costPerSuccess": 0.012404,
+        "passedAny": true,
+        "passedAll": true
+      }
+    },
+    {
+      "group": "python",
+      "taskId": "slug-accents",
+      "baseline": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 28037,
+        "outputTokens": 3737,
+        "cachedTokens": 15013,
+        "cacheWriteTokens": 12984,
+        "unreportedCost": 0,
+        "recoveries": 0,
+        "noopAttempts": 0,
+        "wallTimeMs": 40090.88137500011,
+        "totalCost": 0.0714113,
+        "costPerSuccess": 0.01428226,
+        "passedAny": true,
+        "passedAll": true
+      },
+      "cortex": {
+        "attempts": 5,
+        "successes": 5,
+        "successRate": 1,
+        "inputTokens": 26564,
+        "outputTokens": 2547,
+        "cachedTokens": 9503,
+        "cacheWriteTokens": 17035,
+        "unreportedCost": 0,
+        "recoveries": 3,
+        "noopAttempts": 0,
+        "wallTimeMs": 24564.01216800022,
+        "totalCost": 0.0690598,
+        "costPerSuccess": 0.01381196,
+        "passedAny": true,
+        "passedAll": true
+      }
+    }
+  ],
+  "attempts": [
+    {
+      "taskId": "csv-quoted-fields",
+      "group": "typescript",
+      "repeat": 1,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 4882,
+      "cachedTokens": 2692,
+      "cacheWriteTokens": 2182,
+      "outputTokens": 896,
+      "unreportedCost": 0,
+      "cost": 0.0147002,
+      "wallTimeMs": 8384.896499999999,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1258,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1254,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1440,
+          "cachedTokens": 1254,
+          "cacheWriteTokens": 184,
+          "outputTokens": 105,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2184,
+          "cachedTokens": 1438,
+          "cacheWriteTokens": 744,
+          "outputTokens": 765,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "csv-quoted-fields",
+      "group": "typescript",
+      "repeat": 1,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2750,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2746,
+      "outputTokens": 825,
+      "unreportedCost": 0,
+      "cost": 0.015123,
+      "wallTimeMs": 6441.329458,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2750,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2746,
+          "outputTokens": 825,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "csv-quoted-fields",
+      "group": "typescript",
+      "repeat": 2,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 4888,
+      "cachedTokens": 2696,
+      "cacheWriteTokens": 2184,
+      "outputTokens": 811,
+      "unreportedCost": 0,
+      "cost": 0.0138556,
+      "wallTimeMs": 7547.248041999999,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1260,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1256,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1442,
+          "cachedTokens": 1256,
+          "cacheWriteTokens": 184,
+          "outputTokens": 105,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2186,
+          "cachedTokens": 1440,
+          "cacheWriteTokens": 744,
+          "outputTokens": 680,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "csv-quoted-fields",
+      "group": "typescript",
+      "repeat": 2,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2748,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2744,
+      "outputTokens": 731,
+      "unreportedCost": 0,
+      "cost": 0.014178,
+      "wallTimeMs": 5290.559416,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2748,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2744,
+          "outputTokens": 731,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "csv-quoted-fields",
+      "group": "typescript",
+      "repeat": 3,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 4882,
+      "cachedTokens": 2692,
+      "cacheWriteTokens": 2182,
+      "outputTokens": 893,
+      "unreportedCost": 0,
+      "cost": 0.0146702,
+      "wallTimeMs": 8286.868333999999,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1258,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1254,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1440,
+          "cachedTokens": 1254,
+          "cacheWriteTokens": 184,
+          "outputTokens": 105,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2184,
+          "cachedTokens": 1438,
+          "cacheWriteTokens": 744,
+          "outputTokens": 762,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "csv-quoted-fields",
+      "group": "typescript",
+      "repeat": 3,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2747,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2743,
+      "outputTokens": 855,
+      "unreportedCost": 0,
+      "cost": 0.0154155,
+      "wallTimeMs": 6440.655167000004,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2747,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2743,
+          "outputTokens": 855,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "csv-quoted-fields",
+      "group": "typescript",
+      "repeat": 4,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 4879,
+      "cachedTokens": 2690,
+      "cacheWriteTokens": 2181,
+      "outputTokens": 827,
+      "unreportedCost": 0,
+      "cost": 0.0140075,
+      "wallTimeMs": 8387.338625000004,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1257,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1253,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1439,
+          "cachedTokens": 1253,
+          "cacheWriteTokens": 184,
+          "outputTokens": 105,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2183,
+          "cachedTokens": 1437,
+          "cacheWriteTokens": 744,
+          "outputTokens": 696,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "csv-quoted-fields",
+      "group": "typescript",
+      "repeat": 4,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2745,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2741,
+      "outputTokens": 790,
+      "unreportedCost": 0,
+      "cost": 0.0147605,
+      "wallTimeMs": 5678.532415999995,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2745,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2741,
+          "outputTokens": 790,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "csv-quoted-fields",
+      "group": "typescript",
+      "repeat": 5,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 4879,
+      "cachedTokens": 2690,
+      "cacheWriteTokens": 2181,
+      "outputTokens": 939,
+      "unreportedCost": 0,
+      "cost": 0.0151275,
+      "wallTimeMs": 8453.973459,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1257,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1253,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1439,
+          "cachedTokens": 1253,
+          "cacheWriteTokens": 184,
+          "outputTokens": 105,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2183,
+          "cachedTokens": 1437,
+          "cacheWriteTokens": 744,
+          "outputTokens": 808,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "csv-quoted-fields",
+      "group": "typescript",
+      "repeat": 5,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2748,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2744,
+      "outputTokens": 983,
+      "unreportedCost": 0,
+      "cost": 0.016698,
+      "wallTimeMs": 6832.340375,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2748,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2744,
+          "outputTokens": 983,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "flag-rollout",
+      "group": "typescript",
+      "repeat": 1,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 7218,
+      "cachedTokens": 4685,
+      "cacheWriteTokens": 2523,
+      "outputTokens": 404,
+      "unreportedCost": 0,
+      "cost": 0.010836,
+      "wallTimeMs": 7952.455499999996,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1229,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1225,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1402,
+          "cachedTokens": 1225,
+          "cacheWriteTokens": 175,
+          "outputTokens": 158,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2062,
+          "cachedTokens": 1400,
+          "cacheWriteTokens": 660,
+          "outputTokens": 84,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 2525,
+          "cachedTokens": 2060,
+          "cacheWriteTokens": 463,
+          "outputTokens": 136,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "flag-rollout",
+      "group": "typescript",
+      "repeat": 1,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 5877,
+      "cachedTokens": 2837,
+      "cacheWriteTokens": 3034,
+      "outputTokens": 208,
+      "unreportedCost": 0,
+      "cost": 0.0099607,
+      "wallTimeMs": 3633.507792000004,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2841,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2837,
+          "outputTokens": 53,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3036,
+          "cachedTokens": 2837,
+          "cacheWriteTokens": 197,
+          "outputTokens": 155,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "flag-rollout",
+      "group": "typescript",
+      "repeat": 2,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 7202,
+      "cachedTokens": 4679,
+      "cacheWriteTokens": 2513,
+      "outputTokens": 396,
+      "unreportedCost": 0,
+      "cost": 0.0107304,
+      "wallTimeMs": 7618.423750000002,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1227,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1223,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1400,
+          "cachedTokens": 1223,
+          "cacheWriteTokens": 175,
+          "outputTokens": 158,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2060,
+          "cachedTokens": 1398,
+          "cacheWriteTokens": 660,
+          "outputTokens": 76,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 2515,
+          "cachedTokens": 2058,
+          "cacheWriteTokens": 455,
+          "outputTokens": 136,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "flag-rollout",
+      "group": "typescript",
+      "repeat": 2,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 5891,
+      "cachedTokens": 2844,
+      "cacheWriteTokens": 3041,
+      "outputTokens": 209,
+      "unreportedCost": 0,
+      "cost": 0.0099889,
+      "wallTimeMs": 3876.2249169999996,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2848,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2844,
+          "outputTokens": 53,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3043,
+          "cachedTokens": 2844,
+          "cacheWriteTokens": 197,
+          "outputTokens": 156,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "flag-rollout",
+      "group": "typescript",
+      "repeat": 3,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 7226,
+      "cachedTokens": 4691,
+      "cacheWriteTokens": 2525,
+      "outputTokens": 404,
+      "unreportedCost": 0,
+      "cost": 0.0108416,
+      "wallTimeMs": 6708.9362919999985,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1231,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1227,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1404,
+          "cachedTokens": 1227,
+          "cacheWriteTokens": 175,
+          "outputTokens": 158,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2064,
+          "cachedTokens": 1402,
+          "cacheWriteTokens": 660,
+          "outputTokens": 84,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 2527,
+          "cachedTokens": 2062,
+          "cacheWriteTokens": 463,
+          "outputTokens": 136,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "flag-rollout",
+      "group": "typescript",
+      "repeat": 3,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 5891,
+      "cachedTokens": 2844,
+      "cacheWriteTokens": 3041,
+      "outputTokens": 208,
+      "unreportedCost": 0,
+      "cost": 0.0099789,
+      "wallTimeMs": 4172.316208000004,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2848,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2844,
+          "outputTokens": 53,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3043,
+          "cachedTokens": 2844,
+          "cacheWriteTokens": 197,
+          "outputTokens": 155,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "flag-rollout",
+      "group": "typescript",
+      "repeat": 4,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 7217,
+      "cachedTokens": 4688,
+      "cacheWriteTokens": 2519,
+      "outputTokens": 429,
+      "unreportedCost": 0,
+      "cost": 0.0110763,
+      "wallTimeMs": 8211.032917000004,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1230,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1226,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1403,
+          "cachedTokens": 1226,
+          "cacheWriteTokens": 175,
+          "outputTokens": 158,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2063,
+          "cachedTokens": 1401,
+          "cacheWriteTokens": 660,
+          "outputTokens": 79,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 2521,
+          "cachedTokens": 2061,
+          "cacheWriteTokens": 458,
+          "outputTokens": 166,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "flag-rollout",
+      "group": "typescript",
+      "repeat": 4,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 5889,
+      "cachedTokens": 2843,
+      "cacheWriteTokens": 3040,
+      "outputTokens": 209,
+      "unreportedCost": 0,
+      "cost": 0.0099863,
+      "wallTimeMs": 4713.2824580000015,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2847,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2843,
+          "outputTokens": 53,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3042,
+          "cachedTokens": 2843,
+          "cacheWriteTokens": 197,
+          "outputTokens": 156,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "flag-rollout",
+      "group": "typescript",
+      "repeat": 5,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 10189,
+      "cachedTokens": 7212,
+      "cacheWriteTokens": 2965,
+      "outputTokens": 455,
+      "unreportedCost": 0,
+      "cost": 0.0127077,
+      "wallTimeMs": 9241.77895800001,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1231,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1227,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1404,
+          "cachedTokens": 1227,
+          "cacheWriteTokens": 175,
+          "outputTokens": 158,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2064,
+          "cachedTokens": 1402,
+          "cacheWriteTokens": 660,
+          "outputTokens": 80,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 2523,
+          "cachedTokens": 2062,
+          "cacheWriteTokens": 459,
+          "outputTokens": 165,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 5,
+          "usageReported": true,
+          "inputTokens": 2967,
+          "cachedTokens": 2521,
+          "cacheWriteTokens": 444,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 5
+    },
+    {
+      "taskId": "flag-rollout",
+      "group": "typescript",
+      "repeat": 5,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 5885,
+      "cachedTokens": 2841,
+      "cacheWriteTokens": 3038,
+      "outputTokens": 242,
+      "unreportedCost": 0,
+      "cost": 0.0103111,
+      "wallTimeMs": 4639.629624999987,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2845,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2841,
+          "outputTokens": 53,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3040,
+          "cachedTokens": 2841,
+          "cacheWriteTokens": 197,
+          "outputTokens": 189,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "inventory-reservations",
+      "group": "python",
+      "repeat": 1,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5646,
+      "cachedTokens": 2608,
+      "cacheWriteTokens": 3030,
+      "outputTokens": 1120,
+      "unreportedCost": 0,
+      "cost": 0.0190518,
+      "wallTimeMs": 9511.687042000005,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1222,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1218,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1392,
+          "cachedTokens": 1218,
+          "cacheWriteTokens": 172,
+          "outputTokens": 107,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3032,
+          "cachedTokens": 1390,
+          "cacheWriteTokens": 1640,
+          "outputTokens": 987,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "inventory-reservations",
+      "group": "python",
+      "repeat": 1,
+      "configuration": "cortex",
+      "recoveries": 2,
+      "noop": false,
+      "inputTokens": 7223,
+      "cachedTokens": 2608,
+      "cacheWriteTokens": 4609,
+      "outputTokens": 1161,
+      "unreportedCost": 0,
+      "cost": 0.0234053,
+      "wallTimeMs": 8441.87045799999,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2612,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2608,
+          "outputTokens": 159,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 4611,
+          "cachedTokens": 2608,
+          "cacheWriteTokens": 2001,
+          "outputTokens": 1002,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "inventory-reservations",
+      "group": "python",
+      "repeat": 2,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 9249,
+      "cachedTokens": 5635,
+      "cacheWriteTokens": 3604,
+      "outputTokens": 1265,
+      "unreportedCost": 0,
+      "cost": 0.0222435,
+      "wallTimeMs": 12894.736000000004,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1221,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1217,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1391,
+          "cachedTokens": 1217,
+          "cacheWriteTokens": 172,
+          "outputTokens": 107,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3031,
+          "cachedTokens": 1389,
+          "cacheWriteTokens": 1640,
+          "outputTokens": 220,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 3606,
+          "cachedTokens": 3029,
+          "cacheWriteTokens": 575,
+          "outputTokens": 912,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "inventory-reservations",
+      "group": "python",
+      "repeat": 2,
+      "configuration": "cortex",
+      "recoveries": 2,
+      "noop": false,
+      "inputTokens": 7241,
+      "cachedTokens": 2617,
+      "cacheWriteTokens": 4618,
+      "outputTokens": 1093,
+      "unreportedCost": 0,
+      "cost": 0.0227487,
+      "wallTimeMs": 7785.109750000003,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2621,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2617,
+          "outputTokens": 159,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 4620,
+          "cachedTokens": 2617,
+          "cacheWriteTokens": 2001,
+          "outputTokens": 934,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "inventory-reservations",
+      "group": "python",
+      "repeat": 3,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5640,
+      "cachedTokens": 2604,
+      "cacheWriteTokens": 3028,
+      "outputTokens": 1111,
+      "unreportedCost": 0,
+      "cost": 0.0189564,
+      "wallTimeMs": 9520.67508299998,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1220,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1216,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1390,
+          "cachedTokens": 1216,
+          "cacheWriteTokens": 172,
+          "outputTokens": 107,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3030,
+          "cachedTokens": 1388,
+          "cacheWriteTokens": 1640,
+          "outputTokens": 978,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "inventory-reservations",
+      "group": "python",
+      "repeat": 3,
+      "configuration": "cortex",
+      "recoveries": 2,
+      "noop": false,
+      "inputTokens": 7227,
+      "cachedTokens": 2610,
+      "cacheWriteTokens": 4611,
+      "outputTokens": 1106,
+      "unreportedCost": 0,
+      "cost": 0.0228605,
+      "wallTimeMs": 7738.714124999999,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2614,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2610,
+          "outputTokens": 159,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 4613,
+          "cachedTokens": 2610,
+          "cacheWriteTokens": 2001,
+          "outputTokens": 947,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "inventory-reservations",
+      "group": "python",
+      "repeat": 4,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5625,
+      "cachedTokens": 2594,
+      "cacheWriteTokens": 3023,
+      "outputTokens": 1120,
+      "unreportedCost": 0,
+      "cost": 0.0190329,
+      "wallTimeMs": 9889.915540999995,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1215,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1211,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1385,
+          "cachedTokens": 1211,
+          "cacheWriteTokens": 172,
+          "outputTokens": 107,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3025,
+          "cachedTokens": 1383,
+          "cacheWriteTokens": 1640,
+          "outputTokens": 987,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "inventory-reservations",
+      "group": "python",
+      "repeat": 4,
+      "configuration": "cortex",
+      "recoveries": 2,
+      "noop": false,
+      "inputTokens": 7227,
+      "cachedTokens": 2610,
+      "cacheWriteTokens": 4611,
+      "outputTokens": 1111,
+      "unreportedCost": 0,
+      "cost": 0.0229105,
+      "wallTimeMs": 7694.727165999997,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2614,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2610,
+          "outputTokens": 159,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 4613,
+          "cachedTokens": 2610,
+          "cacheWriteTokens": 2001,
+          "outputTokens": 952,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "inventory-reservations",
+      "group": "python",
+      "repeat": 5,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5622,
+      "cachedTokens": 2592,
+      "cacheWriteTokens": 3022,
+      "outputTokens": 946,
+      "unreportedCost": 0,
+      "cost": 0.0172902,
+      "wallTimeMs": 8706.494999999995,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1214,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1210,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1384,
+          "cachedTokens": 1210,
+          "cacheWriteTokens": 172,
+          "outputTokens": 107,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3024,
+          "cachedTokens": 1382,
+          "cacheWriteTokens": 1640,
+          "outputTokens": 813,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "inventory-reservations",
+      "group": "python",
+      "repeat": 5,
+      "configuration": "cortex",
+      "recoveries": 2,
+      "noop": false,
+      "inputTokens": 7227,
+      "cachedTokens": 2610,
+      "cacheWriteTokens": 4611,
+      "outputTokens": 1154,
+      "unreportedCost": 0,
+      "cost": 0.0233405,
+      "wallTimeMs": 8158.922041999991,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2614,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2610,
+          "outputTokens": 159,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 4613,
+          "cachedTokens": 2610,
+          "cacheWriteTokens": 2001,
+          "outputTokens": 995,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "invoice-tax",
+      "group": "typescript",
+      "repeat": 1,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 6662,
+      "cachedTokens": 2742,
+      "cacheWriteTokens": 3912,
+      "outputTokens": 422,
+      "unreportedCost": 0,
+      "cost": 0.0142902,
+      "wallTimeMs": 6419.999333000014,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1286,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1282,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1462,
+          "cachedTokens": 1282,
+          "cacheWriteTokens": 178,
+          "outputTokens": 205,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3914,
+          "cachedTokens": 1460,
+          "cacheWriteTokens": 2452,
+          "outputTokens": 191,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "invoice-tax",
+      "group": "typescript",
+      "repeat": 1,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5951,
+      "cachedTokens": 2897,
+      "cacheWriteTokens": 3048,
+      "outputTokens": 260,
+      "unreportedCost": 0,
+      "cost": 0.0105217,
+      "wallTimeMs": 4322.926917000004,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2901,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2897,
+          "outputTokens": 119,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3050,
+          "cachedTokens": 2897,
+          "cacheWriteTokens": 151,
+          "outputTokens": 141,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "invoice-tax",
+      "group": "typescript",
+      "repeat": 2,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 6656,
+      "cachedTokens": 2738,
+      "cacheWriteTokens": 3910,
+      "outputTokens": 372,
+      "unreportedCost": 0,
+      "cost": 0.0137848,
+      "wallTimeMs": 5748.412041000003,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1284,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1280,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1460,
+          "cachedTokens": 1280,
+          "cacheWriteTokens": 178,
+          "outputTokens": 205,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3912,
+          "cachedTokens": 1458,
+          "cacheWriteTokens": 2452,
+          "outputTokens": 141,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "invoice-tax",
+      "group": "typescript",
+      "repeat": 2,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2905,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2901,
+      "outputTokens": 141,
+      "unreportedCost": 0,
+      "cost": 0.0086705,
+      "wallTimeMs": 2401.083249999996,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2905,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2901,
+          "outputTokens": 141,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "invoice-tax",
+      "group": "typescript",
+      "repeat": 3,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 6650,
+      "cachedTokens": 2734,
+      "cacheWriteTokens": 3908,
+      "outputTokens": 372,
+      "unreportedCost": 0,
+      "cost": 0.0137794,
+      "wallTimeMs": 5593.078707999986,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1282,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1278,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1458,
+          "cachedTokens": 1278,
+          "cacheWriteTokens": 178,
+          "outputTokens": 205,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3910,
+          "cachedTokens": 1456,
+          "cacheWriteTokens": 2452,
+          "outputTokens": 141,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "invoice-tax",
+      "group": "typescript",
+      "repeat": 3,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 6041,
+      "cachedTokens": 2905,
+      "cacheWriteTokens": 3130,
+      "outputTokens": 283,
+      "unreportedCost": 0,
+      "cost": 0.0109575,
+      "wallTimeMs": 4946.919582999981,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2909,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2905,
+          "outputTokens": 142,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3132,
+          "cachedTokens": 2905,
+          "cacheWriteTokens": 225,
+          "outputTokens": 141,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "invoice-tax",
+      "group": "typescript",
+      "repeat": 4,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 6151,
+      "cachedTokens": 2744,
+      "cacheWriteTokens": 3399,
+      "outputTokens": 322,
+      "unreportedCost": 0,
+      "cost": 0.0120079,
+      "wallTimeMs": 5191.165083,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1287,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1283,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1463,
+          "cachedTokens": 1283,
+          "cacheWriteTokens": 178,
+          "outputTokens": 155,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3401,
+          "cachedTokens": 1461,
+          "cacheWriteTokens": 1938,
+          "outputTokens": 141,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "invoice-tax",
+      "group": "typescript",
+      "repeat": 4,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2904,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2900,
+      "outputTokens": 141,
+      "unreportedCost": 0,
+      "cost": 0.008668,
+      "wallTimeMs": 2378.3062500000233,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2904,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2900,
+          "outputTokens": 141,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "invoice-tax",
+      "group": "typescript",
+      "repeat": 5,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 6653,
+      "cachedTokens": 2736,
+      "cacheWriteTokens": 3909,
+      "outputTokens": 372,
+      "unreportedCost": 0,
+      "cost": 0.0137821,
+      "wallTimeMs": 5653.0889170000155,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1283,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1279,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1459,
+          "cachedTokens": 1279,
+          "cacheWriteTokens": 178,
+          "outputTokens": 205,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3911,
+          "cachedTokens": 1457,
+          "cacheWriteTokens": 2452,
+          "outputTokens": 141,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "invoice-tax",
+      "group": "typescript",
+      "repeat": 5,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2905,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2901,
+      "outputTokens": 141,
+      "unreportedCost": 0,
+      "cost": 0.0086705,
+      "wallTimeMs": 2443.96325000003,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2905,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2901,
+          "outputTokens": 141,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "markdown-toc",
+      "group": "python",
+      "repeat": 1,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 9188,
+      "cachedTokens": 5474,
+      "cacheWriteTokens": 3704,
+      "outputTokens": 1266,
+      "unreportedCost": 0,
+      "cost": 0.0224874,
+      "wallTimeMs": 12690.589959000004,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1238,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1234,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1558,
+          "cachedTokens": 1234,
+          "cacheWriteTokens": 322,
+          "outputTokens": 158,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2686,
+          "cachedTokens": 1556,
+          "cacheWriteTokens": 1128,
+          "outputTokens": 938,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 3706,
+          "cachedTokens": 2684,
+          "cacheWriteTokens": 1020,
+          "outputTokens": 144,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "markdown-toc",
+      "group": "python",
+      "repeat": 1,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2878,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2874,
+      "outputTokens": 888,
+      "unreportedCost": 0,
+      "cost": 0.016073,
+      "wallTimeMs": 6355.147082999989,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2878,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2874,
+          "outputTokens": 888,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "markdown-toc",
+      "group": "python",
+      "repeat": 2,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 8624,
+      "cachedTokens": 5450,
+      "cacheWriteTokens": 3164,
+      "outputTokens": 1070,
+      "unreportedCost": 0,
+      "cost": 0.019175,
+      "wallTimeMs": 10957.493125000037,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1230,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1226,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1550,
+          "cachedTokens": 1226,
+          "cacheWriteTokens": 322,
+          "outputTokens": 158,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2678,
+          "cachedTokens": 1548,
+          "cacheWriteTokens": 1128,
+          "outputTokens": 138,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 3166,
+          "cachedTokens": 2676,
+          "cacheWriteTokens": 488,
+          "outputTokens": 748,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "markdown-toc",
+      "group": "python",
+      "repeat": 2,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 6005,
+      "cachedTokens": 2871,
+      "cacheWriteTokens": 3128,
+      "outputTokens": 1000,
+      "unreportedCost": 0,
+      "cost": 0.0181191,
+      "wallTimeMs": 8719.487792,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2875,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2871,
+          "outputTokens": 79,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3130,
+          "cachedTokens": 2871,
+          "cacheWriteTokens": 257,
+          "outputTokens": 921,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "markdown-toc",
+      "group": "python",
+      "repeat": 3,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5482,
+      "cachedTokens": 2790,
+      "cacheWriteTokens": 2684,
+      "outputTokens": 887,
+      "unreportedCost": 0,
+      "cost": 0.015875,
+      "wallTimeMs": 8393.530041999999,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1238,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1234,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1558,
+          "cachedTokens": 1234,
+          "cacheWriteTokens": 322,
+          "outputTokens": 158,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2686,
+          "cachedTokens": 1556,
+          "cacheWriteTokens": 1128,
+          "outputTokens": 703,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "markdown-toc",
+      "group": "python",
+      "repeat": 3,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 6008,
+      "cachedTokens": 2872,
+      "cacheWriteTokens": 3130,
+      "outputTokens": 1070,
+      "unreportedCost": 0,
+      "cost": 0.0188242,
+      "wallTimeMs": 8384.298375000013,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2876,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2872,
+          "outputTokens": 80,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3132,
+          "cachedTokens": 2872,
+          "cacheWriteTokens": 258,
+          "outputTokens": 990,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "markdown-toc",
+      "group": "python",
+      "repeat": 4,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5485,
+      "cachedTokens": 2792,
+      "cacheWriteTokens": 2685,
+      "outputTokens": 1074,
+      "unreportedCost": 0,
+      "cost": 0.0177477,
+      "wallTimeMs": 9661.107000000018,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1239,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1235,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1559,
+          "cachedTokens": 1235,
+          "cacheWriteTokens": 322,
+          "outputTokens": 158,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2687,
+          "cachedTokens": 1557,
+          "cacheWriteTokens": 1128,
+          "outputTokens": 890,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "markdown-toc",
+      "group": "python",
+      "repeat": 4,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2874,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2870,
+      "outputTokens": 898,
+      "unreportedCost": 0,
+      "cost": 0.016163,
+      "wallTimeMs": 6620.912416999985,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2874,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2870,
+          "outputTokens": 898,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "markdown-toc",
+      "group": "python",
+      "repeat": 5,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5488,
+      "cachedTokens": 2794,
+      "cacheWriteTokens": 2686,
+      "outputTokens": 957,
+      "unreportedCost": 0,
+      "cost": 0.0165804,
+      "wallTimeMs": 8947.930374999996,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1240,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1236,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1560,
+          "cachedTokens": 1236,
+          "cacheWriteTokens": 322,
+          "outputTokens": 158,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2688,
+          "cachedTokens": 1558,
+          "cacheWriteTokens": 1128,
+          "outputTokens": 773,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "markdown-toc",
+      "group": "python",
+      "repeat": 5,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 5985,
+      "cachedTokens": 2873,
+      "cacheWriteTokens": 3106,
+      "outputTokens": 881,
+      "unreportedCost": 0,
+      "cost": 0.0168743,
+      "wallTimeMs": 8004.329749999975,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2877,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2873,
+          "outputTokens": 55,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3108,
+          "cachedTokens": 2873,
+          "cacheWriteTokens": 233,
+          "outputTokens": 826,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "order-pagination",
+      "group": "typescript",
+      "repeat": 1,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 11158,
+      "cachedTokens": 6365,
+      "cacheWriteTokens": 4783,
+      "outputTokens": 1569,
+      "unreportedCost": 0,
+      "cost": 0.028304,
+      "wallTimeMs": 12902.760375000013,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1222,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1218,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1399,
+          "cachedTokens": 1218,
+          "cacheWriteTokens": 179,
+          "outputTokens": 261,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3752,
+          "cachedTokens": 1397,
+          "cacheWriteTokens": 2353,
+          "outputTokens": 102,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 4785,
+          "cachedTokens": 3750,
+          "cacheWriteTokens": 1033,
+          "outputTokens": 1180,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "order-pagination",
+      "group": "typescript",
+      "repeat": 1,
+      "configuration": "cortex",
+      "recoveries": 3,
+      "noop": false,
+      "inputTokens": 7047,
+      "cachedTokens": 2814,
+      "cacheWriteTokens": 4227,
+      "outputTokens": 1102,
+      "unreportedCost": 0,
+      "cost": 0.0218809,
+      "wallTimeMs": 8322.253625000012,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2818,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2814,
+          "outputTokens": 151,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 4229,
+          "cachedTokens": 2814,
+          "cacheWriteTokens": 1413,
+          "outputTokens": 951,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "order-pagination",
+      "group": "typescript",
+      "repeat": 2,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 16434,
+      "cachedTokens": 10538,
+      "cacheWriteTokens": 5884,
+      "outputTokens": 1452,
+      "unreportedCost": 0,
+      "cost": 0.0303078,
+      "wallTimeMs": 15435.434332999983,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1228,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1224,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1405,
+          "cachedTokens": 1224,
+          "cacheWriteTokens": 179,
+          "outputTokens": 261,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3758,
+          "cachedTokens": 1403,
+          "cacheWriteTokens": 2353,
+          "outputTokens": 53,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 4157,
+          "cachedTokens": 3756,
+          "cacheWriteTokens": 399,
+          "outputTokens": 1086,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 5,
+          "usageReported": true,
+          "inputTokens": 5886,
+          "cachedTokens": 4155,
+          "cacheWriteTokens": 1729,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 5
+    },
+    {
+      "taskId": "order-pagination",
+      "group": "typescript",
+      "repeat": 2,
+      "configuration": "cortex",
+      "recoveries": 3,
+      "noop": false,
+      "inputTokens": 6906,
+      "cachedTokens": 2808,
+      "cacheWriteTokens": 4092,
+      "outputTokens": 1305,
+      "unreportedCost": 0,
+      "cost": 0.0235728,
+      "wallTimeMs": 8751.605416000006,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2812,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2808,
+          "outputTokens": 151,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 4094,
+          "cachedTokens": 2808,
+          "cacheWriteTokens": 1284,
+          "outputTokens": 1154,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "order-pagination",
+      "group": "typescript",
+      "repeat": 3,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 11162,
+      "cachedTokens": 6368,
+      "cacheWriteTokens": 4784,
+      "outputTokens": 1588,
+      "unreportedCost": 0,
+      "cost": 0.0284968,
+      "wallTimeMs": 12908.398917000042,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1223,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1219,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1400,
+          "cachedTokens": 1219,
+          "cacheWriteTokens": 179,
+          "outputTokens": 261,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3753,
+          "cachedTokens": 1398,
+          "cacheWriteTokens": 2353,
+          "outputTokens": 102,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 4786,
+          "cachedTokens": 3751,
+          "cacheWriteTokens": 1033,
+          "outputTokens": 1199,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "order-pagination",
+      "group": "typescript",
+      "repeat": 3,
+      "configuration": "cortex",
+      "recoveries": 3,
+      "noop": false,
+      "inputTokens": 7037,
+      "cachedTokens": 2809,
+      "cacheWriteTokens": 4222,
+      "outputTokens": 1211,
+      "unreportedCost": 0,
+      "cost": 0.0229579,
+      "wallTimeMs": 8954.606874999998,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2813,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2809,
+          "outputTokens": 151,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 4224,
+          "cachedTokens": 2809,
+          "cacheWriteTokens": 1413,
+          "outputTokens": 1060,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "order-pagination",
+      "group": "typescript",
+      "repeat": 4,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 16800,
+      "cachedTokens": 11160,
+      "cacheWriteTokens": 5628,
+      "outputTokens": 1621,
+      "unreportedCost": 0,
+      "cost": 0.03142,
+      "wallTimeMs": 15027.022125000018,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1225,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1221,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1402,
+          "cachedTokens": 1221,
+          "cacheWriteTokens": 179,
+          "outputTokens": 261,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3755,
+          "cachedTokens": 1400,
+          "cacheWriteTokens": 2353,
+          "outputTokens": 102,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 4788,
+          "cachedTokens": 3753,
+          "cacheWriteTokens": 1033,
+          "outputTokens": 824,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 5,
+          "usageReported": true,
+          "inputTokens": 5630,
+          "cachedTokens": 4786,
+          "cacheWriteTokens": 842,
+          "outputTokens": 408,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 5
+    },
+    {
+      "taskId": "order-pagination",
+      "group": "typescript",
+      "repeat": 4,
+      "configuration": "cortex",
+      "recoveries": 4,
+      "noop": false,
+      "inputTokens": 7326,
+      "cachedTokens": 2807,
+      "cacheWriteTokens": 4513,
+      "outputTokens": 1227,
+      "unreportedCost": 0,
+      "cost": 0.0238452,
+      "wallTimeMs": 8887.803666000022,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2811,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2807,
+          "outputTokens": 204,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 4515,
+          "cachedTokens": 2807,
+          "cacheWriteTokens": 1706,
+          "outputTokens": 1023,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "order-pagination",
+      "group": "typescript",
+      "repeat": 5,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 10544,
+      "cachedTokens": 6380,
+      "cacheWriteTokens": 4154,
+      "outputTokens": 1352,
+      "unreportedCost": 0,
+      "cost": 0.024563,
+      "wallTimeMs": 11229.203665999987,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1227,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1223,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1404,
+          "cachedTokens": 1223,
+          "cacheWriteTokens": 179,
+          "outputTokens": 261,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3757,
+          "cachedTokens": 1402,
+          "cacheWriteTokens": 2353,
+          "outputTokens": 53,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 4156,
+          "cachedTokens": 3755,
+          "cacheWriteTokens": 399,
+          "outputTokens": 1012,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "order-pagination",
+      "group": "typescript",
+      "repeat": 5,
+      "configuration": "cortex",
+      "recoveries": 3,
+      "noop": false,
+      "inputTokens": 7043,
+      "cachedTokens": 2812,
+      "cacheWriteTokens": 4225,
+      "outputTokens": 1159,
+      "unreportedCost": 0,
+      "cost": 0.0224457,
+      "wallTimeMs": 8277.541792000004,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2816,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2812,
+          "outputTokens": 151,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 4227,
+          "cachedTokens": 2812,
+          "cacheWriteTokens": 1413,
+          "outputTokens": 1008,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "rate-limit-refill",
+      "group": "python",
+      "repeat": 1,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 8178,
+      "cachedTokens": 5017,
+      "cacheWriteTokens": 3151,
+      "outputTokens": 408,
+      "unreportedCost": 0,
+      "cost": 0.0124792,
+      "wallTimeMs": 6684.370500000019,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1248,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1244,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1425,
+          "cachedTokens": 1244,
+          "cacheWriteTokens": 179,
+          "outputTokens": 108,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2352,
+          "cachedTokens": 1423,
+          "cacheWriteTokens": 927,
+          "outputTokens": 248,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 3153,
+          "cachedTokens": 2350,
+          "cacheWriteTokens": 801,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "rate-limit-refill",
+      "group": "python",
+      "repeat": 1,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2730,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2726,
+      "outputTokens": 234,
+      "unreportedCost": 0,
+      "cost": 0.009163,
+      "wallTimeMs": 2348.617833999975,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2730,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2726,
+          "outputTokens": 234,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "rate-limit-refill",
+      "group": "python",
+      "repeat": 2,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5576,
+      "cachedTokens": 2661,
+      "cacheWriteTokens": 2907,
+      "outputTokens": 388,
+      "unreportedCost": 0,
+      "cost": 0.0114296,
+      "wallTimeMs": 5363.5183330000145,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1245,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1241,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1422,
+          "cachedTokens": 1241,
+          "cacheWriteTokens": 179,
+          "outputTokens": 162,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2909,
+          "cachedTokens": 1420,
+          "cacheWriteTokens": 1487,
+          "outputTokens": 200,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "rate-limit-refill",
+      "group": "python",
+      "repeat": 2,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 5818,
+      "cachedTokens": 2730,
+      "cacheWriteTokens": 3082,
+      "outputTokens": 253,
+      "unreportedCost": 0,
+      "cost": 0.01052,
+      "wallTimeMs": 4552.074583000038,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2734,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2730,
+          "outputTokens": 53,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3084,
+          "cachedTokens": 2730,
+          "cacheWriteTokens": 352,
+          "outputTokens": 200,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "rate-limit-refill",
+      "group": "python",
+      "repeat": 3,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 8183,
+      "cachedTokens": 5017,
+      "cacheWriteTokens": 3156,
+      "outputTokens": 413,
+      "unreportedCost": 0,
+      "cost": 0.0125417,
+      "wallTimeMs": 6476.915709000023,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1248,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1244,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1425,
+          "cachedTokens": 1244,
+          "cacheWriteTokens": 179,
+          "outputTokens": 108,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2352,
+          "cachedTokens": 1423,
+          "cacheWriteTokens": 927,
+          "outputTokens": 253,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 3158,
+          "cachedTokens": 2350,
+          "cacheWriteTokens": 806,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "rate-limit-refill",
+      "group": "python",
+      "repeat": 3,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2729,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2725,
+      "outputTokens": 272,
+      "unreportedCost": 0,
+      "cost": 0.0095405,
+      "wallTimeMs": 2516.134250000003,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2729,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2725,
+          "outputTokens": 272,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "rate-limit-refill",
+      "group": "python",
+      "repeat": 4,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5588,
+      "cachedTokens": 2669,
+      "cacheWriteTokens": 2911,
+      "outputTokens": 388,
+      "unreportedCost": 0,
+      "cost": 0.0114404,
+      "wallTimeMs": 6129.795499999949,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1249,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1245,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1426,
+          "cachedTokens": 1245,
+          "cacheWriteTokens": 179,
+          "outputTokens": 162,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2913,
+          "cachedTokens": 1424,
+          "cacheWriteTokens": 1487,
+          "outputTokens": 200,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "rate-limit-refill",
+      "group": "python",
+      "repeat": 4,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2731,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2727,
+      "outputTokens": 239,
+      "unreportedCost": 0,
+      "cost": 0.0092155,
+      "wallTimeMs": 2977.7364580000285,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2731,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2727,
+          "outputTokens": 239,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "rate-limit-refill",
+      "group": "python",
+      "repeat": 5,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 8175,
+      "cachedTokens": 5017,
+      "cacheWriteTokens": 3148,
+      "outputTokens": 405,
+      "unreportedCost": 0,
+      "cost": 0.0124417,
+      "wallTimeMs": 6829.2807500000345,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1248,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1244,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1425,
+          "cachedTokens": 1244,
+          "cacheWriteTokens": 179,
+          "outputTokens": 108,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2352,
+          "cachedTokens": 1423,
+          "cacheWriteTokens": 927,
+          "outputTokens": 245,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 3150,
+          "cachedTokens": 2350,
+          "cacheWriteTokens": 798,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "rate-limit-refill",
+      "group": "python",
+      "repeat": 5,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 2730,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 2726,
+      "outputTokens": 237,
+      "unreportedCost": 0,
+      "cost": 0.009193,
+      "wallTimeMs": 2524.086874999979,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2730,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2726,
+          "outputTokens": 237,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "retry-backoff",
+      "group": "typescript",
+      "repeat": 1,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5930,
+      "cachedTokens": 2696,
+      "cacheWriteTokens": 3226,
+      "outputTokens": 483,
+      "unreportedCost": 0,
+      "cost": 0.0131806,
+      "wallTimeMs": 6732.051999999967,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1261,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1257,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1441,
+          "cachedTokens": 1257,
+          "cacheWriteTokens": 182,
+          "outputTokens": 153,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3228,
+          "cachedTokens": 1439,
+          "cacheWriteTokens": 1787,
+          "outputTokens": 304,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "retry-backoff",
+      "group": "typescript",
+      "repeat": 1,
+      "configuration": "cortex",
+      "recoveries": 2,
+      "noop": false,
+      "inputTokens": 6515,
+      "cachedTokens": 2737,
+      "cacheWriteTokens": 3772,
+      "outputTokens": 381,
+      "unreportedCost": 0,
+      "cost": 0.0135257,
+      "wallTimeMs": 5245.38970900001,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2741,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2737,
+          "outputTokens": 101,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3774,
+          "cachedTokens": 2737,
+          "cacheWriteTokens": 1035,
+          "outputTokens": 280,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "retry-backoff",
+      "group": "typescript",
+      "repeat": 2,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5927,
+      "cachedTokens": 2694,
+      "cacheWriteTokens": 3225,
+      "outputTokens": 482,
+      "unreportedCost": 0,
+      "cost": 0.0131679,
+      "wallTimeMs": 6444.317791000009,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1260,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1256,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1440,
+          "cachedTokens": 1256,
+          "cacheWriteTokens": 182,
+          "outputTokens": 153,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3227,
+          "cachedTokens": 1438,
+          "cacheWriteTokens": 1787,
+          "outputTokens": 303,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "retry-backoff",
+      "group": "typescript",
+      "repeat": 2,
+      "configuration": "cortex",
+      "recoveries": 2,
+      "noop": false,
+      "inputTokens": 6533,
+      "cachedTokens": 2732,
+      "cacheWriteTokens": 3795,
+      "outputTokens": 383,
+      "unreportedCost": 0,
+      "cost": 0.0136027,
+      "wallTimeMs": 5009.035458000028,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2736,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2732,
+          "outputTokens": 129,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3797,
+          "cachedTokens": 2732,
+          "cacheWriteTokens": 1063,
+          "outputTokens": 254,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "retry-backoff",
+      "group": "typescript",
+      "repeat": 3,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5930,
+      "cachedTokens": 2696,
+      "cacheWriteTokens": 3226,
+      "outputTokens": 482,
+      "unreportedCost": 0,
+      "cost": 0.0131706,
+      "wallTimeMs": 6062.107833999908,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1261,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1257,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1441,
+          "cachedTokens": 1257,
+          "cacheWriteTokens": 182,
+          "outputTokens": 153,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3228,
+          "cachedTokens": 1439,
+          "cacheWriteTokens": 1787,
+          "outputTokens": 303,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "retry-backoff",
+      "group": "typescript",
+      "repeat": 3,
+      "configuration": "cortex",
+      "recoveries": 2,
+      "noop": false,
+      "inputTokens": 6513,
+      "cachedTokens": 2736,
+      "cacheWriteTokens": 3771,
+      "outputTokens": 355,
+      "unreportedCost": 0,
+      "cost": 0.0132631,
+      "wallTimeMs": 4638.454167000018,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2740,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2736,
+          "outputTokens": 101,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3773,
+          "cachedTokens": 2736,
+          "cacheWriteTokens": 1035,
+          "outputTokens": 254,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "retry-backoff",
+      "group": "typescript",
+      "repeat": 4,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5930,
+      "cachedTokens": 2696,
+      "cacheWriteTokens": 3226,
+      "outputTokens": 467,
+      "unreportedCost": 0,
+      "cost": 0.0130206,
+      "wallTimeMs": 7144.663582999958,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1261,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1257,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1441,
+          "cachedTokens": 1257,
+          "cacheWriteTokens": 182,
+          "outputTokens": 153,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3228,
+          "cachedTokens": 1439,
+          "cacheWriteTokens": 1787,
+          "outputTokens": 288,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "retry-backoff",
+      "group": "typescript",
+      "repeat": 4,
+      "configuration": "cortex",
+      "recoveries": 2,
+      "noop": false,
+      "inputTokens": 6511,
+      "cachedTokens": 2735,
+      "cacheWriteTokens": 3770,
+      "outputTokens": 381,
+      "unreportedCost": 0,
+      "cost": 0.0135205,
+      "wallTimeMs": 5098.065459000063,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2739,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2735,
+          "outputTokens": 101,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3772,
+          "cachedTokens": 2735,
+          "cacheWriteTokens": 1035,
+          "outputTokens": 280,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "retry-backoff",
+      "group": "typescript",
+      "repeat": 5,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 10599,
+      "cachedTokens": 5925,
+      "cacheWriteTokens": 4664,
+      "outputTokens": 586,
+      "unreportedCost": 0,
+      "cost": 0.0181325,
+      "wallTimeMs": 8930.98962499993,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1262,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1258,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1442,
+          "cachedTokens": 1258,
+          "cacheWriteTokens": 182,
+          "outputTokens": 153,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 3229,
+          "cachedTokens": 1440,
+          "cacheWriteTokens": 1787,
+          "outputTokens": 90,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 4,
+          "usageReported": true,
+          "inputTokens": 4666,
+          "cachedTokens": 3227,
+          "cacheWriteTokens": 1437,
+          "outputTokens": 317,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 4
+    },
+    {
+      "taskId": "retry-backoff",
+      "group": "typescript",
+      "repeat": 5,
+      "configuration": "cortex",
+      "recoveries": 2,
+      "noop": false,
+      "inputTokens": 6511,
+      "cachedTokens": 2735,
+      "cacheWriteTokens": 3770,
+      "outputTokens": 355,
+      "unreportedCost": 0,
+      "cost": 0.0132605,
+      "wallTimeMs": 4762.987959000049,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2739,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2735,
+          "outputTokens": 101,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3772,
+          "cachedTokens": 2735,
+          "cacheWriteTokens": 1035,
+          "outputTokens": 254,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "settings-merge",
+      "group": "python",
+      "repeat": 1,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5627,
+      "cachedTokens": 2712,
+      "cacheWriteTokens": 2907,
+      "outputTokens": 509,
+      "unreportedCost": 0,
+      "cost": 0.0126447,
+      "wallTimeMs": 6401.007958999951,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1234,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1230,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1484,
+          "cachedTokens": 1230,
+          "cacheWriteTokens": 252,
+          "outputTokens": 202,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2909,
+          "cachedTokens": 1482,
+          "cacheWriteTokens": 1425,
+          "outputTokens": 281,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "settings-merge",
+      "group": "python",
+      "repeat": 1,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 5968,
+      "cachedTokens": 2853,
+      "cacheWriteTokens": 3109,
+      "outputTokens": 434,
+      "unreportedCost": 0,
+      "cost": 0.0124098,
+      "wallTimeMs": 4820.494624999934,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2857,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2853,
+          "outputTokens": 52,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3111,
+          "cachedTokens": 2853,
+          "cacheWriteTokens": 256,
+          "outputTokens": 382,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "settings-merge",
+      "group": "python",
+      "repeat": 2,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5636,
+      "cachedTokens": 2718,
+      "cacheWriteTokens": 2910,
+      "outputTokens": 612,
+      "unreportedCost": 0,
+      "cost": 0.0136828,
+      "wallTimeMs": 5612.458082999918,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1237,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1233,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1487,
+          "cachedTokens": 1233,
+          "cacheWriteTokens": 252,
+          "outputTokens": 202,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2912,
+          "cachedTokens": 1485,
+          "cacheWriteTokens": 1425,
+          "outputTokens": 384,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "settings-merge",
+      "group": "python",
+      "repeat": 2,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 5974,
+      "cachedTokens": 2856,
+      "cacheWriteTokens": 3112,
+      "outputTokens": 440,
+      "unreportedCost": 0,
+      "cost": 0.0124776,
+      "wallTimeMs": 5234.500041999971,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2860,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2856,
+          "outputTokens": 52,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3114,
+          "cachedTokens": 2856,
+          "cacheWriteTokens": 256,
+          "outputTokens": 388,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "settings-merge",
+      "group": "python",
+      "repeat": 3,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5627,
+      "cachedTokens": 2712,
+      "cacheWriteTokens": 2907,
+      "outputTokens": 496,
+      "unreportedCost": 0,
+      "cost": 0.0125147,
+      "wallTimeMs": 5490.914457999985,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1234,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1230,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1484,
+          "cachedTokens": 1230,
+          "cacheWriteTokens": 252,
+          "outputTokens": 202,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2909,
+          "cachedTokens": 1482,
+          "cacheWriteTokens": 1425,
+          "outputTokens": 268,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "settings-merge",
+      "group": "python",
+      "repeat": 3,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 5966,
+      "cachedTokens": 2852,
+      "cacheWriteTokens": 3108,
+      "outputTokens": 434,
+      "unreportedCost": 0,
+      "cost": 0.0124072,
+      "wallTimeMs": 5154.2338750000345,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2856,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2852,
+          "outputTokens": 52,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3110,
+          "cachedTokens": 2852,
+          "cacheWriteTokens": 256,
+          "outputTokens": 382,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "settings-merge",
+      "group": "python",
+      "repeat": 4,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5624,
+      "cachedTokens": 2710,
+      "cacheWriteTokens": 2906,
+      "outputTokens": 491,
+      "unreportedCost": 0,
+      "cost": 0.012462,
+      "wallTimeMs": 6742.227500000037,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1233,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1229,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1483,
+          "cachedTokens": 1229,
+          "cacheWriteTokens": 252,
+          "outputTokens": 202,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2908,
+          "cachedTokens": 1481,
+          "cacheWriteTokens": 1425,
+          "outputTokens": 263,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "settings-merge",
+      "group": "python",
+      "repeat": 4,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 5973,
+      "cachedTokens": 2855,
+      "cacheWriteTokens": 3112,
+      "outputTokens": 435,
+      "unreportedCost": 0,
+      "cost": 0.0124275,
+      "wallTimeMs": 4949.359416000079,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2859,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2855,
+          "outputTokens": 53,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3114,
+          "cachedTokens": 2855,
+          "cacheWriteTokens": 257,
+          "outputTokens": 382,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "settings-merge",
+      "group": "python",
+      "repeat": 5,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5636,
+      "cachedTokens": 2718,
+      "cacheWriteTokens": 2910,
+      "outputTokens": 500,
+      "unreportedCost": 0,
+      "cost": 0.0125628,
+      "wallTimeMs": 6573.114291999955,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1237,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1233,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1487,
+          "cachedTokens": 1233,
+          "cacheWriteTokens": 252,
+          "outputTokens": 202,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2912,
+          "cachedTokens": 1485,
+          "cacheWriteTokens": 1425,
+          "outputTokens": 272,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "settings-merge",
+      "group": "python",
+      "repeat": 5,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 5981,
+      "cachedTokens": 2859,
+      "cacheWriteTokens": 3116,
+      "outputTokens": 421,
+      "unreportedCost": 0,
+      "cost": 0.0122979,
+      "wallTimeMs": 4962.165541999973,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 2863,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2859,
+          "outputTokens": 53,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3118,
+          "cachedTokens": 2859,
+          "cacheWriteTokens": 257,
+          "outputTokens": 368,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "slug-accents",
+      "group": "python",
+      "repeat": 1,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5599,
+      "cachedTokens": 2997,
+      "cacheWriteTokens": 2594,
+      "outputTokens": 789,
+      "unreportedCost": 0,
+      "cost": 0.0146907,
+      "wallTimeMs": 8147.963457999984,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1235,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1231,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1768,
+          "cachedTokens": 1231,
+          "cacheWriteTokens": 535,
+          "outputTokens": 104,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2596,
+          "cachedTokens": 1766,
+          "cacheWriteTokens": 828,
+          "outputTokens": 659,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "slug-accents",
+      "group": "python",
+      "repeat": 1,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 6727,
+      "cachedTokens": 3166,
+      "cacheWriteTokens": 3555,
+      "outputTokens": 742,
+      "unreportedCost": 0,
+      "cost": 0.0166361,
+      "wallTimeMs": 7647.061250000028,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 3170,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 3166,
+          "outputTokens": 95,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3557,
+          "cachedTokens": 3166,
+          "cacheWriteTokens": 389,
+          "outputTokens": 647,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "slug-accents",
+      "group": "python",
+      "repeat": 2,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5611,
+      "cachedTokens": 3005,
+      "cacheWriteTokens": 2598,
+      "outputTokens": 714,
+      "unreportedCost": 0,
+      "cost": 0.0139515,
+      "wallTimeMs": 7665.495333999977,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1239,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1235,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1772,
+          "cachedTokens": 1235,
+          "cacheWriteTokens": 535,
+          "outputTokens": 104,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2600,
+          "cachedTokens": 1770,
+          "cacheWriteTokens": 828,
+          "outputTokens": 584,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "slug-accents",
+      "group": "python",
+      "repeat": 2,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 6758,
+      "cachedTokens": 3171,
+      "cacheWriteTokens": 3581,
+      "outputTokens": 482,
+      "unreportedCost": 0,
+      "cost": 0.0141016,
+      "wallTimeMs": 5013.406166000059,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 3175,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 3171,
+          "outputTokens": 116,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3583,
+          "cachedTokens": 3171,
+          "cacheWriteTokens": 410,
+          "outputTokens": 366,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "slug-accents",
+      "group": "python",
+      "repeat": 3,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5614,
+      "cachedTokens": 3007,
+      "cacheWriteTokens": 2599,
+      "outputTokens": 606,
+      "unreportedCost": 0,
+      "cost": 0.0128742,
+      "wallTimeMs": 7275.814000000013,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1240,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1236,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1773,
+          "cachedTokens": 1236,
+          "cacheWriteTokens": 535,
+          "outputTokens": 104,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2601,
+          "cachedTokens": 1771,
+          "cacheWriteTokens": 828,
+          "outputTokens": 476,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "slug-accents",
+      "group": "python",
+      "repeat": 3,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 3172,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 3168,
+      "outputTokens": 276,
+      "unreportedCost": 0,
+      "cost": 0.010688,
+      "wallTimeMs": 2427.7152090000454,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 3172,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 3168,
+          "outputTokens": 276,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    },
+    {
+      "taskId": "slug-accents",
+      "group": "python",
+      "repeat": 4,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5608,
+      "cachedTokens": 3003,
+      "cacheWriteTokens": 2597,
+      "outputTokens": 743,
+      "unreportedCost": 0,
+      "cost": 0.0142388,
+      "wallTimeMs": 7828.363583000028,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1238,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1234,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1771,
+          "cachedTokens": 1234,
+          "cacheWriteTokens": 535,
+          "outputTokens": 104,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2599,
+          "cachedTokens": 1769,
+          "cacheWriteTokens": 828,
+          "outputTokens": 613,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "slug-accents",
+      "group": "python",
+      "repeat": 4,
+      "configuration": "cortex",
+      "recoveries": 1,
+      "noop": false,
+      "inputTokens": 6733,
+      "cachedTokens": 3166,
+      "cacheWriteTokens": 3561,
+      "outputTokens": 771,
+      "unreportedCost": 0,
+      "cost": 0.0169411,
+      "wallTimeMs": 7151.16008400009,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 3170,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 3166,
+          "outputTokens": 101,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 3563,
+          "cachedTokens": 3166,
+          "cacheWriteTokens": 395,
+          "outputTokens": 670,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "taskId": "slug-accents",
+      "group": "python",
+      "repeat": 5,
+      "configuration": "baseline",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 5605,
+      "cachedTokens": 3001,
+      "cacheWriteTokens": 2596,
+      "outputTokens": 885,
+      "unreportedCost": 0,
+      "cost": 0.0156561,
+      "wallTimeMs": 9173.245000000112,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 1237,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1233,
+          "outputTokens": 26,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 2,
+          "usageReported": true,
+          "inputTokens": 1770,
+          "cachedTokens": 1233,
+          "cacheWriteTokens": 535,
+          "outputTokens": 104,
+          "unreportedCost": 0
+        },
+        {
+          "turn": 3,
+          "usageReported": true,
+          "inputTokens": 2598,
+          "cachedTokens": 1768,
+          "cacheWriteTokens": 828,
+          "outputTokens": 755,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 3
+    },
+    {
+      "taskId": "slug-accents",
+      "group": "python",
+      "repeat": 5,
+      "configuration": "cortex",
+      "recoveries": 0,
+      "noop": false,
+      "inputTokens": 3174,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 3170,
+      "outputTokens": 276,
+      "unreportedCost": 0,
+      "cost": 0.010693,
+      "wallTimeMs": 2324.669458999997,
+      "passed": true,
+      "requests": [
+        {
+          "turn": 1,
+          "usageReported": true,
+          "inputTokens": 3174,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 3170,
+          "outputTokens": 276,
+          "unreportedCost": 0
+        }
+      ],
+      "turns": 1
+    }
+  ]
+}

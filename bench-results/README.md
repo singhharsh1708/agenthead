@@ -1,6 +1,6 @@
 # Benchmark results
 
-Raw reports from the two real-model runs of `cortex-bench` on 2026-12-05. The
+Raw reports from five real-model runs of `cortex-bench` on 2026-12-05. The
 JSON files are the evidence. The Markdown files are the same data as the tables
 `cortex-bench` prints. The summary and the per-task table are in the
 [root README](../README.md#benchmarks).
@@ -10,17 +10,51 @@ JSON files are the evidence. The Markdown files are the same data as the tables
 | Pilot    | [`pilot.json`](2026-12-05/pilot.json), [`pilot.md`](2026-12-05/pilot.md)             | `278bbc4ab3d79b7f65c3f45a6180d27bd0cdced3`, merge of PR #57, the commit before PR #60              | `cortex-bench run --agent claude --repeats 1 --budget-usd 5 --context-budget 4000` | $0.62 |
 | Adaptive | [`adaptive.json`](2026-12-05/adaptive.json), [`adaptive.md`](2026-12-05/adaptive.md) | `901b6f8bbac5e6dc5f0ef010c820465253c87e14`, merge of PR #60, with the adaptive pack as the default | `cortex-bench run --agent claude --repeats 3 --budget-usd 5`                       | $1.15 |
 
-Both runs used the model `claude-sonnet-5-5`, the ten tasks in
+The two earlier runs used the model `claude-sonnet-5-5`, the ten tasks in
 `packages/bench/tasks/coding`, and the default per-attempt cap of 1 USD. The
 spend is the run total in each report: $0.6237329 for the pilot and $1.1466611
 for the adaptive run, both under the $5 cap. The reports were written by the
 runs themselves and have not been edited. They hold no credentials and no local
 paths.
 
+## Cold-cache runs
+
+All three ran on **2026-12-05**, using **`claude-sonnet-5-5`** at
+**`9396e3a1562c5b8719b70b7fe28156a685e1ac52`**, main after PRs #78 and #84.
+The commit and date are run provenance supplied with the reports, rather than
+fields in the JSON. The commit is present in the local Git history.
+
+| Run          | Files                                                                                  | Commit    | Model               | Date       | Spend |
+| ------------ | -------------------------------------------------------------------------------------- | --------- | ------------------- | ---------- | ----- |
+| cold-default | [JSON](2026-12-05-cold/cold-default.json), [Markdown](2026-12-05-cold/cold-default.md) | `9396e3a` | `claude-sonnet-5-5` | 2026-12-05 | $1.40 |
+| cold-loop-3x | [JSON](2026-12-05-cold/cold-loop-3x.json), [Markdown](2026-12-05-cold/cold-loop-3x.md) | `9396e3a` | `claude-sonnet-5-5` | 2026-12-05 | $0.94 |
+| cold-loop-5x | [JSON](2026-12-05-cold/cold-loop-5x.json), [Markdown](2026-12-05-cold/cold-loop-5x.md) | `9396e3a` | `claude-sonnet-5-5` | 2026-12-05 | $1.53 |
+
+Exact commands for these settings, from a built checkout of that commit:
+
+```sh
+npx cortex-bench run --agent claude --model claude-sonnet-5-5 --repeats 3 --budget-usd 5 --out cold-default.json > cold-default.md
+npx cortex-bench run --agent claude --model claude-sonnet-5-5 --repeats 3 --budget-usd 5 --stop-on-pass --edit-tool --out cold-loop-3x.json > cold-loop-3x.md
+npx cortex-bench run --agent claude --model claude-sonnet-5-5 --repeats 5 --budget-usd 5 --stop-on-pass --edit-tool --out cold-loop-5x.json > cold-loop-5x.md
+```
+
+`config` in each JSON records `coldCache: true` (the default since #78),
+`contextBudget: "adaptive"`, `budget: 1`, `runBudget: 5`, and
+`prefixCache: false`. The loop reports set both `stopOnPass` and `editTool` to
+true; the default report sets both to false. The flags apply to baseline and
+Cortex. Target-first selection is part of the recorded code commit (#84), not
+a report field or a separate command flag. Cold task content prevents sharing
+its cache across attempts; conversation caching still works within an attempt.
+
+Unrounded spend, the sum of both sides' `totalCost`, is **$1.4022967**,
+**$0.9430614** and **$1.5298074**, respectively. All attempts passed on both
+sides: 30/30, 30/30 and 50/50. There were no noops or unreported costs. The raw
+reports are kept as generated.
+
 ## Reproduce
 
-Needs Node 22, Python 3 for the Python checks, and an Anthropic API key. Both
-runs spend real money.
+Needs Node 22, Python 3 for the Python checks, and an Anthropic API key. These
+commands call a real model and spend money.
 
 ```sh
 export ANTHROPIC_API_KEY=...
@@ -46,5 +80,35 @@ built into the code as of 2026-12-04; see
 node bench-results/compare.mjs
 ```
 
-It prints, for each run, the totals, cost per success, wall time, token
-changes, recoveries and the per-task table.
+It defaults to all five reports; paths can also be supplied explicitly. It
+recomputes totals from `attempts[]`, checks them against `summary` and `tasks[]`,
+and prints config, successes, spend, cost per success, wall time, token changes,
+recoveries, noops, tasks cheaper and each task's cost per success.
+
+The **95% task-paired bootstrap** draws ten tasks with replacement, preserving
+both configurations and all repeats/failures for each task. Each resample
+computes `(Cortex total cost / Cortex successes) / (baseline total cost /
+baseline successes) - 1`. It does not average task percentages or treat repeats
+as independent tasks. It uses **20,000 resamples**, a **Mulberry32 PRNG reset to
+seed 1 for each report**, the JSON's `tasks[]` order, and the 2.5th/97.5th
+percentiles with linear interpolation at `(n - 1) * p` (type 7). A resample
+with undefined cost per success makes the interval unavailable; it is never
+silently dropped. No dependencies or network access are needed.
+
+| Source JSON                                            | Cost/success change | Recomputed 95% CI |
+| ------------------------------------------------------ | ------------------- | ----------------- |
+| [cold-default.json](2026-12-05-cold/cold-default.json) | -4.0%               | -10.9% to +3.9%   |
+| [cold-loop-3x.json](2026-12-05-cold/cold-loop-3x.json) | -15.9%              | -31.2% to +1.0%   |
+| [cold-loop-5x.json](2026-12-05-cold/cold-loop-5x.json) | -7.3%               | -15.7% to +2.4%   |
+
+Bootstrap endpoints depend on the PRNG and task order as well as the seed.
+The published values above are the script's recomputed values; all three
+intervals still cross zero.
+
+Sources for every reported metric are the linked JSON's `config` (model, repeats,
+flags and caps), `summary.baseline`/`summary.cortex` (checked totals and cost per
+success), `tasks[].baseline`/`tasks[].cortex` (task pairing and cheaper-task
+counts), and the underlying `attempts[]` (cost, passed, token counts, recoveries,
+noops and elapsed milliseconds). Percent changes are `(Cortex / baseline - 1) *
+100`; spend adds both configurations. The CI is derived by the method above.
+Commit/date provenance comes from the run inventory, as described above.
