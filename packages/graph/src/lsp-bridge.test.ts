@@ -558,9 +558,15 @@ describe("LSP bridge", () => {
     expect(await bridge.definitions(call)).toEqual(
       fallback("timeout", "definitions"),
     );
-    expect(received().map((line) => line.method)).toContain("$/cancelRequest");
+    // Returning the fallback does not wait for the server to read its stdin.
+    await vi.waitFor(() => {
+      expect(received().map((line) => line.method)).toContain(
+        "$/cancelRequest",
+      );
+      // The fake records its child separately; wait for both log entries.
+      expect(pids()).toHaveLength(2);
+    });
     // The hang mode's own child process is stopped with it.
-    expect(pids()).toHaveLength(2);
     await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]), {
       timeout: 5000,
     });
