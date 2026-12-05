@@ -1,0 +1,31 @@
+{% assign ordered_pages = site.pages | where_exp: 'p', 'p.nav_order' | sort:
+'nav_order' %} {% for item in ordered_pages %} {% if item.url == page.url %} {%
+unless forloop.first %} {% assign previous_index = forloop.index0 | minus: 1 %}
+{% assign previous_page = ordered_pages[previous_index] %} {% endunless %} {%
+unless forloop.last %} {% assign next_index = forloop.index0 | plus: 1 %} {%
+assign next_page = ordered_pages[next_index] %} {% endunless %} {% endif %} {%
+endfor %}
+<nav class="page-pagination" aria-label="Previous and next pages">
+  <div>
+    {% if previous_page %}
+    <span>Previous</span>
+    <a href="{{ previous_page.url | relative_url }}" rel="prev"
+      >{{ previous_page.title | escape }}</a
+    >
+    {% endif %}
+  </div>
+  <div>
+    {% if next_page %}
+    <span>Next</span>
+    <a href="{{ next_page.url | relative_url }}" rel="next"
+      >{{ next_page.title | escape }}</a
+    >
+    {% endif %}
+  </div>
+</nav>
+<p class="edit-page">
+  <a
+    href="https://github.com/{{ site.repository }}/edit/main/docs/{{ page.path }}"
+    >Edit this page on GitHub</a
+  >
+</p>

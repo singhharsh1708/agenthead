@@ -11,11 +11,6 @@ defaults:
       path: ""
     values:
       layout: default
-search_enabled: true
-heading_anchors: true
-aux_links:
-  AgentHead on GitHub:
-    - https://github.com/singhharsh1708/agenthead
-footer_content: AgentHead is in early development. Check the source and benchmark limitations.
+# Local layouts and assets override the remote theme.
 exclude:
   - PUBLISHING.md

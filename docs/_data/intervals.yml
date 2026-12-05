@@ -1,0 +1,42 @@
+# Historical 2026-12-05 snapshot. Values from docs/benchmarks.md and
+# bench-results/compare.mjs; intervals use 20,000 task-paired resamples.
+- name: cold-default
+  note: 3 repeats, 30 attempts per side
+  estimate: -4.0
+  low: -10.9
+  high: 3.9
+  change: "-4.0%"
+  interval: "-10.9% to +3.9%"
+  attempts: 30
+  wall: "-21.8%"
+  source: 2026-12-05-cold/cold-default.json
+- name: cold-loop-3x
+  note: 3 repeats, stop on pass, 30 per side
+  estimate: -15.9
+  low: -31.2
+  high: 1.0
+  change: "-15.9%"
+  interval: "-31.2% to +1.0%"
+  attempts: 30
+  wall: "-36.5%"
+  source: 2026-12-05-cold/cold-loop-3x.json
+- name: cold-loop-5x
+  note: 5 repeats, stop on pass, 50 per side
+  estimate: -7.3
+  low: -15.7
+  high: 2.4
+  change: "-7.3%"
+  interval: "-15.7% to +2.4%"
+  attempts: 50
+  wall: "-33.0%"
+  source: 2026-12-05-cold/cold-loop-5x.json
+- name: Codex gpt-6.1-sol
+  note: Estimated API cost, 3 repeats
+  estimate: -5.9
+  low: -19.6
+  high: 11.6
+  change: "-5.9%"
+  interval: "-19.6% to +11.6%"
+  attempts: 30
+  wall: "-3.4%"
+  source: 2026-12-05-codex/codex-3x.json

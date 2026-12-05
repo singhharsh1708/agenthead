@@ -5,6 +5,8 @@ nav_order: 2
 
 # Install
 
+> **Not on npm yet.** Build from source and install the local tarballs below.
+
 Use Node 22 (the repository's `.nvmrc`) or newer and npm. All packages remain
 `private: true`; the public name and scope are undecided. Local tarballs currently
 use the `@singhharsh1708` scope: `agenthead-core`, `agenthead-graph`, `agenthead-conductor`,

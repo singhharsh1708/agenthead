@@ -1,9 +1,8 @@
 ---
 title: What is AgentHead?
 nav_order: 1
+layout: home
 ---
-
-# AgentHead
 
 AgentHead is a local-first context layer for coding agents. It stores evidence from
 files and tools, selects context for a task, and keeps originals available for
@@ -18,7 +17,7 @@ AgentHead needs no API key or subscription and makes no model calls. Your agent
 (Claude Code on any plan or API account, Codex, Cursor or any MCP client) uses its
 own account. Only the optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 
-## Start here
+### Start here
 
 - [Install](install.md) with Node 22.
 - [Quick start](quick-start.md) for Claude Code, Codex CLI,
@@ -28,7 +27,7 @@ own account. Only the optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 - [CLI reference](cli.md) and
   [MCP tool reference](mcp.md).
 
-## How it works
+### How it works
 
 Evidence stays in the project's `.agenthead/` directory: SQLite at
 `.agenthead/agenthead.db`, filtered originals under `.agenthead/blobs/`, and an optional

@@ -55,6 +55,8 @@ AgentHead was cheaper in all three cold runs (-4% to -16%) and consistently fast
 at 30 to 50 attempts per side. **Every cold-run 95% interval still crosses zero:
 the effect is suggestive, not yet significant.**
 
+{% include interval-plot.html %}
+
 All ran on 2026-12-05 with `claude-sonnet-5-5` at
 `9396e3a1562c5b8719b70b7fe28156a685e1ac52` (main after PRs #78 and #84): cold
 task-content caches (the default since #78), target-first packs (#84), adaptive
