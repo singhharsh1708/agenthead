@@ -1,0 +1,382 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, delimiter, dirname, join, posix } from "node:path";
+import process from "node:process";
+import { createInterface } from "node:readline";
+import { clearTimeout, setTimeout } from "node:timers";
+import { fileURLToPath, URL } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const temp = realpathSync(mkdtempSync(join(tmpdir(), "cortex-pack-")));
+const project = join(temp, "consumer");
+const tarballs = join(temp, "tarballs");
+const stage = join(temp, "stage");
+const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+const writeJson = (path, value) =>
+  writeFileSync(path, JSON.stringify(value, null, 2) + "\n");
+const workspaces = ["core", "graph", "conductor", "cli", "mcp"].map((name) => ({
+  location: `packages/${name}`,
+  manifest: readJson(join(root, "packages", name, "package.json")),
+}));
+const byName = new Map(workspaces.map((entry) => [entry.manifest.name, entry]));
+
+// No inherited API keys, agent configuration, NODE_PATH or NODE_OPTIONS. Use an
+// empty npm cache and config so a developer's registry/cache cannot mask a gap.
+const env = {
+  PATH: [
+    dirname(process.execPath),
+    ...(process.env.PATH ?? "")
+      .split(delimiter)
+      .filter((path) => !path.includes("node_modules")),
+  ].join(delimiter),
+  ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+  npm_config_offline: "true",
+  npm_config_cache: join(temp, "cache"),
+  npm_config_userconfig: join(temp, "npmrc"),
+  npm_config_globalconfig: join(temp, "global-npmrc"),
+  CORTEX_LSP: "off",
+};
+
+function run(command, args, cwd = project) {
+  return execFileSync(command, args, {
+    cwd,
+    env,
+    encoding: "utf8",
+    timeout: 60_000,
+    maxBuffer: 10 * 1024 * 1024,
+  });
+}
+
+function tarballEntry(path, entry) {
+  return {
+    ...entry,
+    resolved: `file:${path}`,
+    integrity:
+      "sha512-" +
+      createHash("sha512").update(readFileSync(path)).digest("base64"),
+  };
+}
+
+// Preserve the locked dependency placements, including nested duplicate versions.
+function resolveDependency(packages, location, name) {
+  let parent = location;
+  while (true) {
+    const candidate = posix.join(parent, "node_modules", name);
+    if (packages[candidate]) return candidate;
+    if (!parent) return undefined;
+    parent = posix.dirname(parent);
+    if (parent === ".") parent = "";
+  }
+}
+
+async function handshake(bin) {
+  const child = spawn(bin, [project], { cwd: project, env, stdio: "pipe" });
+  const lines = createInterface({ input: child.stdout });
+  let stderr = "";
+  child.stderr.setEncoding("utf8").on("data", (text) => (stderr += text));
+  const closed = new Promise((resolve) => child.once("close", resolve));
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`MCP initialize timed out: ${stderr}`)),
+        10_000,
+      );
+      const finish = (error) => {
+        clearTimeout(timer);
+        if (error) reject(error);
+        else resolve();
+      };
+      child.once("error", finish);
+      child.once("exit", (code) =>
+        finish(new Error(`MCP exited before initialize (${code}): ${stderr}`)),
+      );
+      lines.on("line", (line) => {
+        try {
+          const message = JSON.parse(line);
+          assert.equal(message.jsonrpc, "2.0");
+          if (message.id !== 1) return;
+          assert.equal(message.error, undefined);
+          assert.equal(message.result.protocolVersion, "2024-11-05");
+          assert.equal(message.result.serverInfo.name, "cortex");
+          assert.ok(message.result.capabilities.tools);
+          child.stdin.write(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              method: "notifications/initialized",
+            }) + "\n",
+          );
+          finish();
+        } catch (error) {
+          finish(error);
+        }
+      });
+      child.stdin.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2024-11-05",
+            capabilities: {},
+            clientInfo: { name: "cortex-pack-smoke", version: "0.0.0" },
+          },
+        }) + "\n",
+      );
+    });
+  } finally {
+    lines.close();
+    child.kill("SIGKILL");
+    await closed;
+  }
+}
+
+try {
+  mkdirSync(project);
+  mkdirSync(tarballs);
+  mkdirSync(stage);
+  writeFileSync(env.npm_config_userconfig, "");
+  writeFileSync(env.npm_config_globalconfig, "");
+  assert.equal(readJson(join(root, "package.json")).private, true);
+  assert.equal(
+    readJson(join(root, "packages/bench/package.json")).private,
+    true,
+  );
+
+  const dependencies = {};
+  const packages = {};
+  const cortexTarballs = [];
+  for (const { location, manifest } of workspaces) {
+    assert.notEqual(manifest.private, true, manifest.name);
+    for (const [name, version] of Object.entries(manifest.dependencies ?? {})) {
+      if (!name.startsWith("@atelyohq/")) continue;
+      assert.equal(version, byName.get(name)?.manifest.version, name);
+    }
+    const [packed] = JSON.parse(
+      run(
+        "npm",
+        ["pack", "--json", "--pack-destination", tarballs],
+        join(root, location),
+      ),
+    );
+    const files = new Map(packed.files.map((file) => [file.path, file]));
+    for (const path of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) {
+      assert.ok(files.has(path), `${manifest.name}: missing ${path}`);
+    }
+    for (const target of Object.values(manifest.exports)) {
+      assert.ok(files.has(target.types.replace(/^\.\//, "")));
+      assert.ok(files.has(target.default.replace(/^\.\//, "")));
+    }
+    for (const bin of Object.values(manifest.bin ?? {})) {
+      assert.ok(files.get(bin.replace(/^\.\//, ""))?.mode & 0o111);
+    }
+    assert.ok(
+      [...files.keys()].every(
+        (path) => !/^(src|test-fixtures|tasks|node_modules)\//.test(path),
+      ),
+    );
+    const tarball = join(tarballs, packed.filename);
+    cortexTarballs.push(tarball);
+    dependencies[manifest.name] = `file:${tarball}`;
+    const {
+      name,
+      version,
+      license,
+      engines,
+      bin,
+      dependencies: runtime,
+    } = manifest;
+    packages[`node_modules/${name}`] = tarballEntry(tarball, {
+      name,
+      version,
+      license,
+      engines,
+      ...(bin ? { bin } : {}),
+      dependencies: runtime,
+    });
+  }
+
+  // Repack the installed third-party runtime closure as local test fixtures.
+  // This retains the already built SQLite binding for this Node/platform and
+  // avoids network-dependent prebuild/header downloads. Cortex itself is always
+  // installed from the unmodified output of npm pack above.
+  const locked = readJson(join(root, "package-lock.json")).packages;
+  const queue = workspaces.map(({ location, manifest }) => [
+    location,
+    manifest,
+  ]);
+  for (const [location, manifest] of queue) {
+    const edges = {
+      ...manifest.dependencies,
+      ...manifest.optionalDependencies,
+      ...manifest.peerDependencies,
+    };
+    for (const name of Object.keys(edges)) {
+      if (byName.has(name)) continue;
+      const resolved = resolveDependency(locked, location, name);
+      if (!resolved) {
+        assert.ok(
+          manifest.optionalDependencies?.[name] ||
+            manifest.peerDependenciesMeta?.[name]?.optional,
+          `Missing installed dependency: ${location} -> ${name}`,
+        );
+        continue;
+      }
+      if (packages[resolved]) continue;
+      const entry = { ...locked[resolved] };
+      assert.ok(!entry.link, `Unexpected workspace dependency: ${name}`);
+      delete entry.dev;
+      delete entry.devOptional;
+      const tarball = join(tarballs, `dependency-${queue.length}.tgz`);
+      cpSync(join(root, resolved), join(stage, "package"), {
+        recursive: true,
+        dereference: true,
+        filter: (path) => basename(path) !== "node_modules",
+      });
+      run("tar", ["-czf", tarball, "-C", stage, "package"]);
+      rmSync(join(stage, "package"), { recursive: true });
+      packages[resolved] = tarballEntry(tarball, entry);
+      queue.push([resolved, readJson(join(root, resolved, "package.json"))]);
+    }
+  }
+
+  const consumer = {
+    name: "cortex-pack-consumer",
+    version: "1.0.0",
+    private: true,
+    dependencies,
+  };
+  writeJson(join(project, "package.json"), consumer);
+  writeJson(join(project, "package-lock.json"), {
+    name: consumer.name,
+    version: consumer.version,
+    lockfileVersion: 3,
+    requires: true,
+    packages: { "": consumer, ...packages },
+  });
+  run("npm", [
+    "install",
+    "--offline",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+    ...cortexTarballs,
+  ]);
+  const installed = readJson(join(project, "package-lock.json")).packages;
+  for (const [location, entry] of Object.entries(installed)) {
+    assert.ok(!entry.link, `Installed link: ${location}`);
+    if (!location) continue;
+    assert.ok(entry.resolved.startsWith("file:"), location);
+    assert.ok(!lstatSync(join(project, location)).isSymbolicLink(), location);
+    assert.ok(realpathSync(join(project, location)).startsWith(project + "/"));
+  }
+  assert.ok(!installed["node_modules/@atelyohq/cortex-bench"]);
+  assert.ok(!installed["node_modules/@anthropic-ai/sdk"]);
+  for (const { location, manifest } of workspaces) {
+    const directory = join(project, "node_modules", manifest.name);
+    assert.equal(
+      readFileSync(join(directory, "LICENSE"), "utf8"),
+      readFileSync(join(root, "LICENSE"), "utf8"),
+    );
+    assert.equal(
+      readFileSync(join(directory, "THIRD_PARTY_NOTICES.md"), "utf8"),
+      readFileSync(join(root, location, "THIRD_PARTY_NOTICES.md"), "utf8"),
+    );
+  }
+  // Commands must still work after removing every tarball and staging directory.
+  rmSync(tarballs, { recursive: true });
+  rmSync(stage, { recursive: true });
+
+  writeFileSync(
+    join(project, "consumer.mts"),
+    `import { EvidenceStore, type EvidenceRecord } from "@atelyohq/cortex-core";
+import { GraphStore } from "@atelyohq/cortex-graph";
+import { lspOptionsFromEnv } from "@atelyohq/cortex-graph/lsp";
+import { packageName } from "@atelyohq/cortex-cli";
+import { createServer } from "@atelyohq/cortex-mcp";
+import { runTask } from "@atelyohq/cortex-conductor";
+const store = new EvidenceStore(".");
+const records: EvidenceRecord[] = store.search("smoke");
+const graph = new GraphStore(".");
+void [records, graph, packageName, createServer, runTask, lspOptionsFromEnv({})];
+store.close();
+`,
+  );
+  run(process.execPath, [
+    join(root, "node_modules/typescript/bin/tsc"),
+    "--noEmit",
+    "--strict",
+    "--skipLibCheck",
+    "false",
+    "--module",
+    "NodeNext",
+    "--target",
+    "ES2023",
+    "consumer.mts",
+  ]);
+  run(process.execPath, [
+    "--input-type=module",
+    "-e",
+    workspaces
+      .map(({ manifest }) => `await import(${JSON.stringify(manifest.name)});`)
+      .join("\n") + '\nawait import("@atelyohq/cortex-graph/lsp");',
+  ]);
+
+  const bin = (name) => join(project, "node_modules/.bin", name);
+  const cortex = (...args) => run(bin("cortex"), args);
+  const content =
+    "The smoke fixture keeps the retry budget at three attempts.\n";
+  writeFileSync(join(project, "evidence.txt"), content);
+  writeFileSync(join(project, "example.ts"), "export const smoke = 1;\n");
+  assert.equal(JSON.parse(cortex("init", "--json")).created, true);
+  const ingested = JSON.parse(
+    cortex("ingest", "evidence.txt", "--kind", "doc", "--json"),
+  );
+  assert.equal(ingested.redacted, false);
+  const pack = JSON.parse(
+    cortex(
+      "pack",
+      "--task",
+      "Explain the retry budget",
+      "--budget",
+      "1000",
+      "--json",
+    ),
+  );
+  assert.equal(pack.noop, false);
+  assert.ok(
+    pack.items.some((item) => item.id === ingested.id && item.text === content),
+  );
+  assert.equal(cortex("recover", ingested.handle), content);
+  // Exercise WASM/grammar resolution from the installed graph package too.
+  cortex("graph", "index", "--json");
+  const definition = JSON.parse(
+    cortex("definitions", "example.ts:1:14", "--json"),
+  );
+  assert.equal(definition.source, "graph");
+  assert.ok(
+    definition.locations.some(
+      (location) =>
+        location.file === "example.ts" &&
+        location.line === 1 &&
+        location.column === 14,
+    ),
+  );
+  await handshake(bin("cortex-mcp"));
+  process.stdout.write(
+    "Packed install passed: types, exports, init, ingest, pack, recover, graph and MCP initialize (offline, no API key).\n",
+  );
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}

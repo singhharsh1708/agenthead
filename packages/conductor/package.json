@@ -1,7 +1,6 @@
 {
   "name": "@atelyohq/cortex-conductor",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -13,9 +12,20 @@
   },
   "files": [
     "dist",
-    "THIRD_PARTY_NOTICES.md"
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE"
   ],
   "dependencies": {
     "@atelyohq/cortex-core": "0.0.0"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "prepack": "tsc -b && node ../../scripts/prepare-package.mjs"
   }
 }
