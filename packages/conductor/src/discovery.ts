@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { delimiter, extname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import {
   ClaudeAgentAdapter,
@@ -67,7 +67,9 @@ export async function findBinary(
           .map((directory) => resolve(cwd, directory, binary));
   const extensions =
     process.platform === "win32"
-      ? ["", ...(env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";")]
+      ? extname(binary)
+        ? [""]
+        : (env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").filter(Boolean)
       : [""];
   for (const path of paths)
     for (const extension of extensions) {

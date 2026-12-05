@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentRegistry, discoverAgents } from "./discovery.js";
+import { agentRegistry, discoverAgents, findBinary } from "./discovery.js";
 
 let root: string;
 let env: NodeJS.ProcessEnv;
@@ -262,4 +262,20 @@ describe("agent discovery", () => {
       });
     },
   );
+});
+
+it("uses PATHEXT rather than selecting npm's extensionless POSIX shim on Windows", async () => {
+  await writeFile(join(env.PATH!, "agenthead"), "#!/bin/sh\n");
+  const shim = join(env.PATH!, "agenthead.cmd");
+  await writeFile(shim, "@echo off\n");
+  await chmod(shim, 0o755);
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    const windowsEnv = { ...env, PATHEXT: ".cmd;.exe" };
+    expect(await findBinary("agenthead", windowsEnv)).toBe(shim);
+    expect(await findBinary(shim, windowsEnv)).toBe(shim);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+  }
 });
