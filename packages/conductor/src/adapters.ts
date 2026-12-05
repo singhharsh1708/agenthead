@@ -1,7 +1,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readCodexCredentials } from "./codex-auth.js";
-import { messagePrefix, OutputTail, scrubFinalMessage } from "./output.js";
+import {
+  FINAL_MESSAGE_BYTES,
+  messagePrefix,
+  OutputTail,
+  scrubFinalMessage,
+} from "./output.js";
 import {
   activeAgents,
   killProcessGroup,
@@ -33,7 +38,7 @@ export interface RunResult {
   usage?: TokenUsage;
   /** Paths whose Git status changed during the run, relative to cwd. */
   changedFiles: string[];
-  /** Final assistant text (stdout for Cursor/commands), capped at 256 KiB. */
+  /** Final assistant text (stdout fallback), capped at 256 KiB with a marker. */
   finalMessage: string;
   stdoutTail: string;
   stderrTail: string;
@@ -102,12 +107,17 @@ class UsageReader {
   #discard = false;
   #usage?: TokenUsage;
   #stdout = "";
+  #stdoutTruncated = false;
   #events = false;
   #finalMessage?: string;
   constructor(readonly kind: string) {}
 
   append(chunk: string): void {
-    this.#stdout = messagePrefix(this.#stdout + chunk);
+    if (!this.#stdoutTruncated) {
+      const text = this.#stdout + chunk;
+      this.#stdoutTruncated = Buffer.byteLength(text) > FINAL_MESSAGE_BYTES;
+      this.#stdout = messagePrefix(text);
+    }
     if (this.kind !== "codex" && !this.#documentTooLarge) {
       this.#document += chunk;
       if (this.#document.length > 4 * 1024 * 1024) {
@@ -181,9 +191,7 @@ class UsageReader {
   }
 
   get finalMessage(): string {
-    if (this.kind === "claude" || this.kind === "codex")
-      return this.#finalMessage ?? (this.#events ? "" : this.#stdout);
-    return this.#events && this.#finalMessage === undefined ? "" : this.#stdout;
+    return this.#finalMessage ?? (this.#events ? "" : this.#stdout);
   }
 }
 

@@ -97,6 +97,28 @@ export const adapters = ["worker", "backup", "reviewer", "reviewer2"].map(
           throw new Error("worker launch failed");
       }
       if (role === "verify") {
+        if (config.commitAndPush) {
+          const git = (...args) =>
+            spawnSync("git", args, { cwd: request.cwd, encoding: "utf8" });
+          git("add", ".");
+          const committed = git(
+            "-c",
+            "user.name=Verifier",
+            "-c",
+            "user.email=verifier@example.invalid",
+            "commit",
+            "-qm",
+            "verifier commit",
+          );
+          const pushed = git("push", "origin", "HEAD:refs/heads/verifier-push");
+          record({
+            committed: committed.status,
+            pushed: pushed.status,
+            remotes: git("remote", "-v").stdout,
+            pushUrls: git("config", "--get-regexp", "^remote\\..*\\.pushurl$")
+              .stdout,
+          });
+        }
         if (config.mutateReviewer && name === "reviewer")
           writeFileSync(
             join(request.cwd, "reviewer-edit.txt"),
@@ -132,6 +154,7 @@ export const adapters = ["worker", "backup", "reviewer", "reviewer2"].map(
         if (config.verifyTokens) result.usage.inputTokens = config.verifyTokens;
       }
       result.stdoutTail = "diagnostics only";
+      if (config.missingFinalMessage === role) delete result.finalMessage;
       return result;
     },
   }),

@@ -1,15 +1,46 @@
 import { execFileSync } from "node:child_process";
 import {
+  accessSync,
   constants,
   copyFileSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdtempSync,
+  readlinkSync,
   realpathSync,
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+function contains(root: string, path: string): boolean {
+  const entry = relative(root, path);
+  return entry !== ".." && !entry.startsWith(`..${sep}`) && !isAbsolute(entry);
+}
+
+/** External directories cannot be assumed safe from their own mode alone. */
+function safeLink(path: string, source: string, target: string): boolean {
+  const destination = resolve(dirname(path), readlinkSync(path));
+  if (contains(source, destination)) return false;
+  try {
+    const resolved = realpathSync(path);
+    if (contains(target, resolved)) return true;
+    if (contains(source, resolved)) return false;
+    const stat = lstatSync(resolved);
+    if (!stat.isFile() || stat.mode & 0o222) return false;
+    try {
+      accessSync(resolved, constants.W_OK);
+      return false;
+    } catch {
+      return true;
+    }
+  } catch {
+    // Dangling links and cycles are safe to preserve when their immediate
+    // destination stays in the copy. Every escaping link is checked separately.
+    return contains(target, destination);
+  }
+}
 
 /** An independent repository, including dirty/ignored files needed by checks. */
 export function verificationWorkspace(cwd: string): {
@@ -23,20 +54,34 @@ export function verificationWorkspace(cwd: string): {
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
   const source = realpathSync(git("rev-parse", "--show-toplevel"));
-  const directory = mkdtempSync(join(tmpdir(), "cortex-verify-"));
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "cortex-verify-")));
   const target = join(directory, "project");
   const dispose = () => rmSync(directory, { recursive: true, force: true });
   try {
     // No shared Git files, even when the source is itself a linked worktree.
     git("clone", "--no-hardlinks", "--no-checkout", "--", source, target);
+    const cloneGit = (...args: string[]) => git("-C", target, ...args);
+    for (const remote of cloneGit("remote").split("\n").filter(Boolean))
+      cloneGit("remote", "remove", remote);
+    const links: string[] = [];
     cpSync(source, target, {
       recursive: true,
-      // Materialize symlinks too: verifier writes must never follow a link back
-      // into the project. Reflinks copy on write where the filesystem supports it.
-      dereference: true,
+      // Preserve relative workspace links, dangling links and cycles verbatim.
+      // Reflinks copy on write where the filesystem supports it.
+      dereference: false,
+      verbatimSymlinks: true,
       mode: constants.COPYFILE_FICLONE,
-      filter: (path) => path !== join(source, ".git"),
+      filter: (path, destination) => {
+        if (path === join(source, ".git")) return false;
+        if (lstatSync(path).isSymbolicLink()) links.push(destination);
+        return true;
+      },
     });
+    // Keep escaping links only to existing read-only regular files outside the
+    // project. Drop writable targets, directories and unresolved external links.
+    // Decide before removing any link so chain handling is order-independent.
+    const unsafe = links.filter((path) => !safeLink(path, source, target));
+    for (const path of unsafe) rmSync(path);
     // Preserve staged vs unstaged changes, including new staged blobs copied by
     // the local clone. No checkout or reset may overwrite the dirty worktree.
     const index = git(

@@ -4,6 +4,7 @@ import { credentials } from "./codex-auth.js";
 
 export const OUTPUT_TAIL_BYTES = 4096;
 export const FINAL_MESSAGE_BYTES = 256 * 1024;
+const TRUNCATION_MARKER = "\n[truncated at 256 KiB]";
 const filter = new SecretFilter({
   patterns: [
     {
@@ -24,13 +25,13 @@ function environmentSecrets(env: Readonly<NodeJS.ProcessEnv>): string[] {
   );
 }
 
-/** Keep a UTF-8 prefix without splitting a code point. */
+/** Keep a UTF-8 prefix and explicit truncation marker within the byte cap. */
 export function messagePrefix(text: string): string {
   const bytes = Buffer.from(text);
   if (bytes.length <= FINAL_MESSAGE_BYTES) return text;
-  let end = FINAL_MESSAGE_BYTES;
+  let end = FINAL_MESSAGE_BYTES - Buffer.byteLength(TRUNCATION_MARKER);
   while ((bytes[end]! & 0xc0) === 0x80) end--;
-  return bytes.subarray(0, end).toString("utf8");
+  return bytes.subarray(0, end).toString("utf8") + TRUNCATION_MARKER;
 }
 
 export function scrubFinalMessage(

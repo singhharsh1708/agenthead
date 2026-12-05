@@ -24,8 +24,14 @@ To override the native adapters, use `--agents /path/to/local-agents.mjs` or
 Module paths resolve relative to the project directory.
 Implementation happens directly in that directory. Verification runs in an
 independent temporary copy, including dirty and ignored files needed by checks.
-The copy has its own Git metadata; all verifier edits are discarded, including
-when verification fails. No verifier edits are merged back into the project.
+The copy has its own Git metadata and no remotes or push URLs, so a verifier's
+`git push origin` cannot update the project. All verifier edits are discarded,
+including when verification fails. No verifier edits are merged back into the project.
+Symlinks are copied verbatim, preserving relative workspace links, dangling links
+and cycles inside the copy. Links that escape the copy are retained only when
+they resolve to an existing regular file outside the project with no write bits
+and no write access for the current user. Escaping links to the project, writable
+targets, directories or unresolved targets are dropped.
 Agents execute with your user's access, under their own authentication.
 The conductor has no model API client and adds no npm dependencies.
 
@@ -81,13 +87,15 @@ The verifier can build, test and write artifacts inside its disposable copy.
 
 Adapters capture `finalMessage` while streaming stdout, separately from the
 4 KiB diagnostic tails. Claude supplies its JSON result text; Codex supplies the
-last completed `agent_message` text. Cursor and generic commands supply stdout
-(the runner unwraps JSON result text when present). Each message keeps at most
-256 KiB of UTF-8 text, with secret filtering. Plain plans beyond that limit use
-the bounded prefix; truncated JSON envelopes fail closed. Reviews whose verdict
+last completed `agent_message` text. Cursor and generic commands supply parsed
+result text when present, falling back to stdout for plain output. Each message
+keeps at most 256 KiB of UTF-8 text, with secret filtering. Truncated messages end
+with `\n[truncated at 256 KiB]`, included within the cap. Reviews whose verdict
 is truncated become BLOCK. Parseable
 events without an assistant message produce an empty response, never raw JSON
 as a plan. Empty plans and reviews fail closed and trigger fallback.
+Custom adapters must return a string `finalMessage`; omitting it fails that
+attempt with `adapter <name> did not return finalMessage`.
 
 ## Review protocol and ledger
 

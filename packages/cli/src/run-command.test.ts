@@ -120,7 +120,7 @@ describe("cortex run with native adapters and the real router", () => {
     expect(summary.findings).toBe("The result matches the task.");
   });
 
-  it.each(["claude-code", "codex"])(
+  it.each(["claude-code", "codex", "cursor"])(
     "uses bounded final assistant messages for large plans and reviews from %s",
     (agent) => {
       const target = (model: string) => ({
@@ -149,13 +149,19 @@ describe("cortex run with native adapters and the real router", () => {
           },
           ["--max-rounds", "0"],
         );
-        expect(summary.plan).toBe("p".repeat(Math.min(size, 256 * 1024)));
+        const marker = "\n[truncated at 256 KiB]";
+        expect(summary.plan).toBe(
+          size > 256 * 1024
+            ? "p".repeat(256 * 1024 - marker.length) + marker
+            : "p".repeat(size),
+        );
         expect(summary.status, summary.reason).toBe(
           size > 256 * 1024 ? "block" : "ship",
         );
-        if (size > 256 * 1024)
+        if (size > 256 * 1024) {
           expect(summary.findings).toContain("no valid VERDICT line");
-        else expect(summary.findings).toMatch(/^r+$/);
+          expect(summary.findings).toContain(marker);
+        } else expect(summary.findings).toMatch(/^r+$/);
         expect(calls.at(-2)!.prompt).toContain(summary.plan);
       }
     },
@@ -303,6 +309,54 @@ function entries(taskId: string) {
 }
 
 describe("cortex run end to end with fake adapters", () => {
+  it("keeps project branches and refs unchanged when a verifier commits and pushes", () => {
+    const git = (...args: string[]) => {
+      const result = spawnSync("git", args, { cwd: project, encoding: "utf8" });
+      expect(result.status).toBe(0);
+      return result.stdout;
+    };
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      "-qm",
+      "base",
+    );
+    const branches = git("branch", "-a");
+    const refs = git("show-ref");
+    const { summary, events } = run({ commitAndPush: true });
+    expect(summary.status).toBe("ship");
+    expect(events.find((event) => "pushed" in event)).toMatchObject({
+      committed: 0,
+      pushed: expect.any(Number),
+      remotes: "",
+      pushUrls: "",
+    });
+    expect(events.find((event) => "pushed" in event).pushed).not.toBe(0);
+    expect(git("branch", "-a")).toBe(branches);
+    expect(git("show-ref")).toBe(refs);
+  });
+
+  it.each(["plan", "implement", "verify"])(
+    "reports missing finalMessage from --agents during %s",
+    (role) => {
+      const { summary } = run({ missingFinalMessage: role });
+      expect(summary.status).toBe("failed");
+      expect(summary.reason).toContain("did not return finalMessage");
+      const attempts = summary.attempts.filter(
+        (attempt) => attempt.role === role,
+      );
+      expect(attempts.length).toBeGreaterThan(0);
+      for (const attempt of attempts)
+        expect(attempt.error).toBe(
+          `adapter ${attempt.agent} did not return finalMessage`,
+        );
+    },
+  );
+
   it("plans, implements, independently ships, and persists changes and reported checks", () => {
     const { summary, calls } = run();
     expect(summary).toMatchObject({

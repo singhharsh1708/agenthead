@@ -231,6 +231,8 @@ export async function runTask(
         timeoutMs,
         env: { CORTEX_TASK: taskId },
       });
+      if (typeof result?.finalMessage !== "string")
+        throw new Error(`adapter ${adapter.name} did not return finalMessage`);
       attempt.exitCode = result.exitCode;
       const usage = result.usage;
       if (

@@ -40,6 +40,7 @@ const codexUsage = {
   cached_input_tokens: 20,
   reasoning_output_tokens: 4,
 };
+const truncationMarker = "\n[truncated at 256 KiB]";
 const emit = (value: unknown) =>
   `console.log(${JSON.stringify(JSON.stringify(value))});`;
 const record = `fs.writeFileSync(require('node:path').join(require('node:path').dirname(process.argv[1]), 'record.json'), JSON.stringify({ args: process.argv.slice(2), prompt: fs.readFileSync(0, 'utf8'), cwd: process.cwd(), env: process.env }));`;
@@ -130,7 +131,12 @@ describe("native adapters (fake binaries only)", () => {
                   : new CursorAgentAdapter({ binary, env });
           const result = await adapter.run({ prompt: role, cwd });
           expect(result.exitCode).toBe(0);
-          expect(result.finalMessage).toBe(text.slice(0, FINAL_MESSAGE_BYTES));
+          expect(result.finalMessage).toBe(
+            size > FINAL_MESSAGE_BYTES
+              ? text.slice(0, FINAL_MESSAGE_BYTES - truncationMarker.length) +
+                  truncationMarker
+              : text,
+          );
           expect(Buffer.byteLength(result.stdoutTail)).toBeLessThanOrEqual(
             4096,
           );
@@ -185,8 +191,35 @@ describe("native adapters (fake binaries only)", () => {
       prompt: "task",
       cwd,
     });
-    expect(Buffer.byteLength(result.finalMessage)).toBe(FINAL_MESSAGE_BYTES);
-    expect(result.finalMessage).toBe("🦊".repeat(FINAL_MESSAGE_BYTES / 4));
+    expect(Buffer.byteLength(result.finalMessage)).toBeLessThanOrEqual(
+      FINAL_MESSAGE_BYTES,
+    );
+    expect(result.finalMessage).toBe(
+      "🦊".repeat(
+        Math.floor((FINAL_MESSAGE_BYTES - truncationMarker.length) / 4),
+      ) + truncationMarker,
+    );
+  });
+
+  it("keeps the UTF-8 truncation marker final through later stdout chunks", async () => {
+    await fake(
+      `process.stdout.write('🦊'.repeat(70000)); setTimeout(() => process.stdout.write('\\nVERDICT: SHIP'), 20);`,
+    );
+    const result = await new CommandAgentAdapter({
+      command: [binary],
+      env,
+    }).run({
+      prompt: "review",
+      cwd,
+    });
+    expect(result.finalMessage).toBe(
+      "🦊".repeat(
+        Math.floor((FINAL_MESSAGE_BYTES - truncationMarker.length) / 4),
+      ) + truncationMarker,
+    );
+    expect(Buffer.byteLength(result.finalMessage)).toBeLessThanOrEqual(
+      FINAL_MESSAGE_BYTES,
+    );
   });
 
   it("runs Claude headless with documented effort and normalizes cache usage", async () => {
@@ -576,17 +609,29 @@ describe("native adapters (fake binaries only)", () => {
     expect(result.finalMessage).toBe("");
   });
 
-  it("keeps Cursor JSON stdout intact and fails closed for generic event-only output", async () => {
-    const output = JSON.stringify({ type: "result", result: "assistant text" });
-    await fake(`process.stdout.write(${JSON.stringify(output)});`);
-    expect(
-      (
-        await new CursorAgentAdapter({ binary, env }).run({
-          prompt: "task",
-          cwd,
-        })
-      ).finalMessage,
-    ).toBe(output);
+  it.each([20, 300000])(
+    "extracts %i-character Cursor JSON results before truncation",
+    async (size) => {
+      const text = "x".repeat(size);
+      const output = JSON.stringify({ type: "result", result: text });
+      await fake(`process.stdout.write(${JSON.stringify(output)});`);
+      expect(
+        (
+          await new CursorAgentAdapter({ binary, env }).run({
+            prompt: "task",
+            cwd,
+          })
+        ).finalMessage,
+      ).toBe(
+        size > FINAL_MESSAGE_BYTES
+          ? text.slice(0, FINAL_MESSAGE_BYTES - truncationMarker.length) +
+              truncationMarker
+          : text,
+      );
+    },
+  );
+
+  it("fails closed for generic event-only output", async () => {
     await fake(emit({ type: "result", usage: claudeUsage }));
     expect(
       (
