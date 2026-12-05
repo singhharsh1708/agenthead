@@ -16,6 +16,8 @@ import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { WorkspaceBoundary } from "@atelyohq/cortex-core";
 import { skill } from "./claude-code-skill.js";
+import { codexConfig } from "./setup-toml.js";
+import { cursorRule, editAgents } from "./setup-instructions.js";
 import {
   CommandError,
   UsageError,
@@ -75,7 +77,7 @@ interface Change {
  * Write the file (undefined deletes it), or leave it and say why. `created`
  * is what setup writes into a new file: deleting exactly that needs no backup.
  */
-type Decision =
+export type Decision =
   | { write: string | undefined; created: string }
   | { leave: "unchanged" | "kept"; note?: string };
 
@@ -136,24 +138,36 @@ function isCortexServer(entry: Json | undefined): boolean {
   );
 }
 
-function addServer(config: JsonObject): boolean {
-  const servers = objectField(config, "mcpServers", mcpFile);
+function addServer(
+  config: JsonObject,
+  file = mcpFile,
+  entry = server,
+): boolean {
+  const servers = objectField(config, "mcpServers", file);
   if (Object.hasOwn(servers, serverName)) {
     if (isCortexServer(servers[serverName])) return false;
     throw new CommandError(
-      `${mcpFile} already has a "${serverName}" server that does not run cortex-mcp; ` +
+      `${file} already has a "${serverName}" server that does not run cortex-mcp; ` +
         "rename or remove it, then run again. Nothing was changed",
     );
   }
-  servers[serverName] = structuredClone(server);
+  servers[serverName] = structuredClone(entry);
   return true;
 }
 
-function removeServer(config: JsonObject, notes: string[]): boolean {
+function removeServer(
+  config: JsonObject,
+  notes: string[],
+  file = mcpFile,
+  entry = server,
+): boolean {
+  // Validate the field on removal too, before planning any writes.
+  if (Object.hasOwn(config, "mcpServers"))
+    objectField(config, "mcpServers", file);
   const servers = config["mcpServers"];
   if (!isObject(servers) || !Object.hasOwn(servers, serverName)) return false;
   // Only the exact entry setup writes: anything else may be someone's own.
-  if (!isDeepStrictEqual(servers[serverName], server)) {
+  if (!isDeepStrictEqual(servers[serverName], entry)) {
     notes.push(`its "${serverName}" server is not the one setup writes`);
     return false;
   }
@@ -284,15 +298,41 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
   const { values, positionals } = parse(args, {
     hooks: { type: "boolean" },
     remove: { type: "boolean" },
+    force: { type: "boolean" },
   });
   const [target, ...extra] = positionals;
-  if (target !== "claude-code" || extra.length > 0) {
-    throw new UsageError("cortex setup takes one target: claude-code");
+  if (
+    !target ||
+    !["claude-code", "codex", "cursor", "generic"].includes(target) ||
+    extra.length > 0
+  ) {
+    throw new UsageError(
+      "cortex setup takes one target: claude-code, codex, cursor or generic",
+    );
+  }
+  if (values.hooks && target !== "claude-code") {
+    throw new UsageError("--hooks is only supported for setup claude-code");
+  }
+  if (values.force && target !== "codex") {
+    throw new UsageError("--force is only supported for setup codex");
   }
   const remove = values.remove === true;
   // Every path is checked before anything is written: none may leave the
   // project or pass through a symbolic link, the backups included.
   const boundary = new WorkspaceBoundary(ctx.cwd);
+  const projectServer = { command: "cortex-mcp", args: [boundary.root] };
+  if (target === "generic") {
+    // A pasteable configuration only: no files or backups, even with --remove.
+    if (remove) emit(ctx, values.json, { files: [] }, "Nothing to remove.");
+    else
+      emit(
+        ctx,
+        values.json,
+        { mcpServers: { cortex: projectServer } },
+        JSON.stringify({ mcpServers: { cortex: projectServer } }, null, 2),
+      );
+    return;
+  }
   const results: FileResult[] = [];
   const changes: Change[] = [];
 
@@ -303,6 +343,14 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
   ) => {
     const path = boundary.resolveStorage(file);
     const backupPath = boundary.resolveStorage(file + ".bak");
+    for (const candidate of [path, backupPath]) {
+      const info = lstatSync(candidate, { throwIfNoEntry: false });
+      if (info && !info.isFile()) {
+        throw new CommandError(
+          `${file} or its backup is not a regular file; nothing was changed`,
+        );
+      }
+    }
     const before = readOptional(path);
     const decision = decide(before);
     if (decision === undefined) return; // Absent and nothing to add.
@@ -340,25 +388,60 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
         : { leave: "unchanged" };
     };
 
-  plan(mcpFile, editJson(mcpFile, addServer, removeServer));
-  plan(skillFile, (before) => {
-    if (before === undefined) {
-      return remove ? undefined : { write: skill, created: skill };
-    }
-    if (before === skill) {
-      return remove
-        ? { write: undefined, created: skill }
-        : { leave: "unchanged" };
-    }
-    return {
-      leave: "kept",
-      note: remove
-        ? "it has local changes"
-        : "it has local changes; delete it and run again to replace it",
+  const editOwned =
+    (text: string) =>
+    (before: string | undefined): Decision | undefined => {
+      if (before === undefined) {
+        return remove ? undefined : { write: text, created: text };
+      }
+      if (before === text) {
+        return remove
+          ? { write: undefined, created: text }
+          : { leave: "unchanged" };
+      }
+      return {
+        leave: "kept",
+        note: remove
+          ? "it has local changes"
+          : "it has local changes; delete it and run again to replace it",
+      };
     };
-  });
-  if (remove || values.hooks) {
-    plan(settingsFile, editJson(settingsFile, addHooks, removeHooks));
+
+  if (target === "claude-code") {
+    plan(
+      mcpFile,
+      editJson(
+        mcpFile,
+        (config) => addServer(config),
+        (config, notes) => removeServer(config, notes),
+      ),
+    );
+    plan(skillFile, editOwned(skill));
+    if (remove || values.hooks) {
+      plan(settingsFile, editJson(settingsFile, addHooks, removeHooks));
+    }
+  } else if (target === "codex") {
+    plan(join(".codex", "config.toml"), (before) =>
+      codexConfig(before, boundary.root, remove, values.force === true),
+    );
+    plan("AGENTS.md", (before) => editAgents(before, remove));
+  } else {
+    const file = join(".cursor", "mcp.json");
+    // Cursor resolves this to the project containing .cursor/mcp.json, so a
+    // committed config also serves the right store in a clone or worktree.
+    const cursorServer = {
+      command: "cortex-mcp",
+      args: ["${workspaceFolder}"],
+    };
+    plan(
+      file,
+      editJson(
+        file,
+        (config) => addServer(config, file, cursorServer),
+        (config, notes) => removeServer(config, notes, file, cursorServer),
+      ),
+    );
+    plan(join(".cursor", "rules", "cortex.mdc"), editOwned(cursorRule));
   }
 
   for (const { path, backupPath, before, after, backup, result } of changes) {
@@ -379,14 +462,20 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
 
   const lines = results.map(
     (r) =>
-      `${r.file}: ${describeAction[r.action]}` +
-      (r.note ? ` (${r.note})` : "") +
+      (target === "codex" && r.action === "kept"
+        ? `${r.file}: kept: ${r.note}`
+        : `${r.file}: ${describeAction[r.action]}` +
+          (r.note ? ` (${r.note})` : "")) +
       (r.backup ? `; previous version saved as ${r.backup}` : ""),
   );
   if (remove && lines.length === 0) lines.push("Nothing to remove.");
   if (!remove) {
     lines.push(
-      "Next: start Claude Code here, approve the cortex server, and run /mcp to see its tools.",
+      target === "claude-code"
+        ? "Next: start Claude Code here, approve the cortex server, and run /mcp to see its tools."
+        : target === "codex"
+          ? "Next: trust this project in Codex, then run codex mcp list to check the cortex server."
+          : "Next: open this project in Cursor and enable the cortex server in MCP settings.",
     );
   }
   emit(ctx, values.json, { files: results }, lines.join("\n"));

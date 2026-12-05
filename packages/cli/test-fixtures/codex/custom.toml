@@ -1,0 +1,7 @@
+[mcp_servers.'cortex'] # manually configured
+command = "cortex-mcp"
+args = ["/work/another-project"]
+startup_timeout_sec = 30
+
+[mcp_servers.cortex.env]
+CORTEX_LSP = "on"

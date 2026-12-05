@@ -1,0 +1,18 @@
+# Keep comments, whitespace and table ordering.
+model = "local-choice"
+approval_policy = 'on-request'
+
+[projects."/work/team.repo"]
+trust_level = "trusted"
+
+[mcp_servers]
+[mcp_servers.docs]
+command = "docs-server"
+args = ["--root", "docs",] # trailing comma
+startup_timeout_sec = 12.5
+
+[mcp_servers.docs.env]
+DOCS_MODE = "local # only"
+
+[features]
+example = true

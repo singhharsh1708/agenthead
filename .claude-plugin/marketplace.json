@@ -1,0 +1,15 @@
+{
+  "name": "cortex-local",
+  "owner": {
+    "name": "singhharsh1708",
+    "email": "hs1663531@gmail.com"
+  },
+  "plugins": [
+    {
+      "name": "cortex",
+      "source": "./",
+      "description": "Local context, code navigation, project memory and verification. No API key required.",
+      "version": "0.0.0"
+    }
+  ]
+}

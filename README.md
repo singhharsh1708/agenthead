@@ -1,6 +1,6 @@
 # Cortex
 
-Cortex is a local-first context layer for coding agents, shipped as a TypeScript library, a CLI and an MCP server. It is in early development.
+Cortex is a local-first context layer for coding agents, shipped as a TypeScript library, a CLI and an MCP server. It is in early development. Cortex runs locally and never calls a model: **no API key is needed**, whether your coding agent uses a subscription (including Claude Pro or Max through Claude Code) or an API account. Only the real-agent benchmark needs a key; the fake benchmark agent works offline.
 
 ## Verification ledger
 
@@ -128,7 +128,7 @@ Bench numbers from before and after PR #60 are not comparable, because the promp
 
 ### How it is tested
 
-`npm test` runs 1,273 tests (one more is skipped) across the core, CLI, MCP, graph and bench packages, and CI runs lint, format check, typecheck and build as well. The bench tests use mocked API clients, so they spend nothing. The security tests cover the secret filter, the workspace boundary, the untrusted-evidence envelope that wraps MCP results, and the isolation of task checks; the [threat model](docs/threat-model.md) maps each threat to its defence and test.
+`npm test` runs more than 1,000 tests across the core, CLI, MCP, graph and bench packages, and CI runs lint, format check, typecheck and build as well. The bench tests use mocked API clients, so they spend nothing. The security tests cover the secret filter, the workspace boundary, the untrusted-evidence envelope that wraps MCP results, and the isolation of task checks; the [threat model](docs/threat-model.md) maps each threat to its defence and test.
 
 ## Code graph
 
@@ -153,7 +153,24 @@ with results in its untrusted-data envelope. A language server can run code
 from the project, so both answer from the graph alone unless their environment
 sets `CORTEX_LSP=on`, which you should do only for projects you trust.
 
-## Claude Code
+## Agent integrations
+
+Run setup in the project root after building and putting `cortex` and
+`cortex-mcp` on your `PATH` (see the linked integration pages).
+
+| Client             | Setup                                                       | Guide                                                               |
+| ------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| Claude Code        | `cortex setup claude-code`                                  | [Project setup](docs/integrations/claude-code.md)                   |
+| Codex CLI          | `cortex setup codex`                                        | [Codex](docs/integrations/codex.md)                                 |
+| Cursor             | `cortex setup cursor`                                       | [Cursor](docs/integrations/cursor.md)                               |
+| Any MCP client     | `cortex setup generic`                                      | [Generic MCP](docs/integrations/generic.md)                         |
+| Claude Code plugin | `claude plugin install --scope project cortex@cortex-local` | [Marketplace installation](docs/integrations/claude-code-plugin.md) |
+
+The file-writing setup commands merge existing configuration, back it up,
+refuse symbolic links and malformed config, and support `--remove`. Repeated
+setup or removal writes nothing. Generic setup prints JSON without writing files.
+
+### Claude Code
 
 `cortex setup claude-code` registers `cortex-mcp` in the project's `.mcp.json`
 and adds a Cortex skill. `--hooks` also adds hooks that store Bash output as
