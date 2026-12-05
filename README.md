@@ -14,7 +14,8 @@ account.
 
 - **Packs context** for a task within a token budget, aiming to include the
   files the task needs and leaving out the rest.
-- **Recovers** anything shortened or left out, byte for byte, on request.
+- **Recovers** anything shortened or left out, byte for byte apart from filtered
+  secrets, on request.
 - **Navigates code** with a tree-sitter graph of definitions, references and
   imports for TypeScript, JavaScript and Python.
 - **Records verification:** a task counts as done only when a change is followed
@@ -35,8 +36,9 @@ Requires Node 22. Cortex is not on npm yet, so build it from source; see
 | Cursor             | `cortex setup cursor`      | [Cursor](docs/integrations/cursor.md)             |
 | Any MCP client     | `cortex setup generic`     | [Generic MCP](docs/integrations/generic.md)       |
 
-Each setup merges with existing configuration, keeps a backup and supports
-`--remove`. See the [quick start](docs/quick-start.md).
+The Claude Code, Codex and Cursor setups merge with existing configuration, keep
+a backup and support `--remove`; generic setup only prints JSON. See the
+[quick start](docs/quick-start.md).
 
 ## Benchmarks
 
@@ -48,10 +50,11 @@ cache. Both sides solved every task.
 | Default, 3 repeats                      | -4.0%            | -10.9% to +3.9% | -22%      |
 | With stop-on-pass and edit tool, 5 reps | -7.3%            | -15.7% to +2.4% | -33%      |
 
-Cortex was cheaper and faster in every cold run, but every cost interval still
-crosses zero: the saving is suggestive, not yet proven. The tasks are small and
-only one model has been measured. Method, raw reports, earlier runs and
-limitations: [Benchmarks](docs/benchmarks.md) and
+Cortex was cheaper and faster in all three cold runs (a third, 3-repeat loop run
+gave -15.9%), but every cost interval still crosses zero: the saving is
+suggestive, not yet proven. The tasks are small and only one model has been
+measured. Method, raw reports, earlier runs and limitations:
+[Benchmarks](docs/benchmarks.md) and
 [bench-results](bench-results/README.md).
 
 ## Documentation
