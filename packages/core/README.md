@@ -299,7 +299,7 @@ space, ahead of documents and other evidence. These reservations cannot overflow
 the budget. When one cannot fit, the builder can
 send a labeled source excerpt around its strongest matching line, with original
 line numbers and a recovery handle. This excerpt is a stopgap; syntax outlines
-are tracked in [issue #78](https://github.com/singhharsh1708/cortex/issues/78).
+are tracked in [issue #79](https://github.com/singhharsh1708/cortex/issues/79).
 
 When the budget is tight, generic `README`, `package.json` and `__init__.py`
 files are selected last unless the task names them, matches their body or path,

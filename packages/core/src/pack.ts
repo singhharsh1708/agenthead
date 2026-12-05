@@ -285,7 +285,7 @@ function full(candidate: Candidate): PackItem {
   };
 }
 
-/** Stopgap until syntax outlines (#78): a source window around task matches. */
+/** Stopgap until syntax outlines (#79): a source window around task matches. */
 function sourceExcerpt(
   entry: Candidate,
   taskWords: Set<string>,
