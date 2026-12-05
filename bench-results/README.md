@@ -2,8 +2,9 @@
 
 Raw reports from five real-model runs of `cortex-bench` on 2026-12-05. The
 JSON files are the evidence. The Markdown files are the same data as the tables
-`cortex-bench` prints. The summary and the per-task table are in the
-[root README](../README.md#benchmarks).
+`cortex-bench` prints. The summary is in the
+[root README](../README.md#benchmarks); the full tables, including per task, are
+on the [benchmarks page](../docs/benchmarks.md).
 
 | Run      | Files                                                                                | Commit                                                                                             | Command                                                                            | Spend |
 | -------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----- |
