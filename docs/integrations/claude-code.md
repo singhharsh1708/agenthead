@@ -2,6 +2,8 @@
 
 `cortex setup claude-code` makes Cortex available in [Claude Code](https://code.claude.com/docs) for one project. It registers the `cortex-mcp` server, adds a skill that tells Claude when to use the Cortex tools, and, with `--hooks`, adds hooks that store Bash output as evidence and, when a task is set, keep Claude from stopping once while that task is not verified.
 
+Cortex runs locally and never calls a model. **No API key is needed to use Cortex.** Claude Code works with a Claude Pro or Max subscription as well as an API account. Only the real-agent benchmark (`cortex-bench --agent claude`) needs an API key; its fake agent works offline. You can also install the [Claude Code plugin](claude-code-plugin.md) from this repository's marketplace.
+
 ## Prerequisites
 
 `cortex` and `cortex-mcp` must be on your `PATH`, for you and for Claude Code. From a checkout of this repository:
