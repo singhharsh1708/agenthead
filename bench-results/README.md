@@ -127,8 +127,9 @@ merged by concatenating `attempts[]` in shard order and rebuilding `summary`,
 `groups` and `tasks` with `buildReport` from `packages/bench`; `config` is the
 shards' shared config, so `maxAttempts` (8) is the per-shard cap, not the merged
 total. Reports were scrubbed of local paths before committing: the Python
-venv path under a home directory became `<bench-venv>`, macOS temporary
-directories became `<tmp>/`, and the rest of the files are as generated. The
+venv path under a home directory became `<bench-venv>` and per-user
+`/private/var/folders` temporary directories became `<tmp>/`. Scratch paths
+that agents chose themselves under `/private/tmp` are left as generated. The
 repository's `SecretFilter` found nothing to redact in either file.
 
 ## Reproduce
