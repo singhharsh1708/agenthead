@@ -1,0 +1,118 @@
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import process from "node:process";
+import { URL } from "node:url";
+
+// Copied to a temporary tools directory by the CLI tests. No real agents or APIs.
+const config = JSON.parse(
+  readFileSync(new URL("./config.json", import.meta.url), "utf8"),
+);
+const record = (event) =>
+  appendFileSync(
+    new URL("./calls.jsonl", import.meta.url),
+    JSON.stringify(event) + "\n",
+  );
+let implementations = 0;
+
+export function routeTask(input) {
+  record({ route: input });
+  const step = (role, agent) => ({
+    role,
+    agent,
+    model: `${agent}-model`,
+    effort: "low",
+    reason: "fake route",
+  });
+  return {
+    steps: [
+      step("plan", "worker"),
+      step("implement", "worker"),
+      step("verify", "worker"),
+      step("verify", "reviewer"),
+    ],
+    fallbacks: [
+      step("plan", "backup"),
+      step("implement", "backup"),
+      step("verify", "reviewer2"),
+    ],
+  };
+}
+
+export const adapters = ["worker", "backup", "reviewer", "reviewer2"].map(
+  (name) => ({
+    name,
+    async available() {
+      if (config.unavailable === name) return false;
+      if (config.noVerifier && name !== "worker") return false;
+      return true;
+    },
+    async run(request) {
+      const role = request.prompt.startsWith("Plan ")
+        ? "plan"
+        : request.prompt.startsWith("Independently ")
+          ? "verify"
+          : "implement";
+      record({ name, role, ...request });
+      const result = {
+        exitCode: 0,
+        usage: { inputTokens: 50, outputTokens: 50 },
+        changedFiles: [],
+        stdoutTail:
+          "Inspect result.txt, implement the task, and run the check.",
+        stderrTail: "",
+      };
+      if (role === "plan" && config.planTokens)
+        result.usage.inputTokens = config.planTokens;
+      if (role === "implement") {
+        implementations++;
+        const broken =
+          config.blockForever || (config.blockFirst && implementations === 1);
+        if (!config.noChange)
+          writeFileSync(
+            join(request.cwd, "result.txt"),
+            broken ? "broken\n" : "ready\n",
+          );
+        result.changedFiles = ["result.txt"];
+        result.stdoutTail = "Updated result.txt";
+        if (config.implementTokens)
+          result.usage.inputTokens = config.implementTokens;
+        if (config.missingUsage) delete result.usage;
+        if (config.workerFailure && name === "worker") {
+          result.exitCode = 1;
+          result.stderrTail = "worker failed after editing";
+        }
+        if (config.workerThrow && name === "worker")
+          throw new Error("worker launch failed");
+      }
+      if (role === "verify") {
+        if (config.mutateReviewer && name === "reviewer")
+          writeFileSync(
+            join(request.cwd, "reviewer-edit.txt"),
+            "unwanted edit\n",
+          );
+        const script =
+          "const fs = require('node:fs'); const ok = fs.readFileSync('result.txt', 'utf8') === 'ready\\n'; console.log(ok ? 'passed' : 'expected ready'); process.exitCode = ok ? 0 : 1;";
+        const checked = spawnSync(process.execPath, ["-e", script], {
+          cwd: request.cwd,
+          encoding: "utf8",
+        });
+        const check = {
+          command: "node check-result",
+          exitCode: checked.status,
+          output: checked.stdout + checked.stderr,
+        };
+        const verdict =
+          checked.status === 0 || config.falseShip ? "SHIP" : "BLOCK";
+        result.stdoutTail = `${checked.status === 0 ? "The result matches the task." : "Fix result.txt: expected ready."}\nCHECK: ${JSON.stringify(check)}\nVERDICT: ${verdict}`;
+        if (config.malformed && name === "reviewer")
+          result.stdoutTail += "\ntrailing text";
+        if (config.noChecks)
+          result.stdoutTail = "No commands were run.\nVERDICT: SHIP";
+        if (config.reviewerFailure && name === "reviewer") result.exitCode = 1;
+        if (config.verifyTokens) result.usage.inputTokens = config.verifyTokens;
+      }
+      return result;
+    },
+  }),
+);
