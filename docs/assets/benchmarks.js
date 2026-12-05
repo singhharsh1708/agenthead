@@ -178,7 +178,9 @@ export function renderReports(runs) {
           const stopped = report.stopped
             ? `<p><strong>Stopped early:</strong> ${escape(report.stopped.reason)} (planned attempts: ${escape(report.stopped.plannedAttempts)})</p>`
             : "";
-          return `<details><summary>${escape(path)} — per-task results and metrics</summary>
+          const estimated =
+            report.costBasis === "estimated" ? " (estimated USD)" : "";
+          return `<details><summary>${escape(path)} — per-task results and metrics${estimated}</summary>
             <p><a href="${escape(url)}">Raw JSON</a>${markdownUrl ? ` · <a href="${escape(markdownUrl)}">Markdown report</a>` : ""}</p>
             ${stopped}${metrics}${tasks}</details>`;
         })

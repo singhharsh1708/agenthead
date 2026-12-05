@@ -22,11 +22,14 @@ claim about future models.
 
 - Ten small coding tasks, five TypeScript and five Python, each with a hidden
   offline check. The model sees only pass/fail through `run_check`.
-- Same system prompt, model (`claude-sonnet-5-5`), file tools, 30-turn limit and
-  prompt caching on both sides. The agent uses `list_files`, `read_file`,
-  `write_file` and `run_check`.
-- Baseline starts with the prompt and explores with file tools. Cortex also gets
-  a context pack and a benchmark-specific `recover` tool for compressed/omitted
+- Claude runs: same system prompt, model (`claude-sonnet-5-5`), file tools,
+  30-turn limit and prompt caching on both sides. The agent uses `list_files`,
+  `read_file`, `write_file` and `run_check`.
+- Codex runs: the Codex CLI (`gpt-6.1-sol`, medium effort) with its own native
+  tools on both sides; Cortex reaches it over MCP instead of a `recover` tool.
+  See the [harness documentation](https://github.com/singhharsh1708/cortex/blob/main/packages/bench/README.md).
+- Baseline starts with the prompt and explores with file tools. In the Claude
+  runs, Cortex also gets a context pack and a benchmark-specific `recover` tool for compressed/omitted
   paths. On a noop it receives exactly baseline's input and tools.
 - Every attempt gets a fresh fixture workspace and evidence store. Fresh files
   do not imply a cold model prompt cache. Attempts include their check time.

@@ -226,6 +226,16 @@ describe("benchmark page data", () => {
       expect(html).toContain(run.url);
       for (const task of run.report.tasks) expect(html).toContain(task.taskId);
     }
+    // Estimated (subscription) costs are labelled in the summary row and the
+    // details heading, and metered runs are never labelled.
+    const estimated = runs.filter(
+      (run) => (run.report as { costBasis?: string }).costBasis === "estimated",
+    );
+    expect(estimated.length).toBeGreaterThan(0);
+    expect(html.split("(estimated USD)").length - 1).toBe(estimated.length * 2);
+    expect(
+      benchmarks.renderReports(runs.filter((run) => !estimated.includes(run))),
+    ).not.toContain("(estimated USD)");
     const page = read(join(docs, "benchmarks.md"));
     expect(page).toContain(
       "Most of the adaptive run's -11% comes from prompt caching across repeats.",
