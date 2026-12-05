@@ -5,10 +5,10 @@ nav_order: 2
 
 # Install
 
-Use Node 22 (the repository's `.nvmrc`) or newer and npm. All packages remain
-`private: true`; the public name and scope are undecided. Local tarballs currently
-use the `@singhharsh1708` scope: `agenthead-core`, `agenthead-graph`, `agenthead-conductor`,
-`agenthead-cli` and `agenthead-mcp`. They share version `0.0.0`; internal dependencies
+Use Node 22 (the repository's `.nvmrc`) or newer and npm. The packages are
+`@agenthead/core`, `@agenthead/graph`, `@agenthead/conductor`, `@agenthead/cli`
+and `@agenthead/mcp`. They are not on npm yet (`private: true`), so install them
+from the tarballs attached to a GitHub release or built with `npm pack`. They share version `0.1.0`; internal dependencies
 use that exact version. The benchmark stays source-only.
 
 AgentHead's evidence commands and MCP server need no API key or subscription and
@@ -45,7 +45,7 @@ Copy all five `.tgz` files to the machine where your agent or MCP client runs,
 then install them together:
 
 ```sh
-npm install --global /absolute/path/to/artifacts/singhharsh1708-agenthead-*.tgz
+npm install --global /absolute/path/to/artifacts/agenthead-{core,graph,conductor,cli,mcp}-0.1.0.tgz
 agenthead --help
 ```
 
@@ -66,7 +66,7 @@ For a project-local installation instead:
 
 ```sh
 cd /absolute/path/to/your/project
-npm install /absolute/path/to/artifacts/singhharsh1708-agenthead-*.tgz
+npm install /absolute/path/to/artifacts/agenthead-{core,graph,conductor,cli,mcp}-0.1.0.tgz
 ./node_modules/.bin/agenthead --help
 ```
 

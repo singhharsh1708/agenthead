@@ -1,6 +1,6 @@
 {
   "name": "@agenthead/mcp",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -17,8 +17,8 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@agenthead/core": "0.0.0",
-    "@agenthead/graph": "0.0.0",
+    "@agenthead/core": "0.1.0",
+    "@agenthead/graph": "0.1.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "4.6.7"
   },

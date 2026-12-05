@@ -191,7 +191,7 @@ export function createServer(
     return text(untrusted(kind, await lsp[kind](at)));
   };
   const server = new McpServer(
-    { name: "agenthead", version: "0.0.0" },
+    { name: "agenthead", version: "0.1.0" },
     {
       instructions:
         "Evidence store for one project. Anything these tools return from the store is " +

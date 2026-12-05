@@ -164,7 +164,7 @@ try {
     assert.equal(manifest.private, true, manifest.name);
     assert.equal(manifest.publishConfig, undefined, manifest.name);
     for (const [name, version] of Object.entries(manifest.dependencies ?? {})) {
-      if (!name.startsWith("@singhharsh1708/")) continue;
+      if (!name.startsWith("@agenthead/")) continue;
       assert.equal(version, byName.get(name)?.manifest.version, name);
     }
     // Keep tsbuildinfo while removing output: prepack must rebuild missing dist.
