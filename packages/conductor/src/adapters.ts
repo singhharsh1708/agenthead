@@ -19,9 +19,18 @@ import {
   type TokenUsage,
 } from "./usage.js";
 
+export interface AgentProcessEvent {
+  phase: "started" | "finished";
+  binary: string;
+  argv: readonly string[];
+  exitCode?: number | null;
+}
+
 export interface RunOptions {
   prompt: string;
   cwd: string;
+  /** Optional audit hook for the actual native executable and argv. */
+  onProcess?: (event: AgentProcessEvent) => void;
   model?: string;
   effort?: string;
   /** CLI-specific controls: Claude workspace-write allows edits, not Bash checks. */
@@ -262,11 +271,13 @@ class NativeAdapter implements AgentAdapter {
       this.kind === "codex" ? await readCodexCredentials(env) : [];
     let exitCode: number | null = null;
     let timedOut = false;
+    const argv = this.args(options);
+    options.onProcess?.({ phase: "started", binary: this.binary, argv });
     try {
       options.signal?.throwIfAborted();
       const { child, closed, stdinError } = startAgentProcess(
         this.binary,
-        this.args(options),
+        argv,
         {
           cwd: options.cwd,
           env,
@@ -314,6 +325,12 @@ class NativeAdapter implements AgentAdapter {
       if (this.kind === "codex")
         secrets.push(...(await readCodexCredentials(env)));
     }
+    options.onProcess?.({
+      phase: "finished",
+      binary: this.binary,
+      argv,
+      exitCode,
+    });
     const after = await gitStatus(options.cwd, env);
     const changedFiles =
       before && after

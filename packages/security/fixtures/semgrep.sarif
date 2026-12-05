@@ -1,0 +1,43 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Semgrep OSS",
+          "rules": [
+            {
+              "id": "agenthead.python.sql-concatenation",
+              "properties": {
+                "tags": ["CWE-89"],
+                "security-severity": "8.1"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "agenthead.python.sql-concatenation",
+          "level": "error",
+          "message": {
+            "text": "Use SQL parameters instead of concatenating input into queries."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "packages/bench/tasks/security/sql-injection/app.py"
+                },
+                "region": {
+                  "startLine": 3,
+                  "endLine": 3
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

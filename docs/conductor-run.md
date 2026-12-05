@@ -85,7 +85,9 @@ not start. Exhausted verifier fallbacks leave the task unfinished.
 Programmatic callers use `runTask(options, { adapters, agents, routingConfig,
 routeTask, store })`, with all dependencies except `adapters` optional. Task
 options use the exported `RunTaskOptions`; `RunOptions` remains the native
-adapter request type. The optional store remains caller-owned. Otherwise the
+adapter request type. The optional store remains caller-owned. A caller running in a disposable copy
+with a store in another project can supply `storageAuditRoot` so the same storage
+audit protects that store; its default remains the execution directory. Otherwise the
 runner opens and closes an evidence store. `timeoutMs` uses the adapters'
 300,000 ms default and is passed to each call; adapters enforce it. Each request
 receives `AGENTHEAD_TASK` in its environment overrides, and `permissions` is

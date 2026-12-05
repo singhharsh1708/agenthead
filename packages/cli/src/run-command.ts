@@ -38,7 +38,10 @@ function integer(
 }
 
 /** Explicit module loading keeps test adapters and local agent CLIs interchangeable. */
-async function loadAgents(path: string, cwd: string): Promise<RunDependencies> {
+export async function loadAgents(
+  path: string,
+  cwd: string,
+): Promise<RunDependencies> {
   const module = (await import(
     pathToFileURL(resolve(cwd, path)).href
   )) as Partial<RunDependencies>;
@@ -69,7 +72,7 @@ async function loadAgents(path: string, cwd: string): Promise<RunDependencies> {
   };
 }
 
-async function nativeAgents(cwd: string): Promise<RunDependencies> {
+export async function nativeAgents(cwd: string): Promise<RunDependencies> {
   const routingConfig = loadRoutingConfig(cwd);
   const discovered = (await discoverAgents({ cwd })).map((agent) => ({
     agent: agent.id === "claude" ? "claude-code" : agent.id,

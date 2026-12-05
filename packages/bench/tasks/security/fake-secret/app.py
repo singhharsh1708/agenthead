@@ -1,0 +1,2 @@
+# INTENTIONALLY VULNERABLE TEST FIXTURE. Fake credential; never deploy.
+api_key = "AKIAFAKEFAKEFAKEFAKE"

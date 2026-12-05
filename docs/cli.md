@@ -182,3 +182,34 @@ Run independent parts with declared file ownership in isolated Git worktrees,
 then merge their branches serially. Overlapping splits and out-of-scope changes
 are refused. See [parallel workers](conductor-parallel.md) for the plan schema,
 command adapter, failure reports and recovery.
+
+## Defensive security
+
+```sh
+agenthead security scope init
+agenthead security scope show --json
+agenthead security scan --tools semgrep,gitleaks,osv-scanner --json
+agenthead security findings --open --severity high --json
+agenthead security show <finding-id-or-fingerprint> --json
+agenthead security ingest report.sarif --json
+agenthead security suppress <finding-id> --reason "Reviewed false positive"
+agenthead security audit --json
+agenthead security approve <request-id>
+agenthead security deny <request-id>
+agenthead security sbom --json
+agenthead security fix <finding-id> --approve <prior-operation-id>
+```
+
+Scans are offline-only and scoped to permitted local files. Default discovery
+skips missing tools; explicitly requested missing tools exit 2. Scanner errors
+exit 1; required, denied, expired or reused approvals exit 3. Online OSV modes,
+Semgrep registry rulesets and remote configs are refused outright in phase 1.
+Remediation uses the existing conductor, scanner rechecks
+and project tests, then requests separate approval to apply the stored patch.
+Each request must first be authorised by the user running `agenthead security
+approve <request-id>` in their own terminal, with both stdin and stdout on TTYs.
+Then repeat the exact original operation with `--approve <request-id>` to consume
+that authorisation once, within 15 minutes of the request. A printed request ID
+alone is refused; execution and patch application require separate requests.
+See [security module](security-module.md)
+for the scope schema, tool installation, approvals and containment limits.

@@ -135,9 +135,33 @@ describe("agenthead-mcp over stdio", () => {
 
   use(fresh);
 
+  describe("defensive security", () => {
+    it("serves scope and findings as untrusted data and refuses out-of-scope scans", async () => {
+      const scope = await call(client, "security_scope");
+      expect(scope.isError).toBe(false);
+      expect(enveloped(scope.text).data).toMatchObject({
+        allowNetwork: false,
+        allowedPaths: ["."],
+      });
+      expect(existsSync(join(project, ".agenthead/security-scope.json"))).toBe(
+        false,
+      );
+      expect(
+        enveloped((await call(client, "security_findings")).text).data,
+      ).toEqual([]);
+      const refused = await call(client, "security_scan", {
+        paths: ["../outside"],
+        tools: ["semgrep"],
+      });
+      expect(refused.isError).toBe(true);
+      const invalid = await call(client, "security_scan", { tools: ["curl"] });
+      expect(invalid.isError).toBe(true);
+    });
+  });
+
   describe("tool list", () => {
     use(shared);
-    it("lists the seventeen tools, each with an object input schema", async () => {
+    it("lists the twenty tools, each with an object input schema", async () => {
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([
         "decision_add",
@@ -153,6 +177,10 @@ describe("agenthead-mcp over stdio", () => {
         "recover",
         "references",
         "search",
+        "security_findings",
+        "security_scan",
+        "security_scope",
+        "security_show",
         "stats",
         "task_add",
         "task_list",

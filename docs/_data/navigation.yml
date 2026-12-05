@@ -31,6 +31,7 @@
 - title: Project
   pages:
     - security.md
+    - security-module.md
     - threat-model.md
     - contributing.md
     - contact.md

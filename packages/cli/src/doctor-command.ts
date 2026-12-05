@@ -1,5 +1,6 @@
 import { EvidenceStore } from "@agenthead/core";
 import { GraphStore } from "@agenthead/graph";
+import { scannerTools } from "@agenthead/security";
 import type { AgentStatus } from "@agenthead/conductor";
 import { emit, parse, UsageError, type Context } from "./context.js";
 import { setup } from "./setup-command.js";
@@ -36,7 +37,7 @@ export interface DoctorReport extends DoctorSnapshot {
   fixes: { id: string; status: "applied" | "failed"; message: string }[];
 }
 
-const install = `npm install --global /absolute/path/to/artifacts/agenthead-{core,graph,conductor,cli,mcp}-${version}.tgz`;
+const install = `npm install --global /absolute/path/to/artifacts/agenthead-{core,graph,conductor,security,cli,mcp}-${version}.tgz`;
 const login: Record<ClientId, string> = {
   claude: "claude auth login",
   codex: "codex login",
@@ -401,6 +402,24 @@ export async function checkDoctor(
         "code .agenthead/routing.json",
       );
   }
+  const securityTools: { tool: string; binary: string }[] = [];
+  for (const tool of scannerTools) {
+    try {
+      const binary = await probes.findBinary(tool, root ?? cwd);
+      if (binary) securityTools.push({ tool, binary });
+    } catch {
+      /* Optional scanner discovery never changes doctor health. */
+    }
+  }
+  add(
+    "security.tools",
+    securityTools.length ? "ok" : "skip",
+    securityTools.length
+      ? `Installed security tools: ${securityTools.map((t) => t.tool).join(", ")}`
+      : "No optional security tools installed",
+    "agenthead security scan",
+    { tools: securityTools },
+  );
   const summary = { ok: 0, warn: 0, fail: 0, skip: 0 };
   for (const check of checks) summary[check.status]++;
   return {

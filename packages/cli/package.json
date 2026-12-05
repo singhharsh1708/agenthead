@@ -24,7 +24,8 @@
     "@agenthead/conductor": "0.1.0",
     "@agenthead/core": "0.1.0",
     "@agenthead/graph": "0.1.0",
-    "@types/node": "^22.20.7"
+    "@types/node": "^22.20.7",
+    "@agenthead/security": "0.1.0"
   },
   "license": "Apache-2.0",
   "engines": {

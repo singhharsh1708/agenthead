@@ -49,6 +49,7 @@ export function startAgentProcess(
     env: options.env,
     stdio: ["pipe", "pipe", "pipe"],
     detached: true,
+    shell: false,
   });
   activeAgents.add(child);
   let stdinError: Error | undefined;

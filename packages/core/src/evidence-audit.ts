@@ -48,6 +48,7 @@ export function snapshotEvidenceRows(
       const tables = new Map<string, TableSnapshot>();
       // FTS virtual/shadow tables and sqlite_sequence are mutable indexes and
       // counters. Audit their source rows, rather than index pages changed by put.
+      // Includes security_audit and security_findings, with no mutable columns.
       const names = db
         .prepare<[], { name: string }>(
           "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
