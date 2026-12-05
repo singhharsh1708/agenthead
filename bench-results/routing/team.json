@@ -1,0 +1,5 @@
+{
+  "plan": { "agent": "codex", "model": "gpt-6.1-sol", "effort": "low" },
+  "implement": { "agent": "codex", "model": "gpt-6.1-sol", "effort": "high" },
+  "verify": { "agent": "codex", "model": "gpt-6.2-astra", "effort": "high" }
+}

@@ -1,7 +1,15 @@
 import type { Attempt, Configuration, RunConfig } from "./runner.js";
 import { withRunDefaults } from "./runner.js";
+import {
+  isRoutedAgent,
+  roles,
+  validateRoutedConfig,
+} from "./routing-config.js";
 
 export interface Metrics {
+  /** Conductor totals, present only for routed runs. */
+  fixRounds?: number;
+  rounds?: number;
   attempts: number;
   successes: number;
   successRate: number;
@@ -94,6 +102,18 @@ function summarize(attempts: readonly Attempt[]): Metrics {
     : {};
   return {
     ...codexTelemetry,
+    ...(attempts.some((attempt) => attempt.conductor)
+      ? {
+          fixRounds: attempts.reduce(
+            (sum, attempt) => sum + (attempt.conductor?.fixRounds ?? 0),
+            0,
+          ),
+          rounds: attempts.reduce(
+            (sum, attempt) => sum + (attempt.conductor?.rounds ?? 0),
+            0,
+          ),
+        }
+      : {}),
     attempts: attempts.length,
     successes,
     successRate: attempts.length ? successes / attempts.length : 0,
@@ -158,7 +178,9 @@ export function buildReport(
   }
   return {
     config: withRunDefaults(config),
-    ...(config.agent === "codex" ? { costBasis: "estimated" as const } : {}),
+    ...(config.agent === "codex" || isRoutedAgent(config.agent)
+      ? { costBasis: "estimated" as const }
+      : {}),
     ...(stopped ? { stopped } : {}),
     summary: compare((configuration) => ({
       ...summarize(selected(attempts, configuration)),
@@ -184,7 +206,7 @@ export function roundCost(value: number): number {
 }
 
 /** Cost fields are rounded to 12 significant digits; counts remain exact. */
-export function serializeReport(report: Report): string {
+export function serializeReport(report: Report | RoutedComparison): string {
   return (
     JSON.stringify(
       report,
@@ -213,6 +235,7 @@ const seconds = new Intl.NumberFormat("en-US", {
 function cells(
   metrics: Metrics | TaskMetrics,
   codex = false,
+  routed = false,
 ): (string | number)[] {
   return [
     metrics.attempts,
@@ -232,6 +255,7 @@ function cells(
           metrics.turns ?? 0,
         ]
       : []),
+    ...(routed ? [metrics.rounds ?? 0, metrics.fixRounds ?? 0] : []),
     metrics.recoveries,
     metrics.noopAttempts,
     seconds.format(metrics.wallTimeMs / 1000),
@@ -252,7 +276,8 @@ function row(values: (string | number)[]): string {
 }
 
 export function renderMarkdown(report: Report): string {
-  const codex = report.config.agent === "codex";
+  const routed = isRoutedAgent(report.config.agent);
+  const codex = report.config.agent === "codex" || routed;
   const headings = [
     "Attempts",
     "Successes",
@@ -269,6 +294,7 @@ export function renderMarkdown(report: Report): string {
           "Turns",
         ]
       : []),
+    ...(routed ? ["Rounds", "Fix rounds"] : []),
     "Recoveries",
     "Noop attempts",
     "Wall time (s)",
@@ -306,16 +332,16 @@ export function renderMarkdown(report: Report): string {
       "Overall",
       "",
       "",
-      ...cells(report.summary.baseline, codex),
-      ...cells(report.summary.cortex, codex),
+      ...cells(report.summary.baseline, codex, routed),
+      ...cells(report.summary.cortex, codex, routed),
     ]),
     ...report.groups.map((group) =>
       row([
         "Group",
         group.group,
         "",
-        ...cells(group.baseline, codex),
-        ...cells(group.cortex, codex),
+        ...cells(group.baseline, codex, routed),
+        ...cells(group.cortex, codex, routed),
       ]),
     ),
     ...report.tasks.map((task) =>
@@ -323,12 +349,18 @@ export function renderMarkdown(report: Report): string {
         "Task",
         task.group,
         task.taskId,
-        ...cells(task.baseline, codex),
-        ...cells(task.cortex, codex),
+        ...cells(task.baseline, codex, routed),
+        ...cells(task.cortex, codex, routed),
       ]),
     ),
     "",
-    ...(codex
+    ...(routed
+      ? [
+          `${report.config.agent === "single" ? "Single uses self-verification by the same agent and model in a separate fresh call." : "Team uses an independent verifier agent/model."} All costs are estimated API-equivalent USD, not subscription invoices. Missing usage is estimated from visible prompt/output only and may undercount tool traffic. Hidden isolated checks decide success, separately from conductor verdicts.`,
+          "",
+        ]
+      : []),
+    ...(codex && !routed
       ? [
           "Codex costs are estimated API-equivalent USD from the configured pricing table. Subscription runs have no per-call bill. Unreported usage is unknown and excluded from the estimate; reasoning tokens are included in output tokens.",
           "",
@@ -362,5 +394,173 @@ export function renderMarkdown(report: Report): string {
           ...errors,
           "",
         ]),
+  ].join("\n");
+}
+
+/** Two complete reports, retaining both context configurations and provenance. */
+export interface RoutedComparison {
+  kind: "routed-team-vs-single";
+  team: Report;
+  single: Report;
+}
+
+export function buildRoutedComparison(
+  team: Report,
+  single: Report,
+): RoutedComparison {
+  if (team?.config?.agent !== "team" || single?.config?.agent !== "single")
+    throw new Error(
+      "Compare requires a --agent team report and a --agent single report",
+    );
+  validateRoutedConfig(team.config);
+  validateRoutedConfig(single.config);
+  for (const report of [team, single]) {
+    if (
+      !Array.isArray(report.attempts) ||
+      !Array.isArray(report.tasks) ||
+      !report.summary?.baseline ||
+      !report.summary.cortex
+    )
+      throw new Error(
+        "Invalid routed report: missing attempts, tasks or summary",
+      );
+    if (report.attempts.some((attempt) => !attempt.taskFingerprint))
+      throw new Error("Routed comparison requires task fingerprints");
+  }
+  for (const key of [
+    "repeats",
+    "coldCache",
+    "permissions",
+    "attemptTimeoutMs",
+    "maxAttempts",
+    "budget",
+    "runBudget",
+    "budgetTokens",
+    "maxRounds",
+    "checkTimeoutMs",
+    "contextBudget",
+  ] as const) {
+    if (team.config[key] !== single.config[key])
+      throw new Error(`Comparison settings differ: ${key}`);
+  }
+  const priceEntries = (report: Report) =>
+    Object.entries(report.config.pricing!).sort(([a], [b]) =>
+      a.localeCompare(b),
+    );
+  if (
+    JSON.stringify(priceEntries(team)) !== JSON.stringify(priceEntries(single))
+  )
+    throw new Error("Comparison pricing tables differ");
+  const taskKeys = (report: Report) =>
+    report.tasks
+      .map(({ group, taskId }) => JSON.stringify([group, taskId]))
+      .sort();
+  if (JSON.stringify(taskKeys(team)) !== JSON.stringify(taskKeys(single)))
+    throw new Error("Comparison task sets differ");
+  const fingerprints = (report: Report) =>
+    [
+      ...new Set(
+        report.attempts.map((attempt) =>
+          JSON.stringify([
+            attempt.group,
+            attempt.taskId,
+            attempt.taskFingerprint,
+          ]),
+        ),
+      ),
+    ].sort();
+  if (
+    JSON.stringify(fingerprints(team)) !== JSON.stringify(fingerprints(single))
+  )
+    throw new Error("Comparison task/check/fixture fingerprints differ");
+  return { kind: "routed-team-vs-single", team, single };
+}
+
+export function renderRoutedComparison(report: RoutedComparison): string {
+  const headings = [
+    "Successes / attempts",
+    "Success rate",
+    "Estimated USD/success",
+    "Wall time (s)",
+    "Mean wall time (s)",
+    "Rounds",
+    "Fix rounds",
+  ];
+  const metrics = (m: Metrics) => [
+    `${m.successes}/${m.attempts}`,
+    percent.format(m.successRate),
+    m.costPerSuccess === "n/a" ? "n/a" : dollars.format(m.costPerSuccess),
+    seconds.format(m.wallTimeMs / 1000),
+    m.attempts ? seconds.format(m.wallTimeMs / m.attempts / 1000) : "n/a",
+    m.rounds ?? 0,
+    m.fixRounds ?? 0,
+  ];
+  const rows: string[] = [];
+  for (const configuration of ["baseline", "cortex"] as const) {
+    rows.push(
+      row([
+        "Overall",
+        configuration,
+        "",
+        ...metrics(report.team.summary[configuration]),
+        ...metrics(report.single.summary[configuration]),
+      ]),
+    );
+    for (const task of report.team.tasks) {
+      const other = report.single.tasks.find(
+        (entry) => entry.taskId === task.taskId && entry.group === task.group,
+      )!;
+      rows.push(
+        row([
+          task.group,
+          configuration,
+          task.taskId,
+          ...metrics(task[configuration]),
+          ...metrics(other[configuration]),
+        ]),
+      );
+    }
+  }
+  const assignment = (side: "team" | "single") =>
+    `${side}: ${roles
+      .map((role) => {
+        const target = report[side].config.routing![role];
+        return `${role}=${target.agent}/${target.model}/${target.effort}`;
+      })
+      .join(", ")}`;
+  return [
+    "# Routed team vs single model",
+    "",
+    assignment("team"),
+    "",
+    assignment("single"),
+    "",
+    row([
+      "Scope",
+      "Context",
+      "Task",
+      ...headings.map((h) => `team ${h}`),
+      ...headings.map((h) => `single ${h}`),
+    ]),
+    row([
+      "---",
+      "---",
+      "---",
+      ...Array<string>(headings.length * 2).fill("---:"),
+    ]),
+    ...rows,
+    "",
+    "All costs are estimated API-equivalent USD from per-model rates, not subscription invoices. Cost per success includes failed attempts; no successes is n/a. Wall time includes agent work and the final hidden isolated check. Rounds include the initial implementation/review; fix rounds exclude it.",
+    "",
+    "Single uses self-verification by the same model in a separate fresh call and disposable workspace. Team verification uses a different agent/model. Hidden checks decide success independently of SHIP/BLOCK verdicts. Missing token usage is estimated from visible text and can undercount tool traffic.",
+    "",
+    ...(["team", "single"] as const).flatMap((side) =>
+      report[side].stopped
+        ? [
+            `${side} stopped early: ${report[side].attempts.length}/${report[side].stopped!.plannedAttempts} attempts. ${report[side].stopped!.reason}`,
+            "",
+          ]
+        : [],
+    ),
   ].join("\n");
 }

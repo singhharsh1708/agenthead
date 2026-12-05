@@ -18,6 +18,7 @@ import {
   type AgentAdapter,
   type RunResult,
 } from "./adapters.js";
+import type { TokenUsage } from "./usage.js";
 import { changes, snapshot } from "./changes.js";
 import { parseReview, type Review } from "./review.js";
 import { responseText } from "./response.js";
@@ -44,6 +45,10 @@ export interface RunDependencies {
   routeTask?: typeof defaultRouteTask;
   /** The caller retains ownership. Otherwise runTask opens and closes a store. */
   store?: EvidenceStore;
+  /** Benchmark control only: permit the author's model in a fresh review call.
+   * Core routing still requires independence; self callers must supply a route.
+   */
+  verificationMode?: "independent" | "self";
 }
 
 export interface RunAttempt {
@@ -54,6 +59,8 @@ export interface RunAttempt {
   exitCode: number | null;
   tokens: number;
   estimated: boolean;
+  usage: TokenUsage;
+  verdict?: "SHIP" | "BLOCK";
   changedFiles: string[];
   error?: string;
 }
@@ -107,6 +114,7 @@ export async function runTask(
   if (timeoutMs >= 2 ** 31) throw new TypeError("timeoutMs must be below 2^31");
   if (maxRounds > 2)
     throw new TypeError("maxRounds cannot exceed two fix rounds");
+  const selfVerification = dependencies.verificationMode === "self";
   const routeTask = dependencies.routeTask ?? defaultRouteTask;
   const config = dependencies.routingConfig ?? loadRoutingConfig(cwd);
   const adapters = new Map(
@@ -192,9 +200,10 @@ export async function runTask(
     return candidates("verify").some(
       (step) =>
         live.has(step.agent) &&
-        (!exclude || identity(step) !== identity(exclude)) &&
-        !implementers.has(identity(step)) &&
-        !writers.has(identity(step)),
+        (selfVerification ||
+          ((!exclude || identity(step) !== identity(exclude)) &&
+            !implementers.has(identity(step)) &&
+            !writers.has(identity(step)))),
     );
   }
 
@@ -215,6 +224,12 @@ export async function runTask(
       exitCode: null,
       tokens: inputEstimate,
       estimated: true,
+      usage: {
+        inputTokens: inputEstimate,
+        outputTokens: 0,
+        cachedTokens: 0,
+        cacheWriteTokens: 0,
+      },
       changedFiles: [],
     };
     attempts.push(attempt);
@@ -240,14 +255,24 @@ export async function runTask(
         [usage.inputTokens, usage.outputTokens].every(
           (n) => Number.isSafeInteger(n) && n >= 0,
         ) &&
-        Number.isSafeInteger(usage.inputTokens + usage.outputTokens)
+        Number.isSafeInteger(usage.inputTokens + usage.outputTokens) &&
+        [usage.cachedTokens, usage.cacheWriteTokens].every(
+          (n) => Number.isSafeInteger(n) && n >= 0,
+        ) &&
+        usage.cachedTokens + usage.cacheWriteTokens <= usage.inputTokens &&
+        (usage.reasoningTokens === undefined ||
+          (Number.isSafeInteger(usage.reasoningTokens) &&
+            usage.reasoningTokens >= 0 &&
+            usage.reasoningTokens <= usage.outputTokens))
       ) {
+        attempt.usage = { ...usage };
         attempt.tokens = usage.inputTokens + usage.outputTokens;
         attempt.estimated = false;
       } else {
-        attempt.tokens += approximateTokenCounter.count(
+        attempt.usage.outputTokens = approximateTokenCounter.count(
           result.finalMessage + result.stderrTail,
         );
+        attempt.tokens += attempt.usage.outputTokens;
       }
       if (result.timedOut) throw new Error("Agent timed out");
       if (result.exitCode !== 0)
@@ -305,6 +330,7 @@ export async function runTask(
       const adapter = adapters.get(step.agent);
       if (
         role === "verify" &&
+        !selfVerification &&
         (implementers.has(identity(step)) || writers.has(identity(step)))
       )
         continue;
@@ -361,6 +387,7 @@ export async function runTask(
             review.verdict = "BLOCK";
             review.findings += "\nno change recorded";
           }
+          attempt.verdict = review.verdict;
           store.ledgerAdd({
             kind: "inference",
             task_id: taskId,
@@ -436,7 +463,12 @@ export async function runTask(
       const review = verified.review!;
       findings = clean(review.findings);
       if (review.verdict === "SHIP")
-        return finish("ship", "Independent verifier returned SHIP");
+        return finish(
+          "ship",
+          selfVerification
+            ? "Self-verifier returned SHIP (fresh call)"
+            : "Independent verifier returned SHIP",
+        );
       if (fixRounds >= maxRounds)
         return finish(
           "block",

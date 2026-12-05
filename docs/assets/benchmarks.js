@@ -38,6 +38,13 @@ async function json(url, request) {
   return response.json();
 }
 
+const isReport = (report) =>
+  typeof report?.config?.model === "string" &&
+  report.summary?.baseline &&
+  report.summary?.cortex &&
+  Array.isArray(report.tasks);
+const isComparison = (report) => report?.kind === "routed-team-vs-single";
+
 export async function loadReports(
   repository,
   revision,
@@ -68,10 +75,12 @@ export async function loadReports(
       const url = `https://raw.githubusercontent.com/${repository}/${revision}/${encoded}`;
       const report = await json(url, request);
       if (
-        typeof report.config?.model !== "string" ||
-        !report.summary?.baseline ||
-        !report.summary?.cortex ||
-        !Array.isArray(report.tasks)
+        !(isComparison(report)
+          ? isReport(report.team) &&
+            isReport(report.single) &&
+            report.team.config.agent === "team" &&
+            report.single.config.agent === "single"
+          : isReport(report))
       )
         throw new Error(`Invalid benchmark report: ${path}`);
       const markdown = path.replace(/\.json$/, ".md");
@@ -86,13 +95,21 @@ export async function loadReports(
 }
 
 export function renderReports(runs) {
+  const comparisons = runs.filter(({ report }) => isComparison(report));
+  runs = runs.filter(({ report }) => !isComparison(report));
+  const modelLabel = (config) =>
+    config.agent === "team"
+      ? `Routed team (${config.model})`
+      : config.agent === "single"
+        ? `Single, self-verification (${config.model})`
+        : config.model;
   const models = [
-    ...new Set(runs.map(({ report }) => report.config.model)),
+    ...new Set(runs.map(({ report }) => modelLabel(report.config))),
   ].sort();
-  return models
+  const ordinary = models
     .map((model) => {
       const matching = runs.filter(
-        ({ report }) => report.config.model === model,
+        ({ report }) => modelLabel(report.config) === model,
       );
       const summary = table(
         [
@@ -188,6 +205,75 @@ export function renderReports(runs) {
       return `<section><h3>${escape(model)}</h3>${summary}${details}</section>`;
     })
     .join("");
+  return ordinary + comparisons.map(renderRoutedComparison).join("");
+}
+
+function renderRoutedComparison({ path, url, markdownUrl, report }) {
+  const headings = [
+    "Success / attempts",
+    "Success rate",
+    "Estimated USD/success",
+    "Wall time (ms)",
+    "Mean wall time (ms)",
+    "Rounds",
+    "Fix rounds",
+  ];
+  const values = (metrics) => [
+    success(metrics),
+    `${(metrics.successRate * 100).toFixed(1)}%`,
+    money(metrics.costPerSuccess),
+    metrics.wallTimeMs,
+    metrics.attempts
+      ? (metrics.wallTimeMs / metrics.attempts).toFixed(1)
+      : "n/a",
+    metrics.rounds ?? 0,
+    metrics.fixRounds ?? 0,
+  ];
+  const rows = [];
+  for (const context of ["baseline", "cortex"]) {
+    rows.push([
+      "Overall",
+      context,
+      ...values(report.team.summary[context]),
+      ...values(report.single.summary[context]),
+    ]);
+    for (const task of report.team.tasks) {
+      const single = report.single.tasks.find(
+        (entry) => entry.taskId === task.taskId && entry.group === task.group,
+      );
+      if (single)
+        rows.push([
+          `${task.group}/${task.taskId}`,
+          context,
+          ...values(task[context]),
+          ...values(single[context]),
+        ]);
+    }
+  }
+  const routes = ["team", "single"]
+    .map(
+      (side) =>
+        `<p>${escape(side)}: ${escape(
+          ["plan", "implement", "verify"]
+            .map((role) => {
+              const target = report[side].config.routing?.[role];
+              return `${role}=${target?.agent}/${target?.model}/${target?.effort}`;
+            })
+            .join(", "),
+        )}</p>`,
+    )
+    .join("");
+  const stops = ["team", "single"]
+    .map((side) =>
+      report[side].stopped
+        ? `<p><strong>Stopped early (${side}):</strong> ${escape(report[side].stopped.reason)} (planned attempts: ${escape(report[side].stopped.plannedAttempts)})</p>`
+        : "",
+    )
+    .join("");
+  return `<section><h3>Routed team vs single model</h3><p>${escape(path)} · estimated USD</p>
+    <p><a href="${escape(url)}">Raw JSON</a>${markdownUrl ? ` · <a href="${escape(markdownUrl)}">Markdown report</a>` : ""}</p>
+    <p>Single uses self-verification by the same model in a separate fresh call. Team uses an independent agent/model. Hidden isolated checks decide success. Cost includes failed attempts; subscription costs are estimated API equivalents. Missing token usage is estimated from visible text and may undercount tool traffic.</p>
+    ${routes}${stops}${table(["Scope", "Context", ...headings.map((heading) => `Team ${heading}`), ...headings.map((heading) => `Single ${heading}`)], rows)}</section>`;
 }
 
 export async function mountBenchmarks(document, request = globalThis.fetch) {
@@ -198,7 +284,7 @@ export async function mountBenchmarks(document, request = globalThis.fetch) {
     const { repository, revision } = results.dataset;
     const runs = await loadReports(repository, revision, request);
     results.innerHTML = renderReports(runs);
-    status.textContent = `Loaded ${runs.length} committed reports at ${revision}. Changes compare Cortex with baseline; negative means less. See the cold-cache intervals and historical caching caveats on this page.`;
+    status.textContent = `Loaded ${runs.length} committed reports at ${revision}. Within ordinary reports, changes compare Cortex with baseline; negative means less. Routed comparisons keep team and single side by side within each context configuration. See the cold-cache intervals and historical caching caveats on this page.`;
   } catch {
     status.textContent =
       "Could not load committed reports from GitHub (unavailable or rate-limited). Showing the historical 2026-12-05 snapshot; follow the raw-results links for newer runs.";

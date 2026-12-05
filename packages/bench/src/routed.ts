@@ -1,0 +1,270 @@
+import { execFileSync } from "node:child_process";
+import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import {
+  CodexAgentAdapter,
+  copyCodexAuth,
+  executable,
+  runTask,
+  DEFAULT_BUDGET_TOKENS,
+  DEFAULT_MAX_ROUNDS,
+  type AgentAdapter as NativeAdapter,
+  type RunAttempt,
+  type RunSummary,
+} from "@atelyohq/cortex-conductor";
+import { renderTaskPrompt } from "./agent-context.js";
+import { CODEX_DEFAULT_TIMEOUT_MS } from "./codex-config.js";
+import { calculateCost, type Usage } from "./pricing.js";
+import { benchRoute, roles, validateRoutedConfig } from "./routing-config.js";
+import {
+  AgentTimeoutError,
+  AgentBudgetError,
+  StopRunError,
+  type AgentAdapter,
+  type AttemptContext,
+  type AgentUsage,
+} from "./runner.js";
+
+export interface RoutedTelemetry {
+  status: RunSummary["status"];
+  reason: string;
+  fixRounds: number;
+  /** Implementation/review rounds, including the initial one when it ran. */
+  rounds: number;
+  tokensByRole: Record<"plan" | "implement" | "verify", number>;
+  estimatedUsage: boolean;
+  verification: "independent" | "self";
+  calls: (RunAttempt & { cost: number; wallTimeMs: number })[];
+}
+
+/** Fresh login-only Codex homes, sharing neither conversations nor personal config. */
+function nativeCodex(): NativeAdapter {
+  const binary = executable(process.env.CORTEX_BENCH_CODEX_BIN || "codex");
+  const mcp = executable(process.env.CORTEX_BENCH_MCP_BIN || "cortex-mcp");
+  return {
+    name: "codex",
+    async run(options) {
+      // These overrides are supplied by the benchmark, never by task content.
+      const {
+        CORTEX_BENCH_STORE: store,
+        CORTEX_BENCH_CONTEXT: context,
+        ...env
+      } = options.env ?? {};
+      const home = await mkdtemp(join(dirname(store!), "codex-role-"));
+      let auth: Awaited<ReturnType<typeof copyCodexAuth>> | undefined;
+      try {
+        try {
+          auth = await copyCodexAuth(home, { ...process.env, ...env });
+        } catch {
+          throw new StopRunError(
+            "Routed Codex requires file-backed credentials; run codex login before benchmarking",
+          );
+        }
+        if (context === "cortex") {
+          await writeFile(
+            join(home, "config.toml"),
+            `[mcp_servers.cortex]\ncommand = ${JSON.stringify(mcp)}\nargs = ${JSON.stringify([store])}\n`,
+          );
+        }
+        return await new CodexAgentAdapter({ binary, env: auth.env }).run({
+          ...options,
+          env: auth.env,
+        });
+      } finally {
+        try {
+          await auth?.preserve().catch(() => {
+            throw new StopRunError(
+              "Cannot preserve refreshed Codex credentials",
+            );
+          });
+        } finally {
+          await rm(home, { recursive: true, force: true });
+        }
+      }
+    },
+  };
+}
+
+export class RoutedAgentAdapter implements AgentAdapter {
+  readonly #adapters: readonly NativeAdapter[];
+  constructor(
+    readonly name: "team" | "single",
+    adapters?: readonly NativeAdapter[],
+    readonly signal?: AbortSignal,
+  ) {
+    // Codex is the shipped executor; library callers can inject other/fake adapters.
+    this.#adapters = adapters ?? [nativeCodex()];
+  }
+
+  async run(
+    task: Readonly<{ id: string; prompt: string }>,
+    context: AttemptContext,
+  ): Promise<AgentUsage> {
+    const config = context.config;
+    validateRoutedConfig(config);
+    const routing = config.routing!;
+    const agentNames = new Set(
+      this.#adapters.map((adapter) =>
+        adapter.name === "claude" ? "claude-code" : adapter.name,
+      ),
+    );
+    for (const role of roles) {
+      if (!agentNames.has(routing[role].agent))
+        throw new StopRunError(
+          `No adapter for routed agent '${routing[role].agent}'`,
+        );
+    }
+    if (
+      roles.some((role) => routing[role].agent === "codex") &&
+      (await access(join(context.workspace, ".codex")).then(
+        () => true,
+        () => false,
+      ))
+    )
+      throw new StopRunError(
+        "Codex benchmark fixtures must not contain .codex configuration",
+      );
+
+    // Conductor snapshots and disposable reviews require a Git repository. Never
+    // carry fixture remotes, hooks or local config into a benchmark workspace.
+    await rm(join(context.workspace, ".git"), { recursive: true, force: true });
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: context.workspace, stdio: "pipe" });
+    git("init", "--quiet", "--template=");
+    git("add", "--all");
+    git(
+      "-c",
+      "user.name=Cortex benchmark",
+      "-c",
+      "user.email=bench@localhost",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--quiet",
+      "--allow-empty",
+      "-m",
+      "Benchmark fixture",
+    );
+    const start = performance.now();
+    const timeout = config.attemptTimeoutMs ?? CODEX_DEFAULT_TIMEOUT_MS;
+    let timedOut = false;
+    let fatal: StopRunError | undefined;
+    const times: number[] = [];
+    const thisSignal = this.signal;
+    const adapters = this.#adapters.map((adapter): NativeAdapter => ({
+      name: adapter.name,
+      async run(options) {
+        const before = performance.now();
+        try {
+          if (thisSignal?.aborted)
+            throw new StopRunError("Routed benchmark interrupted");
+          const remaining = Math.floor(timeout - (before - start));
+          if (remaining <= 0) {
+            timedOut = true;
+            throw new AgentTimeoutError(
+              "Routed attempt wall-time limit reached",
+            );
+          }
+          const result = await adapter.run({
+            ...options,
+            signal: thisSignal,
+            timeoutMs: remaining,
+            permissions:
+              config.permissions === "read-only"
+                ? "read-only"
+                : options.permissions,
+            env: {
+              ...options.env,
+              CORTEX_BENCH_STORE: dirname(context.workspace),
+              CORTEX_BENCH_CONTEXT: context.configuration,
+            },
+          });
+          timedOut ||= result.timedOut;
+          return result;
+        } catch (error) {
+          if (error instanceof StopRunError) fatal = error;
+          throw error;
+        } finally {
+          times.push(performance.now() - before);
+        }
+      },
+    }));
+    const summary = await runTask(
+      {
+        task: renderTaskPrompt(task.prompt, context),
+        cwd: context.workspace,
+        budgetTokens: config.budgetTokens ?? DEFAULT_BUDGET_TOKENS,
+        maxRounds: config.maxRounds ?? DEFAULT_MAX_ROUNDS,
+        timeoutMs: timeout,
+      },
+      {
+        adapters,
+        store: context.store,
+        routingConfig: {},
+        routeTask: (input) =>
+          benchRoute(input, routing, this.name === "single"),
+        verificationMode: this.name === "single" ? "self" : "independent",
+      },
+    );
+    const calls = summary.attempts.map((call, index) => ({
+      ...call,
+      cost: calculateCost(call.usage, config.pricing![call.model]!),
+      wallTimeMs: times[index] ?? 0,
+    }));
+    const conductor: RoutedTelemetry = {
+      status: summary.status,
+      reason: summary.reason,
+      fixRounds: summary.fixRounds,
+      rounds: new Set(
+        calls
+          .filter((call) => call.role === "implement")
+          .map((call) => call.round),
+      ).size,
+      tokensByRole: Object.fromEntries(
+        roles.map((role) => [
+          role,
+          calls
+            .filter((call) => call.role === role)
+            .reduce((sum, call) => sum + call.tokens, 0),
+        ]),
+      ) as RoutedTelemetry["tokensByRole"],
+      estimatedUsage: summary.estimatedUsage,
+      verification: this.name === "single" ? "self" : "independent",
+      calls,
+    };
+    const usage: Usage = {
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      cacheWriteTokens: 0,
+      reasoningTokens: 0,
+    };
+    for (const call of calls) {
+      usage.inputTokens += call.usage.inputTokens;
+      usage.outputTokens += call.usage.outputTokens;
+      usage.cachedTokens += call.usage.cachedTokens;
+      usage.cacheWriteTokens! += call.usage.cacheWriteTokens;
+      usage.reasoningTokens! += call.usage.reasoningTokens ?? 0;
+    }
+    const result = { ...usage, conductor };
+    // Preserve usage even when a failed call prevents completion. BLOCK remains
+    // a review outcome: only the runner's hidden scoring check decides success.
+    if (
+      fatal ||
+      timedOut ||
+      summary.status === "failed" ||
+      summary.status === "budget"
+    ) {
+      await context.finish(result);
+      if (fatal) throw fatal;
+      if (timedOut)
+        throw new AgentTimeoutError("Routed attempt wall-time limit reached");
+      if (summary.status === "budget")
+        throw new AgentBudgetError(summary.reason);
+      throw new Error(`Conductor ${summary.status}: ${summary.reason}`);
+    }
+    return result;
+  }
+}

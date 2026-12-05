@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,7 +20,14 @@ import {
   type CompleteUsage,
   type Rates,
   type Usage,
+  type PricingTable,
 } from "./pricing.js";
+import type { RoutedTelemetry } from "./routed.js";
+import {
+  isRoutedAgent,
+  validateRoutedConfig,
+  type BenchRouting,
+} from "./routing-config.js";
 import {
   checkWorkspace,
   digestTree,
@@ -34,6 +42,11 @@ export interface RunConfig {
   readonly model: string;
   /** Codex reasoning effort, fixed across configurations. */
   readonly effort?: string;
+  /** Fixed conductor role assignments and per-model USD rates. */
+  readonly routing?: BenchRouting;
+  readonly pricing?: Readonly<PricingTable>;
+  readonly budgetTokens?: number;
+  readonly maxRounds?: number;
   /** Codex process wall-time limit; default 300 seconds, hard ceiling 600 seconds. */
   readonly attemptTimeoutMs?: number;
   /** Codex total attempt cap, including both configurations; at most 100. */
@@ -72,10 +85,16 @@ export interface RunConfig {
 export function withRunDefaults(config: RunConfig): RunConfig {
   return {
     ...config,
-    ...(config.agent === "codex"
+    ...(config.agent === "codex" || isRoutedAgent(config.agent)
       ? {
           attemptTimeoutMs: config.attemptTimeoutMs ?? CODEX_DEFAULT_TIMEOUT_MS,
           maxAttempts: config.maxAttempts ?? CODEX_MAX_ATTEMPTS,
+          ...(isRoutedAgent(config.agent)
+            ? {
+                budgetTokens: config.budgetTokens ?? 100_000,
+                maxRounds: config.maxRounds ?? 2,
+              }
+            : {}),
         }
       : {}),
     coldCache: config.coldCache ?? true,
@@ -95,7 +114,10 @@ export interface RequestUsage extends CompleteUsage {
   usageReported: boolean;
 }
 
+export type AgentUsage = Usage & { conductor?: RoutedTelemetry };
+
 export type AttemptResult = CompleteUsage & {
+  conductor?: RoutedTelemetry;
   cost: number;
   wallTimeMs: number;
   passed: boolean;
@@ -109,6 +131,8 @@ export type AttemptResult = CompleteUsage & {
 export type FailureReason = "timeout" | "agent_error" | "budget";
 
 export interface Attempt extends AttemptResult {
+  /** Task/check/fixture content hash for comparing routed runs. */
+  taskFingerprint?: string;
   configuration: Configuration;
   /** Core recoveries plus read_file calls for omitted files, including failed reads. */
   recoveries: number;
@@ -124,6 +148,8 @@ export interface Attempt extends AttemptResult {
 
 export interface AttemptContext {
   readonly workspace: string;
+  /** Caller-owned conductor evidence, outside the agent workspace. */
+  readonly store?: EvidenceStore;
   readonly repeat: number;
   readonly config: RunConfig;
   readonly configuration: Configuration;
@@ -145,7 +171,7 @@ export interface AttemptContext {
   /** Run the task's check on a copy of the workspace as it is now, without finishing. */
   runCheck(): Promise<CheckOutcome>;
   /** Return this after all agent work to obtain checked, priced telemetry. */
-  finish(usage: Usage): Promise<AttemptResult>;
+  finish(usage: AgentUsage): Promise<AttemptResult>;
 }
 
 /** Integrate a coding agent; the runner owns pricing, checks and recoveries. */
@@ -154,7 +180,7 @@ export interface AgentAdapter {
   run(
     task: Readonly<Pick<Task, "id" | "group" | "prompt">>,
     context: AttemptContext,
-  ): Promise<Usage>;
+  ): Promise<AgentUsage>;
 }
 
 /** Backwards-compatible name for adapters using context.finish(). */
@@ -168,6 +194,11 @@ export type Agent = AgentAdapter;
  */
 export class BudgetExhaustedError extends Error {
   override readonly name = "BudgetExhaustedError";
+}
+
+/** An attempt exhausted its token budget; later attempts may still run. */
+export class AgentBudgetError extends Error {
+  override readonly name = "AgentBudgetError";
 }
 
 /** An adapter exceeded its hard wall-time limit. */
@@ -211,6 +242,7 @@ async function runAttempt(
   config: RunConfig,
   agent: AgentAdapter,
   remainingRunBudget: number,
+  taskFingerprint?: string,
 ): Promise<{ attempt?: Attempt; stopRun: boolean }> {
   const directory = await mkdtemp(join(tmpdir(), "cortex-bench-"));
   const workspace = join(directory, "workspace");
@@ -247,6 +279,15 @@ async function runAttempt(
     let reported = false;
     let check: ReturnType<typeof checkWorkspace> | undefined;
     // The usage most recently reported to finish(), kept in case the agent throws.
+    let conductor: RoutedTelemetry | undefined;
+    const price = (usage: Usage) =>
+      conductor
+        ? conductor.calls.reduce(
+            (sum, call) =>
+              sum + calculateCost(call.usage, config.pricing![call.model]!),
+            0,
+          )
+        : calculateCost(usage, config.rates);
     let known: CompleteUsage = {
       inputTokens: 0,
       cachedTokens: 0,
@@ -254,7 +295,7 @@ async function runAttempt(
       outputTokens: 0,
       unreportedCost: 0,
     };
-    async function finish(usage: Usage): Promise<AttemptResult> {
+    async function finish(usage: AgentUsage): Promise<AttemptResult> {
       const { inputTokens, cachedTokens, outputTokens } = usage;
       const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
       const unreportedCost = usage.unreportedCost ?? 0;
@@ -262,7 +303,8 @@ async function runAttempt(
         usage.reasoningTokens === undefined
           ? {}
           : { reasoningTokens: usage.reasoningTokens };
-      const cost = calculateCost(usage, config.rates);
+      conductor = usage.conductor;
+      const cost = price(usage);
       known = {
         inputTokens,
         cachedTokens,
@@ -282,6 +324,7 @@ async function runAttempt(
         outputTokens,
         unreportedCost,
         ...reasoning,
+        ...(conductor ? { conductor } : {}),
         cost,
         wallTimeMs: performance.now() - start,
         passed: outcome === "passed" && cost <= config.budget,
@@ -295,6 +338,7 @@ async function runAttempt(
         { id, group, prompt },
         {
           workspace,
+          store: evidenceStore,
           repeat,
           config,
           configuration,
@@ -327,6 +371,7 @@ async function runAttempt(
       return {
         stopRun,
         attempt: {
+          ...(taskFingerprint ? { taskFingerprint } : {}),
           taskId: id,
           group,
           repeat,
@@ -335,14 +380,16 @@ async function runAttempt(
           noop,
           ...known,
           ...telemetry(),
-          cost: calculateCost(known, config.rates),
+          ...(conductor ? { conductor } : {}),
+          cost: price(known),
           wallTimeMs: performance.now() - start,
           passed: false,
-          reason: budget
-            ? "budget"
-            : error instanceof AgentTimeoutError
-              ? "timeout"
-              : "agent_error",
+          reason:
+            budget || error instanceof AgentBudgetError
+              ? "budget"
+              : error instanceof AgentTimeoutError
+                ? "timeout"
+                : "agent_error",
           error: error instanceof Error ? error.message : String(error),
         },
       };
@@ -350,6 +397,7 @@ async function runAttempt(
     return {
       stopRun: false,
       attempt: {
+        ...(taskFingerprint ? { taskFingerprint } : {}),
         taskId: id,
         group,
         repeat,
@@ -380,7 +428,10 @@ export async function runTasks(
   }
   if (
     (!Number.isFinite(config.budget) &&
-      !(config.agent === "codex" && config.budget === Infinity)) ||
+      !(
+        (config.agent === "codex" || isRoutedAgent(config.agent)) &&
+        config.budget === Infinity
+      )) ||
     config.budget < 0
   ) {
     throw new Error("Budget must be a finite non-negative USD amount");
@@ -405,17 +456,42 @@ export async function runTasks(
       'Context budget must be a nonnegative safe integer or "adaptive"',
     );
   }
-  if (config.agent === "codex") {
-    validateCodexConfig(config);
+  if (config.agent === "codex" || isRoutedAgent(config.agent)) {
+    if (isRoutedAgent(config.agent)) validateRoutedConfig(config);
+    else validateCodexConfig(config);
     const cap = config.maxAttempts ?? CODEX_MAX_ATTEMPTS;
     if (tasks.length * config.repeats * configurations.length > cap)
       throw new Error(
-        `Codex run exceeds the hard cap of ${cap} attempts (both configurations included)`,
+        `Native agent run exceeds the hard cap of ${cap} attempts (both configurations included)`,
       );
   }
   const fixed = Object.freeze({
     ...withRunDefaults(config),
     rates: Object.freeze({ ...config.rates }),
+    ...(config.routing
+      ? {
+          routing: Object.freeze(
+            Object.fromEntries(
+              Object.entries(config.routing).map(([role, target]) => [
+                role,
+                Object.freeze({ ...target }),
+              ]),
+            ),
+          ) as BenchRouting,
+        }
+      : {}),
+    ...(config.pricing
+      ? {
+          pricing: Object.freeze(
+            Object.fromEntries(
+              Object.entries(config.pricing).map(([model, rates]) => [
+                model,
+                Object.freeze({ ...rates }),
+              ]),
+            ),
+          ),
+        }
+      : {}),
   });
   const attempts: Attempt[] = [];
   const runBudget = fixed.runBudget ?? Infinity;
@@ -430,6 +506,24 @@ export async function runTasks(
         );
     }
   }
+  const fingerprints = new Map(
+    tasks.map((task) => [
+      task,
+      createHash("sha256")
+        .update(
+          JSON.stringify({
+            id: task.id,
+            group: task.group,
+            prompt: task.prompt,
+            check: task.check,
+            checkTimeoutMs: task.checkTimeoutMs,
+            checkModules: task.checkModules,
+            content: [...digests].sort(),
+          }),
+        )
+        .digest("hex"),
+    ]),
+  );
   run: for (const task of tasks) {
     for (let repeat = 1; repeat <= fixed.repeats; repeat++) {
       for (const configuration of configurations) {
@@ -441,6 +535,7 @@ export async function runTasks(
           fixed,
           agent,
           runBudget - spent,
+          isRoutedAgent(fixed.agent) ? fingerprints.get(task) : undefined,
         );
         await verifyTaskFiles();
         if (attempt) {
