@@ -31,7 +31,8 @@ Remaining candidates rank by task matches in paths, word overlap, recency,
 duplication, kind policy and optional [graph signals](graph.md).
 After pins, up to two relevant implementation files get space first. Generic
 README, `package.json` and `__init__.py` files are picked last when the budget is
-tight. Selection tries full text, then a worthwhile compressed view, then omission.
+tight, unless the task names them, matches their body or path, or concerns them
+through links in the graph. Selection tries full text, then a worthwhile compressed view, then omission.
 When a secondary source file cannot fit in full, an injected graph provider can
 supply a Tree-sitter outline: declaration signatures, line numbers and nested
 class/interface members, with implementation bodies omitted. The outline uses

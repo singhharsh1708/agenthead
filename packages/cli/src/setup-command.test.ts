@@ -208,8 +208,21 @@ describe("cortex setup claude-code", () => {
     ]);
     expect(readJson(mcpFile)).toEqual(fixtureJson("mcp.json"));
     expect(readJson(settingsFile)).toEqual(fixtureJson("settings.json"));
+    expect(read(mcpFile + ".bak")).toBe(fixture("mcp.json"));
+    expect(read(settingsFile + ".bak")).toBe(fixture("settings.json"));
     // The emptied skill directories go; .claude stays for settings.json.
     expect(existsSync(path(join(".claude", "skills")))).toBe(false);
+  });
+
+  it("reports an existing backup kept when removal writes no new backup", async () => {
+    place(mcpFile, fixture("mcp.json"));
+    const setup = await cortex(["setup", "claude-code"]);
+    expect(setup.stdout).toContain(`original version saved as ${mcpFile}.bak`);
+    const result = await cortex(["setup", "claude-code", "--remove"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(`existing backup kept at ${mcpFile}.bak`);
+    expect(result.stdout).not.toContain("original version saved");
+    expect(read(mcpFile + ".bak")).toBe(fixture("mcp.json"));
   });
 
   it("--remove after a setup in an empty project leaves nothing behind", async () => {
@@ -227,7 +240,7 @@ describe("cortex setup claude-code", () => {
     expect(readdirSync(project)).toEqual([]);
   });
 
-  it("treats an edited cortex hook as its own", async () => {
+  it("recognizes an extended cortex hook on setup and keeps it on removal", async () => {
     place(
       settingsFile,
       JSON.stringify({
@@ -245,7 +258,17 @@ describe("cortex setup claude-code", () => {
     await cortex(["setup", "claude-code", "--hooks"]);
     expect(readJson(settingsFile).hooks.Stop).toHaveLength(1);
     await cortex(["setup", "claude-code", "--remove"]);
-    expect(existsSync(path(settingsFile))).toBe(false);
+    expect(readJson(settingsFile)).toEqual({
+      hooks: {
+        Stop: [
+          {
+            hooks: [
+              { type: "command", command: "cortex hook stop --task fix-42" },
+            ],
+          },
+        ],
+      },
+    });
   });
 
   it("refuses malformed JSON and changes nothing at all", async () => {
@@ -328,7 +351,7 @@ describe("cortex setup claude-code", () => {
     place(mcpFile, compact);
     const result = await cortex(["setup", "claude-code", "--remove"]);
     expect(result.stdout).toContain(
-      ".mcp.json: deleted; previous version saved as .mcp.json.bak",
+      ".mcp.json: deleted; original version saved as .mcp.json.bak",
     );
     expect(existsSync(path(mcpFile))).toBe(false);
     expect(read(mcpFile + ".bak")).toBe(compact);

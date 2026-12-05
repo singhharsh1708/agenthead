@@ -13,7 +13,7 @@ use that exact version. The benchmark stays source-only.
 
 Cortex's evidence commands and MCP server need no API key or subscription and
 make no model calls. Your agent
-(Claude Code (any plan or API account), Codex, Cursor or any MCP client) uses its own
+(Claude Code on any plan or API account, Codex, Cursor or any MCP client) uses its own
 account, including when invoked by the optional conductor commands. Only the
 optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 

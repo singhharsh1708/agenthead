@@ -37,8 +37,7 @@ export const settingsFile = join(".claude", "settings.json");
 export const skillFile = join(".claude", "skills", "cortex", "SKILL.md");
 
 const serverName = "cortex";
-// Claude Code starts the server in the directory it was started in, which
-// must be the project root: cortex-mcp serves the directory it is given.
+// With '.', cortex-mcp finds the nearest .cortex within the Git boundary.
 const server = { command: "cortex-mcp", args: ["."] };
 
 // Bash failures arrive as PostToolUseFailure, and failing output is evidence too.
@@ -227,7 +226,9 @@ function removeHooks(config: JsonObject): boolean {
     let removed = false;
     const kept = groups.filter((group) => {
       const list = handlers(group);
-      const rest = list?.filter((h) => !isCortexHandler(h, hook.command));
+      const rest = list?.filter(
+        (h) => !isObject(h) || h.command !== hook.command,
+      );
       if (!list || !rest || rest.length === list.length) return true;
       removed = true;
       (group as JsonObject).hooks = rest;
@@ -469,11 +470,14 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
     );
   }
 
+  const keptBackups = new Set<FileResult>();
   for (const { path, backupPath, before, after, backup, result } of changes) {
-    // Keep the previous version beside the file, written the same safe way
-    // and with the same permissions.
+    // Keep the first backup, including across upgrades and removal, so the
+    // user's original bytes survive. Every backup path was preflighted above.
     if (backup) {
-      writeAtomic(backupPath, before!, path);
+      if (!lstatSync(backupPath, { throwIfNoEntry: false })) {
+        writeAtomic(backupPath, before!, path);
+      } else keptBackups.add(result);
       result.backup = result.file + ".bak";
     }
     if (after === undefined) {
@@ -490,7 +494,11 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
         ? `${r.file}: kept: ${r.note}`
         : `${r.file}: ${describeAction[r.action]}` +
           (r.note ? ` (${r.note})` : "")) +
-      (r.backup ? `; previous version saved as ${r.backup}` : ""),
+      (r.backup
+        ? keptBackups.has(r)
+          ? `; existing backup kept at ${r.backup}`
+          : `; original version saved as ${r.backup}`
+        : ""),
   );
   if (remove && lines.length === 0) lines.push("Nothing to remove.");
   if (!remove) {

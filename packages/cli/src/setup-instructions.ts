@@ -69,7 +69,9 @@ export function editAgents(
   ) {
     return {
       leave: "kept",
-      note: "its Cortex block has local changes; delete the block and run again to replace it",
+      note: remove
+        ? "its Cortex block has local changes; delete the block manually to remove it"
+        : "its Cortex block has local changes; delete the block and run again to replace it",
     };
   }
   if (!remove) {

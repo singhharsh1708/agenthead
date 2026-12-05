@@ -1468,8 +1468,9 @@ describe("cortex-mcp startup", () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  const run = (args: string[], env: Record<string, string> = {}) =>
+  const run = (args: string[], env: Record<string, string> = {}, cwd = dir) =>
     spawnSync(process.execPath, [bin, ...args], {
+      cwd,
       encoding: "utf8",
       input: "",
       env: { PATH: process.env["PATH"] ?? "", ...env },
@@ -1520,5 +1521,128 @@ describe("cortex-mcp startup", () => {
     }
     const again = run([], { CORTEX_PROJECT: dir });
     expect(again.status).toBe(0);
+  });
+
+  it.each(
+    ["argument", "environment"].flatMap((via) =>
+      [".", "./"].map((spelling) => ({ via, spelling })),
+    ),
+  )(
+    "finds the repo-root store from a monorepo subdirectory via $via '$spelling'",
+    async ({ via, spelling }) => {
+      new EvidenceStore(dir).close();
+      mkdirSync(join(dir, ".git"));
+      const sub = join(dir, "packages", "app");
+      mkdirSync(sub, { recursive: true });
+      const given = spelling;
+      const client = new Client({ name: "cortex-test", version: "0.0.0" });
+      try {
+        await client.connect(
+          new StdioClientTransport({
+            command: process.execPath,
+            args: via === "argument" ? [bin, given] : [bin],
+            cwd: sub,
+            env: {
+              PATH: process.env["PATH"] ?? "",
+              ...(via === "environment" ? { CORTEX_PROJECT: given } : {}),
+            },
+          }),
+        );
+        await call(client, "ingest", doc);
+      } finally {
+        await client.close();
+      }
+      expect(existsSync(join(sub, ".cortex"))).toBe(false);
+      const store = new EvidenceStore(dir);
+      try {
+        expect(store.stats().total).toBe(1);
+      } finally {
+        store.close();
+      }
+    },
+  );
+
+  it.each(["argument", "environment"])(
+    "keeps an explicit root under a parent store via %s",
+    async (via) => {
+      const parent = new EvidenceStore(dir);
+      parent.put({
+        kind: "doc",
+        content: "parent-only evidence",
+        source: { type: "url", url: "https://example.org/parent" },
+        provenance: "observed",
+        produced_by: "cortex-test",
+        task_id: "parent",
+      });
+      parent.close();
+      const sub = join(dir, "nested");
+      mkdirSync(sub);
+      const outside = join(dir, "outside.txt");
+      writeFileSync(outside, "outside the explicit project");
+      const client = new Client({ name: "cortex-test", version: "0.0.0" });
+      try {
+        await client.connect(
+          new StdioClientTransport({
+            command: process.execPath,
+            args: via === "argument" ? [bin, sub] : [bin],
+            cwd: sub,
+            env: {
+              PATH: process.env["PATH"] ?? "",
+              ...(via === "environment" ? { CORTEX_PROJECT: sub } : {}),
+            },
+          }),
+        );
+        expect(JSON.parse((await call(client, "stats")).text).total).toBe(0);
+        const rejected = await call(client, "ingest", {
+          kind: "source",
+          content: "x",
+          source: { type: "file", path: outside, start_line: 1, end_line: 1 },
+          provenance: "observed",
+        });
+        expect(rejected.isError).toBe(true);
+        expect(rejected.text).toContain("outside the project");
+        await call(client, "ingest", doc);
+        expect(JSON.parse((await call(client, "stats")).text).total).toBe(1);
+      } finally {
+        await client.close();
+      }
+      expect(existsSync(join(sub, ".cortex/cortex.db"))).toBe(true);
+      const store = new EvidenceStore(dir);
+      try {
+        expect(store.stats().total).toBe(1);
+        expect(store.searchRaw('"parent-only"')).toHaveLength(1);
+      } finally {
+        store.close();
+      }
+    },
+  );
+
+  it.each(["directory", "file"])(
+    "does not reach a parent store across a nested .git %s",
+    (kind) => {
+      new EvidenceStore(dir).close();
+      const nested = join(dir, "nested");
+      const sub = join(nested, "src");
+      mkdirSync(sub, { recursive: true });
+      if (kind === "directory") mkdirSync(join(nested, ".git"));
+      else writeFileSync(join(nested, ".git"), "gitdir: /other/worktree");
+      expect(run(["."], {}, sub).status).toBe(0);
+      expect(existsSync(join(sub, ".cortex/cortex.db"))).toBe(true);
+      expect(existsSync(join(nested, ".cortex"))).toBe(false);
+    },
+  );
+
+  it("uses the nearest store and refuses redirected storage", () => {
+    new EvidenceStore(dir).close();
+    const nested = join(dir, "nested");
+    const sub = join(nested, "src");
+    mkdirSync(sub, { recursive: true });
+    mkdirSync(join(nested, ".cortex"));
+    expect(run(["."], {}, sub).status).toBe(0);
+    expect(existsSync(join(nested, ".cortex/cortex.db"))).toBe(true);
+    expect(existsSync(join(sub, ".cortex"))).toBe(false);
+    rmSync(join(nested, ".cortex"), { recursive: true });
+    symlinkSync(join(dir, ".cortex"), join(nested, ".cortex"));
+    expect(run(["."], {}, sub).status).toBe(1);
   });
 });

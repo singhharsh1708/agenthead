@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const skillPath = "packages/cli/src/claude-code-skill.ts";
+const hashesPath = "packages/cli/src/setup-guidance-hashes.ts";
 const git = (...args) =>
   execFileSync("git", args, { cwd: root, encoding: "utf8" });
 const read = (path) =>
@@ -31,8 +32,17 @@ const render = (skill) => ({
   ),
 });
 const current = render(skillText(read(skillPath)));
+const hash = (text) => createHash("sha256").update(text).digest("hex");
+// Conversion code can change too: retain hashes of rendered files we shipped,
+// even when today's conversion would produce different bytes for an old skill.
+const previous = runInNewContext(
+  read(hashesPath).replace(/^export /gm, "") + "\npreviousGuidanceHashes;",
+);
 const hashes = Object.fromEntries(
-  Object.keys(current).map((key) => [key, new Set()]),
+  Object.keys(current).map((key) => [
+    key,
+    new Set([...previous[key], hash(current[key])]),
+  ]),
 );
 
 // --follow covers predecessor paths; -m includes versions introduced by merges.
@@ -56,8 +66,7 @@ const blobs = new Set(
 for (const blob of blobs) {
   const version = render(skillText(git("cat-file", "blob", blob)));
   for (const key of Object.keys(hashes)) {
-    if (version[key] !== current[key])
-      hashes[key].add(createHash("sha256").update(version[key]).digest("hex"));
+    hashes[key].add(hash(version[key]));
   }
 }
 
@@ -69,8 +78,10 @@ const entries = Object.entries(hashes).map(
       .join("\n")}\n  ],`,
 );
 writeFileSync(
-  new URL("../packages/cli/src/setup-guidance-hashes.ts", import.meta.url),
-  "// Generated from every historical skill version (including predecessor paths and merges).\n" +
+  new URL(`../${hashesPath}`, import.meta.url),
+  "// Cumulative hashes of shipped guidance, including the current version.\n" +
+    "// Historical skills include predecessor paths and merges; existing hashes are never dropped.\n" +
     "// Regenerate from a full checkout: node scripts/generate-setup-guidance-hashes.mjs\n" +
+    `export const currentSkillHash =\n  "${hash(current.skill)}";\n\n` +
     `export const previousGuidanceHashes = {\n${entries.join("\n")}\n};\n`,
 );

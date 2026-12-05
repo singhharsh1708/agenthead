@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { realpathSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import process from "node:process";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { resolveProjectRoot } from "@atelyohq/cortex-core";
 import { lspOptionsFromEnv } from "@atelyohq/cortex-graph/lsp";
 import { createServer } from "./server.js";
 
@@ -16,7 +17,7 @@ function projectRoot(): string {
   if (!statSync(given, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error(`Project root is not a directory: ${given}`);
   }
-  return realpathSync(given);
+  return resolveProjectRoot(given);
 }
 
 try {
