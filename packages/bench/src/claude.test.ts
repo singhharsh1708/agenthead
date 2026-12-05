@@ -234,7 +234,7 @@ describe("tool loop", () => {
   });
 
   it("sends both configurations the same settings, except the pack and recover", async () => {
-    const { requests } = await run(solve);
+    const { requests } = await run(solve, { coldCache: false });
     const baseline = requests[0]!;
     const cortex = requests[4]!;
     for (const request of [baseline, cortex]) {
@@ -308,6 +308,41 @@ describe("tool loop", () => {
     expect(results(requests[1]).every((r) => r.is_error)).toBe(true);
   });
 
+  it.each([
+    [0, 3],
+    [64, 1],
+  ])(
+    "counts reads of omitted files, but not views or full files (budget %i)",
+    async (contextBudget, recoveries) => {
+      const { attempts, requests } = await run(
+        (turn) =>
+          turn === 0
+            ? reply(
+                [
+                  tool("write_file", {
+                    path: "notes.txt",
+                    content: "current workspace text\n",
+                  }),
+                  tool("read_file", { path: "./notes.txt" }),
+                  tool("read_file", { path: "notes.txt" }),
+                  tool("read_file", { path: "input.txt" }),
+                  tool("recover", { path: "notes.txt" }),
+                ],
+                "tool_use",
+              )
+            : reply([text("Done.")], "end_turn"),
+        { contextBudget },
+      );
+      expect(attempts.map((a) => a.recoveries)).toEqual([0, recoveries]);
+      const recovered = results(requests[3]);
+      expect(recovered[1]!.content).toBe("current workspace text\n");
+      expect(recovered[2]!.content).toBe("current workspace text\n");
+      expect(recovered[4]!.content).toBe(
+        "Background evidence about the project.\n".repeat(200),
+      );
+    },
+  );
+
   it("stops at the turn limit, on a truncated turn, and on a refusal", async () => {
     const endless = await run(() => reply([tool("list_files")], "tool_use"));
     expect(endless.requests).toHaveLength(2 * CLAUDE_MAX_TURNS);
@@ -336,6 +371,281 @@ describe("tool loop", () => {
       });
     }
   });
+
+  it("retains failed omitted-file recoveries and request telemetry after an agent error", async () => {
+    const { client, requests } = mockClient((turn) => {
+      if (turn === 0)
+        return reply([tool("read_file", { path: "./notes.txt" })], "tool_use");
+      throw new Error("stopped after read");
+    });
+    const adapter = new ClaudeAgentAdapter({ client, env: {} });
+    const deleting: Agent = {
+      name: adapter.name,
+      async run(task, context) {
+        await rm(join(context.workspace, "notes.txt"));
+        return adapter.run(task, context);
+      },
+    };
+    const attempts = await runTasks([task], deleting, {
+      ...config,
+      contextBudget: 0,
+    });
+    expect(
+      attempts.map((a) => [a.recoveries, a.reason, a.turns, a.requests.length]),
+    ).toEqual([
+      [0, "agent_error", 2, 2],
+      [1, "agent_error", 2, 2],
+    ]);
+    for (const offset of [1, 3])
+      expect(results(requests[offset])[0]).toMatchObject({
+        is_error: true,
+        content: "No such file or directory",
+      });
+  });
+});
+
+describe("comparison options", () => {
+  it("starts every attempt cold by default, keeping its nonce across turns", async () => {
+    const { requests, attempts } = await run(solve, { repeats: 2 });
+    const nonces: string[] = [];
+    expect(attempts).toHaveLength(4);
+    for (let offset = 0; offset < requests.length; offset += 4) {
+      const content = requests[offset]!.messages[0]!.content as string;
+      expect(content).toMatch(/^Attempt nonce: [0-9a-f-]{36}\n\n/);
+      expect(content.split("\n\n")[1]).toBe(task.prompt);
+      nonces.push(content.split("\n")[0]!);
+      for (const request of requests.slice(offset, offset + 4))
+        expect(request.messages[0]!.content).toBe(content);
+    }
+    expect(new Set(nonces).size).toBe(4);
+  });
+
+  // All combinations assert that every option is applied to both configurations.
+  it.each(
+    Array.from({ length: 16 }, (_, bits) => ({
+      coldCache: Boolean(bits & 1),
+      stopOnPass: Boolean(bits & 2),
+      editTool: Boolean(bits & 4),
+      prefixCache: Boolean(bits & 8),
+    })),
+  )("applies the same options to both configurations: %j", async (options) => {
+    const { requests, attempts } = await run(solve, options);
+    const turns = options.stopOnPass ? 3 : 4;
+    expect(requests).toHaveLength(2 * turns);
+    expect(attempts.map((a) => [a.configuration, a.turns, a.passed])).toEqual([
+      ["baseline", turns, true],
+      ["cortex", turns, true],
+    ]);
+    const [baseline, cortex] = [requests[0]!, requests[turns]!];
+    expect(cortex.system).toEqual(baseline.system);
+    for (const request of [baseline, cortex]) {
+      expect(
+        (request.messages[0]!.content as string).startsWith("Attempt nonce:"),
+      ).toBe(options.coldCache);
+      const tools = request.tools as Anthropic.Tool[];
+      expect(tools.some((t) => t.name === "edit_file")).toBe(options.editTool);
+      if (options.prefixCache) {
+        expect(request.system).toEqual([
+          expect.objectContaining({
+            type: "text",
+            cache_control: { type: "ephemeral" },
+          }),
+        ]);
+        expect(tools.at(-1)!.cache_control).toEqual({ type: "ephemeral" });
+      } else {
+        expect(typeof request.system).toBe("string");
+        expect(tools.every((t) => !t.cache_control)).toBe(true);
+      }
+    }
+    const withoutBreakpoint = (tools: Anthropic.ToolUnion[] | undefined) =>
+      tools!.map((tool) => ({ ...tool, cache_control: undefined }));
+    expect(withoutBreakpoint(cortex.tools!.slice(0, -1))).toEqual(
+      withoutBreakpoint(baseline.tools),
+    );
+  });
+
+  it("stops on a passing check before a summary or later tools can change the workspace", async () => {
+    const { attempts, requests } = await run(
+      () =>
+        reply(
+          [
+            tool("write_file", { path: "answer.txt", content: "hello\n" }),
+            tool("run_check"),
+            tool("write_file", { path: "answer.txt", content: "wrong\n" }),
+          ],
+          "tool_use",
+        ),
+      { stopOnPass: true },
+    );
+    expect(requests).toHaveLength(2);
+    expect(attempts.map((a) => [a.passed, a.turns, a.requests.length])).toEqual(
+      [
+        [true, 1, 1],
+        [true, 1, 1],
+      ],
+    );
+  });
+
+  it.each(["failed", "timeout"])(
+    "continues after a %s check with stop-on-pass",
+    async (outcome) => {
+      const { attempts, requests } = await run(
+        (turn) =>
+          turn === 0
+            ? reply([tool("run_check")], "tool_use")
+            : reply([text("Done.")], "end_turn"),
+        {
+          stopOnPass: true,
+          checkTimeoutMs: outcome === "timeout" ? 50 : 5_000,
+        },
+        {
+          check: [
+            process.execPath,
+            "-e",
+            outcome === "timeout"
+              ? "setInterval(() => {}, 1000)"
+              : "process.exitCode = 1",
+          ],
+        },
+      );
+      expect(requests).toHaveLength(4);
+      for (const offset of [1, 3])
+        expect(results(requests[offset])[0]!.content).toBe(
+          outcome === "timeout" ? "The check timed out." : "The check failed.",
+        );
+      expect(attempts.every((a) => !a.passed && a.turns === 2)).toBe(true);
+    },
+  );
+});
+
+describe("edit_file", () => {
+  it("edits an existing file and passes in both configurations", async () => {
+    const { attempts, requests } = await run(
+      (turn) =>
+        [
+          () =>
+            reply(
+              [tool("write_file", { path: "answer.txt", content: "hellx\n" })],
+              "tool_use",
+            ),
+          () =>
+            reply(
+              [
+                tool("edit_file", {
+                  path: "answer.txt",
+                  old_string: "x",
+                  new_string: "o",
+                }),
+              ],
+              "tool_use",
+            ),
+          () => reply([tool("run_check")], "tool_use"),
+        ][turn]!(),
+      { editTool: true, stopOnPass: true },
+    );
+    expect(attempts.map((a) => a.passed)).toEqual([true, true]);
+    for (const offset of [2, 5])
+      expect(results(requests[offset])).toMatchObject([
+        { content: "Edited answer.txt" },
+      ]);
+  });
+
+  it("rejects empty, missing, ambiguous and invalid edits without changing files", async () => {
+    const edits = [
+      { path: "input.txt", old_string: "", new_string: "oops" },
+      { path: "input.txt", old_string: "missing", new_string: "oops" },
+      { path: "notes.txt", old_string: "Background", new_string: "oops" },
+      { path: "input.txt", old_string: 7, new_string: "oops" },
+      { path: "input.txt", old_string: "hello" },
+      { path: "missing.txt", old_string: "hello", new_string: "oops" },
+      { path: "../escape.txt", old_string: "hello", new_string: "oops" },
+      { path: ".env", old_string: "hello", new_string: "oops" },
+    ];
+    const { requests } = await run(
+      (turn) =>
+        turn === 0
+          ? reply(
+              edits.map((edit) => tool("edit_file", edit)),
+              "tool_use",
+            )
+          : turn === 1
+            ? reply([tool("read_file", { path: "input.txt" })], "tool_use")
+            : reply([text("Done.")], "end_turn"),
+      { editTool: true },
+    );
+    for (const offset of [0, 3]) {
+      expect(results(requests[offset + 1]).map((r) => r.is_error)).toEqual(
+        edits.map(() => true),
+      );
+      expect(results(requests[offset + 2])[0]!.content).toBe("hello\n");
+    }
+  });
+
+  it("supports literal replacements and deletions beyond the tool-output limit", async () => {
+    const fixture = await mkdtemp(join(root, "large-edit-"));
+    const original = "a".repeat(100_010) + "unique tail\n";
+    await writeFile(join(fixture, "input.txt"), original);
+    const { requests } = await run(
+      (turn) =>
+        turn === 0
+          ? reply(
+              [
+                tool("edit_file", {
+                  path: "input.txt",
+                  old_string: "unique tail",
+                  new_string: "$& café",
+                }),
+                tool("edit_file", {
+                  path: "input.txt",
+                  old_string: "$& café",
+                  new_string: "",
+                }),
+                tool("edit_file", {
+                  path: "input.txt",
+                  old_string: "a".repeat(100_010),
+                  new_string: "hello",
+                }),
+                tool("read_file", { path: "input.txt" }),
+              ],
+              "tool_use",
+            )
+          : reply([text("Done.")], "end_turn"),
+      { editTool: true },
+      { fixture },
+    );
+    for (const offset of [1, 3]) {
+      expect(results(requests[offset]).some((r) => r.is_error)).toBe(false);
+      expect(results(requests[offset]).at(-1)!.content).toBe("hello\n");
+    }
+  });
+
+  it("refuses edits with read-only permissions or when the tool is disabled", async () => {
+    for (const editTool of [true, false]) {
+      const { requests } = await run(
+        (turn) =>
+          turn === 0
+            ? reply(
+                [
+                  tool("edit_file", {
+                    path: "input.txt",
+                    old_string: "hello",
+                    new_string: "bad",
+                  }),
+                ],
+                "tool_use",
+              )
+            : reply([text("Done.")], "end_turn"),
+        { editTool, permissions: "read-only" },
+      );
+      for (const offset of [1, 3])
+        expect(results(requests[offset])[0]).toMatchObject({
+          is_error: true,
+          content: editTool
+            ? "The workspace is read-only in this run"
+            : expect.stringContaining("Unknown tool"),
+        });
+    }
+  });
 });
 
 describe("adaptive pack", () => {
@@ -346,9 +656,42 @@ describe("adaptive pack", () => {
       JSON.stringify(requests).replace(/"(msg|toolu)_\d+"/g, '"id"'),
     ) as unknown;
 
+  it("applies all options to noops with identical requests apart from the nonce", async () => {
+    const { attempts, requests } = await run(solve, {
+      ...adaptive,
+      coldCache: true,
+      stopOnPass: true,
+      editTool: true,
+      prefixCache: true,
+    });
+    expect(attempts.map((a) => [a.noop, a.passed, a.turns])).toEqual([
+      [false, true, 3],
+      [true, true, 3],
+    ]);
+    const opening = (request: Params) => ({
+      ...request,
+      messages: [
+        {
+          role: "user",
+          content: (request.messages[0]!.content as string).replace(
+            /^Attempt nonce: [^\n]+\n\n/,
+            "",
+          ),
+        },
+      ],
+    });
+    expect(requests[0]!.messages[0]!.content).not.toBe(
+      requests[3]!.messages[0]!.content,
+    );
+    expect(opening(requests[0]!)).toEqual(opening(requests[3]!));
+  });
+
   it("sends exactly the baseline requests when the pack is a noop", async () => {
     // The fixture is about 2,000 tokens of files, under the noop threshold.
-    const { attempts, requests, settings } = await run(solve, adaptive);
+    const { attempts, requests, settings } = await run(solve, {
+      ...adaptive,
+      coldCache: false,
+    });
     expect(attempts.map((a) => [a.configuration, a.noop, a.passed])).toEqual([
       ["baseline", false, true],
       ["cortex", true, true],
@@ -448,6 +791,27 @@ describe("cost", () => {
         cachedTokens: 3_000,
         cacheWriteTokens: 3_400,
         outputTokens: 300,
+        turns: 2,
+        requests: [
+          {
+            turn: 1,
+            usageReported: true,
+            inputTokens: 4_000,
+            cachedTokens: 0,
+            cacheWriteTokens: 3_000,
+            outputTokens: 200,
+            unreportedCost: 0,
+          },
+          {
+            turn: 2,
+            usageReported: true,
+            inputTokens: 3_450,
+            cachedTokens: 3_000,
+            cacheWriteTokens: 400,
+            outputTokens: 100,
+            unreportedCost: 0,
+          },
+        ],
       });
       // 1,050 uncached at $2, 3,000 read at $0.10, 3,400 written at $2.50
       // and 300 output at $10, per million.
@@ -458,6 +822,10 @@ describe("cost", () => {
       cacheWriteTokens: 3_400,
       cachedTokens: 3_000,
     });
+    const json = JSON.parse(serializeReport(report));
+    expect(
+      json.attempts.map((a: { requests: unknown[] }) => a.requests),
+    ).toEqual(attempts.map((a) => a.requests));
   });
 
   it("holds the documented list prices for each supported model", () => {
@@ -538,12 +906,46 @@ describe("budget", () => {
         runBudget,
         budget: 10,
         repeats: 2,
+        prefixCache: true,
+        editTool: true,
       });
       const spent = attempts.reduce((sum, a) => sum + a.cost, 0);
       expect(spent).toBeGreaterThan(0);
       expect(spent).toBeLessThanOrEqual(runBudget);
       expect(attempts.at(-1)!.reason).toBe("budget");
     }
+  });
+
+  it("reserves the prefix's cache-write price before starting a call", async () => {
+    const done = () => reply([text("Done.")], "end_turn");
+    const { requests } = await run(done, {
+      prefixCache: true,
+      coldCache: false,
+    });
+    const first = requests[0]!;
+    const bound =
+      Buffer.byteLength(JSON.stringify(first.system)) +
+      Buffer.byteLength(JSON.stringify(first.tools)) +
+      Buffer.byteLength(first.messages[0]!.content as string) +
+      1_000;
+    const reserve = worstCaseCallCost(bound, rates);
+    const tooSmall = await run(done, {
+      prefixCache: true,
+      coldCache: false,
+      runBudget: reserve - 1e-9,
+    });
+    expect(tooSmall.requests).toHaveLength(0);
+    expect(tooSmall.attempts).toHaveLength(0);
+    const enough = await run(done, {
+      prefixCache: true,
+      coldCache: false,
+      runBudget: reserve,
+    });
+    expect(enough.requests).toHaveLength(1);
+    expect(enough.attempts[0]!.configuration).toBe("baseline");
+    expect(reserve).toBeGreaterThan(
+      worstCaseCallCost(bound, { ...rates, cacheWrite: rates.input }),
+    );
   });
 
   it("ends only the attempt when its own budget is the limit", async () => {
@@ -574,7 +976,11 @@ describe("retries", () => {
     );
   /** The adapter's bound on a first prompt: bytes plus 1,000 tokens of framing. */
   const firstBound = (params: Params) =>
-    Buffer.byteLength(params.system as string) +
+    Buffer.byteLength(
+      typeof params.system === "string"
+        ? params.system
+        : JSON.stringify(params.system),
+    ) +
     Buffer.byteLength(JSON.stringify(params.tools)) +
     Buffer.byteLength(params.messages[0]!.content as string) +
     1_000;
@@ -653,27 +1059,66 @@ describe("retries", () => {
     expect(rejected.waits).toEqual([]);
   });
 
-  it("charges the whole reservation of a call that timed out or lost its connection", async () => {
-    const { attempts, requests } = await runRetrying((number) => {
-      if (number === 0) throw new APIConnectionTimeoutError();
-      if (number === 1)
-        throw new APIConnectionError({ message: "Connection error." });
-      return reply([text("Done.")], "end_turn");
-    });
-    const reserve = worstCaseCallCost(firstBound(requests[0]!), rates);
-    const [baseline] = attempts;
-    expect(baseline!.unreportedCost).toBeCloseTo(2 * reserve, 12);
-    expect(baseline!.cost).toBeCloseTo(
-      calculateCost(
-        { inputTokens: 100, cachedTokens: 0, outputTokens: 20 },
-        rates,
-      ) +
+  it.each([false, true])(
+    "charges the whole reservation of connection failures (prefix cache %s)",
+    async (prefixCache) => {
+      const { attempts, requests } = await runRetrying(
+        (number) => {
+          if (number === 0) throw new APIConnectionTimeoutError();
+          if (number === 1)
+            throw new APIConnectionError({ message: "Connection error." });
+          return reply([text("Done.")], "end_turn");
+        },
+        { prefixCache },
+      );
+      const reserve = worstCaseCallCost(firstBound(requests[0]!), rates);
+      const [baseline] = attempts;
+      expect(baseline!.unreportedCost).toBeCloseTo(2 * reserve, 12);
+      expect(baseline!.turns).toBe(1);
+      expect(baseline!.requests).toEqual([
+        {
+          turn: 1,
+          usageReported: false,
+          inputTokens: 0,
+          cachedTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: 0,
+          unreportedCost: reserve,
+        },
+        {
+          turn: 1,
+          usageReported: false,
+          inputTokens: 0,
+          cachedTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: 0,
+          unreportedCost: reserve,
+        },
+        {
+          turn: 1,
+          usageReported: true,
+          inputTokens: 100,
+          cachedTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: 20,
+          unreportedCost: 0,
+        },
+      ]);
+      expect(baseline!.cost).toBeCloseTo(
+        calculateCost(
+          { inputTokens: 100, cachedTokens: 0, outputTokens: 20 },
+          rates,
+        ) +
+          2 * reserve,
+        12,
+      );
+      const report = buildReport(config, attempts);
+      expect(report.summary.baseline.unreportedCost).toBeCloseTo(
         2 * reserve,
-      12,
-    );
-    const report = buildReport(config, attempts);
-    expect(report.summary.baseline.unreportedCost).toBeCloseTo(2 * reserve, 12);
-  });
+        12,
+      );
+    },
+  );
 
   it("reserves every retry, stopping the run when a charged failure leaves too little", async () => {
     // Room for one reserved call, not two.
@@ -751,12 +1196,22 @@ describe("confinement", () => {
       tool("write_file", { path: escape, content: "x" }),
       tool("list_files", { path: ".." }),
       tool("read_file", { path: 7 }),
+      tool("edit_file", {
+        path: "../outside/secret.txt",
+        old_string: "outside",
+        new_string: "bad",
+      }),
     ];
     const afterLink = [
       tool("read_file", { path: "link/secret.txt" }),
       tool("write_file", { path: "link/new.txt", content: "x" }),
       tool("list_files", { path: "link" }),
       tool("list_files"),
+      tool("edit_file", {
+        path: "link/secret.txt",
+        old_string: "outside",
+        new_string: "bad",
+      }),
     ];
     const { client, requests } = mockClient((turn) =>
       [
@@ -774,12 +1229,12 @@ describe("confinement", () => {
         return adapter.run(task, context);
       },
     };
-    await runTasks([task], linked, config);
+    await runTasks([task], linked, { ...config, editTool: true });
     const outsideErrors = results(requests[1]);
     expect(outsideErrors.map((r) => r.is_error)).toEqual(
       probes.map(() => true),
     );
-    expect(outsideErrors.at(-1)!.content).toBe("Expected path to be a string");
+    expect(outsideErrors[7]!.content).toBe("Expected path to be a string");
     const throughLink = results(requests[2]);
     expect(throughLink.slice(0, 3).map((r) => r.is_error)).toEqual([
       true,
@@ -788,6 +1243,7 @@ describe("confinement", () => {
     ]);
     // The root listing skips the link rather than following it.
     expect(throughLink[3]).toMatchObject({ content: "input.txt\nnotes.txt" });
+    expect(throughLink[4]!.is_error).toBe(true);
     for (const result of [...outsideErrors, ...throughLink])
       expect(String(result.content)).not.toContain("outside the workspace");
     await expect(access(escape)).rejects.toMatchObject({ code: "ENOENT" });
@@ -965,6 +1421,19 @@ describe("API key", () => {
         error: "connection reset",
         inputTokens: 100,
         outputTokens: 20,
+        turns: 2,
+        requests: [
+          expect.objectContaining({
+            turn: 1,
+            usageReported: true,
+            inputTokens: 100,
+          }),
+          expect.objectContaining({
+            turn: 2,
+            usageReported: false,
+            inputTokens: 0,
+          }),
+        ],
       });
       expect(attempt.cost).toBe(
         calculateCost(

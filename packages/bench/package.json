@@ -17,10 +17,12 @@
   "files": [
     "bin",
     "dist",
-    "tasks"
+    "tasks",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "dependencies": {
     "@anthropic-ai/sdk": "1.17.0",
-    "@atelyohq/cortex-core": "0.0.0"
+    "@atelyohq/cortex-core": "0.0.0",
+    "@atelyohq/cortex-graph": "0.0.0"
   }
 }

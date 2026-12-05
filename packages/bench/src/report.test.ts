@@ -11,6 +11,10 @@ const config: RunConfig = {
   rates: { input: 1, output: 1, cached: 1 },
   checkTimeoutMs: 60_000,
   contextBudget: 4000,
+  coldCache: true,
+  stopOnPass: false,
+  editTool: false,
+  prefixCache: false,
 };
 
 function attempt(
@@ -37,6 +41,8 @@ function attempt(
     cacheWriteTokens: repeat * 2,
     outputTokens: repeat * 10,
     unreportedCost: 0,
+    turns: 0,
+    requests: [],
   };
 }
 
@@ -56,6 +62,25 @@ describe("benchmark report", () => {
     attempt("json", "c", 2, 3, false, "cortex"),
   ];
   const report = buildReport(config, attempts);
+
+  it("serializes the resolved defaults for library configurations", () => {
+    const defaults = buildReport(
+      {
+        ...config,
+        coldCache: undefined,
+        stopOnPass: undefined,
+        editTool: undefined,
+        prefixCache: undefined,
+      },
+      [],
+    );
+    expect(JSON.parse(serializeReport(defaults)).config).toMatchObject({
+      coldCache: true,
+      stopOnPass: false,
+      editTool: false,
+      prefixCache: false,
+    });
+  });
 
   it("retains settings, both configurations at every level, and per-attempt telemetry", () => {
     const json = JSON.parse(serializeReport(report));

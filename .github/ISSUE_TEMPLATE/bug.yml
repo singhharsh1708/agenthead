@@ -1,0 +1,77 @@
+name: Bug report
+description: Report incorrect behavior in Cortex.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. For installation or benchmark reports, use the matching form instead. See [SUPPORT.md](https://github.com/singhharsh1708/cortex/blob/main/SUPPORT.md) for help choosing a route.
+
+        **Report vulnerabilities privately through [GitHub security advisories](https://github.com/singhharsh1708/cortex/security/advisories/new), as described in [SECURITY.md](https://github.com/singhharsh1708/cortex/blob/main/SECURITY.md).** Remove credentials, private source, personal data and sensitive paths from examples and logs. Do not upload your `.cortex/` database or blob archive.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues for this problem.
+          required: true
+        - label: This public report contains no secrets, private project data or undisclosed vulnerabilities.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: Cortex version or commit
+      description: For a source checkout, include the output of git rev-parse HEAD.
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected component
+      options:
+        - CLI (cortex)
+        - MCP server (cortex-mcp)
+        - Claude Code integration or hooks
+        - Core library or evidence store
+        - Code graph or language server bridge
+        - Benchmark harness
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include OS and architecture, node --version, npm --version, and any relevant MCP client, editor or language server versions. For graph queries, state whether CORTEX_LSP is on. Do not paste your full environment.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include exact commands, the working directory relative to the project root, and a small sanitized fixture or code example.
+      placeholder: |
+        1. Start with this fixture...
+        2. Run...
+        3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Describe the result and its impact, including any exit code.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs or error output
+      description: Paste only the output needed to show the failure.
+      render: text

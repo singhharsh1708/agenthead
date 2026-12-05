@@ -1,0 +1,17 @@
+{
+  "name": "cortex",
+  "version": "0.0.0",
+  "description": "Local context, code navigation, project memory and verification for Claude Code. No API key required.",
+  "author": {
+    "name": "singhharsh1708",
+    "email": "hs1663531@gmail.com"
+  },
+  "repository": "https://github.com/singhharsh1708/cortex",
+  "skills": "./skills/",
+  "mcpServers": {
+    "cortex": {
+      "command": "cortex-mcp",
+      "args": ["."]
+    }
+  }
+}

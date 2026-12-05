@@ -1,4 +1,5 @@
 import type { Attempt, Configuration, RunConfig } from "./runner.js";
+import { withRunDefaults } from "./runner.js";
 
 export interface Metrics {
   attempts: number;
@@ -138,7 +139,7 @@ export function buildReport(
     }
   }
   return {
-    config,
+    config: withRunDefaults(config),
     ...(stopped ? { stopped } : {}),
     summary: compare((configuration) => ({
       ...summarize(selected(attempts, configuration)),

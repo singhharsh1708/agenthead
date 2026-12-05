@@ -75,6 +75,10 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
       checkTimeoutMs: 60_000,
       contextBudget: "adaptive",
       fakeRecover: true,
+      coldCache: true,
+      stopOnPass: false,
+      editTool: false,
+      prefixCache: false,
     });
     expect(report.attempts).toHaveLength(42);
     expect(report.tasks).toHaveLength(7);
@@ -556,6 +560,10 @@ describe("cortex-bench run --agent claude, with a mocked client", () => {
       rates: claudePricing["claude-sonnet-5-5"],
       checkTimeoutMs: 60_000,
       contextBudget: "adaptive",
+      coldCache: true,
+      stopOnPass: false,
+      editTool: false,
+      prefixCache: false,
     });
     expect(report).not.toHaveProperty("stopped");
     // Three calls per attempt, each 3,500 input tokens (2,000 read, 500 written).
@@ -582,9 +590,13 @@ describe("cortex-bench run --agent claude, with a mocked client", () => {
     expect(requests).toHaveLength(12);
     const baselineFirst = requests[0]!.messages[0]!.content as string;
     const cortexFirst = requests[3]!.messages[0]!.content as string;
-    expect(cortexFirst.startsWith(`${baselineFirst}\n\nCortex selected`)).toBe(
-      true,
-    );
+    const withoutNonce = (content: string) =>
+      content.replace(/^Attempt nonce: [^\n]+\n\n/, "");
+    expect(
+      withoutNonce(cortexFirst).startsWith(
+        `${withoutNonce(baselineFirst)}\n\nCortex selected`,
+      ),
+    ).toBe(true);
     // About 10,600 tokens of files, so Cortex packs about 1,000 of them.
     expect(report.summary.cortex.noopAttempts).toBe(0);
     expect(Buffer.byteLength(cortexFirst)).toBeLessThan(6_000);
@@ -602,8 +614,103 @@ describe("cortex-bench run --agent claude, with a mocked client", () => {
     expect(report.config.contextBudget).toBe(4000);
     expect(requests).toHaveLength(2);
     const cortexFirst = requests[1]!.messages[0]!.content as string;
-    expect(Buffer.byteLength(cortexFirst)).toBeGreaterThan(12_000);
+    // The explicit budget carries the full target and more than an adaptive
+    // pack; calibrated token counts and filler suppression reduce its bytes.
+    expect(cortexFirst).toContain(
+      await readFile(
+        join(set, "inventory-reservations/fixture/stockroom/inventory.py"),
+        "utf8",
+      ),
+    );
+    expect(Buffer.byteLength(cortexFirst)).toBeGreaterThan(6_000);
     expect(report.summary.cortex.noopAttempts).toBe(0);
+  });
+
+  it("applies all loop flags to both configurations and logs every request", async () => {
+    const original = await readFile(
+      join(set, "inventory-reservations/fixture/stockroom/inventory.py"),
+      "utf8",
+    );
+    const { report, requests } = await runWith(
+      [
+        "--budget-usd",
+        "2",
+        "--tasks",
+        set,
+        "--cold-cache",
+        "--stop-on-pass",
+        "--edit-tool",
+        "--prefix-cache",
+      ],
+      (turn) => {
+        if (turn === 0)
+          return reply(
+            [
+              use("edit_file", {
+                path: "stockroom/inventory.py",
+                old_string: original,
+                new_string: fix,
+              }),
+            ],
+            "tool_use",
+          );
+        if (turn === 1) return reply([use("run_check", {})], "tool_use");
+        throw new Error("A passing check must not request a summary");
+      },
+    );
+    expect(report.config).toMatchObject({
+      coldCache: true,
+      stopOnPass: true,
+      editTool: true,
+      prefixCache: true,
+    });
+    expect(
+      report.attempts.map((a) => [a.configuration, a.passed, a.turns]),
+    ).toEqual([
+      ["baseline", true, 2],
+      ["cortex", true, 2],
+    ]);
+    expect(requests).toHaveLength(4);
+    expect(requests[0]!.system).toEqual(requests[2]!.system);
+    for (const request of requests) {
+      expect(request.messages[0]!.content).toMatch(/^Attempt nonce: /);
+      expect(
+        (request.tools as Anthropic.Tool[]).some((t) => t.name === "edit_file"),
+      ).toBe(true);
+      expect(request.system).toEqual([
+        expect.objectContaining({ cache_control: { type: "ephemeral" } }),
+      ]);
+      expect((request.tools!.at(-1) as Anthropic.Tool).cache_control).toEqual({
+        type: "ephemeral",
+      });
+    }
+    expect(requests[0]!.messages[0]!.content).not.toEqual(
+      requests[2]!.messages[0]!.content,
+    );
+    for (const attempt of report.attempts)
+      expect(attempt.requests).toEqual(
+        [1, 2].map((turn) => ({
+          turn,
+          usageReported: true,
+          inputTokens: 3_500,
+          cachedTokens: 2_000,
+          cacheWriteTokens: 500,
+          outputTokens: 200,
+          unreportedCost: 0,
+        })),
+      );
+  });
+
+  it("allows opting out of cold-cache isolation explicitly", async () => {
+    const { report, requests } = await runWith(
+      ["--budget-usd", "2", "--tasks", set, "--no-cold-cache"],
+      () =>
+        reply([{ type: "text", text: "Done.", citations: null }], "end_turn"),
+    );
+    expect(report.config.coldCache).toBe(false);
+    expect(requests).toHaveLength(2);
+    for (const request of requests)
+      expect(request.messages[0]!.content).not.toMatch(/^Attempt nonce: /);
   });
 
   it("stops at the cap and says so", async () => {

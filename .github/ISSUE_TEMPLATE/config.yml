@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and support
+    url: https://github.com/singhharsh1708/cortex/blob/main/SUPPORT.md
+    about: Find setup guidance and the right place for questions, bugs and benchmark reports.
+  - name: Report a vulnerability privately
+    url: https://github.com/singhharsh1708/cortex/security/advisories/new
+    about: Use a private security advisory instead of a public issue, pull request or discussion.
+  - name: Community conduct
+    url: https://github.com/singhharsh1708/cortex/blob/main/CODE_OF_CONDUCT.md
+    about: Read the code of conduct and how to report a conduct concern privately.
