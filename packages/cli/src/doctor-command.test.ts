@@ -107,7 +107,7 @@ it("checks every item in the documented order, gives commands, and returns all-o
     "routing.verify",
     "routing.independent",
   ]);
-  expect(result.summary).toEqual({ ok: 22, warn: 0, fail: 0 });
+  expect(result.summary).toEqual({ ok: 22, warn: 0, fail: 0, skip: 0 });
   for (const check of result.checks)
     expect(check.fix.trim().length).toBeGreaterThan(0);
   const text = renderDoctor({
@@ -117,8 +117,141 @@ it("checks every item in the documented order, gives commands, and returns all-o
     fixes: [],
   });
   expect(text.split("\n")).toHaveLength(22);
+  expect(text.split("\n").every((line) => line.startsWith("ok "))).toBe(true);
+  expect(text).not.toContain("| fix:");
+});
+
+it.each([false, true])(
+  "skips absent optional clients and their config (discovery entry: %s)",
+  async (includeEntry) => {
+    const config = vi.fn(doctorProbes.config);
+    const setup = vi.fn(async () => {});
+    // Leftover config must not turn an absent optional client into a failure.
+    mkdirSync(join(root, ".cursor"));
+    writeFileSync(join(root, ".cursor/mcp.json"), "{invalid json");
+    const probes = fakes({
+      clients: async () =>
+        clients().flatMap((client) =>
+          client.id !== "cursor"
+            ? [client]
+            : includeEntry
+              ? [{ ...client, installed: false, loggedIn: null }]
+              : [],
+        ),
+      config: (_root, id) =>
+        id === "cursor"
+          ? config(_root, id)
+          : { command: "agenthead-mcp", args: [root] },
+    });
+    const report = await diagnose(context(), true, probes, {
+      ...doctorActions,
+      setup,
+    });
+    expect(report.summary).toEqual({ ok: 19, warn: 0, fail: 0, skip: 3 });
+    expect(report.exitCode).toBe(0);
+    expect(report.fixes).toEqual([]);
+    expect(config).not.toHaveBeenCalled();
+    expect(setup).not.toHaveBeenCalled();
+    for (const check of report.checks.filter((check) =>
+      check.id.startsWith("client.cursor."),
+    )) {
+      expect(check).toMatchObject({
+        status: "skip",
+        fix: "agenthead doctor",
+        fixable: false,
+      });
+      expect(renderDoctor(report)).toContain(
+        `skip ${check.id}: cursor not installed (optional)`,
+      );
+    }
+  },
+);
+
+it.each([
+  [true, "ok", "logged in"],
+  [false, "warn", "login required"],
+  [null, "warn", "login unknown (may use an OS credential store)"],
+] as const)(
+  "reports login evidence %s accurately",
+  async (loggedIn, status, message) => {
+    const result = await checkDoctor(
+      root,
+      fakes({
+        clients: async () =>
+          clients().map((client) => ({ ...client, loggedIn })),
+      }),
+    );
+    for (const id of ["claude", "codex", "cursor"]) {
+      expect(
+        result.checks.find((check) => check.id === `client.${id}.login`),
+      ).toMatchObject({
+        status,
+        message: `${id === "claude" ? "claude-code" : id} ${message}`,
+      });
+    }
+  },
+);
+
+it.each<Partial<DoctorProbes>>([
+  { findBinary: async () => undefined },
+  { version: async () => "0.0.0" },
+  {
+    version: async () => {
+      throw new Error("version failed");
+    },
+  },
+])(
+  "suggests global tarballs matching the running CLI for binary failures",
+  async (overrides) => {
+    const result = await checkDoctor(root, fakes(overrides));
+    expect(
+      result.checks.find((check) => check.id === "binaries"),
+    ).toMatchObject({
+      status: "fail",
+      fix: `npm install --global /absolute/path/to/artifacts/agenthead-{core,graph,conductor,cli,mcp}-${version}.tgz`,
+    });
+  },
+);
+
+it("shows fix hints only for warnings and failures, before and after repairs", () => {
+  const checks = (["ok", "warn", "fail", "skip"] as const).map((status) => ({
+    id: status,
+    status,
+    message: "message",
+    fix: "agenthead doctor",
+    fixable: false,
+    details: {},
+  }));
+  const snapshot = {
+    projectRoot: root,
+    checks,
+    summary: { ok: 1, warn: 1, fail: 1, skip: 1 },
+    exitCode: 1 as const,
+  };
+  const report: DoctorReport = {
+    schemaVersion: 1,
+    ...snapshot,
+    before: snapshot,
+    fixes: [],
+  };
+  expect(renderDoctor(report)).toBe(
+    [
+      "Before:",
+      "ok ok: message",
+      "warn warn: message | fix: agenthead doctor",
+      "fail fail: message | fix: agenthead doctor",
+      "skip skip: message",
+      "After:",
+      "ok ok: message",
+      "warn warn: message | fix: agenthead doctor",
+      "fail fail: message | fix: agenthead doctor",
+      "skip skip: message",
+    ].join("\n"),
+  );
   expect(
-    text.split("\n").every((line) => /^ok .+ \| fix: .+$/.test(line)),
+    JSON.parse(JSON.stringify(report)).checks.every(
+      (check: { fix: string }) => check.fix === "agenthead doctor",
+    ),
   ).toBe(true);
 });
 
@@ -158,7 +291,8 @@ describe("individual diagnostics with fakes", () => {
     ["git", { git: async () => false }, "warn"],
     ["workspace", { workspace: failure }, "fail"],
     ["secrets", { secrets: failure }, "fail"],
-    ["client.claude.installed", { clients: async () => [] }, "warn"],
+    ["client.claude.installed", { clients: async () => [] }, "skip"],
+    ["client.claude.installed", { clients: async () => failure() }, "fail"],
     [
       "client.codex.login",
       {
@@ -214,8 +348,12 @@ it("does not spawn MCP against a missing, old or unsafe store", async () => {
     },
   ]) {
     const handshake = vi.fn(async () => "ok");
-    await checkDoctor(root, fakes({ ...override, handshake }));
+    const report = await checkDoctor(root, fakes({ ...override, handshake }));
     expect(handshake).not.toHaveBeenCalled();
+    expect(report.checks.find((check) => check.id === "mcp")).toMatchObject({
+      status: "fail",
+      fix: "agenthead doctor",
+    });
   }
 });
 
@@ -246,6 +384,9 @@ it("emits the stable JSON schema and propagates all three exit codes through the
   const probes = fakes();
   for (const key of Object.keys(probes) as (keyof DoctorProbes)[])
     vi.spyOn(doctorProbes, key).mockImplementation(probes[key] as never);
+  vi.spyOn(doctorProbes, "clients").mockResolvedValue(
+    clients().filter((client) => client.id !== "cursor"),
+  );
   for (const expected of [0, 2, 1]) {
     if (expected === 2) vi.spyOn(doctorProbes, "git").mockResolvedValue(false);
     if (expected === 1)
@@ -270,12 +411,14 @@ it("emits the stable JSON schema and propagates all three exit codes through the
       exitCode: expected,
       before: null,
       fixes: [],
+      summary: { skip: 3 },
     });
     for (const check of result.checks) {
       expect(Object.keys(check).sort()).toEqual(
         ["id", "status", "message", "fix", "fixable", "details"].sort(),
       );
-      expect(["ok", "warn", "fail"]).toContain(check.status);
+      expect(["ok", "warn", "fail", "skip"]).toContain(check.status);
+      expect(typeof check.fix).toBe("string");
       expect(typeof check.fixable).toBe("boolean");
       expect(typeof check.details).toBe("object");
     }
@@ -411,6 +554,26 @@ it("supports help, version, and rejects invalid doctor arguments", async () => {
   const ctx = context();
   expect(await run(["--version"], ctx)).toBe(0);
   expect(ctx.output()).toBe(version + "\n");
+});
+
+it("documents fail-only agent repairs, user approval and additive skip results", () => {
+  const instructions = readFileSync(
+    new URL("../../../AGENT_SETUP.md", import.meta.url),
+    "utf8",
+  );
+  const step = instructions.split("4. ")[1]!.split("5. ")[0]!;
+  expect(step).toContain('Run fixes only for checks with `status: "fail"`');
+  expect(step).toMatch(/Report warnings\s+to the user; do not run their fixes/);
+  expect(step).toMatch(
+    /Always ask the user\s+before installing software, logging in, piping remote scripts or running\s+`git init`/,
+  );
+  expect(step).not.toContain("--fix");
+  const docs = readFileSync(
+    new URL("../../../docs/doctor.md", import.meta.url),
+    "utf8",
+  );
+  expect(docs).toContain('status:"ok"|"warn"|"fail"|"skip"');
+  expect(docs).toContain("{ok:number,warn:number,fail:number,skip:number}");
 });
 
 it("resolves a nested invocation to the nearest store inside the Git boundary", async () => {

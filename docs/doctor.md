@@ -8,8 +8,10 @@ nav_order: 26
 Run `agenthead setup auto` in the project to configure installed clients,
 initialize the store, index code and run doctor. Preview with
 `agenthead setup auto --dry-run`; it plans files and backups without writing or
-starting MCP. `agenthead setup auto --remove` removes owned client configuration
-(including for uninstalled clients), preserves backups, then diagnoses without
+starting MCP. It lists `agenthead init` only for a missing store or supported old
+schema, and `agenthead graph index` only for a missing, unreadable, incompatible
+or stale graph (including parse errors). `agenthead setup auto --remove` removes
+owned client configuration (including for uninstalled clients), preserves backups, then diagnoses without
 reinstalling it. Individual setup targets also accept `--dry-run`.
 
 ```sh
@@ -23,17 +25,22 @@ the running CLI); project resolution; store schema and SQLite `integrity_check`;
 Git; workspace boundary and secret filtering; installation, local login evidence
 and parsed MCP configuration for Claude Code, Codex and Cursor; MCP `initialize`
 and `tools/list`; graph freshness; routing for plan, implement, verify and an
-independent verifier. Each text check has `ok`, `warn` or `fail` and a concrete
-`fix` command. Run fixes from the reported project root.
+independent verifier. Each text check has `ok`, `warn`, `fail` or `skip`;
+only warnings and failures display a `| fix:` command. JSON retains the `fix`
+field for every check. Run fixes from the reported project root.
 
-Exit codes are **0** for all checks ok, **1** for any failure and **2** for only
-warnings. Missing optional clients, missing/unknown login evidence, no Git repo,
+Exit codes are **0** for all checks ok or skipped, **1** for any failure and **2**
+for warnings without failures. Missing optional clients have informational
+`skip` results for installation, login and config, with `agenthead doctor` as
+their recheck command; they do not affect the exit code. For installed clients,
+missing/unknown login evidence produces warnings. No Git repo,
 graph staleness and unavailable routing produce warnings. Missing store/binaries,
 invalid config, safety failures and failed MCP probes produce failures. An
-installed client with missing AgentHead config fails. For an ok check, `fix`
-is a repeatable verification or maintenance command.
+installed client with missing AgentHead config fails. For an ok check, the JSON
+`fix` is a repeatable verification or maintenance command, omitted in text.
 
-Store inspection opens the database read-only without migrations. MCP probing
+Store and graph inspection open temporary database copies read-only, including
+WAL data, without migrations or project sidecar writes. MCP probing
 requires a healthy, current store and passing safety/binary checks; otherwise it
 reports a blocked failure. The probe starts the MCP process for that project,
 drains stderr without disclosing it, disables language servers, limits stdout to
@@ -53,9 +60,13 @@ installs software, logs in, or initializes Git. Repairs require passing workspac
 and secret checks. It reruns all checks and exits according to the final result;
 failed repair attempts remain in `fixes`. Repeating safe fixes is idempotent.
 
-For PATH/version failures, the suggested local install expects the matching five
-release tarballs in `./artifacts`; substitute their download directory. Include
-the project's absolute `node_modules/.bin` in both terminal and client PATH.
+For PATH/version failures, the suggested global install uses the running CLI's
+version and expects the matching five release tarballs at
+`/absolute/path/to/artifacts`; substitute their download directory, following
+[Install](install.md). Include npm's global binary directory in both terminal
+and client PATH. Ask the user before installing software or logging in, piping
+remote scripts, or initializing Git. Agents run individual fixes only for failed
+checks and report warnings to the user.
 For unreadable stores, `agenthead stats --json` obtains the underlying error;
 preserve the store and seek recovery help. Editor commands for malformed config
 require correcting the reported file, then rerunning setup/doctor.
@@ -66,21 +77,23 @@ require correcting the reported file, then rerunning setup/doctor.
 exceptions on stderr. Invalid command syntax follows the usual CLI error format.
 The stable fields are:
 
-| Field           | Type                                  | Meaning                                                    |
-| --------------- | ------------------------------------- | ---------------------------------------------------------- |
-| `schemaVersion` | `1`                                   | Report format version.                                     |
-| `projectRoot`   | string or null                        | Canonical resolved project, or null on resolution failure. |
-| `checks`        | check[]                               | Ordered final results.                                     |
-| `summary`       | `{ok:number,warn:number,fail:number}` | Final counts.                                              |
-| `exitCode`      | `0`, `1`, `2`                         | Final CLI exit code.                                       |
-| `before`        | snapshot or null                      | Original result with `--fix`; otherwise null.              |
-| `fixes`         | fix[]                                 | Ordered attempted safe repairs; otherwise empty.           |
+| Field           | Type                                              | Meaning                                                    |
+| --------------- | ------------------------------------------------- | ---------------------------------------------------------- |
+| `schemaVersion` | `1`                                               | Report format version.                                     |
+| `projectRoot`   | string or null                                    | Canonical resolved project, or null on resolution failure. |
+| `checks`        | check[]                                           | Ordered final results.                                     |
+| `summary`       | `{ok:number,warn:number,fail:number,skip:number}` | Final counts; skipped checks are informational.            |
+| `exitCode`      | `0`, `1`, `2`                                     | Final CLI exit code.                                       |
+| `before`        | snapshot or null                                  | Original result with `--fix`; otherwise null.              |
+| `fixes`         | fix[]                                             | Ordered attempted safe repairs; otherwise empty.           |
 
-A **check** always has `id:string`, `status:"ok"|"warn"|"fail"`,
+A **check** always has `id:string`, `status:"ok"|"warn"|"fail"|"skip"`,
 `message:string`, `fix:string`, `fixable:boolean`, `details:object`.
 `fixable` identifies an automatic repair candidate; safety prerequisites may
 prevent applying it. Details are supplemental and may gain fields; never parse
-human messages. A **snapshot** has `projectRoot`, `checks`, `summary`, `exitCode`.
+human messages. The `skip` status and summary count are additive in schema v1;
+they never affect `exitCode`. A **snapshot** has `projectRoot`, `checks`,
+`summary`, `exitCode`.
 A **fix** has `id:string`, `status:"applied"|"failed"`, `message:string`.
 `applied` means the repair command completed; check the final results for success.
 

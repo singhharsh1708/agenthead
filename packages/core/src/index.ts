@@ -40,6 +40,7 @@ export {
   UnknownRecordError,
 } from "./errors.js";
 export { EvidenceStore } from "./evidence-store.js";
+export { openDatabaseSnapshot } from "./database-snapshot.js";
 export { resolveProjectRoot } from "./project-root.js";
 export { snapshotEvidenceRows } from "./evidence-audit.js";
 export type { EvidenceRowsSnapshot } from "./evidence-audit.js";

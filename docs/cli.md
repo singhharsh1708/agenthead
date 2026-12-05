@@ -138,10 +138,10 @@ for status meanings, adapter commands and the library interface.
 ## Agent setup
 
 ```text
-agenthead setup claude-code [--hooks] [--remove]
-agenthead setup codex [--remove] [--force]
-agenthead setup cursor [--remove]
-agenthead setup generic
+agenthead setup claude-code [--hooks] [--remove] [--dry-run]
+agenthead setup codex [--remove] [--force] [--dry-run]
+agenthead setup cursor [--remove] [--dry-run]
+agenthead setup generic [--dry-run]
 agenthead setup auto [--dry-run] [--remove]
 ```
 

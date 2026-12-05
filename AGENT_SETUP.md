@@ -27,9 +27,13 @@
 3. Run `agenthead setup auto --dry-run` in the project. Review the file plan,
    then run `agenthead setup auto`. Keep the `.bak` files. Restart the detected
    clients, trust the project and enable their AgentHead MCP server when prompted.
-4. Run `agenthead doctor --json`. For each failing check, read its `message` and
-   run its `fix` from `projectRoot`; resolve warnings too. Use
-   `agenthead doctor --fix --json` for safe automatic repairs, then recheck.
+4. Run `agenthead doctor --json`. Run fixes only for checks with `status: "fail"`:
+   read their `message` and run their `fix` from `projectRoot`. Report warnings
+   to the user; do not run their fixes. Optional clients that are not installed
+   have `status: "skip"` and need no installation or setup. Always ask the user
+   before installing software, logging in, piping remote scripts or running
+   `git init`, even when a failing check suggests it. Recheck with
+   `agenthead doctor --json` after repairs.
    Preserve an unreadable store and report its error; never edit `.agenthead`
    by hand. Client login uses the user's account; ask the user to sign in.
 5. Confirm a small task works:

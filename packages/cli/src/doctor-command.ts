@@ -15,7 +15,7 @@ import {
 import type { McpLaunch } from "./doctor-process.js";
 import { version } from "./version.js";
 
-export type CheckStatus = "ok" | "warn" | "fail";
+export type CheckStatus = "ok" | "warn" | "fail" | "skip";
 export interface DoctorCheck {
   id: string;
   status: CheckStatus;
@@ -36,18 +36,11 @@ export interface DoctorReport extends DoctorSnapshot {
   fixes: { id: string; status: "applied" | "failed"; message: string }[];
 }
 
-const install =
-  "npm install ./artifacts/agenthead-core-0.1.0.tgz ./artifacts/agenthead-graph-0.1.0.tgz ./artifacts/agenthead-conductor-0.1.0.tgz ./artifacts/agenthead-cli-0.1.0.tgz ./artifacts/agenthead-mcp-0.1.0.tgz";
+const install = `npm install --global /absolute/path/to/artifacts/agenthead-{core,graph,conductor,cli,mcp}-${version}.tgz`;
 const login: Record<ClientId, string> = {
   claude: "claude auth login",
   codex: "codex login",
   cursor: "cursor-agent login",
-};
-const installClient: Record<ClientId, string> = {
-  claude: "npm install @anthropic-ai/claude-code",
-  codex: "npm install @openai/codex",
-  // https://cursor.com/cli; suggested only, never run by --fix.
-  cursor: "curl https://cursor.com/install -fsS | bash",
 };
 const recheck = "agenthead doctor";
 
@@ -86,7 +79,7 @@ export async function checkDoctor(
       add(
         "binaries",
         "fail",
-        `Missing from PATH: ${[!cli && "agenthead", !mcp && "agenthead-mcp"].filter(Boolean).join(", ")}; install matching tarballs, then add node_modules/.bin to the client's PATH`,
+        `Missing from PATH: ${[!cli && "agenthead", !mcp && "agenthead-mcp"].filter(Boolean).join(", ")}; install matching tarballs, then add npm's global binary directory to the client's PATH`,
         install,
         { cli: cli ?? null, mcp: mcp ?? null },
       );
@@ -217,17 +210,26 @@ export async function checkDoctor(
   for (const id of Object.keys(clientTargets) as ClientId[]) {
     const agent = agents.find((agent) => agent.id === id);
     const prefix = `client.${id}`;
+    if (!discoveryError && !agent?.installed) {
+      for (const check of ["installed", "login", "config"])
+        add(
+          `${prefix}.${check}`,
+          "skip",
+          `${clientTargets[id]} not installed (optional)`,
+        );
+      continue;
+    }
     add(
       `${prefix}.installed`,
-      discoveryError ? "fail" : agent?.installed ? "ok" : "warn",
-      `${clientTargets[id]} ${discoveryError ? "discovery failed" : agent?.installed ? "installed" : "not installed (optional)"}`,
-      installClient[id],
+      discoveryError ? "fail" : "ok",
+      `${clientTargets[id]} ${discoveryError ? "discovery failed" : "installed"}`,
+      recheck,
       { binary: agent?.binary ?? null },
     );
     add(
       `${prefix}.login`,
       agent?.loggedIn ? "ok" : "warn",
-      `${clientTargets[id]} ${!agent?.installed ? "not installed" : agent.loggedIn === false ? "login required" : "login unknown (may use an OS credential store)"}`,
+      `${clientTargets[id]} ${agent?.loggedIn === true ? "logged in" : agent?.loggedIn === false ? "login required" : "login unknown (may use an OS credential store)"}`,
       login[id],
       { loggedIn: agent?.loggedIn ?? null },
     );
@@ -237,7 +239,7 @@ export async function checkDoctor(
       if (!config)
         add(
           `${prefix}.config`,
-          agent?.installed ? "fail" : "warn",
+          "fail",
           `${clientFiles[id]} has no AgentHead server`,
           `agenthead setup ${clientTargets[id]}`,
           {},
@@ -328,7 +330,7 @@ export async function checkDoctor(
       "mcp",
       "fail",
       "Handshake blocked until binaries, store, boundary and secret checks pass",
-      "agenthead doctor --fix",
+      recheck,
     );
 
   try {
@@ -399,7 +401,7 @@ export async function checkDoctor(
         "code .agenthead/routing.json",
       );
   }
-  const summary = { ok: 0, warn: 0, fail: 0 };
+  const summary = { ok: 0, warn: 0, fail: 0, skip: 0 };
   for (const check of checks) summary[check.status]++;
   return {
     projectRoot: root,
@@ -467,7 +469,7 @@ export function renderDoctor(report: DoctorReport): string {
   const lines = (checks: DoctorCheck[]) =>
     checks.map(
       (check) =>
-        `${check.status} ${check.id}: ${check.message} | fix: ${check.fix}`,
+        `${check.status} ${check.id}: ${check.message}${check.status === "warn" || check.status === "fail" ? ` | fix: ${check.fix}` : ""}`,
     );
   return [
     ...(report.before
