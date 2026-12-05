@@ -23,12 +23,19 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { killProcessGroup } from "./processes.js";
+import {
+  applyHiddenTests,
+  validateRepo,
+  type MaterializedRepo,
+  type RepoSpec,
+} from "./repo.js";
 
-export interface Task {
+interface TaskFields {
   id: string;
   group: string;
   prompt: string;
-  fixture: string;
+  /** Run-private repository materialization; never passed to an agent. */
+  materialized?: MaterializedRepo;
   /**
    * The check's argv. `{taskDir}` stands for the task's directory: every run
    * gets a private copy of the top-level files of the task's directory and of
@@ -42,6 +49,10 @@ export interface Task {
   /** Per-task override of the check timeout, in milliseconds. */
   checkTimeoutMs?: number;
 }
+
+/** Exactly one source of workspace files. */
+export type Task = TaskFields &
+  ({ fixture: string; repo?: never } | { fixture?: never; repo: RepoSpec });
 
 /** Default time a check command may run before it is killed. */
 export const DEFAULT_CHECK_TIMEOUT_MS = 60_000;
@@ -61,32 +72,44 @@ async function loadTask(directory: string): Promise<Task> {
   } catch (cause) {
     throw new Error(`Invalid JSON in ${file}`, { cause });
   }
-  const { id, group, prompt, fixture, check, checkTimeout, checkModules } =
-    manifest ?? {};
+  const {
+    id,
+    group,
+    prompt,
+    fixture,
+    repo,
+    check,
+    checkTimeout,
+    checkModules,
+  } = manifest ?? {};
   if (
     !nonempty(id) ||
     !nonempty(group) ||
     !nonempty(prompt) ||
-    !nonempty(fixture) ||
+    (fixture === undefined) === (repo === undefined) ||
+    (fixture !== undefined && !nonempty(fixture)) ||
     !Array.isArray(check) ||
     !nonempty(check[0]) ||
     !check.every((arg: unknown) => typeof arg === "string")
   ) {
     throw new Error(
-      `Invalid task in ${file}: expected id, group, prompt, fixture and check argv`,
+      `Invalid task in ${file}: expected id, group, prompt, exactly one of fixture or repo and check argv`,
     );
   }
+
+  if (repo !== undefined) validateRepo(repo);
 
   if (
     checkTimeout !== undefined &&
     !(
       typeof checkTimeout === "number" &&
       Number.isFinite(checkTimeout) &&
-      checkTimeout > 0
+      checkTimeout > 0 &&
+      (repo === undefined || checkTimeout <= 1800)
     )
   ) {
     throw new Error(
-      `Invalid task in ${file}: checkTimeout must be a positive number of seconds`,
+      `Invalid task in ${file}: checkTimeout must be a positive number of seconds (repo tasks: at most 1800)`,
     );
   }
   const checkTimeoutMs =
@@ -120,15 +143,18 @@ async function loadTask(directory: string): Promise<Task> {
     }
   }
 
-  const fixturePath = resolve(directory, fixture);
-  if (!(await stat(fixturePath)).isDirectory()) {
-    throw new Error(`Task fixture must be a directory: ${fixturePath}`);
+  const source =
+    repo !== undefined
+      ? { repo: repo as RepoSpec }
+      : { fixture: resolve(directory, fixture as string) };
+  if (source.fixture && !(await stat(source.fixture)).isDirectory()) {
+    throw new Error(`Task fixture must be a directory: ${source.fixture}`);
   }
   return {
     id,
     group,
     prompt,
-    fixture: fixturePath,
+    ...source,
     check: [...check],
     directory,
     ...(checkModules === undefined ? {} : { checkModules: [...checkModules] }),
@@ -212,6 +238,7 @@ async function copyForCheck(
   try {
     // Relative links stay relative, so none of them leads back to the workspace.
     await cp(workspace, cwd, { ...cloned, verbatimSymlinks: true });
+    if (task.repo) await applyHiddenTests(task, cwd, root);
     if (!task.directory) return { root, cwd };
     const set = dirname(task.directory);
     const taskDir = join(root, "set", basename(task.directory));
@@ -241,7 +268,8 @@ function realOrSame(path: string): string {
 
 /** The task set, the repository holding it, and the fixture, in every spelling. */
 function hiddenPaths(task: Task): string[] {
-  const roots = [task.fixture];
+  const roots = task.fixture ? [task.fixture] : [];
+  if (task.materialized) roots.push(task.materialized.cacheRoot);
   if (task.directory) {
     let directory = dirname(task.directory);
     roots.push(directory);
@@ -381,7 +409,7 @@ export function taskRoots(tasks: readonly Task[]): string[] {
   const roots = new Set<string>();
   for (const task of tasks) {
     if (task.directory) roots.add(dirname(task.directory));
-    roots.add(task.fixture);
+    if (task.fixture) roots.add(task.fixture);
   }
   // A fixture inside a task set is already covered by the set.
   return [...roots].filter(

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -14,6 +14,14 @@ import {
   validateCodexConfig,
 } from "./codex-config.js";
 import { killActiveAgents } from "./processes.js";
+import { runWorkspaceCommand, type CommandResult } from "./command.js";
+import {
+  cleanupRepoCaches,
+  copyTaskWorkspace,
+  materializeRepo,
+  repoIdentity,
+  RepoCache,
+} from "./repo.js";
 import { prepareContext } from "./context.js";
 import {
   calculateCost,
@@ -31,6 +39,7 @@ import {
   type BenchRouting,
 } from "./routing-config.js";
 import {
+  checkEnvironment,
   checkWorkspace,
   digestTree,
   killActiveChecks,
@@ -81,6 +90,10 @@ export interface RunConfig {
   readonly editTool?: boolean;
   /** Cache the Claude system prompt and tools at explicit breakpoints. */
   readonly prefixCache?: boolean;
+  /** Offer argv-only command execution in the Claude loop. */
+  readonly runCommand?: boolean;
+  /** Parent directory for run-private repository mirrors and worktrees. */
+  readonly cacheDir?: string;
 }
 
 /** Defaults shared by library runs and serialized reports. */
@@ -107,6 +120,7 @@ export function withRunDefaults(config: RunConfig): RunConfig {
     stopOnPass: config.stopOnPass ?? false,
     editTool: config.editTool ?? false,
     prefixCache: config.prefixCache ?? false,
+    runCommand: config.runCommand ?? false,
   };
 }
 
@@ -142,6 +156,10 @@ export interface Attempt extends AttemptResult {
   configuration: Configuration;
   /** Core recoveries plus read_file calls for omitted files, including failed reads. */
   recoveries: number;
+  /** Evidence text tokens sent in the initial pack (0 for baseline/noop). */
+  packTokens?: number;
+  /** Invocations handed to Claude run_command, including invalid/failed commands. */
+  commandCalls?: number;
   /** AgentHead decided to send no pack, so the attempt got baseline's input. */
   noop: boolean;
   reason?: FailureReason;
@@ -178,6 +196,7 @@ export interface AttemptContext {
   recordRequest(usage: RequestUsage): void;
   /** Run the task's check on a copy of the workspace as it is now, without finishing. */
   runCheck(): Promise<CheckOutcome>;
+  runCommand(argv: unknown, timeoutMs?: number): Promise<CommandResult>;
   /** Return this after all agent work to obtain checked, priced telemetry. */
   finish(usage: AgentUsage): Promise<AttemptResult>;
 }
@@ -237,6 +256,7 @@ const activeWorkspaces = new Set<string>();
 export function cleanupActive(): void {
   killActiveAgents();
   killActiveChecks();
+  cleanupRepoCaches();
   for (const workspace of activeWorkspaces) {
     rmSync(workspace, { recursive: true, force: true });
   }
@@ -257,7 +277,7 @@ async function runAttempt(
   activeWorkspaces.add(directory);
   let store: EvidenceStore | undefined;
   try {
-    await cp(task.fixture, workspace, { recursive: true, dereference: true });
+    await copyTaskWorkspace(task, workspace);
     // Keep evidence outside the agent workspace for both configurations. Codex
     // MCP serves this directory; its sources are relative to it (workspace/...).
     store = new EvidenceStore(directory);
@@ -270,6 +290,10 @@ async function runAttempt(
       config.contextBudget,
     );
     let fileRecoveries = 0;
+    let commandCalls = 0;
+    const packTokens = prepared.pack?.noop
+      ? 0
+      : (prepared.pack?.usedTokens ?? 0);
     const requests: RequestUsage[] = [];
     const telemetry = () => ({
       requests: requests.map((request) => ({ ...request })),
@@ -383,6 +407,18 @@ async function runAttempt(
           },
           recordRequest: (request) => requests.push({ ...request }),
           runCheck: () => checkWorkspace(checkTask, workspace, checkTimeoutMs),
+          runCommand: async (argv, timeoutMs) => {
+            if (!config.runCommand) throw new Error("run_command is disabled");
+            if (config.permissions !== "workspace-write")
+              throw new Error("The workspace is read-only in this run");
+            commandCalls++;
+            return runWorkspaceCommand(
+              workspace,
+              argv,
+              timeoutMs,
+              checkEnvironment(task),
+            );
+          },
           finish,
         },
       );
@@ -404,6 +440,8 @@ async function runAttempt(
           configuration,
           recoveries: recoveries(),
           noop,
+          packTokens,
+          commandCalls,
           ...known,
           ...telemetry(),
           ...(conductor ? { conductor } : {}),
@@ -430,6 +468,8 @@ async function runAttempt(
         configuration,
         recoveries: recoveries(),
         noop,
+        packTokens,
+        commandCalls,
         ...result,
         ...(timedOut ? { reason: "timeout" as const } : {}),
       },
@@ -449,6 +489,8 @@ export async function runTasks(
   if (config.agent !== agent.name || !config.model.trim()) {
     throw new Error("Select the configured agent and a non-empty model");
   }
+  if (config.runCommand && config.agent !== "claude")
+    throw new Error("runCommand applies only to the Claude loop");
   if (!Number.isSafeInteger(config.repeats) || config.repeats < 1) {
     throw new Error("Repeats must be a positive integer");
   }
@@ -519,58 +561,85 @@ export async function runTasks(
         }
       : {}),
   });
-  const attempts: Attempt[] = [];
-  const runBudget = fixed.runBudget ?? Infinity;
-  let spent = 0;
-  const roots = taskRoots(tasks);
-  const digests = await Promise.all(roots.map(digestTree));
-  async function verifyTaskFiles(): Promise<void> {
-    for (const [index, root] of roots.entries()) {
-      if ((await digestTree(root)) !== digests[index])
-        throw new TaskFilesChangedError(
-          `Task files under ${root} changed during the run; restore them before running again`,
-        );
-    }
-  }
-  const fingerprints = new Map(
-    tasks.map((task) => [
-      task,
-      createHash("sha256")
-        .update(
-          JSON.stringify({
-            id: task.id,
-            group: task.group,
-            prompt: task.prompt,
-            check: task.check,
-            checkTimeoutMs: task.checkTimeoutMs,
-            checkModules: task.checkModules,
-            content: [...digests].sort(),
-          }),
+  const cache = tasks.some((task) => task.repo)
+    ? await RepoCache.create(fixed.cacheDir)
+    : undefined;
+  try {
+    const resolved: Task[] = [];
+    for (const task of tasks)
+      resolved.push(
+        task.repo
+          ? { ...task, materialized: await materializeRepo(task, cache!) }
+          : task,
+      );
+    const attempts: Attempt[] = [];
+    const runBudget = fixed.runBudget ?? Infinity;
+    let spent = 0;
+    const roots = taskRoots(resolved);
+    const digests = await Promise.all(roots.map(digestTree));
+    async function verifyTaskFiles(): Promise<void> {
+      for (const task of resolved) {
+        if (!task.materialized) continue;
+        const current = await repoIdentity(task.materialized.pristine);
+        if (
+          current.commit !== task.materialized.commit ||
+          current.tree !== task.materialized.tree
         )
-        .digest("hex"),
-    ]),
-  );
-  run: for (const task of tasks) {
-    for (let repeat = 1; repeat <= fixed.repeats; repeat++) {
-      for (const configuration of configurations) {
-        if (spent >= runBudget) break run;
-        const { attempt, stopRun } = await runAttempt(
-          task,
-          repeat,
-          configuration,
-          fixed,
-          agent,
-          runBudget - spent,
-          isRoutedAgent(fixed.agent) ? fingerprints.get(task) : undefined,
-        );
-        await verifyTaskFiles();
-        if (attempt) {
-          attempts.push(attempt);
-          spent += attempt.cost;
-        }
-        if (stopRun) break run;
+          throw new TaskFilesChangedError(
+            `Repo identity changed for ${task.id}`,
+          );
+      }
+      for (const [index, root] of roots.entries()) {
+        if ((await digestTree(root)) !== digests[index])
+          throw new TaskFilesChangedError(
+            `Task files under ${root} changed during the run; restore them before running again`,
+          );
       }
     }
+    const fingerprints = new Map(
+      resolved.map((task) => [
+        task,
+        createHash("sha256")
+          .update(
+            JSON.stringify({
+              id: task.id,
+              group: task.group,
+              prompt: task.prompt,
+              check: task.check,
+              checkTimeoutMs: task.checkTimeoutMs,
+              checkModules: task.checkModules,
+              repo: task.repo,
+              tree: task.materialized?.tree,
+              content: [...digests].sort(),
+            }),
+          )
+          .digest("hex"),
+      ]),
+    );
+    run: for (const task of resolved) {
+      for (let repeat = 1; repeat <= fixed.repeats; repeat++) {
+        for (const configuration of configurations) {
+          if (spent >= runBudget) break run;
+          const { attempt, stopRun } = await runAttempt(
+            task,
+            repeat,
+            configuration,
+            fixed,
+            agent,
+            runBudget - spent,
+            isRoutedAgent(fixed.agent) ? fingerprints.get(task) : undefined,
+          );
+          await verifyTaskFiles();
+          if (attempt) {
+            attempts.push(attempt);
+            spent += attempt.cost;
+          }
+          if (stopRun) break run;
+        }
+      }
+    }
+    return attempts;
+  } finally {
+    await cache?.close();
   }
-  return attempts;
 }

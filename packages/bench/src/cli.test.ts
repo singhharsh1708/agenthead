@@ -81,6 +81,7 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
       stopOnPass: false,
       editTool: false,
       prefixCache: false,
+      runCommand: false,
     });
     expect(report.attempts).toHaveLength(42);
     expect(report.tasks).toHaveLength(7);
@@ -125,6 +126,8 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         cacheWriteTokens: 0,
         unreportedCost: 0,
         recoveries: configuration === "agenthead" ? 3 : 0,
+        packTokens: attempts.reduce((sum, a) => sum + (a.packTokens ?? 0), 0),
+        commandCalls: 0,
         // Every task but incident-trace is a noop for AgentHead.
         noopAttempts: configuration === "agenthead" ? 18 : 0,
         wallTimeMs: attempts.reduce((sum, a) => sum + a.wallTimeMs, 0),
@@ -566,6 +569,7 @@ describe("agenthead-bench run --agent claude, with a mocked client", () => {
       stopOnPass: false,
       editTool: false,
       prefixCache: false,
+      runCommand: false,
     });
     expect(report).not.toHaveProperty("stopped");
     // Three calls per attempt, each 3,500 input tokens (2,000 read, 500 written).

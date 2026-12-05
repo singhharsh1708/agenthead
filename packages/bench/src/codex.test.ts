@@ -304,7 +304,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
 
   it("accepts an AgentHead-only pack larger than Linux's single-argument limit", async () => {
     await writeFile(
-      join(task.fixture, "notes.txt"),
+      join(task.fixture!, "notes.txt"),
       "reference notes\n".repeat(10_000),
     );
     await fake(
@@ -778,7 +778,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
   });
 
   it("rejects project Codex configuration so baseline cannot inherit MCP servers", async () => {
-    await mkdir(join(task.fixture, ".codex"));
+    await mkdir(join(task.fixture!, ".codex"));
     const attempts = await runTasks([task], adapter(), config);
     expect(attempts).toHaveLength(1);
     expect(attempts[0]!.error).toContain("must not contain .codex");

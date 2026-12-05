@@ -199,6 +199,21 @@ const editTool: Anthropic.Tool = {
   },
 };
 
+const commandTool: Anthropic.Tool = {
+  name: "run_command",
+  description:
+    "Run argv directly (no shell) from the workspace root. Default timeout 60 seconds; maximum 1800. Combined output is capped at 100 KB; timeout or excess output kills the process group.",
+  input_schema: {
+    type: "object",
+    properties: {
+      argv: { type: "array", items: { type: "string" }, minItems: 1 },
+      timeout: { type: "number", exclusiveMinimum: 0, maximum: 1800 },
+    },
+    required: ["argv"],
+    additionalProperties: false,
+  },
+};
+
 function toolsFor(context: AttemptContext): Anthropic.Tool[] {
   const tools = workspaceTools.flatMap((tool) =>
     tool.name === "write_file" && context.config.editTool
@@ -206,6 +221,7 @@ function toolsFor(context: AttemptContext): Anthropic.Tool[] {
       : [tool],
   );
   if (sentPack(context)) tools.push(recoverTool);
+  if (context.config.runCommand) tools.push(commandTool);
   // Tools precede the system prompt in the provider's cache prefix.
   return context.config.prefixCache
     ? tools.map((tool, index) =>
@@ -481,6 +497,9 @@ export class ClaudeAgentAdapter implements AgentAdapter {
     const tools = toolsFor(context);
     const instructions =
       system +
+      (config.runCommand
+        ? " Use run_command with an argv array to run local build, test or language commands; shell syntax is not interpreted."
+        : "") +
       (config.editTool
         ? " You can also use edit_file for a small, unique text replacement."
         : "") +
@@ -643,6 +662,21 @@ export class ClaudeAgentAdapter implements AgentAdapter {
               required(input, "content"),
             ),
           );
+        case "run_command":
+          if (context.config.runCommand) {
+            const args = input as { argv?: unknown; timeout?: unknown } | null;
+            if (args?.timeout !== undefined && typeof args.timeout !== "number")
+              throw new ToolError("timeout must be a number of seconds");
+            const command = await context.runCommand(
+              args?.argv,
+              args?.timeout === undefined ? undefined : args.timeout * 1000,
+            );
+            return result(
+              JSON.stringify(command),
+              command.reason !== "exited" || command.exitCode !== 0,
+            );
+          }
+          break;
         case "run_check":
           return result(checkReports[await context.runCheck()]);
         case "edit_file":

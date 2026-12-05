@@ -26,6 +26,9 @@ export interface Metrics {
   /** USD charged at worst case for calls that reported no usage; part of totalCost. */
   unreportedCost: number;
   recoveries: number;
+  /** Total initial evidence-pack tokens across attempts. */
+  packTokens?: number;
+  commandCalls?: number;
   /** Attempts in which AgentHead sent no pack; always 0 for baseline. */
   noopAttempts: number;
   /** Elapsed time of all attempts, each covering its agent and check. */
@@ -104,6 +107,22 @@ function summarize(attempts: readonly Attempt[]): Metrics {
     : {};
   return {
     ...codexTelemetry,
+    ...(attempts.some((attempt) => attempt.packTokens !== undefined)
+      ? {
+          packTokens: attempts.reduce(
+            (sum, attempt) => sum + (attempt.packTokens ?? 0),
+            0,
+          ),
+        }
+      : {}),
+    ...(attempts.some((attempt) => attempt.commandCalls !== undefined)
+      ? {
+          commandCalls: attempts.reduce(
+            (sum, attempt) => sum + (attempt.commandCalls ?? 0),
+            0,
+          ),
+        }
+      : {}),
     ...(attempts.some((attempt) => attempt.conductor)
       ? {
           fixRounds: attempts.reduce(
@@ -271,6 +290,8 @@ function cells(
     metrics.recoveries,
     metrics.noopAttempts,
     seconds.format(metrics.wallTimeMs / 1000),
+    metrics.packTokens ?? "n/a",
+    metrics.commandCalls ?? "n/a",
     ...("passedAny" in metrics
       ? [metrics.passedAny ? "yes" : "no", metrics.passedAll ? "yes" : "no"]
       : ["", ""]),
@@ -310,6 +331,8 @@ export function renderMarkdown(report: Report): string {
     "Recoveries",
     "Noop attempts",
     "Wall time (s)",
+    "Pack tokens",
+    "Command calls",
     "Passed any",
     "Passed all",
   ];

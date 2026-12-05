@@ -304,8 +304,8 @@ pointing to a trusted local task set for a **pinned large repository snapshot**,
 with offline dependencies prepared and hidden checks outside the fixture.
 Use the same snapshot and tasks on both sides. Record the repository commit,
 snapshot preparation, task/check prerequisites and settings; keep those
-reports separate from the small coding suite. The harness downloads no
-repository. No large-repository run is bundled or implied by this method.
+reports separate from the small coding suite. Fixture tasks download no
+repository; checkout tasks can fetch pinned repos as described below. No large-repository run is bundled or implied by this method.
 
 To publish future measurements, commit unedited team, single and comparison
 JSON reports and Markdown companions in a dated `bench-results/YYYY-MM-DD-team/`
@@ -316,6 +316,43 @@ per-model studies. Publishing still follows [the docs deployment process](https:
 See the [harness guide](https://github.com/singhharsh1708/agenthead/blob/main/packages/bench/README.md#routed-team-against-a-single-model)
 for flags, accounting and large-repository preparation. Offline tests use
 fake adapters only; no real agents or model APIs run in CI.
+
+## Repository tasks and validation
+
+The harness accepts a pinned `repo` in place of `fixture`: `url`, full 40-hex
+`baseCommit` and `fixCommit`, optional `treeSha`, nonempty `testPaths`, and a
+required `patchSha256` of the test-only diff. Branches and tags are rejected.
+No repository benchmark tasks or large-repository results are bundled yet.
+
+Each run caches a blobless bare repository per URL under `--cache-dir` and
+creates pristine detached base worktrees. Attempts copy base files and remove
+`.git` before packing, so fix history and new hidden regression tests are not
+in the agent workspace. At check time, a separate copy restores tracked test
+paths to base and applies the hash-verified test-only diff from the fix commit.
+Only the existing check's outcome returns; the check copy is discarded.
+Repo checks support per-task `checkTimeout` up to 1800 seconds.
+
+```sh
+npm run bench -- validate --tasks /path/to/repo-tasks --cache-dir /tmp/bench-cache
+```
+
+`validate` makes no model calls. For every repo task it requires a failing check
+on base plus tests and a passing check on fix plus those tests, prints a table,
+and exits nonzero on failures, timeouts or integrity errors. Fixture tasks are
+skipped. Prepare dependencies and validate before spending model usage, and
+revalidate after changing pins, tests, checks or the runtime environment.
+
+Claude can use local language/build commands with the optional `--run-command`
+flag (disabled by default). The tool accepts argv, runs without a shell in the
+attempt workspace, and bounds runtime (default 60 seconds, maximum 1800) and
+combined output (100,000 bytes). Read-only runs refuse it. Commands and hidden
+checks are trusted code; use a container or VM to enforce isolation and offline
+execution. Codex already has native command tools.
+
+Reports show pack evidence tokens and Claude command calls per task and
+attempt. Baseline/noop pack tokens are zero; task totals include repeats.
+For the manifest, exact patch-hash command, cache lifecycle and limits, see the
+[harness repo-task guide](https://github.com/singhharsh1708/agenthead/blob/main/packages/bench/README.md#repository-checkout-tasks).
 
 ## Limitations
 

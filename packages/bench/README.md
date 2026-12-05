@@ -42,9 +42,10 @@ npm run bench -- run --agent claude --budget-usd 5 --repeats 3 --cold-cache --st
 - `--cold-cache` is the default for comparisons, including library runs. Each attempt prepends a fresh UUID nonce to the very start of its task content, before the prompt and pack. The nonce stays fixed across that attempt's turns and retries, so automatic caching still saves work within an attempt, but later attempts cannot read its task-content cache. Use `--no-cold-cache` only to measure warm repeats explicitly.
 - `--stop-on-pass` ends an attempt as soon as `run_check` passes, without a summary request. Later tools in the same response are skipped, so they cannot undo a passing change. Failed or timed-out checks let the loop continue. The runner still performs its final scoring check.
 - `--edit-tool` offers `edit_file` alongside `write_file`. It takes `path`, `old_string` and `new_string`, replacing exactly one literal occurrence. Empty, absent or ambiguous `old_string` values are errors; an empty `new_string` deletes the match. It edits the full UTF-8 file, including text beyond the tool-output limit, with the same workspace and permission checks as `write_file`.
+- `--run-command` offers Claude an argv-only `run_command` tool for local builds, tests and language runtimes. It is disabled by default; see "Repository checkout tasks" for its limits.
 - `--prefix-cache` adds explicit 5-minute cache breakpoints to the final tool and the system prompt, alongside automatic conversation caching. The static prefix may be shared across attempts even with cold task content. Reservations include the prefix at the cache-write price on every request, including retries.
 
-All four options apply equally to baseline and AgentHead, including AgentHead noops. Only cold cache is enabled by default; the other three flags are opt-in. The corresponding optional `RunConfig` fields are `coldCache`, `stopOnPass`, `editTool` and `prefixCache`; reports include their resolved values. These are Claude loop options; the offline fake has no API requests or real prompt cache.
+All five options apply equally to baseline and AgentHead, including AgentHead noops. Only cold cache is enabled by default; the other four flags are opt-in. The corresponding optional `RunConfig` fields are `coldCache`, `stopOnPass`, `editTool`, `prefixCache` and `runCommand`; reports include their resolved values. These are Claude loop options; the offline fake has no API requests or real prompt cache.
 
 Before each call the agent reserves the most the call could cost: its prompt bounded at one token per byte (the previous prompt's exact count plus everything added since), all billed as cache writes, plus the full output allowance and 10% for US-only inference. On the bundled tasks with `claude-sonnet-5-5`, a first call reserves about $0.18 in baseline and $0.20 in agenthead, which also sends the pack ($0.23 with `--context-budget 4000`), mostly for the output allowance; later calls reserve more as the conversation grows. Leave room for that in both budgets. Dearer models need more: on `claude-fable-5-2` a first call reserves $0.74 to $0.80 ($0.93 with `--context-budget 4000`), so raise `--budget` above its default of 1 USD.
 
@@ -340,8 +341,9 @@ scoring cannot bypass fresh verification.
 After the coding-task comparison, create a trusted local task set using the
 same `task.json` format described below. Point `fixture` at a pinned local
 snapshot of the large repository, prepared with its offline dependencies;
-keep the hidden check and expected answers outside that fixture. No repository
-is downloaded by the harness. Record the repository commit, snapshot preparation,
+keep the hidden check and expected answers outside that fixture. This fixture
+workflow downloads no repository; alternatively, use the pinned repo-task
+workflow below. Record the repository commit, snapshot preparation,
 task prompts, check prerequisites and run settings alongside the reports.
 Use the same snapshot/task set for both modes, change `--tasks` in the three
 commands above, and keep the large-repository reports separate from the small
@@ -451,7 +453,7 @@ With a real agent, checks usually import or run the code the agent wrote, so tha
 - Every check run, including the final one that scores the attempt, works on a throwaway copy of the workspace, so only its outcome comes back: nothing it writes, such as a copy of the check itself, reaches the agent's workspace. Files are cloned copy-on-write where the filesystem supports it (APFS, Btrfs, XFS), and copied elsewhere, so a large workspace, such as one with `node_modules`, costs a full copy per check run there. Links are never shared with the real workspace, as writes through them would reach it.
 - The check itself runs from a fresh temporary copy of the top-level files of its task's directory and of the task set, plus the packages the task lists in `checkModules`, and the copies are removed afterwards. Other tasks, fixtures and reference solutions are not copied, and code that changes a copy changes nothing else.
 - The check's environment is yours without `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY`, `CODEX_HOME`, npm's script variables, `PWD`, `OLDPWD`, `INIT_CWD` and `_`, and without any variable or `PATH` entry that names the task set, the repository holding it or the task's fixture. Its arguments name only the copy.
-- The runner hashes the task set and every fixture before the first attempt and after each one. If anything changed, the run aborts with `TaskFilesChangedError` and writes no report, as neither the results nor the task files can be trusted; restore the files (for example with `git checkout`) before the next run.
+- For fixture tasks, the runner hashes the task set and every fixture before the first attempt and after each one. If anything changed, the run aborts with `TaskFilesChangedError` and writes no report, as neither the results nor the task files can be trusted; restore the files (for example with `git checkout`) before the next run.
 
 These measures hide paths, they do not contain code: code a check runs can still read its own copy while it runs, look at other processes, and read or write anything your user can. Run real-agent benchmarks in a container or virtual machine that holds no other credentials.
 
@@ -472,6 +474,105 @@ Give each immediate subdirectory of the task set a `task.json` manifest. For exa
 Each attempt starts with a fresh copy of the fixture. The check runs its argument array directly, in a throwaway copy of that workspace. `{taskDir}` expands to a private copy of the manifest's directory, so checks and expected files can live alongside the fixture: the copy holds the top-level files of the task's directory, with the task set's top-level files one level up (`{taskDir}/../check-answer.mjs`), but no subdirectories. A check that imports packages by name lists them in `"checkModules"`, such as `["typescript"]` for the bundled TypeScript checks; they are resolved from the task set's directory and copied for every run. A zero exit code passes the check.
 
 A check that runs too long is killed, along with every process it started, and the attempt fails with reason `timeout`. The limit is 60 seconds by default. Set `--check-timeout <seconds>` for a whole run, or `"checkTimeout": <seconds>` in a task's `task.json` to override it for that task. Temporary workspaces are removed on every path, including when the CLI receives SIGINT or SIGTERM, which also stops any running check.
+
+## Repository checkout tasks
+
+A manifest must specify exactly one of `fixture` or `repo`. Repo tasks pin a
+repository without vendoring it. This illustrative manifest uses placeholder
+hashes; replace them with actual commits, a base tree and a test-patch digest:
+
+```json
+{
+  "id": "repo-regression",
+  "group": "repo",
+  "prompt": "Describe the observable bug and its reproducer here.",
+  "repo": {
+    "url": "https://example.com/owner/project.git",
+    "baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "treeSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "fixCommit": "cccccccccccccccccccccccccccccccccccccccc",
+    "testPaths": ["test/**", "lib/**/test/**"],
+    "patchSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "check": ["runtime", "{taskDir}/check-script", "test/regression"],
+  "checkTimeout": 600
+}
+```
+
+`baseCommit` and `fixCommit` must be full 40-hex commit SHAs. Branches, tag
+names and tag-object SHAs are rejected. Optional `treeSha` is the full 40-hex
+base tree SHA, checked before any attempt. `testPaths` is a nonempty list of
+relative Git paths, directories or globs; traversal, absolute paths, `.git`
+and Git pathspec magic are rejected. `patchSha256` is required.
+
+Before attempts, `materializeRepo` creates a run-private cache under
+`--cache-dir` (default: `agenthead-bench-cache` in the OS temporary directory).
+One `git clone --bare --filter=blob:none` per URL is shared for the run. Missing
+pinned commits are fetched by SHA. Each distinct base gets a pristine detached
+worktree with verified commit/tree identity. Base files and the test-only diff
+are hydrated before agents start. Local paths and `file://` URLs work too;
+all automated tests use a tiny local remote and never the network.
+
+Each attempt copies the pristine base with copy-on-write where available,
+removing `.git` before packing or starting an agent. Fixes, later history and
+new regression tests are absent from this workspace. Existing base tests remain
+available. Repo symlinks are preserved rather than followed into host files.
+Mirrors and worktrees stay outside attempt workspaces and are removed after
+the run. Integrity checks hash the task set and compare cached commit/tree
+identities instead of hashing full repo checkouts after every attempt.
+
+At each `run_check` and final scoring check, the harness makes a separate copy,
+verifies the test diff's SHA-256, restores tracked `testPaths` to base (including
+unchanged tests an agent edited), and applies only their base-to-fix diff.
+Added, removed and binary tests are supported. Tests and everything the check
+writes stay in that copy; only pass/fail/timeout returns. The check still runs
+the manifest's existing argv, with `{taskDir}` support and `checkModules`.
+`checkTimeout` overrides the run default and may be up to **1800 seconds** for
+repo tasks. Prepare language runtimes and dependencies before a run; there is
+no automatic dependency setup or Julia depot management.
+
+The patch is generated by the exported `repoTestPatch` helper. To record the
+same SHA-256 manually in a local clone, use these exact flags (replace the
+commit and path arguments), hashing stdout without trimming it:
+
+```sh
+git diff --binary --full-index --no-ext-diff --no-textconv --no-renames \
+  --src-prefix=a/ --dst-prefix=b/ --no-color --no-relative --unified=3 \
+  --inter-hunk-context=0 --diff-algorithm=myers --no-indent-heuristic \
+  BASE_COMMIT FIX_COMMIT -- 'test/**' 'lib/**/test/**' | shasum -a 256
+```
+
+Validate a task set before benchmarking:
+
+```sh
+npm run bench -- validate --tasks /path/to/tasks --cache-dir /tmp/bench-cache
+```
+
+`validate` runs every repo task on base plus hidden tests and on the fix tree
+plus the same tests. It prints a table and exits nonzero unless base **fails**
+and fix **passes** for every repo task. A timeout or hash mismatch is invalid.
+Fixture tasks are skipped. Validation makes no model calls. Run it again after
+changing any pin, test paths, hash, check command or runtime environment.
+
+For Claude, add `--run-command` to `run` to offer `run_command` in both
+configurations. Its input is `{ "argv": ["runtime", "arg"], "timeout": 60 }`;
+timeout is seconds, defaults to 60, and is capped at 1800. It spawns directly
+with no shell, from the attempt workspace root, with sanitized environment
+variables as for checks. Combined stdout/stderr is capped at 100,000 bytes.
+A deadline or excess output kills the process group and returns an error result;
+nonzero exits also return errors. Read-only runs refuse commands. This is
+ordinary trusted command execution with a chosen cwd, **not an OS sandbox**;
+use an isolated environment to enforce filesystem/network restrictions. Codex
+already executes commands with its native tools and does not use this flag.
+
+Reports include `packTokens` and `commandCalls` per attempt and in each task's
+metrics, with matching Markdown columns. Pack tokens are core's evidence text
+`usedTokens`, excluding prompt, labels and metadata; baseline and noop attempts
+record zero. Task/group/overall metrics sum across attempts, including repeats.
+Command calls count invocations handed to the enabled executor (including bad
+arguments, spawn failures, timeouts and output-limit failures); a read-only
+refusal does not start the executor. Native Codex commands are not counted.
+Older reports without these counters render `n/a`.
 
 ## Implementing a real coding agent
 
