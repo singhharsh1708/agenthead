@@ -1,0 +1,100 @@
+---
+title: CLI reference
+nav_order: 5
+---
+
+# CLI reference
+
+`cortex --help` is the command inventory, defined in
+[`packages/cli/src/cli.ts`](https://github.com/singhharsh1708/cortex/blob/main/packages/cli/src/cli.ts).
+Run commands in the project root. Every command accepts `--json`. Errors go to
+stderr and exit 2 for usage errors or 1 otherwise. `--help` or `-h` prints the
+shared help, including after a command name.
+
+## Evidence
+
+| Command                                           | Behavior                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------ |
+| `cortex init`                                     | Create `.cortex/`; safe to repeat.                           |
+| `cortex ingest <file>`                            | Store a file as `source` evidence.                           |
+| `cortex ingest -`                                 | Store piped bytes as `tool_output`.                          |
+| `cortex pack --task "<text>" [--budget <tokens>]` | Select evidence for the task.                                |
+| `cortex recover <handle>`                         | Write the archived bytes to stdout.                          |
+| `cortex stats`                                    | Store size, counts by kind, recoveries and CLI pack savings. |
+
+`ingest --kind <kind>` overrides the default. Kinds are `source`, `tool_output`,
+`test_result`, `doc`, `decision`, `error` and `inference`. Binary input needs
+`--kind tool_output`; it is archived but cannot be searched or packed. Save the
+returned recovery handle. In JSON recovery, binary data is base64 with an
+`encoding` field.
+
+`pack --budget` is a positive whole number. Without it, Cortex chooses 1,000 to
+4,000 tokens and may send no pack. The budget counts evidence text, excluding
+headers, task text and omission notes; pinned evidence can overflow it. CLI packs
+recheck matching file hashes and skip stale records. See
+[packing]({{ '/packing.html' | relative_url }}).
+
+## Verification ledger
+
+```text
+cortex ledger add fact --task <id> --text <text>
+cortex ledger add inference --task <id> --text <text>
+cortex ledger add change --task <id> --diff-file <path|->
+cortex ledger add change --task <id> --diff-hash <hash> --handle <handle>
+cortex ledger add check --task <id> --command <command> --exit-code <n> --output-file <path|->
+cortex ledger add check --task <id> --command <command> --exit-code <n> --output-hash <hash>
+cortex ledger add claim --task <id> --text <text> [--check <id>]
+cortex ledger show --task <id>
+cortex ledger status --task <id> [--require]
+```
+
+`--check` is repeatable for claims. Hash-based checks may also take `--handle`.
+`ledger add` accepts `--provenance observed|inferred|executed`; defaults depend
+on kind, with `executed` for checks. Only an executed check can verify a task.
+`ledger status` exits 0 for an unverified task unless `--require` is given.
+The [ledger guide]({{ '/ledger.html' | relative_url }}) explains verification.
+
+## Decisions, tasks and evidence links
+
+```text
+cortex decision add "<title>" [--body <text>] [--status <status>] [--supersedes <id>] [--link <evidence-id>]
+cortex decision list [--status <status>]
+cortex decision show <id>
+cortex task add "<title>" [--notes <text>] [--status <status>] [--link <evidence-id>]
+cortex task list [--status <status>]
+cortex task update <id> [--title <text>] [--status <status>] [--notes <text>] [--link <evidence-id>]
+cortex links citing <evidence-id>
+cortex links stale
+```
+
+`--link` is repeatable. Decision statuses are `proposed`, `accepted` (default)
+and `rejected`; lists can also filter `superseded`. Task statuses are `open`
+(default), `in_progress`, `blocked`, `done` and `cancelled`. Updates replace
+supplied task fields and add links. Credentials and text that looks like model
+reasoning are refused. See [memory]({{ '/memory.html' | relative_url }}).
+
+## Graph and navigation
+
+```sh
+cortex graph index
+cortex definitions src/main.ts:12:7
+cortex references src/parser.ts:3:17 --json
+```
+
+Positions use one-based lines and UTF-16 columns. Navigation updates the graph
+first and reports its source. The default is syntactic name matches; setting
+`CORTEX_LSP=on` enables installed language servers, which can run project code.
+See [graph]({{ '/graph.html' | relative_url }}).
+
+## Claude Code setup and hooks
+
+```text
+cortex setup claude-code [--hooks] [--remove]
+cortex hook post-tool [--task <id>]
+cortex hook stop [--task <id>]
+```
+
+Hooks read a Claude Code event from stdin. Task precedence is `--task`, then
+`CORTEX_TASK`; the stop hook blocks stopping once for an unverified task. Hook
+errors are reported to stderr without failing Claude Code. See the
+[integration guide]({{ '/integrations/claude-code.html' | relative_url }}).

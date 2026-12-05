@@ -1,3 +1,8 @@
+---
+title: Threat model
+nav_order: 13
+---
+
 # Threat model
 
 This document describes what Cortex protects, where the trust boundaries are, and, for each threat, the defence in the code and the test that covers it. A threat marked **Planned** has no implementation yet. Every code and test reference below was checked against the repository.
@@ -92,7 +97,7 @@ In scope: the agent or tool supplying evidence, the content that comes back out,
 - A custom pattern runs as the project wrote it; the timing guarantees in threat 9 cover the built-in detectors only.
 - Rows, index terms and blobs written before a pattern was added can still hold the original value on disk (see `packages/core/README.md`).
 - `readRaw` returns filtered bytes. For a blob written before the filter or under a weaker policy, the returned bytes are the redacted form and their SHA-256 may not equal the requested digest. Integrity is still checked first: the stored bytes are hashed against their name, and a mismatch raises `BlobCorruptedError`.
-- With the Claude Code hooks installed ([Claude Code](integrations/claude-code.md)), the output of every Bash command Claude runs is stored with only the secret filter in front of it. The path exclusions that refuse `cortex ingest .env` do not apply to the output of `cat .env`.
+- With the Claude Code hooks installed ([Claude Code]({{ '/integrations/claude-code.html' | relative_url }})), the output of every Bash command Claude runs is stored with only the secret filter in front of it. The path exclusions that refuse `cortex ingest .env` do not apply to the output of `cat .env`.
 
 ### 3. Unauthorised file access
 
@@ -165,7 +170,7 @@ The one external backend is a language server started by the optional LSP bridge
 
 **What could go wrong.** Cortex sends usage data, evidence or source to a remote service.
 
-**Defence today.** The code has no telemetry and no network code. `packages/core` depends only on `better-sqlite3`, and no package imports `node:http`, `node:https`, `node:net`, `node:dns`, `node:tls` or `node:dgram`, or calls `fetch`; this was checked by search (`packages/graph/src/lsp-client.ts` imports only the `Socket` type from `node:net`, for its stdio pipes, and the import compiles away). All state is written under the project's `.cortex` directory, apart from the Claude Code configuration that `cortex setup claude-code` writes into the project (`.mcp.json`, `.claude/settings.json`, `.claude/skills/cortex/SKILL.md` and their `.bak` backups; see [Claude Code](integrations/claude-code.md)). No test enforces this. The LSP bridge talks to a language server over stdio pipes and asks typescript-language-server to turn off automatic type acquisition, which would download `@types` packages ("answers definitions and references from the language server" in `packages/graph/src/lsp-bridge.test.ts` checks the option is sent). Whether a server uses the network otherwise is up to that server.
+**Defence today.** The code has no telemetry and no network code. `packages/core` depends only on `better-sqlite3`, and no package imports `node:http`, `node:https`, `node:net`, `node:dns`, `node:tls` or `node:dgram`, or calls `fetch`; this was checked by search (`packages/graph/src/lsp-client.ts` imports only the `Socket` type from `node:net`, for its stdio pipes, and the import compiles away). All state is written under the project's `.cortex` directory, apart from the Claude Code configuration that `cortex setup claude-code` writes into the project (`.mcp.json`, `.claude/settings.json`, `.claude/skills/cortex/SKILL.md` and their `.bak` backups; see [Claude Code]({{ '/integrations/claude-code.html' | relative_url }})). No test enforces this. The LSP bridge talks to a language server over stdio pipes and asks typescript-language-server to turn off automatic type acquisition, which would download `@types` packages ("answers definitions and references from the language server" in `packages/graph/src/lsp-bridge.test.ts` checks the option is sent). Whether a server uses the network otherwise is up to that server.
 
 **Tests.** None.
 

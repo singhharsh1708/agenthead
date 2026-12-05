@@ -1,3 +1,8 @@
+---
+title: Claude Code integration
+nav_order: 4
+---
+
 # Claude Code
 
 `cortex setup claude-code` makes Cortex available in [Claude Code](https://code.claude.com/docs) for one project. It registers the `cortex-mcp` server, adds a skill that tells Claude when to use the Cortex tools, and, with `--hooks`, adds hooks that store Bash output as evidence and, when a task is set, keep Claude from stopping once while that task is not verified.
