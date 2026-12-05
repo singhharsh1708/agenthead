@@ -7,11 +7,11 @@ nav_order: 2
 
 Use Node 22 (the repository's `.nvmrc`) or newer and npm. All packages remain
 `private: true`; the public name and scope are undecided. Local tarballs currently
-use the `@singhharsh1708` scope: `cortex-core`, `cortex-graph`, `cortex-conductor`,
-`cortex-cli` and `cortex-mcp`. They share version `0.0.0`; internal dependencies
+use the `@singhharsh1708` scope: `agenthead-core`, `agenthead-graph`, `agenthead-conductor`,
+`agenthead-cli` and `agenthead-mcp`. They share version `0.0.0`; internal dependencies
 use that exact version. The benchmark stays source-only.
 
-Cortex's evidence commands and MCP server need no API key or subscription and
+AgentHead's evidence commands and MCP server need no API key or subscription and
 make no model calls. Your agent
 (Claude Code on any plan or API account, Codex, Cursor or any MCP client) uses its own
 account, including when invoked by the optional conductor commands. Only the
@@ -24,8 +24,8 @@ the packages are available on the npm registry. From a source checkout with its
 development dependencies installed:
 
 ```sh
-git clone https://github.com/singhharsh1708/cortex.git
-cd cortex
+git clone https://github.com/singhharsh1708/agenthead.git
+cd agenthead
 npm ci
 mkdir -p artifacts
 npm pack --workspace packages/core --workspace packages/graph --workspace packages/conductor --workspace packages/cli --workspace packages/mcp --pack-destination artifacts
@@ -36,7 +36,7 @@ even when build metadata exists but `dist` is missing,
 and includes the Apache-2.0 `LICENSE` and its `THIRD_PARTY_NOTICES.md`. SQLite and Node type
 declarations are installed as dependencies so consumers can typecheck the public
 API without adding them separately. The graph's
-`@singhharsh1708/cortex-graph/lsp` export is included. No build hook runs when a consumer
+`@agenthead/graph/lsp` export is included. No build hook runs when a consumer
 installs the tarballs.
 
 ## Install globally (recommended)
@@ -45,14 +45,14 @@ Copy all five `.tgz` files to the machine where your agent or MCP client runs,
 then install them together:
 
 ```sh
-npm install --global /absolute/path/to/artifacts/singhharsh1708-cortex-*.tgz
-cortex --help
+npm install --global /absolute/path/to/artifacts/singhharsh1708-agenthead-*.tgz
+agenthead --help
 ```
 
-This puts `cortex` and `cortex-mcp` in npm's global binary directory. Include that
-directory in the `PATH` of your terminal and MCP client: `cortex setup` writes the
-bare `cortex-mcp` command into MCP configs, so the client needs to find it on
-`PATH`. No Cortex checkout or `npm link` is needed on the consuming machine.
+This puts `agenthead` and `agenthead-mcp` in npm's global binary directory. Include that
+directory in the `PATH` of your terminal and MCP client: `agenthead setup` writes the
+bare `agenthead-mcp` command into MCP configs, so the client needs to find it on
+`PATH`. No AgentHead checkout or `npm link` is needed on the consuming machine.
 
 Supplying all five tarballs lets npm resolve the exact internal versions locally.
 Third-party dependencies are installed normally by npm. SQLite uses a native
@@ -66,35 +66,35 @@ For a project-local installation instead:
 
 ```sh
 cd /absolute/path/to/your/project
-npm install /absolute/path/to/artifacts/singhharsh1708-cortex-*.tgz
-./node_modules/.bin/cortex --help
+npm install /absolute/path/to/artifacts/singhharsh1708-agenthead-*.tgz
+./node_modules/.bin/agenthead --help
 ```
 
-The executables are `node_modules/.bin/cortex` and `node_modules/.bin/cortex-mcp`.
-Even when invoked as `./node_modules/.bin/cortex setup`, setup writes the bare
-`cortex-mcp` command. Add the absolute path to the project's `node_modules/.bin`
+The executables are `node_modules/.bin/agenthead` and `node_modules/.bin/agenthead-mcp`.
+Even when invoked as `./node_modules/.bin/agenthead setup`, setup writes the bare
+`agenthead-mcp` command. Add the absolute path to the project's `node_modules/.bin`
 directory to the MCP client's `PATH`, or manually set the executable's absolute
 path in the generated MCP config. npm scripts include the local binary directory
 on `PATH`; MCP clients started elsewhere generally need it configured explicitly.
 
 ## Initialize a project
 
-`cortex-mcp` requires an existing project directory as its single argument, or
-`CORTEX_PROJECT` in its environment. It speaks MCP over stdio; it is not an
+`agenthead-mcp` requires an existing project directory as its single argument, or
+`AGENTHEAD_PROJECT` in its environment. It speaks MCP over stdio; it is not an
 interactive terminal command and has no `--help` mode.
 
-In the project you want Cortex to serve:
+In the project you want AgentHead to serve:
 
 ```sh
 cd /absolute/path/to/your/project
-cortex init
-cortex stats
+agenthead init
+agenthead stats
 ```
 
-For a project-local installation, use `./node_modules/.bin/cortex` in these commands.
+For a project-local installation, use `./node_modules/.bin/agenthead` in these commands.
 
-The CLI's evidence commands need `cortex init` first. The MCP server creates the
-store when it starts. Keep `.cortex/` out of version control. For upgrades, install
+The CLI's evidence commands need `agenthead init` first. The MCP server creates the
+store when it starts. Keep `.agenthead/` out of version control. For upgrades, install
 the matching set of new tarballs and restart your MCP client.
 
 ## Verify packaging offline
@@ -112,7 +112,7 @@ bins, licenses and notices, then installs into a clean temporary project with
 tarballs from the locked installed runtime dependencies, preserving the already
 built SQLite binding for the current Node version and platform. Dependency install
 scripts are disabled to avoid prebuild or header downloads. The test does not
-change the Cortex tarballs or copy dependencies into the consumer after install.
+change the AgentHead tarballs or copy dependencies into the consumer after install.
 
 After installation it removes the tarballs, checks TypeScript declarations with
 `skipLibCheck` disabled, imports the public exports, and runs `agents`,

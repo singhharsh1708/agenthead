@@ -1,13 +1,13 @@
 name: Bug report
-description: Report incorrect behavior in Cortex.
+description: Report incorrect behavior in AgentHead.
 title: "[Bug]: "
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a bug. For installation or benchmark reports, use the matching form instead. See [SUPPORT.md](https://github.com/singhharsh1708/cortex/blob/main/SUPPORT.md) for help choosing a route.
+        Thanks for reporting a bug. For installation or benchmark reports, use the matching form instead. See [SUPPORT.md](https://github.com/singhharsh1708/agenthead/blob/main/SUPPORT.md) for help choosing a route.
 
-        **Report vulnerabilities privately through [GitHub security advisories](https://github.com/singhharsh1708/cortex/security/advisories/new), as described in [SECURITY.md](https://github.com/singhharsh1708/cortex/blob/main/SECURITY.md).** Remove credentials, private source, personal data and sensitive paths from examples and logs. Do not upload your `.cortex/` database or blob archive.
+        **Report vulnerabilities privately through [GitHub security advisories](https://github.com/singhharsh1708/agenthead/security/advisories/new), as described in [SECURITY.md](https://github.com/singhharsh1708/agenthead/blob/main/SECURITY.md).** Remove credentials, private source, personal data and sensitive paths from examples and logs. Do not upload your `.agenthead/` database or blob archive.
   - type: checkboxes
     id: checks
     attributes:
@@ -20,7 +20,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Cortex version or commit
+      label: AgentHead version or commit
       description: For a source checkout, include the output of git rev-parse HEAD.
     validations:
       required: true
@@ -29,8 +29,8 @@ body:
     attributes:
       label: Affected component
       options:
-        - CLI (cortex)
-        - MCP server (cortex-mcp)
+        - CLI (agenthead)
+        - MCP server (agenthead-mcp)
         - Claude Code integration or hooks
         - Core library or evidence store
         - Code graph or language server bridge
@@ -42,7 +42,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Include OS and architecture, node --version, npm --version, and any relevant MCP client, editor or language server versions. For graph queries, state whether CORTEX_LSP is on. Do not paste your full environment.
+      description: Include OS and architecture, node --version, npm --version, and any relevant MCP client, editor or language server versions. For graph queries, state whether AGENTHEAD_LSP is on. Do not paste your full environment.
     validations:
       required: true
   - type: textarea

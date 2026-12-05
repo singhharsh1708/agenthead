@@ -11,7 +11,7 @@ import {
   runtimeInventory,
 } from "./check-notices.mjs";
 
-const workspaceNames = new Set(["@singhharsh1708/cortex-core"]);
+const workspaceNames = new Set(["@agenthead/core"]);
 const dependency = (version = "1.0.0", license = "MIT") => ({
   version,
   license,
@@ -21,7 +21,7 @@ describe("runtime notice drift", () => {
   it("walks nested runtime closures, ignores workspace names, and deduplicates versions", () => {
     const tree = {
       dependencies: {
-        "@singhharsh1708/cortex-core": {
+        "@agenthead/core": {
           version: "0.0.0",
           dependencies: { alpha: dependency(), optionalPeer: {} },
         },
@@ -51,13 +51,13 @@ describe("runtime notice drift", () => {
           ...dependency(),
           path: "/node_modules/consumer",
           dependencies: {
-            "@singhharsh1708/cortex-core": {
+            "@agenthead/core": {
               version: "0.0.0",
               path: "/workspaces/core",
             },
           },
         },
-        "@singhharsh1708/cortex-core": workspace,
+        "@agenthead/core": workspace,
         alpha: {
           ...dependency(),
           path: "/node_modules/alpha",
@@ -131,7 +131,7 @@ describe("bundled grammar drift", () => {
   });
   const digest = (text) => createHash("sha256").update(text).digest("hex");
   function fixture() {
-    directory = mkdtempSync(join(tmpdir(), "cortex-notice-check-"));
+    directory = mkdtempSync(join(tmpdir(), "agenthead-notice-check-"));
     writeFileSync(join(directory, "tree-sitter-typescript.wasm"), "grammar");
     writeFileSync(join(directory, "tree-sitter.js"), "binding");
     return (
@@ -154,7 +154,7 @@ describe("bundled grammar drift", () => {
   it("accepts matching bindings, grammars and all four upstream credits", () => {
     expect(
       checkGrammarHashes(
-        (directory = mkdtempSync(join(tmpdir(), "cortex-empty-notice-"))),
+        (directory = mkdtempSync(join(tmpdir(), "agenthead-empty-notice-"))),
         "# Empty",
       ),
     ).toEqual(["Missing Tree-sitter artifact inventory"]);

@@ -20,7 +20,7 @@ import {
 
 let cwd: string;
 beforeEach(() => {
-  cwd = mkdtempSync(join(tmpdir(), "cortex-changes-"));
+  cwd = mkdtempSync(join(tmpdir(), "agenthead-changes-"));
   execFileSync("git", ["init", "--quiet"], { cwd });
 });
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));
@@ -74,10 +74,10 @@ describe("worktree evidence", () => {
 });
 
 describe("CLI event log storage", () => {
-  const path = () => join(cwd, ".cortex/cli-events.jsonl");
+  const path = () => join(cwd, ".agenthead/cli-events.jsonl");
   const original = Buffer.from([0, 255, 10, 65]);
   beforeEach(() => {
-    mkdirSync(join(cwd, ".cortex"));
+    mkdirSync(join(cwd, ".agenthead"));
   });
 
   it.each([false, true])(
@@ -91,7 +91,9 @@ describe("CLI event log storage", () => {
       appendFileSync(path(), "another pack event\n");
       expect(storageChanges(cwd, next)).toEqual([]);
       writeFileSync(path(), "rewritten pack event\n");
-      expect(storageChanges(cwd, next)).toEqual([".cortex/cli-events.jsonl"]);
+      expect(storageChanges(cwd, next)).toEqual([
+        ".agenthead/cli-events.jsonl",
+      ]);
     },
   );
 
@@ -120,17 +122,19 @@ describe("CLI event log storage", () => {
       symlinkSync(join(cwd, "target"), path());
     }
     if (kind === "directory") mkdirSync(path());
-    expect(storageChanges(cwd, before)).toEqual([".cortex/cli-events.jsonl"]);
+    expect(storageChanges(cwd, before)).toEqual([
+      ".agenthead/cli-events.jsonl",
+    ]);
   });
 
   it("rejects a new event-log symlink and other new storage files", () => {
     const before = snapshotStorage(cwd);
     writeFileSync(join(cwd, "target"), "event\n");
     symlinkSync(join(cwd, "target"), path());
-    writeFileSync(join(cwd, ".cortex/unrecognized.jsonl"), "event\n");
+    writeFileSync(join(cwd, ".agenthead/unrecognized.jsonl"), "event\n");
     expect(storageChanges(cwd, before).sort()).toEqual([
-      ".cortex/cli-events.jsonl",
-      ".cortex/unrecognized.jsonl",
+      ".agenthead/cli-events.jsonl",
+      ".agenthead/unrecognized.jsonl",
     ]);
   });
 });

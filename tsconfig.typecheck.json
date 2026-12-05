@@ -3,12 +3,10 @@
   "compilerOptions": {
     "noEmit": true,
     "paths": {
-      "@singhharsh1708/cortex-core": ["./packages/core/src/index.ts"],
-      "@singhharsh1708/cortex-graph": ["./packages/graph/src/index.ts"],
-      "@singhharsh1708/cortex-graph/lsp": [
-        "./packages/graph/src/lsp-bridge.ts"
-      ],
-      "@singhharsh1708/cortex-conductor": ["./packages/conductor/src/index.ts"]
+      "@agenthead/core": ["./packages/core/src/index.ts"],
+      "@agenthead/graph": ["./packages/graph/src/index.ts"],
+      "@agenthead/graph/lsp": ["./packages/graph/src/lsp-bridge.ts"],
+      "@agenthead/conductor": ["./packages/conductor/src/index.ts"]
     }
   },
   "include": ["packages/*/src"]

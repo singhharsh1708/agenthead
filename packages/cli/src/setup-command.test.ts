@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { EvidenceStore } from "@singhharsh1708/cortex-core";
+import { EvidenceStore } from "@agenthead/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { skill } from "./claude-code-skill.js";
 import { run } from "./cli.js";
@@ -24,7 +24,7 @@ import { run } from "./cli.js";
 const fixtures = fileURLToPath(
   new URL("../test-fixtures/claude-code/", import.meta.url),
 );
-const bin = fileURLToPath(new URL("../bin/cortex.js", import.meta.url));
+const bin = fileURLToPath(new URL("../bin/agenthead.js", import.meta.url));
 const mcpServerSource = fileURLToPath(
   new URL("../../mcp/src/server.ts", import.meta.url),
 );
@@ -32,12 +32,12 @@ const awsKey = "AKIA" + "FAKE".repeat(4);
 
 const mcpFile = ".mcp.json";
 const settingsFile = join(".claude", "settings.json");
-const skillFile = join(".claude", "skills", "cortex", "SKILL.md");
+const skillFile = join(".claude", "skills", "agenthead", "SKILL.md");
 
 let project: string;
 
 beforeEach(() => {
-  project = mkdtempSync(join(tmpdir(), "cortex-setup-"));
+  project = mkdtempSync(join(tmpdir(), "agenthead-setup-"));
 });
 
 afterEach(() => {
@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 /** Run the CLI in-process against the temp project, with `input` as stdin. */
-async function cortex(args: string[], input?: string, cwd = project) {
+async function agenthead(args: string[], input?: string, cwd = project) {
   const out: Buffer[] = [];
   const err: Buffer[] = [];
   const stdin = Object.assign(
@@ -90,18 +90,20 @@ function snapshot(dir = project, prefix = ""): Record<string, string> {
   return files;
 }
 
-const cortexServer = { command: "cortex-mcp", args: ["."] };
+const agentheadServer = { command: "agenthead-mcp", args: ["."] };
 const handler = (command: string) => ({
   type: "command",
   command,
   timeout: 30,
 });
 
-describe("cortex setup claude-code", () => {
-  it("registers cortex-mcp and writes the skill in an empty project", async () => {
-    const result = await cortex(["setup", "claude-code"]);
+describe("agenthead setup claude-code", () => {
+  it("registers agenthead-mcp and writes the skill in an empty project", async () => {
+    const result = await agenthead(["setup", "claude-code"]);
     expect(result).toMatchObject({ code: 0, stderr: "" });
-    expect(readJson(mcpFile)).toEqual({ mcpServers: { cortex: cortexServer } });
+    expect(readJson(mcpFile)).toEqual({
+      mcpServers: { agenthead: agentheadServer },
+    });
     expect(read(skillFile)).toBe(skill);
     // Hooks only with --hooks, and nothing to back up in a new project.
     expect(Object.keys(snapshot()).sort()).toEqual([mcpFile, skillFile].sort());
@@ -110,16 +112,16 @@ describe("cortex setup claude-code", () => {
   });
 
   it("adds the hooks with --hooks", async () => {
-    expect((await cortex(["setup", "claude-code", "--hooks"])).code).toBe(0);
+    expect((await agenthead(["setup", "claude-code", "--hooks"])).code).toBe(0);
     expect(readJson(settingsFile)).toEqual({
       hooks: {
         PostToolUse: [
-          { matcher: "Bash", hooks: [handler("cortex hook post-tool")] },
+          { matcher: "Bash", hooks: [handler("agenthead hook post-tool")] },
         ],
         PostToolUseFailure: [
-          { matcher: "Bash", hooks: [handler("cortex hook post-tool")] },
+          { matcher: "Bash", hooks: [handler("agenthead hook post-tool")] },
         ],
-        Stop: [{ hooks: [handler("cortex hook stop")] }],
+        Stop: [{ hooks: [handler("agenthead hook stop")] }],
       },
     });
   });
@@ -127,7 +129,12 @@ describe("cortex setup claude-code", () => {
   it("merges into existing files without touching other entries, and backs them up", async () => {
     place(mcpFile, fixture("mcp.json"));
     place(settingsFile, fixture("settings.json"));
-    const result = await cortex(["setup", "claude-code", "--hooks", "--json"]);
+    const result = await agenthead([
+      "setup",
+      "claude-code",
+      "--hooks",
+      "--json",
+    ]);
     expect(result.code).toBe(0);
     expect(JSON.parse(result.stdout).files).toEqual([
       { file: mcpFile, action: "updated", backup: mcpFile + ".bak" },
@@ -138,7 +145,7 @@ describe("cortex setup claude-code", () => {
     const original = fixtureJson("mcp.json");
     expect(readJson(mcpFile)).toEqual({
       ...original,
-      mcpServers: { ...original.mcpServers, cortex: cortexServer },
+      mcpServers: { ...original.mcpServers, agenthead: agentheadServer },
     });
 
     const settings = fixtureJson("settings.json");
@@ -149,14 +156,14 @@ describe("cortex setup claude-code", () => {
         ...settings.hooks,
         PostToolUse: [
           ...settings.hooks.PostToolUse,
-          { matcher: "Bash", hooks: [handler("cortex hook post-tool")] },
+          { matcher: "Bash", hooks: [handler("agenthead hook post-tool")] },
         ],
         PostToolUseFailure: [
-          { matcher: "Bash", hooks: [handler("cortex hook post-tool")] },
+          { matcher: "Bash", hooks: [handler("agenthead hook post-tool")] },
         ],
         Stop: [
           ...settings.hooks.Stop,
-          { hooks: [handler("cortex hook stop")] },
+          { hooks: [handler("agenthead hook stop")] },
         ],
       },
     });
@@ -169,11 +176,16 @@ describe("cortex setup claude-code", () => {
   it("is idempotent: a second run changes nothing, backups included", async () => {
     place(mcpFile, fixture("mcp.json"));
     place(settingsFile, fixture("settings.json"));
-    await cortex(["setup", "claude-code", "--hooks"]);
+    await agenthead(["setup", "claude-code", "--hooks"]);
     const before = snapshot();
     const mtimes = Object.keys(before).map((f) => statSync(path(f)).mtimeMs);
 
-    const again = await cortex(["setup", "claude-code", "--hooks", "--json"]);
+    const again = await agenthead([
+      "setup",
+      "claude-code",
+      "--hooks",
+      "--json",
+    ]);
     expect(again.code).toBe(0);
     expect(JSON.parse(again.stdout).files).toEqual([
       { file: mcpFile, action: "unchanged" },
@@ -186,10 +198,12 @@ describe("cortex setup claude-code", () => {
     );
   });
 
-  it("does not rewrite a file whose cortex entries already exist in another layout", async () => {
-    const compact = JSON.stringify({ mcpServers: { cortex: cortexServer } });
+  it("does not rewrite a file whose agenthead entries already exist in another layout", async () => {
+    const compact = JSON.stringify({
+      mcpServers: { agenthead: agentheadServer },
+    });
     place(mcpFile, compact);
-    expect((await cortex(["setup", "claude-code"])).code).toBe(0);
+    expect((await agenthead(["setup", "claude-code"])).code).toBe(0);
     expect(read(mcpFile)).toBe(compact);
     expect(existsSync(path(mcpFile + ".bak"))).toBe(false);
   });
@@ -197,9 +211,14 @@ describe("cortex setup claude-code", () => {
   it("--remove restores the original files", async () => {
     place(mcpFile, fixture("mcp.json"));
     place(settingsFile, fixture("settings.json"));
-    await cortex(["setup", "claude-code", "--hooks"]);
+    await agenthead(["setup", "claude-code", "--hooks"]);
 
-    const result = await cortex(["setup", "claude-code", "--remove", "--json"]);
+    const result = await agenthead([
+      "setup",
+      "claude-code",
+      "--remove",
+      "--json",
+    ]);
     expect(result.code).toBe(0);
     expect(JSON.parse(result.stdout).files).toEqual([
       { file: mcpFile, action: "updated", backup: mcpFile + ".bak" },
@@ -216,9 +235,9 @@ describe("cortex setup claude-code", () => {
 
   it("reports an existing backup kept when removal writes no new backup", async () => {
     place(mcpFile, fixture("mcp.json"));
-    const setup = await cortex(["setup", "claude-code"]);
+    const setup = await agenthead(["setup", "claude-code"]);
     expect(setup.stdout).toContain(`original version saved as ${mcpFile}.bak`);
-    const result = await cortex(["setup", "claude-code", "--remove"]);
+    const result = await agenthead(["setup", "claude-code", "--remove"]);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain(`existing backup kept at ${mcpFile}.bak`);
     expect(result.stdout).not.toContain("original version saved");
@@ -226,21 +245,23 @@ describe("cortex setup claude-code", () => {
   });
 
   it("--remove after a setup in an empty project leaves nothing behind", async () => {
-    await cortex(["setup", "claude-code", "--hooks"]);
-    const result = await cortex(["setup", "claude-code", "--remove"]);
+    await agenthead(["setup", "claude-code", "--hooks"]);
+    const result = await agenthead(["setup", "claude-code", "--remove"]);
     expect(result.code).toBe(0);
     expect(readdirSync(project)).toEqual([]);
   });
 
   it("--remove is idempotent and takes out hooks even without --hooks", async () => {
-    await cortex(["setup", "claude-code", "--hooks"]);
-    expect((await cortex(["setup", "claude-code", "--remove"])).code).toBe(0);
-    const second = await cortex(["setup", "claude-code", "--remove"]);
+    await agenthead(["setup", "claude-code", "--hooks"]);
+    expect((await agenthead(["setup", "claude-code", "--remove"])).code).toBe(
+      0,
+    );
+    const second = await agenthead(["setup", "claude-code", "--remove"]);
     expect(second).toMatchObject({ code: 0, stdout: "Nothing to remove.\n" });
     expect(readdirSync(project)).toEqual([]);
   });
 
-  it("recognizes an extended cortex hook on setup and keeps it on removal", async () => {
+  it("recognizes an extended agenthead hook on setup and keeps it on removal", async () => {
     place(
       settingsFile,
       JSON.stringify({
@@ -248,22 +269,25 @@ describe("cortex setup claude-code", () => {
           Stop: [
             {
               hooks: [
-                { type: "command", command: "cortex hook stop --task fix-42" },
+                {
+                  type: "command",
+                  command: "agenthead hook stop --task fix-42",
+                },
               ],
             },
           ],
         },
       }),
     );
-    await cortex(["setup", "claude-code", "--hooks"]);
+    await agenthead(["setup", "claude-code", "--hooks"]);
     expect(readJson(settingsFile).hooks.Stop).toHaveLength(1);
-    await cortex(["setup", "claude-code", "--remove"]);
+    await agenthead(["setup", "claude-code", "--remove"]);
     expect(readJson(settingsFile)).toEqual({
       hooks: {
         Stop: [
           {
             hooks: [
-              { type: "command", command: "cortex hook stop --task fix-42" },
+              { type: "command", command: "agenthead hook stop --task fix-42" },
             ],
           },
         ],
@@ -275,7 +299,7 @@ describe("cortex setup claude-code", () => {
     // An unquoted value: Node's message for it quotes the start of the file.
     const broken = `{"KEY": ${awsKey}}`;
     place(mcpFile, broken);
-    const result = await cortex(["setup", "claude-code", "--hooks"]);
+    const result = await agenthead(["setup", "claude-code", "--hooks"]);
     expect(result.code).toBe(1);
     expect(result.stderr).toContain(".mcp.json is not valid JSON");
     expect(result.stderr).toContain("nothing was changed");
@@ -288,7 +312,7 @@ describe("cortex setup claude-code", () => {
     place(settingsFile, "{ // comments are not JSON\n}");
     const before = snapshot();
     for (const args of [["--hooks"], ["--remove"]]) {
-      const result = await cortex(["setup", "claude-code", ...args]);
+      const result = await agenthead(["setup", "claude-code", ...args]);
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("settings.json is not valid JSON");
       expect(snapshot()).toEqual(before);
@@ -302,54 +326,56 @@ describe("cortex setup claude-code", () => {
     [settingsFile, '{"hooks": {"Stop": {}}}', '"hooks.Stop" is not an array'],
   ])("refuses %s holding %s", async (file, text, message) => {
     place(file, text);
-    const result = await cortex(["setup", "claude-code", "--hooks"]);
+    const result = await agenthead(["setup", "claude-code", "--hooks"]);
     expect(result.code).toBe(1);
     expect(result.stderr).toContain(message);
     expect(snapshot()).toEqual({ [file]: text });
   });
 
-  it("refuses to replace another server named cortex, and --remove leaves it", async () => {
+  it("refuses to replace another server named agenthead, and --remove leaves it", async () => {
     const other = JSON.stringify({
-      mcpServers: { cortex: { command: "python", args: ["cortex.py"] } },
+      mcpServers: { agenthead: { command: "python", args: ["agenthead.py"] } },
     });
     place(mcpFile, other);
-    const setup = await cortex(["setup", "claude-code"]);
+    const setup = await agenthead(["setup", "claude-code"]);
     expect(setup.code).toBe(1);
-    expect(setup.stderr).toContain("does not run cortex-mcp");
+    expect(setup.stderr).toContain("does not run agenthead-mcp");
     expect(snapshot()).toEqual({ [mcpFile]: other });
 
-    const remove = await cortex(["setup", "claude-code", "--remove"]);
+    const remove = await agenthead(["setup", "claude-code", "--remove"]);
     expect(remove.code).toBe(0);
     expect(remove.stdout).toContain("left as it is");
     expect(read(mcpFile)).toBe(other);
   });
 
   it("--remove takes out only the exact server setup writes", async () => {
-    // Runs cortex-mcp, so setup counts it as set up; but setup did not write it.
+    // Runs agenthead-mcp, so setup counts it as set up; but setup did not write it.
     const proxy = JSON.stringify({
       mcpServers: {
-        cortex: {
+        agenthead: {
           command: "docker",
-          args: ["run", "-e", "TOKEN=abc", "ghcr.io/acme/cortex-mcp:latest"],
+          args: ["run", "-e", "TOKEN=abc", "ghcr.io/acme/agenthead-mcp:latest"],
         },
       },
     });
     place(mcpFile, proxy);
-    expect((await cortex(["setup", "claude-code"])).code).toBe(0);
+    expect((await agenthead(["setup", "claude-code"])).code).toBe(0);
     expect(read(mcpFile)).toBe(proxy);
 
-    const remove = await cortex(["setup", "claude-code", "--remove"]);
+    const remove = await agenthead(["setup", "claude-code", "--remove"]);
     expect(remove.code).toBe(0);
     expect(remove.stdout).toContain(
-      '.mcp.json: left as it is (its "cortex" server is not the one setup writes)',
+      '.mcp.json: left as it is (its "agenthead" server is not the one setup writes)',
     );
     expect(read(mcpFile)).toBe(proxy);
   });
 
   it("--remove backs up a file it deletes unless setup wrote it as it is", async () => {
-    const compact = JSON.stringify({ mcpServers: { cortex: cortexServer } });
+    const compact = JSON.stringify({
+      mcpServers: { agenthead: agentheadServer },
+    });
     place(mcpFile, compact);
-    const result = await cortex(["setup", "claude-code", "--remove"]);
+    const result = await agenthead(["setup", "claude-code", "--remove"]);
     expect(result.stdout).toContain(
       ".mcp.json: deleted; original version saved as .mcp.json.bak",
     );
@@ -360,12 +386,12 @@ describe("cortex setup claude-code", () => {
   it("upgrades the origin/main skill and is then unchanged", async () => {
     const previous = fixture("skill-origin-main.txt");
     place(skillFile, previous);
-    const result = await cortex(["setup", "claude-code"]);
+    const result = await agenthead(["setup", "claude-code"]);
     expect(result).toMatchObject({ code: 0, stderr: "" });
     expect(result.stdout).toContain(`${skillFile}: upgraded`);
     expect(read(skillFile)).toBe(skill);
     expect(read(skillFile + ".bak")).toBe(previous);
-    const again = await cortex(["setup", "claude-code", "--json"]);
+    const again = await agenthead(["setup", "claude-code", "--json"]);
     expect(JSON.parse(again.stdout).files).toContainEqual({
       file: skillFile,
       action: "unchanged",
@@ -374,7 +400,12 @@ describe("cortex setup claude-code", () => {
 
   it("removes the origin/main skill without first upgrading it", async () => {
     place(skillFile, fixture("skill-origin-main.txt"));
-    const result = await cortex(["setup", "claude-code", "--remove", "--json"]);
+    const result = await agenthead([
+      "setup",
+      "claude-code",
+      "--remove",
+      "--json",
+    ]);
     expect(result).toMatchObject({ code: 0, stderr: "" });
     expect(JSON.parse(result.stdout).files).toEqual([
       { file: skillFile, action: "deleted" },
@@ -389,18 +420,18 @@ describe("cortex setup claude-code", () => {
         (version === "current" ? skill : fixture("skill-origin-main.txt")) +
         "\nProject note.\n";
       place(skillFile, edited);
-      const setup = await cortex(["setup", "claude-code"]);
+      const setup = await agenthead(["setup", "claude-code"]);
       expect(setup.code).toBe(0);
       expect(setup.stdout).toContain("local changes");
       expect(setup.stdout).toContain("delete it and run again");
-      const remove = await cortex(["setup", "claude-code", "--remove"]);
+      const remove = await agenthead(["setup", "claude-code", "--remove"]);
       expect(remove.stdout).toContain("local changes");
       expect(read(skillFile)).toBe(edited);
     },
   );
 
   it("refuses to write through a symbolic link", async () => {
-    const outside = mkdtempSync(join(tmpdir(), "cortex-outside-"));
+    const outside = mkdtempSync(join(tmpdir(), "agenthead-outside-"));
     try {
       const target = join(outside, "target.json");
       writeFileSync(target, "{}");
@@ -408,7 +439,7 @@ describe("cortex setup claude-code", () => {
       for (const link of [mcpFile, mcpFile + ".bak"]) {
         if (link.endsWith(".bak")) place(mcpFile, "{}");
         symlinkSync(target, path(link));
-        const result = await cortex(["setup", "claude-code"]);
+        const result = await agenthead(["setup", "claude-code"]);
         expect(result.code).toBe(1);
         expect(result.stderr).toContain("symbolic link");
         expect(readFileSync(target, "utf8")).toBe("{}");
@@ -423,7 +454,7 @@ describe("cortex setup claude-code", () => {
   it("keeps a file's permissions, and gives its backup the same", async () => {
     place(settingsFile, '{"env": {"API_TOKEN": "private"}}');
     chmodSync(path(settingsFile), 0o600);
-    await cortex(["setup", "claude-code", "--hooks"]);
+    await agenthead(["setup", "claude-code", "--hooks"]);
     expect(statSync(path(settingsFile)).mode & 0o777).toBe(0o600);
     expect(statSync(path(settingsFile + ".bak")).mode & 0o777).toBe(0o600);
   });
@@ -434,7 +465,7 @@ describe("cortex setup claude-code", () => {
       ["setup", "unknown"],
       ["setup", "claude-code", "x"],
     ]) {
-      expect((await cortex(args)).code).toBe(2);
+      expect((await agenthead(args)).code).toBe(2);
     }
     expect(readdirSync(project)).toEqual([]);
   });
@@ -444,9 +475,9 @@ describe("setup output guidance", () => {
   it.each([
     ["claude-code", skillFile],
     ["codex", "AGENTS.md"],
-    ["cursor", ".cursor/rules/cortex.mdc"],
+    ["cursor", ".cursor/rules/agenthead.mdc"],
   ])("writes output-saving instructions for %s", async (target, file) => {
-    expect((await cortex(["setup", target])).code).toBe(0);
+    expect((await agenthead(["setup", target])).code).toBe(0);
     const text = read(file).replace(/\s+/g, " ");
     expect(text).toContain(
       "Edit files with small targeted replacements rather than rewriting whole files.",
@@ -470,8 +501,8 @@ describe("setup output guidance", () => {
     );
     expect(text).not.toContain("`normal`");
     if (target !== "claude-code") {
-      expect(text).not.toContain("mcp__cortex__");
-      expect(text).not.toContain("Cortex stop hook");
+      expect(text).not.toContain("mcp__agenthead__");
+      expect(text).not.toContain("AgentHead stop hook");
       expect(text).toContain("this integration installs no hooks.");
     }
   });
@@ -484,7 +515,7 @@ describe("the skill", () => {
     ),
   ].map((match) => match[1]!);
 
-  it("names every cortex-mcp tool, and no other", () => {
+  it("names every agenthead-mcp tool, and no other", () => {
     expect(tools.length).toBeGreaterThanOrEqual(17);
     for (const tool of tools) expect(skill).toContain(`\`${tool}\``);
     const named = [...skill.matchAll(/`([a-z]+_[a-z_]+|[a-z]+)`/g)].map(
@@ -511,7 +542,7 @@ describe("the skill", () => {
   });
 
   it("has the frontmatter Claude Code reads", () => {
-    const front = /^---\nname: cortex\ndescription: (.+)\n---\n/.exec(skill);
+    const front = /^---\nname: agenthead\ndescription: (.+)\n---\n/.exec(skill);
     expect(front).not.toBeNull();
     expect(front![1]!.length).toBeLessThanOrEqual(1024);
   });
@@ -551,7 +582,7 @@ describe("the built binary", () => {
     expect(post).toEqual({ code: 0, stdout: "", stderr: "" });
 
     const stop = await spawnBin(["hook", "stop"], fixture("hooks/stop.json"), {
-      CORTEX_TASK: "fix-42",
+      AGENTHEAD_TASK: "fix-42",
     });
     expect(stop.code).toBe(0);
     expect(JSON.parse(stop.stdout).decision).toBe("block");

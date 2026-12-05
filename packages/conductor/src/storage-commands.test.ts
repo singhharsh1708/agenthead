@@ -12,12 +12,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { EvidenceStore, type RoutingRole } from "@singhharsh1708/cortex-core";
+import { EvidenceStore, type RoutingRole } from "@agenthead/core";
 import { expect, it } from "vitest";
 import type { AgentAdapter } from "./adapters.js";
 import { runTask } from "./run.js";
 
-const cli = fileURLToPath(new URL("../../cli/bin/cortex.js", import.meta.url));
+const cli = fileURLToPath(
+  new URL("../../cli/bin/agenthead.js", import.meta.url),
+);
 const mcp = fileURLToPath(new URL("../../mcp/dist/bin.js", import.meta.url));
 
 function unenvelope<T>(text: string): T {
@@ -30,7 +32,7 @@ function unenvelope<T>(text: string): T {
 }
 
 it("ships after every CLI subcommand and every advertised MCP tool runs between storage snapshots", async () => {
-  const root = await mkdtemp(join(tmpdir(), "cortex-storage-commands-"));
+  const root = await mkdtemp(join(tmpdir(), "agenthead-storage-commands-"));
   const cwd = join(root, "project");
   const tools = join(root, "tools");
   await mkdir(cwd);
@@ -41,7 +43,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
     git("init", "--quiet");
     git("config", "user.name", "Fixture");
     git("config", "user.email", "fixture@example.invalid");
-    await writeFile(join(cwd, ".gitignore"), ".cortex/\n");
+    await writeFile(join(cwd, ".gitignore"), ".agenthead/\n");
     await writeFile(
       join(cwd, "main.ts"),
       "export function answer() { return 42; }\nanswer();\n",
@@ -78,7 +80,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
     store.close();
     const oldEvents =
       '{"type":"pack","usedTokens":1,"savedTokens":0,"omitted":0}\n';
-    await writeFile(join(cwd, ".cortex/cli-events.jsonl"), oldEvents);
+    await writeFile(join(cwd, ".agenthead/cli-events.jsonl"), oldEvents);
     await copyFile(
       new URL("../test-fixtures/fake-agents.mjs", import.meta.url),
       join(tools, "agents.mjs"),
@@ -109,12 +111,12 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
     const adapter: AgentAdapter = {
       name: "fake",
       async run(options) {
-        let finalMessage = "Exercise all Cortex operations.";
+        let finalMessage = "Exercise all AgentHead operations.";
         if (options.prompt.startsWith("Implement")) {
           const env = {
             ...process.env,
             ...options.env,
-            CORTEX_LSP: "off",
+            AGENTHEAD_LSP: "off",
             CLAUDE_PROJECT_DIR: options.cwd,
           };
           const call = (args: string[], input = "") => {
@@ -152,10 +154,10 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
           ).toBe("ship");
           expect(JSON.parse(call(["init"])).created).toBe(false);
           const ingested = JSON.parse(
-            call(["ingest", "-"], "Cortex command coverage evidence\n"),
+            call(["ingest", "-"], "AgentHead command coverage evidence\n"),
           ) as { id: string; handle: string };
           expect(call(["recover", ingested.handle])).toContain(
-            "Cortex command coverage evidence",
+            "AgentHead command coverage evidence",
           );
           call(["pack", "--task", "coverage evidence", "--budget", "1000"]);
           call(["stats"]);
@@ -315,7 +317,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
               new StdioClientTransport({
                 command: process.execPath,
                 args: [mcp, options.cwd],
-                env: { ...options.env, CORTEX_LSP: "off" },
+                env: { ...options.env, AGENTHEAD_LSP: "off" },
                 stderr: "pipe",
               }),
             );
@@ -420,7 +422,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
             ],
             { cwd: options.cwd, encoding: "utf8" },
           );
-          finalMessage = `All Cortex operations completed.\nCHECK: ${JSON.stringify({ command: "node fixture check", exitCode: 0, output })}\nVERDICT: SHIP`;
+          finalMessage = `All AgentHead operations completed.\nCHECK: ${JSON.stringify({ command: "node fixture check", exitCode: 0, output })}\nVERDICT: SHIP`;
         }
         return {
           exitCode: 0,
@@ -439,7 +441,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
       },
     };
     const summary = await runTask(
-      { task: "Exercise Cortex commands", cwd, maxRounds: 0 },
+      { task: "Exercise AgentHead commands", cwd, maxRounds: 0 },
       {
         adapters: [adapter],
         routingConfig: {},
@@ -458,7 +460,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
     expect(summary.attempts).toHaveLength(3);
     expect(
       (
-        await readFile(join(cwd, ".cortex/cli-events.jsonl"), "utf8")
+        await readFile(join(cwd, ".agenthead/cli-events.jsonl"), "utf8")
       ).startsWith(oldEvents),
     ).toBe(true);
     const reopened = new EvidenceStore(cwd);

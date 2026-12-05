@@ -9,7 +9,7 @@ interface Table {
   values: Map<string, { value: Value; line: number }>;
 }
 const file = ".codex/config.toml";
-const target = ["mcp_servers", "cortex"];
+const target = ["mcp_servers", "agenthead"];
 
 function refuse(line?: number): never {
   // Never include source text: a config may hold credentials.
@@ -21,7 +21,7 @@ function refuse(line?: number): never {
 /** A deliberately small, single-line TOML reader, not a general TOML parser.
  * Accept strings, booleans, decimal numbers and arrays; refuse multiline
  * values, inline tables, dotted assignments and array tables. Decode quoted
- * keys so aliases cannot hide duplicate tables or collide with Cortex.
+ * keys so aliases cannot hide duplicate tables or collide with AgentHead.
  */
 class Line {
   private at = 0;
@@ -190,7 +190,7 @@ function tables(lines: string[]): Map<string, Table> {
       if (
         (current.path.length === 0 && entry.key === "mcp_servers") ||
         (isDeepStrictEqual(current.path, ["mcp_servers"]) &&
-          entry.key === "cortex")
+          entry.key === "agenthead")
       )
         refuse(line);
     }
@@ -207,7 +207,7 @@ export function codexConfig(
   force = false,
 ): Decision | undefined {
   if (remove && before === undefined) return undefined;
-  const created = `[mcp_servers.cortex]\ncommand = "cortex-mcp"\nargs = [${JSON.stringify(root)}]\n`;
+  const created = `[mcp_servers.agenthead]\ncommand = "agenthead-mcp"\nargs = [${JSON.stringify(root)}]\n`;
   const lines = before?.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const parsed = tables(lines);
   const existing = parsed.get(JSON.stringify(target));
@@ -217,7 +217,7 @@ export function codexConfig(
       isDeepStrictEqual(table.path.slice(0, 2), target),
   );
   if (!existing) {
-    // A child table implicitly defines Cortex too: never append over it.
+    // A child table implicitly defines AgentHead too: never append over it.
     if (children.length > 0) refuse();
     return remove
       ? { leave: "unchanged" }
@@ -229,11 +229,11 @@ export function codexConfig(
   const command = existing.values.get("command")?.value;
   const args = existing.values.get("args")?.value;
   const mentions = (v: Value | undefined) =>
-    typeof v === "string" && v.includes("cortex-mcp");
-  const runsCortex =
+    typeof v === "string" && v.includes("agenthead-mcp");
+  const runsAgentHead =
     mentions(command) || (Array.isArray(args) && args.some(mentions));
   const matchesRoot = isDeepStrictEqual(args, [root]);
-  if (runsCortex && !matchesRoot && !force) {
+  if (runsAgentHead && !matchesRoot && !force) {
     const directory =
       Array.isArray(args) && args.length === 1 && typeof args[0] === "string"
         ? args[0]
@@ -242,16 +242,16 @@ export function codexConfig(
       leave: "kept",
       note:
         `points at another directory (${directory}); ` +
-        "risk: Codex may read or write another project's .cortex/ store; " +
+        "risk: Codex may read or write another project's .agenthead/ store; " +
         (remove
-          ? "run cortex setup codex --remove --force to remove it"
-          : "run cortex setup codex --force to rewrite it for this project"),
+          ? "run agenthead setup codex --remove --force to remove it"
+          : "run agenthead setup codex --force to rewrite it for this project"),
     };
   }
   if (!remove) {
-    if (!runsCortex) {
+    if (!runsAgentHead) {
       throw new CommandError(
-        `${file} already has a cortex server that does not run cortex-mcp; nothing was changed`,
+        `${file} already has a agenthead server that does not run agenthead-mcp; nothing was changed`,
       );
     }
     if (!matchesRoot && force) {
@@ -266,7 +266,7 @@ export function codexConfig(
           index === existing.line
             ? [
                 line.endsWith("\n") ? line : line + newline,
-                `command = "cortex-mcp"${newline}args = [${JSON.stringify(root)}]${newline}`,
+                `command = "agenthead-mcp"${newline}args = [${JSON.stringify(root)}]${newline}`,
               ]
             : dropped.has(index)
               ? []
@@ -278,15 +278,15 @@ export function codexConfig(
     return { leave: "unchanged" };
   }
   if (
-    !(force && runsCortex) &&
+    !(force && runsAgentHead) &&
     (children.length > 0 ||
       existing.values.size !== 2 ||
-      command !== "cortex-mcp" ||
+      command !== "agenthead-mcp" ||
       !matchesRoot)
   ) {
     return {
       leave: "kept",
-      note: "its cortex server is not the one setup writes",
+      note: "its agenthead server is not the one setup writes",
     };
   }
   // Restore the exact prefix when removing the block we appended, even if

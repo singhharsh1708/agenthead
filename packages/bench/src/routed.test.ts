@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type AgentAdapter as NativeAdapter,
   type RunOptions,
-} from "@singhharsh1708/cortex-conductor";
+} from "@agenthead/conductor";
 import { runCli } from "./cli.js";
 import { calculateCost, type PricingTable } from "./pricing.js";
 import {
@@ -135,7 +135,7 @@ function fake({
           );
         finalMessage = "Implemented.";
       } else if (options.prompt.startsWith("Independently")) {
-        const id = options.env!.CORTEX_TASK!;
+        const id = options.env!.AGENTHEAD_TASK!;
         const count = reviews.get(id) ?? 0;
         reviews.set(id, count + 1);
         // Verifier edits must never reach implementation or scoring workspace.
@@ -314,7 +314,7 @@ describe("routed conductor benchmark", () => {
     ).toBe(true);
   });
 
-  it("sends packs only in Cortex and applies estimated USD limits through the existing runner", async () => {
+  it("sends packs only in AgentHead and applies estimated USD limits through the existing runner", async () => {
     const packed = fake();
     await runTasks(
       tasks,
@@ -324,12 +324,16 @@ describe("routed conductor benchmark", () => {
     expect(
       packed.calls
         .slice(0, 3)
-        .every((call) => !call.prompt.includes("Cortex selected this context")),
+        .every(
+          (call) => !call.prompt.includes("AgentHead selected this context"),
+        ),
     ).toBe(true);
     expect(
       packed.calls
         .slice(3)
-        .every((call) => call.prompt.includes("Cortex selected this context")),
+        .every((call) =>
+          call.prompt.includes("AgentHead selected this context"),
+        ),
     ).toBe(true);
     const capped = fake();
     const attempts = await runTasks(
@@ -477,7 +481,7 @@ describe("routed conductor benchmark", () => {
       "single Fix rounds",
       "self-verification",
       "baseline",
-      "cortex",
+      "agenthead",
     ])
       expect(markdown).toContain(text);
     expect(output.join("")).toContain(markdown);

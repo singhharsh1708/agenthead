@@ -9,19 +9,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  type RoutingConfig,
-  type RoutingDecision,
-} from "@singhharsh1708/cortex-core";
+import { type RoutingConfig, type RoutingDecision } from "@agenthead/core";
 import { run } from "./cli.js";
 
 let project: string;
 beforeEach(() => {
-  project = mkdtempSync(join(tmpdir(), "cortex-route-cli-"));
+  project = mkdtempSync(join(tmpdir(), "agenthead-route-cli-"));
 });
 afterEach(() => rmSync(project, { recursive: true, force: true }));
 
-async function cortex(args: string[]) {
+async function agenthead(args: string[]) {
   let stdout = "";
   let stderr = "";
   const code = await run(args, {
@@ -42,16 +39,16 @@ async function cortex(args: string[]) {
 }
 
 function config(value: RoutingConfig | string) {
-  mkdirSync(join(project, ".cortex"), { recursive: true });
+  mkdirSync(join(project, ".agenthead"), { recursive: true });
   writeFileSync(
-    join(project, ".cortex", "routing.json"),
+    join(project, ".agenthead", "routing.json"),
     typeof value === "string" ? value : JSON.stringify(value),
   );
 }
 
-describe("cortex route", () => {
+describe("agenthead route", () => {
   it("prints the class, role choices, reasons and fallbacks without initializing a store", async () => {
-    const result = await cortex(["route", "Implement CSV export"]);
+    const result = await agenthead(["route", "Implement CSV export"]);
     expect(result.code).toBe(0);
     expect(result.stderr).toBe("");
     for (const text of [
@@ -67,11 +64,11 @@ describe("cortex route", () => {
     ]) {
       expect(result.stdout).toContain(text);
     }
-    expect(existsSync(join(project, ".cortex"))).toBe(false);
+    expect(existsSync(join(project, ".agenthead"))).toBe(false);
   });
 
   it("prints machine-readable decisions with hints", async () => {
-    const result = await cortex([
+    const result = await agenthead([
       "route",
       "Implement CSV export",
       "--size",
@@ -121,7 +118,7 @@ describe("cortex route", () => {
         ],
       },
     });
-    const result = await cortex(["route", "Implement export", "--json"]);
+    const result = await agenthead(["route", "Implement export", "--json"]);
     expect(result.code).toBe(0);
     const data = JSON.parse(result.stdout);
     expect(data.source).toContain("project overrides");
@@ -135,7 +132,7 @@ describe("cortex route", () => {
     expect(data.plan[2].reason).toContain(
       "same agent as implementer, different model",
     );
-    expect(existsSync(join(project, ".cortex", "cortex.db"))).toBe(false);
+    expect(existsSync(join(project, ".agenthead", "agenthead.db"))).toBe(false);
   });
 
   it("explains rejected verifier overrides in text and JSON with case-insensitive identities", async () => {
@@ -152,12 +149,12 @@ describe("cortex route", () => {
         },
       },
     });
-    const text = await cortex(["route", "Implement export"]);
+    const text = await agenthead(["route", "Implement export"]);
     expect(text.code).toBe(0);
     expect(text.stdout).toContain(
       "Rejected project verifier override CLAUDE-CODE/CLAUDE-SONNET-5-5",
     );
-    const json = await cortex(["route", "Implement export", "--json"]);
+    const json = await agenthead(["route", "Implement export", "--json"]);
     expect(json.code).toBe(0);
     expect(JSON.parse(json.stdout).plan[2].reason).toContain(
       "Rejected project verifier override",
@@ -172,7 +169,7 @@ describe("cortex route", () => {
     ["route", "Task", "--risk", "critical"],
     ["route", "Task", "--unknown"],
   ])("reports usage errors for %j", async (...args) => {
-    const result = await cortex([...args, "--json"]);
+    const result = await agenthead([...args, "--json"]);
     expect(result.code).toBe(2);
     expect(result.stdout).toBe("");
     expect(JSON.parse(result.stderr).error).toBeTruthy();
@@ -180,11 +177,11 @@ describe("cortex route", () => {
 
   it("reports invalid project config and impossible verification as command errors", async () => {
     config("{");
-    let result = await cortex(["route", "Task", "--json"]);
+    let result = await agenthead(["route", "Task", "--json"]);
     expect(result.code).toBe(1);
     expect(JSON.parse(result.stderr).error).toContain("valid JSON");
     config({ agents: [{ agent: "codex", models: ["gpt-6.1-sol"] }] });
-    result = await cortex(["route", "Task", "--json"]);
+    result = await agenthead(["route", "Task", "--json"]);
     expect(result.code).toBe(1);
     expect(result.stdout).toBe("");
     expect(JSON.parse(result.stderr).error).toContain(

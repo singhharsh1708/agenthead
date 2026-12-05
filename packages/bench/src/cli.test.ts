@@ -20,7 +20,9 @@ import { calculateCost } from "./pricing.js";
 import { roundCost, type Report } from "./report.js";
 
 const exec = promisify(execFile);
-const cli = fileURLToPath(new URL("../bin/cortex-bench.js", import.meta.url));
+const cli = fileURLToPath(
+  new URL("../bin/agenthead-bench.js", import.meta.url),
+);
 const tasks = fileURLToPath(new URL("../tasks/dry-run/", import.meta.url));
 
 // 42 attempts with real checks; the default 5 s is too tight on a loaded machine.
@@ -83,7 +85,7 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
     expect(report.attempts).toHaveLength(42);
     expect(report.tasks).toHaveLength(7);
     expect(report.groups).toHaveLength(3);
-    for (const configuration of ["baseline", "cortex"] as const) {
+    for (const configuration of ["baseline", "agenthead"] as const) {
       const attempts = report.attempts.filter(
         (a) => a.configuration === configuration,
       );
@@ -93,7 +95,7 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         for (const attempt of repeats) {
           expect(attempt.wallTimeMs).toBeGreaterThanOrEqual(0);
           expect(attempt.recoveries).toBe(
-            configuration === "cortex" && task.taskId === "incident-trace"
+            configuration === "agenthead" && task.taskId === "incident-trace"
               ? 1
               : 0,
           );
@@ -122,9 +124,9 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         cachedTokens: 336,
         cacheWriteTokens: 0,
         unreportedCost: 0,
-        recoveries: configuration === "cortex" ? 3 : 0,
-        // Every task but incident-trace is a noop for Cortex.
-        noopAttempts: configuration === "cortex" ? 18 : 0,
+        recoveries: configuration === "agenthead" ? 3 : 0,
+        // Every task but incident-trace is a noop for AgentHead.
+        noopAttempts: configuration === "agenthead" ? 18 : 0,
         wallTimeMs: attempts.reduce((sum, a) => sum + a.wallTimeMs, 0),
         tasks: 7,
         tasksSolved: 3,
@@ -151,32 +153,32 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
       (task) => task.taskId === "incident-summary",
     )!;
     expect(large.baseline.inputTokens).toBeGreaterThan(4000 * 3);
-    // The task names input.txt, the one file Cortex would keep in full, so it
+    // The task names input.txt, the one file AgentHead would keep in full, so it
     // sends no pack and the fake reads baseline's input.
-    expect(large.cortex.noopAttempts).toBe(3);
-    expect(large.cortex.inputTokens).toBe(large.baseline.inputTokens);
-    expect(large.cortex.totalCost).toBe(large.baseline.totalCost);
-    expect(large.cortex.recoveries).toBe(0);
+    expect(large.agenthead.noopAttempts).toBe(3);
+    expect(large.agenthead.inputTokens).toBe(large.baseline.inputTokens);
+    expect(large.agenthead.totalCost).toBe(large.baseline.totalCost);
+    expect(large.agenthead.recoveries).toBe(0);
     const trace = report.tasks.find(
       (task) => task.taskId === "incident-trace",
     )!;
     // Savings include the omitted worker log that the fake recovers each time.
-    expect(trace.cortex.recoveries).toBe(3);
-    expect(trace.cortex.inputTokens).toBeLessThan(
+    expect(trace.agenthead.recoveries).toBe(3);
+    expect(trace.agenthead.inputTokens).toBeLessThan(
       trace.baseline.inputTokens * 0.85,
     );
-    expect(trace.cortex.totalCost).toBeLessThan(trace.baseline.totalCost);
-    expect(report.summary.cortex.inputTokens).toBeLessThan(
+    expect(trace.agenthead.totalCost).toBeLessThan(trace.baseline.totalCost);
+    expect(report.summary.agenthead.inputTokens).toBeLessThan(
       report.summary.baseline.inputTokens,
     );
     expect(stdout).toContain("baseline Cost per success (USD)");
-    expect(stdout).toContain("cortex Cost per success (USD)");
+    expect(stdout).toContain("agenthead Cost per success (USD)");
     expect(stdout).toContain("baseline Input tokens");
-    expect(stdout).toContain("cortex Output tokens");
-    expect(stdout).toContain("cortex Recoveries");
-    expect(stdout).toContain("cortex Noop attempts");
+    expect(stdout).toContain("agenthead Output tokens");
+    expect(stdout).toContain("agenthead Recoveries");
+    expect(stdout).toContain("agenthead Noop attempts");
     expect(stdout).toContain(
-      "Cortex sent no pack (noop) in 18 of 21 attempts; those attempts got baseline's input.",
+      "AgentHead sent no pack (noop) in 18 of 21 attempts; those attempts got baseline's input.",
     );
     expect(stdout).toContain("| Overall |  |  | 21 | 9 | 42.86% |");
     expect(stdout).toContain("| Task | operations | incident-summary |");
@@ -187,7 +189,7 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
   }
 }, 30_000);
 
-it("reports fewer Cortex successes without --fake-recover, as incident-trace needs an omitted log", async () => {
+it("reports fewer AgentHead successes without --fake-recover, as incident-trace needs an omitted log", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "bench-cli-"));
   try {
     const { stdout } = await exec(
@@ -204,7 +206,7 @@ it("reports fewer Cortex successes without --fake-recover, as incident-trace nee
       successes: 3,
       recoveries: 0,
     });
-    expect(report.summary.cortex).toMatchObject({
+    expect(report.summary.agenthead).toMatchObject({
       attempts: 7,
       successes: 2,
       recoveries: 0,
@@ -213,9 +215,9 @@ it("reports fewer Cortex successes without --fake-recover, as incident-trace nee
       (task) => task.taskId === "incident-trace",
     )!;
     expect(trace.baseline.passedAll).toBe(true);
-    expect(trace.cortex.passedAny).toBe(false);
+    expect(trace.agenthead.passedAny).toBe(false);
     expect(stdout).toContain(
-      "Tasks solved at least once: baseline 3 of 7; cortex 2 of 7.",
+      "Tasks solved at least once: baseline 3 of 7; agenthead 2 of 7.",
     );
   } finally {
     await rm(cwd, { recursive: true, force: true });
@@ -263,7 +265,7 @@ it("times out a hanging check from --check-timeout and still writes the report",
     // Neither workspaces nor the checks' private copies are left behind.
     expect(
       (await readdir(cwd)).filter((name) =>
-        /^cortex-(bench|check)-/.test(name),
+        /^agenthead-(bench|check)-/.test(name),
       ),
     ).toEqual([]);
   } finally {
@@ -291,12 +293,12 @@ it("removes its workspace and stops the check when it receives SIGTERM", async (
     expect(pid).toBeGreaterThan(0);
     const workspaces = () =>
       readdir(cwd).then((names) =>
-        names.filter((name) => name.startsWith("cortex-bench-")),
+        names.filter((name) => name.startsWith("agenthead-bench-")),
       );
     expect(await workspaces()).toHaveLength(1);
     const copies = () =>
       readdir(cwd).then((names) =>
-        names.filter((name) => name.startsWith("cortex-check-")),
+        names.filter((name) => name.startsWith("agenthead-check-")),
       );
     expect(await copies()).toHaveLength(1);
     child.kill("SIGTERM");
@@ -419,7 +421,7 @@ it("requires --budget-usd for a Claude run", async () => {
   }
 });
 
-describe("cortex-bench run --agent claude, with a mocked client", () => {
+describe("agenthead-bench run --agent claude, with a mocked client", () => {
   const coding = fileURLToPath(new URL("../tasks/coding/", import.meta.url));
   let cwd: string;
   let set: string;
@@ -576,7 +578,7 @@ describe("cortex-bench run --agent claude, with a mocked client", () => {
       },
       claudePricing["claude-sonnet-5-5"]!,
     );
-    for (const configuration of ["baseline", "cortex"] as const) {
+    for (const configuration of ["baseline", "agenthead"] as const) {
       expect(report.summary[configuration]).toMatchObject({
         attempts: 2,
         successes: 2,
@@ -589,18 +591,18 @@ describe("cortex-bench run --agent claude, with a mocked client", () => {
     }
     expect(requests).toHaveLength(12);
     const baselineFirst = requests[0]!.messages[0]!.content as string;
-    const cortexFirst = requests[3]!.messages[0]!.content as string;
+    const agentheadFirst = requests[3]!.messages[0]!.content as string;
     const withoutNonce = (content: string) =>
       content.replace(/^Attempt nonce: [^\n]+\n\n/, "");
     expect(
-      withoutNonce(cortexFirst).startsWith(
-        `${withoutNonce(baselineFirst)}\n\nCortex selected`,
+      withoutNonce(agentheadFirst).startsWith(
+        `${withoutNonce(baselineFirst)}\n\nAgentHead selected`,
       ),
     ).toBe(true);
-    // About 10,600 tokens of files, so Cortex packs about 1,000 of them.
-    expect(report.summary.cortex.noopAttempts).toBe(0);
-    expect(Buffer.byteLength(cortexFirst)).toBeLessThan(6_000);
-    expect(cortexFirst).not.toContain("sha256");
+    // About 10,600 tokens of files, so AgentHead packs about 1,000 of them.
+    expect(report.summary.agenthead.noopAttempts).toBe(0);
+    expect(Buffer.byteLength(agentheadFirst)).toBeLessThan(6_000);
+    expect(agentheadFirst).not.toContain("sha256");
     expect(output).toContain("| Overall |  |  | 2 | 2 | 100% |");
     expect(output).toContain("Run budget: spent");
   });
@@ -613,17 +615,17 @@ describe("cortex-bench run --agent claude, with a mocked client", () => {
     );
     expect(report.config.contextBudget).toBe(4000);
     expect(requests).toHaveLength(2);
-    const cortexFirst = requests[1]!.messages[0]!.content as string;
+    const agentheadFirst = requests[1]!.messages[0]!.content as string;
     // The explicit budget carries the full target and more than an adaptive
     // pack; calibrated token counts and filler suppression reduce its bytes.
-    expect(cortexFirst).toContain(
+    expect(agentheadFirst).toContain(
       await readFile(
         join(set, "inventory-reservations/fixture/stockroom/inventory.py"),
         "utf8",
       ),
     );
-    expect(Buffer.byteLength(cortexFirst)).toBeGreaterThan(6_000);
-    expect(report.summary.cortex.noopAttempts).toBe(0);
+    expect(Buffer.byteLength(agentheadFirst)).toBeGreaterThan(6_000);
+    expect(report.summary.agenthead.noopAttempts).toBe(0);
   });
 
   it("applies all loop flags to both configurations and logs every request", async () => {
@@ -668,7 +670,7 @@ describe("cortex-bench run --agent claude, with a mocked client", () => {
       report.attempts.map((a) => [a.configuration, a.passed, a.turns]),
     ).toEqual([
       ["baseline", true, 2],
-      ["cortex", true, 2],
+      ["agenthead", true, 2],
     ]);
     expect(requests).toHaveLength(4);
     expect(requests[0]!.system).toEqual(requests[2]!.system);
@@ -728,7 +730,7 @@ describe("cortex-bench run --agent claude, with a mocked client", () => {
       { configuration: "baseline", reason: "budget" },
     ]);
     expect(report.summary.baseline.totalCost).toBeLessThanOrEqual(0.4);
-    expect(output).toContain("cortex-bench: stopped after 1 of 2 attempts:");
+    expect(output).toContain("agenthead-bench: stopped after 1 of 2 attempts:");
     expect(output).toContain("Stopped early: 1 of 2 planned attempts ran.");
   });
 

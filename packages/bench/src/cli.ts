@@ -24,7 +24,7 @@ import {
   parseBenchRouting,
   validateRoutedConfig,
 } from "./routing-config.js";
-import type { AgentAdapter as NativeAdapter } from "@singhharsh1708/cortex-conductor";
+import type { AgentAdapter as NativeAdapter } from "@agenthead/conductor";
 import { fakeAgent } from "./fake.js";
 import { killActiveAgents } from "./processes.js";
 import {
@@ -53,8 +53,8 @@ import {
 } from "./runner.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, loadTasks } from "./tasks.js";
 
-const help = `Usage: cortex-bench run [--tasks <dir>] [options]
-       cortex-bench compare --team <report.json> --single <report.json> [--out comparison.json]
+const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
+       agenthead-bench compare --team <report.json> --single <report.json> [--out comparison.json]
 
   --agent fake|claude|codex|team|single
                                        fake is offline (default); claude uses the API;
@@ -78,12 +78,12 @@ const help = `Usage: cortex-bench run [--tasks <dir>] [options]
   --permissions read-only|workspace-write   Agent access (default workspace-write)
   --check-timeout <seconds>            Kill a check after this long (default 60; task.json
                                        can set its own checkTimeout)
-  --context-budget <tokens|adaptive>   Cortex evidence token budget. The default,
+  --context-budget <tokens|adaptive>   AgentHead evidence token budget. The default,
                                        adaptive, lets core size the pack (1,000 to
                                        4,000 tokens) and send none when it would not
                                        pay; a number packs to that budget, every time
   --fake-recover                       Let the fake recover files its task names
-                                       when Cortex shows a view or omits them
+                                       when AgentHead shows a view or omits them
   --cold-cache                         Isolate task caches per attempt (default)
   --no-cold-cache                      Allow task cache reuse across attempts
   --stop-on-pass                       End on a passing check (Codex: at turn boundaries)
@@ -91,7 +91,7 @@ const help = `Usage: cortex-bench run [--tasks <dir>] [options]
   --prefix-cache                       Cache system prompt and tools explicitly
   --out <file>                         JSON report path (default report.json)
 
-Each task/repeat runs baseline and cortex (core buildPack). The fake gets raw
+Each task/repeat runs baseline and agenthead (core buildPack). The fake gets raw
 context in baseline; Claude and Codex start from the prompt alone and explore.
 The side-by-side Markdown table is written to stdout.
 `;
@@ -109,7 +109,7 @@ const bundledTasks = (set: string) =>
 async function writeJsonReport(path: string, json: string): Promise<void> {
   const directory = dirname(path);
   await mkdir(directory, { recursive: true });
-  const staging = await mkdtemp(join(directory, ".cortex-bench-"));
+  const staging = await mkdtemp(join(directory, ".agenthead-bench-"));
   try {
     const file = join(staging, "report.json");
     await writeFile(file, json);
@@ -442,7 +442,7 @@ export async function runCli(
         : undefined;
     if (stopped) {
       process.stderr.write(
-        `cortex-bench: stopped after ${attempts.length} of ${plannedAttempts} attempts: ${stopped.reason}\n`,
+        `agenthead-bench: stopped after ${attempts.length} of ${plannedAttempts} attempts: ${stopped.reason}\n`,
       );
     }
     report = buildReport(config, attempts, stopped);

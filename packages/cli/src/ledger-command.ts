@@ -6,7 +6,7 @@ import {
   type LedgerKind,
   type LedgerProvenance,
   type TaskStatus,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 import { decodeText, readStdin, statOrUndefined } from "./commands.js";
 import {
   CommandError,
@@ -123,9 +123,9 @@ async function buildInput(
     );
   }
   const base = {
-    task_id: taskOption(values.task, "cortex ledger add <kind> --task <id>"),
+    task_id: taskOption(values.task, "agenthead ledger add <kind> --task <id>"),
     provenance: provenance as LedgerProvenance | undefined,
-    produced_by: values["produced-by"] ?? "cortex-cli",
+    produced_by: values["produced-by"] ?? "agenthead-cli",
   };
   const { text } = values;
   switch (kind) {
@@ -240,7 +240,7 @@ async function add(args: string[], ctx: Context): Promise<void> {
   const [kind, ...extra] = positionals;
   if (kind === undefined || extra.length > 0) {
     throw new UsageError(
-      `cortex ledger add takes one kind: ${kinds.join(", ")}`,
+      `agenthead ledger add takes one kind: ${kinds.join(", ")}`,
     );
   }
   if (!(kinds as readonly string[]).includes(kind)) {
@@ -258,7 +258,7 @@ async function add(args: string[], ctx: Context): Promise<void> {
       entry,
       `Recorded ${describeEntry(entry)}` +
         (entry.evidence_handle
-          ? `\nRecover with: cortex recover ${entry.evidence_handle}`
+          ? `\nRecover with: agenthead recover ${entry.evidence_handle}`
           : ""),
     );
   } finally {
@@ -269,9 +269,9 @@ async function add(args: string[], ctx: Context): Promise<void> {
 async function show(args: string[], ctx: Context): Promise<void> {
   const { values, positionals } = parse(args, { task: { type: "string" } });
   if (positionals.length > 0) {
-    throw new UsageError("cortex ledger show takes no arguments");
+    throw new UsageError("agenthead ledger show takes no arguments");
   }
-  const task = taskOption(values.task, "cortex ledger show --task <id>");
+  const task = taskOption(values.task, "agenthead ledger show --task <id>");
   const store = openStore(ctx);
   try {
     const entries = store.ledgerEntries(task);
@@ -294,9 +294,9 @@ async function status(args: string[], ctx: Context): Promise<void> {
     require: { type: "boolean" },
   });
   if (positionals.length > 0) {
-    throw new UsageError("cortex ledger status takes no arguments");
+    throw new UsageError("agenthead ledger status takes no arguments");
   }
-  const task = taskOption(values.task, "cortex ledger status --task <id>");
+  const task = taskOption(values.task, "agenthead ledger status --task <id>");
   const store = openStore(ctx);
   try {
     const result = store.taskStatus(task);

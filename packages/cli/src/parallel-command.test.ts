@@ -33,7 +33,7 @@ const worker = `
   let prompt = '';
   process.stdin.on('data', chunk => prompt += chunk);
   process.stdin.on('end', () => {
-    if (!prompt.includes('File ownership') || process.env.CORTEX_MODEL !== 'fake-model' || process.env.CORTEX_EFFORT !== 'low') process.exit(7);
+    if (!prompt.includes('File ownership') || process.env.AGENTHEAD_MODEL !== 'fake-model' || process.env.AGENTHEAD_EFFORT !== 'low') process.exit(7);
     fs.writeFileSync(path.basename(process.cwd()) + '.txt', 'fake implementation');
   });
 `;
@@ -53,7 +53,7 @@ function plan(overrides: Record<string, unknown> = {}): void {
     }),
   );
 }
-async function cortex(args: string[]) {
+async function agenthead(args: string[]) {
   let stdout = "";
   let stderr = "";
   const code = await run(args, {
@@ -73,7 +73,7 @@ async function cortex(args: string[]) {
   return { code, stdout, stderr };
 }
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "cortex-parallel-cli-"));
+  directory = mkdtempSync(join(tmpdir(), "agenthead-parallel-cli-"));
   repo = join(directory, "repo");
   planFile = join(directory, "plan.json");
   mkdirSync(repo);
@@ -87,9 +87,9 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
-it("registers cortex parallel and runs a three-part JSON plan with a fake executable", async () => {
+it("registers agenthead parallel and runs a three-part JSON plan with a fake executable", async () => {
   const handlers = signals.map((signal) => process.listeners(signal));
-  const result = await cortex(["parallel", planFile, "--json"]);
+  const result = await agenthead(["parallel", planFile, "--json"]);
   expect(result.code).toBe(0);
   expect(result.stderr).toBe("");
   expect(JSON.parse(result.stdout)).toMatchObject({
@@ -115,7 +115,7 @@ it("prints part failures and exits nonzero with a structured report", async () =
       "process.stderr.write('fake error'); process.exit(4)",
     ],
   });
-  const result = await cortex(["parallel", planFile, "--json"]);
+  const result = await agenthead(["parallel", planFile, "--json"]);
   expect(result.code).toBe(1);
   const report = JSON.parse(result.stdout);
   expect(report.status).toBe("failed");
@@ -123,7 +123,7 @@ it("prints part failures and exits nonzero with a structured report", async () =
   expect(report.merged).toEqual([]);
   expect(JSON.parse(result.stderr).error).toContain("Parallel run failed");
   expect(existsSync(join(repo, "a.txt"))).toBe(false);
-  expect(git("branch", "--list", "cortex/parallel-*")).toBe("");
+  expect(git("branch", "--list", "agenthead/parallel-*")).toBe("");
   expect(signals.map((signal) => process.listeners(signal))).toEqual(handlers);
 });
 it.skipIf(process.platform === "win32").each([
@@ -222,7 +222,7 @@ it.skipIf(process.platform === "win32").each([
     const child = spawn(
       process.execPath,
       [
-        fileURLToPath(new URL("../bin/cortex.js", import.meta.url)),
+        fileURLToPath(new URL("../bin/agenthead.js", import.meta.url)),
         "parallel",
         planFile,
       ],
@@ -269,7 +269,7 @@ it.skipIf(process.platform === "win32").each([
       expect(
         running.every(({ pid, childPid }) => alive(pid) && alive(childPid)),
       ).toBe(true);
-      expect(existsSync(join(repo, ".git/cortex-parallel.lock"))).toBe(true);
+      expect(existsSync(join(repo, ".git/agenthead-parallel.lock"))).toBe(true);
       const send = (value: NodeJS.Signals) =>
         processGroup ? process.kill(-child.pid!, value) : child.kill(value);
       expect(send(signal)).toBe(true);
@@ -294,8 +294,10 @@ it.skipIf(process.platform === "win32").each([
         git("worktree", "list", "--porcelain").match(/^worktree /gm),
       ).toHaveLength(1);
       for (const { cwd } of running) expect(existsSync(cwd)).toBe(false);
-      expect(git("branch", "--list", "cortex/parallel-*")).toBe("");
-      expect(existsSync(join(repo, ".git/cortex-parallel.lock"))).toBe(false);
+      expect(git("branch", "--list", "agenthead/parallel-*")).toBe("");
+      expect(existsSync(join(repo, ".git/agenthead-parallel.lock"))).toBe(
+        false,
+      );
       if (processGroup) {
         const calls: string[][] = readFileSync(gitCalls, "utf8")
           .trim()
@@ -343,7 +345,7 @@ it("rejects an overlapping split as a usage error without changing the repositor
       { id: "b", prompt: "b", ownedPaths: ["src/new.ts"] },
     ],
   });
-  const result = await cortex(["parallel", planFile]);
+  const result = await agenthead(["parallel", planFile]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("Overlapping ownership");
   expect(result.stdout).toBe("");
@@ -362,14 +364,16 @@ it.each([
   },
 ])("rejects a malformed plan %j", async (value) => {
   writeFileSync(planFile, JSON.stringify(value));
-  const result = await cortex(["parallel", planFile, "--json"]);
+  const result = await agenthead(["parallel", planFile, "--json"]);
   expect(result.code).toBe(2);
   expect(JSON.parse(result.stderr).error).toBeTruthy();
 });
 it("rejects invalid JSON and missing plan arguments", async () => {
   writeFileSync(planFile, "{");
-  expect((await cortex(["parallel", planFile])).stderr).toContain("valid JSON");
-  expect((await cortex(["parallel"])).code).toBe(2);
+  expect((await agenthead(["parallel", planFile])).stderr).toContain(
+    "valid JSON",
+  );
+  expect((await agenthead(["parallel"])).code).toBe(2);
 });
 it.each([
   { concurreny: 2 },
@@ -377,13 +381,13 @@ it.each([
   { parts: [{ id: "a", prompt: "a", ownedPaths: ["a.txt"], route: {} }] },
 ])("rejects unknown plan or part keys clearly: %j", async (overrides) => {
   plan(overrides);
-  const result = await cortex(["parallel", planFile, "--json"]);
+  const result = await agenthead(["parallel", planFile, "--json"]);
   expect(result.code).toBe(2);
   expect(JSON.parse(result.stderr).error).toMatch(
     /Unknown parallel (plan|part) keys: (concurreny|typo|route)/,
   );
   expect(git("branch", "--list")).toBe("* main");
-  expect(existsSync(join(repo, ".git/cortex-parallel.lock"))).toBe(false);
+  expect(existsSync(join(repo, ".git/agenthead-parallel.lock"))).toBe(false);
 });
 it("rejects part ids that differ only in case", async () => {
   plan({
@@ -392,13 +396,13 @@ it("rejects part ids that differ only in case", async () => {
       { id: "Parser", prompt: "b", ownedPaths: ["b.txt"] },
     ],
   });
-  const result = await cortex(["parallel", planFile]);
+  const result = await agenthead(["parallel", planFile]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain('duplicate part id "Parser"');
   expect(git("branch", "--list")).toBe("* main");
 });
 it("includes the separate command in help", async () => {
-  const result = await cortex(["parallel", "--help"]);
+  const result = await agenthead(["parallel", "--help"]);
   expect(result.code).toBe(0);
   expect(result.stdout).toContain("parallel <plan.json>");
 });

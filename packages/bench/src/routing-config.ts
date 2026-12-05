@@ -4,7 +4,7 @@ import {
   type RoutingInput,
   type RoutingRole,
   type RoutingTarget,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 import { validateCodexConfig } from "./codex-config.js";
 import { parsePricingTable, type PricingTable } from "./pricing.js";
 

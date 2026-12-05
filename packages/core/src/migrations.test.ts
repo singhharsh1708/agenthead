@@ -13,8 +13,8 @@ describe("evidence database migrations", () => {
   let db: Database.Database;
 
   beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), "cortex-migrations-"));
-    db = new Database(join(directory, "cortex.db"));
+    directory = mkdtempSync(join(tmpdir(), "agenthead-migrations-"));
+    db = new Database(join(directory, "agenthead.db"));
   });
 
   afterEach(() => {
@@ -321,7 +321,7 @@ describe("evidence database migrations", () => {
     );
 
     db.close();
-    db = new Database(join(directory, "cortex.db"));
+    db = new Database(join(directory, "agenthead.db"));
     migrate(db);
 
     expect(

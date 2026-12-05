@@ -7,11 +7,11 @@ nav_order: 12
 
 Compression and omission keep a handle to an archived snapshot. Recovery returns
 the original **after secret filtering**, not credentials that the filter removed.
-Keep the handle printed by `cortex ingest` or carried by a pack item.
+Keep the handle printed by `agenthead ingest` or carried by a pack item.
 
 ```text
-cortex recover <handle>
-cortex recover <handle> --json
+agenthead recover <handle>
+agenthead recover <handle> --json
 ```
 
 MCP `recover` takes exactly one of `{"handle":"sha256:...:0:123"}` or an evidence

@@ -1,15 +1,21 @@
 # Benchmark results
 
-Raw reports from seven real-model runs (five Claude, two Codex) of `cortex-bench` on 2026-12-05. The
+Raw reports from seven real-model runs (five Claude, two Codex) of `agenthead-bench` on 2026-12-05. The
 JSON files are the evidence. The Markdown files are the same data as the tables
-`cortex-bench` prints. The summary is in the
+`agenthead-bench` prints. The summary is in the
 [root README](../README.md#benchmarks); the full tables, including per task, are
 on the [benchmarks page](../docs/benchmarks.md).
 
-| Run      | Files                                                                                | Commit                                                                                             | Command                                                                            | Spend |
-| -------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----- |
-| Pilot    | [`pilot.json`](2026-12-05/pilot.json), [`pilot.md`](2026-12-05/pilot.md)             | `278bbc4ab3d79b7f65c3f45a6180d27bd0cdced3`, merge of PR #57, the commit before PR #60              | `cortex-bench run --agent claude --repeats 1 --budget-usd 5 --context-budget 4000` | $0.62 |
-| Adaptive | [`adaptive.json`](2026-12-05/adaptive.json), [`adaptive.md`](2026-12-05/adaptive.md) | `901b6f8bbac5e6dc5f0ef010c820465253c87e14`, merge of PR #60, with the adaptive pack as the default | `cortex-bench run --agent claude --repeats 3 --budget-usd 5`                       | $1.15 |
+AgentHead was named Cortex when these runs were made, and the tool was
+`cortex-bench`. The saved files are unchanged, so they still name the AgentHead
+arm `cortex` (`summary.cortex`, `tasks[].cortex`, `attempts[].configuration`),
+and the Markdown tables label it `cortex`. `compare.mjs` reads that name as
+`agenthead`. The commands below use the current binary name.
+
+| Run      | Files                                                                                | Commit                                                                                             | Command                                                                               | Spend |
+| -------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ----- |
+| Pilot    | [`pilot.json`](2026-12-05/pilot.json), [`pilot.md`](2026-12-05/pilot.md)             | `278bbc4ab3d79b7f65c3f45a6180d27bd0cdced3`, merge of PR #57, the commit before PR #60              | `agenthead-bench run --agent claude --repeats 1 --budget-usd 5 --context-budget 4000` | $0.62 |
+| Adaptive | [`adaptive.json`](2026-12-05/adaptive.json), [`adaptive.md`](2026-12-05/adaptive.md) | `901b6f8bbac5e6dc5f0ef010c820465253c87e14`, merge of PR #60, with the adaptive pack as the default | `agenthead-bench run --agent claude --repeats 3 --budget-usd 5`                       | $1.15 |
 
 The two earlier runs used the model `claude-sonnet-5-5`, the ten tasks in
 `packages/bench/tasks/coding`, and the default per-attempt cap of 1 USD. The
@@ -34,16 +40,16 @@ fields in the JSON. The commit is on main.
 Exact commands for these settings, from a built checkout of that commit:
 
 ```sh
-npx cortex-bench run --agent claude --model claude-sonnet-5-5 --repeats 3 --budget-usd 5 --out cold-default.json > cold-default.md
-npx cortex-bench run --agent claude --model claude-sonnet-5-5 --repeats 3 --budget-usd 5 --stop-on-pass --edit-tool --out cold-loop-3x.json > cold-loop-3x.md
-npx cortex-bench run --agent claude --model claude-sonnet-5-5 --repeats 5 --budget-usd 5 --stop-on-pass --edit-tool --out cold-loop-5x.json > cold-loop-5x.md
+npx agenthead-bench run --agent claude --model claude-sonnet-5-5 --repeats 3 --budget-usd 5 --out cold-default.json > cold-default.md
+npx agenthead-bench run --agent claude --model claude-sonnet-5-5 --repeats 3 --budget-usd 5 --stop-on-pass --edit-tool --out cold-loop-3x.json > cold-loop-3x.md
+npx agenthead-bench run --agent claude --model claude-sonnet-5-5 --repeats 5 --budget-usd 5 --stop-on-pass --edit-tool --out cold-loop-5x.json > cold-loop-5x.md
 ```
 
 `config` in each JSON records `coldCache: true` (the default since #78),
 `contextBudget: "adaptive"`, `budget: 1`, `runBudget: 5`, and
 `prefixCache: false`. The loop reports set both `stopOnPass` and `editTool` to
 true; the default report sets both to false. The flags apply to baseline and
-Cortex. Target-first selection is part of the recorded code commit (#84), not
+AgentHead. Target-first selection is part of the recorded code commit (#84), not
 a report field or a separate command flag. Cold task content prevents sharing
 its cache across attempts; conversation caching still works within an attempt.
 
@@ -84,11 +90,11 @@ commands call a real model and spend money.
 export ANTHROPIC_API_KEY=...
 git checkout 278bbc4ab3d79b7f65c3f45a6180d27bd0cdced3
 npm ci && npm run build
-npx cortex-bench run --agent claude --repeats 1 --budget-usd 5 --context-budget 4000 --out pilot.json > pilot.md
+npx agenthead-bench run --agent claude --repeats 1 --budget-usd 5 --context-budget 4000 --out pilot.json > pilot.md
 
 git checkout 901b6f8bbac5e6dc5f0ef010c820465253c87e14
 npm ci && npm run build
-npx cortex-bench run --agent claude --repeats 3 --budget-usd 5 --out adaptive.json > adaptive.md
+npx agenthead-bench run --agent claude --repeats 3 --budget-usd 5 --out adaptive.json > adaptive.md
 ```
 
 Results will not match to the cent: model output varies between runs, which is
@@ -114,7 +120,7 @@ recoveries, noops, tasks cheaper and each task's cost per success.
 
 The **95% task-paired bootstrap** draws ten tasks with replacement, preserving
 both configurations and all repeats/failures for each task. Each resample
-computes `(Cortex total cost / Cortex successes) / (baseline total cost /
+computes `(AgentHead total cost / AgentHead successes) / (baseline total cost /
 baseline successes) - 1`. It does not average task percentages or treat repeats
 as independent tasks. It uses **20,000 resamples**, a **Mulberry32 PRNG reset to
 seed 1 for each report**, the JSON's `tasks[]` order, and the 2.5th/97.5th
@@ -136,6 +142,6 @@ Sources for every reported metric are the linked JSON's `config` (model, repeats
 flags and caps), `summary.baseline`/`summary.cortex` (checked totals and cost per
 success), `tasks[].baseline`/`tasks[].cortex` (task pairing and cheaper-task
 counts), and the underlying `attempts[]` (cost, passed, token counts, recoveries,
-noops and elapsed milliseconds). Percent changes are `(Cortex / baseline - 1) *
+noops and elapsed milliseconds). Percent changes are `(AgentHead / baseline - 1) *
 100`; spend adds both configurations. The CI is derived by the method above.
 Commit/date provenance comes from the run inventory, as described above.

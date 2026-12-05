@@ -3,7 +3,7 @@ import {
   ExcludedPathError,
   OutsideProjectError,
   SourceNotFoundError,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 import { describe, expect, it } from "vitest";
 import { pathScrubber } from "./scrub.js";
 

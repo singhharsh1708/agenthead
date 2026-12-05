@@ -34,11 +34,7 @@ Configuration is an object keyed by class. Overrides merge per field and per
 evidence kind, preserving unspecified defaults:
 
 ```ts
-import {
-  classifyTask,
-  policyFor,
-  type PolicyOverrides,
-} from "@singhharsh1708/cortex-core";
+import { classifyTask, policyFor, type PolicyOverrides } from "@agenthead/core";
 
 const config: PolicyOverrides = {
   feature: {
@@ -105,7 +101,7 @@ value also marks the evidence stale.
 
 Binary evidence is archived but is not searchable, so it never appears in
 search-based context packs. In the CLI, keep the handle returned by
-`cortex ingest file.bin --kind tool_output` and use `cortex recover <handle>`
+`agenthead ingest file.bin --kind tool_output` and use `agenthead recover <handle>`
 to retrieve its bytes. Explicit binary candidates are rejected by `buildPack`.
 CLI `stats` uses core's `recoveryStats()` for its recovery count, including
 failed attempts and calls from other clients; pack and token-savings totals
@@ -242,7 +238,7 @@ raise `RangeError`.
 to use a model tokenizer instead.
 
 ```ts
-import { buildPack } from "@singhharsh1708/cortex-core";
+import { buildPack } from "@agenthead/core";
 
 const pack = buildPack({
   task: "Fix cache expiry in src/cache.ts",
@@ -321,11 +317,11 @@ Missing or empty graph signals leave ranking
 unchanged. Providers must return deterministic results and nonnegative integer
 distances. Graph signals rank the supplied candidates; they do not ingest files.
 
-`@singhharsh1708/cortex-graph` implements this interface through `GraphStore.signals()`
+`@agenthead/graph` implements this interface through `GraphStore.signals()`
 and `loadGraphSignals(project)`. CLI and MCP pack commands automatically use the
-last indexed `.cortex/graph.db` when present. They do not create or refresh an index.
+last indexed `.agenthead/graph.db` when present. They do not create or refresh an index.
 
-Leave `budget` out to let Cortex size it and decide whether a pack is worth
+Leave `budget` out to let AgentHead size it and decide whether a pack is worth
 sending at all. An agent loop re-sends a pack on every turn, so a pack that
 holds little the agent would not read anyway costs more than it saves. The
 adaptive budget is `adaptiveBudget(candidateTokens)`: one token in twenty of
@@ -404,10 +400,10 @@ change, and only if that run passed: a claim linked to an earlier pass is
 unverified once the command has run again, even if the later run also passed.
 After re-running a command, link the claim to the new check.
 
-The same ledger is available as `cortex ledger add|show|status` and as the MCP
-tools `ledger_record` and `ledger_status`. `cortex ledger status` exits 0
+The same ledger is available as `agenthead ledger add|show|status` and as the MCP
+tools `ledger_record` and `ledger_status`. `agenthead ledger status` exits 0
 whether or not the task is verified, so it can be read like any other command;
-`cortex ledger status --task <id> --require` exits 1 when the task is not
+`agenthead ledger status --task <id> --require` exits 1 when the task is not
 verified, for use as a gate in a script or CI step.
 
 The ledger records what the caller reports. It does not run anything, so
@@ -417,7 +413,7 @@ The ledger records what the caller reports. It does not run anything, so
 
 `store.memory` keeps a project's explicit decisions and tasks in the same
 database as its evidence, so every agent on the project reads the same record
-through the API, the CLI (`cortex decision`, `cortex task`, `cortex links`) or
+through the API, the CLI (`agenthead decision`, `agenthead task`, `agenthead links`) or
 the MCP server (the `decision_*`, `task_*` and `links_*` tools, which return
 results in the untrusted-evidence envelope). Ids count up per project: `D1`, `D2`, ... for
 decisions and `T1`, `T2`, ... for tasks.
@@ -464,7 +460,7 @@ evidence row's own id, so it can be queried from the evidence side:
   depend on an earlier `pack`. A file the boundary now refuses, or that cannot
   be read, keeps its last recorded state.
 
-Evidence is never deleted by Cortex, so a missing link means the database was
+Evidence is never deleted by AgentHead, so a missing link means the database was
 changed or restored outside it, or a version 4 link named evidence the store
 did not hold.
 

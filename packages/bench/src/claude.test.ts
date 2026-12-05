@@ -195,7 +195,7 @@ describe("tool loop", () => {
     const { attempts, requests } = await run(solve);
     expect(attempts.map((a) => [a.configuration, a.passed])).toEqual([
       ["baseline", true],
-      ["cortex", true],
+      ["agenthead", true],
     ]);
     expect(requests).toHaveLength(8);
     for (const offset of [0, 4]) {
@@ -236,8 +236,8 @@ describe("tool loop", () => {
   it("sends both configurations the same settings, except the pack and recover", async () => {
     const { requests } = await run(solve, { coldCache: false });
     const baseline = requests[0]!;
-    const cortex = requests[4]!;
-    for (const request of [baseline, cortex]) {
+    const agenthead = requests[4]!;
+    for (const request of [baseline, agenthead]) {
       expect(request).toMatchObject({
         model: "claude-sonnet-5-5",
         max_tokens: CLAUDE_MAX_TOKENS,
@@ -247,7 +247,7 @@ describe("tool loop", () => {
       });
       expect(request).not.toHaveProperty("thinking");
     }
-    expect(cortex.system).toBe(baseline.system);
+    expect(agenthead.system).toBe(baseline.system);
     const names = (request: Params) =>
       request.tools!.map((t) => (t as Anthropic.Tool).name);
     expect(names(baseline)).toEqual([
@@ -256,12 +256,12 @@ describe("tool loop", () => {
       "write_file",
       "run_check",
     ]);
-    expect(names(cortex)).toEqual([...names(baseline), "recover"]);
-    expect(cortex.tools!.slice(0, 4)).toEqual(baseline.tools);
+    expect(names(agenthead)).toEqual([...names(baseline), "recover"]);
+    expect(agenthead.tools!.slice(0, 4)).toEqual(baseline.tools);
     // Baseline starts from the prompt alone and has to explore.
     expect(baseline.messages).toEqual([{ role: "user", content: task.prompt }]);
-    const first = cortex.messages[0]!.content as string;
-    expect(first.startsWith(`${task.prompt}\n\nCortex selected`)).toBe(true);
+    const first = agenthead.messages[0]!.content as string;
+    expect(first.startsWith(`${task.prompt}\n\nAgentHead selected`)).toBe(true);
     expect(first).toContain(
       '<file path="input.txt" mode="full">\nhello\n</file>',
     );
@@ -286,9 +286,9 @@ describe("tool loop", () => {
         );
       return reply([text("Done.")], "end_turn");
     });
-    const cortex = attempts.find((a) => a.configuration === "cortex")!;
+    const agenthead = attempts.find((a) => a.configuration === "agenthead")!;
     // Only the packed file reaches core; the others are refused first.
-    expect(cortex.recoveries).toBe(1);
+    expect(agenthead.recoveries).toBe(1);
     const [recovered, full, missing, empty] = results(requests.at(-1));
     expect(recovered).toMatchObject({
       content: "Background evidence about the project.\n".repeat(200),
@@ -434,11 +434,11 @@ describe("comparison options", () => {
     expect(requests).toHaveLength(2 * turns);
     expect(attempts.map((a) => [a.configuration, a.turns, a.passed])).toEqual([
       ["baseline", turns, true],
-      ["cortex", turns, true],
+      ["agenthead", turns, true],
     ]);
-    const [baseline, cortex] = [requests[0]!, requests[turns]!];
-    expect(cortex.system).toEqual(baseline.system);
-    for (const request of [baseline, cortex]) {
+    const [baseline, agenthead] = [requests[0]!, requests[turns]!];
+    expect(agenthead.system).toEqual(baseline.system);
+    for (const request of [baseline, agenthead]) {
       expect(
         (request.messages[0]!.content as string).startsWith("Attempt nonce:"),
       ).toBe(options.coldCache);
@@ -459,7 +459,7 @@ describe("comparison options", () => {
     }
     const withoutBreakpoint = (tools: Anthropic.ToolUnion[] | undefined) =>
       tools!.map((tool) => ({ ...tool, cache_control: undefined }));
-    expect(withoutBreakpoint(cortex.tools!.slice(0, -1))).toEqual(
+    expect(withoutBreakpoint(agenthead.tools!.slice(0, -1))).toEqual(
       withoutBreakpoint(baseline.tools),
     );
   });
@@ -694,7 +694,7 @@ describe("adaptive pack", () => {
     });
     expect(attempts.map((a) => [a.configuration, a.noop, a.passed])).toEqual([
       ["baseline", false, true],
-      ["cortex", true, true],
+      ["agenthead", true, true],
     ]);
     expect(requests).toHaveLength(8);
     expect(requests[4]).toEqual(requests[0]);
@@ -703,9 +703,9 @@ describe("adaptive pack", () => {
     );
     const report = buildReport(settings, attempts);
     expect(report.summary.baseline.noopAttempts).toBe(0);
-    expect(report.summary.cortex.noopAttempts).toBe(1);
+    expect(report.summary.agenthead.noopAttempts).toBe(1);
     expect(renderMarkdown(report)).toContain(
-      "Cortex sent no pack (noop) in 1 of 1 attempts",
+      "AgentHead sent no pack (noop) in 1 of 1 attempts",
     );
     expect(JSON.parse(serializeReport(report)).config.contextBudget).toBe(
       "adaptive",
@@ -751,8 +751,8 @@ describe("adaptive pack", () => {
       // Naming input.txt would make the pack a noop: the task names its file.
       { fixture, prompt: "Copy the input to the answer file." },
     );
-    const cortex = attempts.find((a) => a.configuration === "cortex")!;
-    expect(cortex).toMatchObject({ noop: false, recoveries: 1 });
+    const agenthead = attempts.find((a) => a.configuration === "agenthead")!;
+    expect(agenthead).toMatchObject({ noop: false, recoveries: 1 });
     expect(opening).toContain(
       'Omitted: ["changelog.md","history.md","roadmap.md"]',
     );
@@ -818,7 +818,7 @@ describe("cost", () => {
       expect(attempt.cost).toBeCloseTo(13_900 / 1_000_000, 15);
     }
     const report = buildReport(config, attempts);
-    expect(report.summary.cortex).toMatchObject({
+    expect(report.summary.agenthead).toMatchObject({
       cacheWriteTokens: 3_400,
       cachedTokens: 3_000,
     });
@@ -956,7 +956,7 @@ describe("budget", () => {
     expect(requests).toHaveLength(2);
     expect(attempts.map((a) => [a.configuration, a.reason])).toEqual([
       ["baseline", undefined],
-      ["cortex", undefined],
+      ["agenthead", undefined],
     ]);
     for (const attempt of attempts)
       expect(attempt.cost).toBeLessThanOrEqual(0.25);
@@ -1028,7 +1028,7 @@ describe("retries", () => {
     const { attempts, waits } = await runRetrying((number) => {
       if (number === 0) throw overloaded();
       if (number === 1) throw limited("3");
-      // The cortex attempt: a wait longer than a minute is cut to a minute.
+      // The agenthead attempt: a wait longer than a minute is cut to a minute.
       if (number === 3) throw limited("120");
       return reply([text("Done.")], "end_turn");
     });
@@ -1469,7 +1469,7 @@ it("renders files whole, views without handles, and omissions once as a list of 
     candidateTokens: 4,
     pinnedOverflow: 0,
   });
-  expect(rendered).toMatch(/^Cortex selected this context/);
+  expect(rendered).toMatch(/^AgentHead selected this context/);
   expect(rendered).toContain(
     '\n\n<file path="a.ts" mode="full">\nx\n</file>\n\nOmitted: ["b.log","c \\"quoted\\".md"]\n\n<file path="d.log" mode="view">\ny\n</file>',
   );

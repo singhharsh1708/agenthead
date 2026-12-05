@@ -12,7 +12,7 @@ import {
   type RoutingDecision,
   type RoutingRole,
   type TaskStatus,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 import {
   DEFAULT_TIMEOUT_MS,
   type AgentAdapter,
@@ -191,7 +191,7 @@ export async function runTask(
       store.ledgerAdd({
         kind: "inference",
         task_id: taskId,
-        produced_by: "cortex-conductor",
+        produced_by: "agenthead-conductor",
         text: `${status}: ${reason}`,
       });
     return {
@@ -264,7 +264,7 @@ export async function runTask(
         effort: step.effort,
         permissions: step.role === "plan" ? "read-only" : "workspace-write",
         timeoutMs,
-        env: { CORTEX_TASK: taskId },
+        env: { AGENTHEAD_TASK: taskId },
       });
       if (typeof result?.finalMessage !== "string")
         throw new Error(`adapter ${adapter.name} did not return finalMessage`);
@@ -309,10 +309,10 @@ export async function runTask(
     try {
       protectedPaths = storageChanges(cwd, storageBefore);
       if (protectedPaths.length)
-        storageFailure = `Agent modified protected .cortex storage: ${protectedPaths.join(", ")}`;
+        storageFailure = `Agent modified protected .agenthead storage: ${protectedPaths.join(", ")}`;
     } catch (error) {
-      protectedPaths = [".cortex/cortex.db"];
-      storageFailure = `Cannot audit protected .cortex storage: ${message(error)}`;
+      protectedPaths = [".agenthead/agenthead.db"];
+      storageFailure = `Cannot audit protected .agenthead storage: ${message(error)}`;
     }
     if (storageFailure) {
       // Stop before any further database access: it may have been corrupted.
@@ -376,7 +376,7 @@ export async function runTask(
         store.ledgerAdd({
           kind: "inference",
           task_id: taskId,
-          produced_by: "cortex-conductor",
+          produced_by: "agenthead-conductor",
           text: `${role} fallback: ${step.agent} unavailable`,
         });
         continue;
@@ -452,7 +452,7 @@ export async function runTask(
         store.ledgerAdd({
           kind: "inference",
           task_id: taskId,
-          produced_by: "cortex-conductor",
+          produced_by: "agenthead-conductor",
           text: `${role} fallback: ${failures.at(-1)}`,
         });
       }
@@ -490,7 +490,7 @@ export async function runTask(
     const basePrompt = `Task:\n${task}\n\nPlan:\n${plan}`;
     let work = await execute(
       "implement",
-      `Implement the task in the current project. Do not modify .cortex/ routing files or existing evidence and blobs. Cortex hooks and tools may append evidence.\n\n${basePrompt}`,
+      `Implement the task in the current project. Do not modify .agenthead/ routing files or existing evidence and blobs. AgentHead hooks and tools may append evidence.\n\n${basePrompt}`,
     );
     implementer = work.step;
     for (;;) {
@@ -517,7 +517,7 @@ export async function runTask(
       fixRounds++;
       work = await execute(
         "implement",
-        `Fix the review findings in the current project. Do not modify .cortex/ routing files or existing evidence and blobs. Cortex hooks and tools may append evidence.\n\n${basePrompt}\n\nVerifier findings:\n${findings}`,
+        `Fix the review findings in the current project. Do not modify .agenthead/ routing files or existing evidence and blobs. AgentHead hooks and tools may append evidence.\n\n${basePrompt}\n\nVerifier findings:\n${findings}`,
       );
       implementer = work.step;
     }

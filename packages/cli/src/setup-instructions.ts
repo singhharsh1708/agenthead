@@ -7,24 +7,24 @@ import type { Decision } from "./setup-command.js";
 // Keep guidance aligned with the Claude Code skill, without client-specific
 // tool prefixes or hooks that these clients do not install.
 const guidance = skill
-  .slice(skill.indexOf("# Cortex\n"))
+  .slice(skill.indexOf("# AgentHead\n"))
   .replace(
-    "Its tools are `mcp__cortex__<tool>`.",
-    "Use the tools from the MCP server named `cortex`.",
+    "Its tools are `mcp__agenthead__<tool>`.",
+    "Use the tools from the MCP server named `agenthead`.",
   )
   .replace(
-    " With the\n  Cortex hooks installed, complete Bash output is stored for you; output that\n  Claude Code cut short is not.",
+    " With the\n  AgentHead hooks installed, complete Bash output is stored for you; output that\n  Claude Code cut short is not.",
     " Store command output explicitly; this integration installs no hooks.",
   )
   .replace(
-    " When the\n  Cortex stop hook names a task, record your change and checks under that id.",
+    " When the\n  AgentHead stop hook names a task, record your change and checks under that id.",
     "",
   );
 
-const start = "<!-- cortex:start -->";
-const end = "<!-- cortex:end -->";
+const start = "<!-- agenthead:start -->";
+const end = "<!-- agenthead:end -->";
 export const agentsSnippet = `${start}\n${guidance}${end}\n`;
-export const cursorRule = `---\ndescription: Use Cortex for project context, code navigation, memory and verification\nalwaysApply: true\n---\n\n${guidance}`;
+export const cursorRule = `---\ndescription: Use AgentHead for project context, code navigation, memory and verification\nalwaysApply: true\n---\n\n${guidance}`;
 
 /** Only the marked, unedited block is ours; everything around it stays verbatim. */
 export function editAgents(
@@ -35,8 +35,8 @@ export function editAgents(
     return remove
       ? undefined
       : { write: agentsSnippet, created: agentsSnippet };
-  const starts = [...before.matchAll(/<!-- cortex:start -->/g)];
-  const ends = [...before.matchAll(/<!-- cortex:end -->/g)];
+  const starts = [...before.matchAll(/<!-- agenthead:start -->/g)];
+  const ends = [...before.matchAll(/<!-- agenthead:end -->/g)];
   if (starts.length === 0 && ends.length === 0) {
     return remove
       ? { leave: "unchanged" }
@@ -57,7 +57,7 @@ export function editAgents(
     (before[to + end.length] !== "\n" && to + end.length !== before.length)
   ) {
     throw new CommandError(
-      "AGENTS.md has ambiguous Cortex markers; nothing was changed",
+      "AGENTS.md has ambiguous AgentHead markers; nothing was changed",
     );
   }
   const block = before.slice(from, to + end.length + 1);
@@ -70,8 +70,8 @@ export function editAgents(
     return {
       leave: "kept",
       note: remove
-        ? "its Cortex block has local changes; delete the block manually to remove it"
-        : "its Cortex block has local changes; delete the block and run again to replace it",
+        ? "its AgentHead block has local changes; delete the block manually to remove it"
+        : "its AgentHead block has local changes; delete the block and run again to replace it",
     };
   }
   if (!remove) {

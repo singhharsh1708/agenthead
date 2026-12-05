@@ -1,16 +1,16 @@
 {
-  "name": "cortex",
+  "name": "agenthead",
   "version": "0.0.0",
   "description": "Local context, code navigation, project memory and verification for Claude Code. No API key required.",
   "author": {
     "name": "singhharsh1708",
     "email": "hs1663531@gmail.com"
   },
-  "repository": "https://github.com/singhharsh1708/cortex",
+  "repository": "https://github.com/singhharsh1708/agenthead",
   "skills": "./skills/",
   "mcpServers": {
-    "cortex": {
-      "command": "cortex-mcp",
+    "agenthead": {
+      "command": "agenthead-mcp",
       "args": ["."]
     }
   }

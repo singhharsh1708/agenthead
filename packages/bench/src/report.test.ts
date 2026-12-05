@@ -32,9 +32,9 @@ function attempt(
     cost,
     passed,
     configuration,
-    recoveries: configuration === "cortex" ? repeat : 0,
-    // Cortex sends no pack in each first repeat.
-    noop: configuration === "cortex" && repeat === 1,
+    recoveries: configuration === "agenthead" ? repeat : 0,
+    // AgentHead sends no pack in each first repeat.
+    noop: configuration === "agenthead" && repeat === 1,
     wallTimeMs: 18,
     inputTokens: cost * 1_000_000,
     cachedTokens: repeat,
@@ -54,12 +54,12 @@ describe("benchmark report", () => {
     attempt("text", "b", 2, 9, true),
     attempt("json", "c", 1, 10, false),
     attempt("json", "c", 2, 12, false),
-    attempt("text", "a", 1, 0.5, true, "cortex"),
-    attempt("text", "a", 2, 1.5, false, "cortex"),
-    attempt("text", "b", 1, 1, false, "cortex"),
-    attempt("text", "b", 2, 2, false, "cortex"),
-    attempt("json", "c", 1, 2, false, "cortex"),
-    attempt("json", "c", 2, 3, false, "cortex"),
+    attempt("text", "a", 1, 0.5, true, "agenthead"),
+    attempt("text", "a", 2, 1.5, false, "agenthead"),
+    attempt("text", "b", 1, 1, false, "agenthead"),
+    attempt("text", "b", 2, 2, false, "agenthead"),
+    attempt("json", "c", 1, 2, false, "agenthead"),
+    attempt("json", "c", 2, 3, false, "agenthead"),
   ];
   const report = buildReport(config, attempts);
 
@@ -93,7 +93,7 @@ describe("benchmark report", () => {
     ]);
     expect(json.config).toEqual(config);
     expect(json.attempts).toEqual(attempts);
-    expect(Object.keys(json.summary)).toEqual(["baseline", "cortex"]);
+    expect(Object.keys(json.summary)).toEqual(["baseline", "agenthead"]);
     expect(json.groups.map((g: { group: string }) => g.group)).toEqual([
       "text",
       "json",
@@ -105,8 +105,8 @@ describe("benchmark report", () => {
     ]);
     for (const entry of [...json.groups, ...json.tasks]) {
       expect(entry).toHaveProperty("baseline.inputTokens");
-      expect(entry).toHaveProperty("cortex.outputTokens");
-      expect(entry).toHaveProperty("cortex.recoveries");
+      expect(entry).toHaveProperty("agenthead.outputTokens");
+      expect(entry).toHaveProperty("agenthead.recoveries");
     }
   });
 
@@ -129,7 +129,7 @@ describe("benchmark report", () => {
         tasks: 3,
         tasksSolved: 2,
       },
-      cortex: {
+      agenthead: {
         attempts: 6,
         successes: 1,
         successRate: 1 / 6,
@@ -164,7 +164,7 @@ describe("benchmark report", () => {
         noopAttempts: 0,
         wallTimeMs: 72,
       },
-      cortex: {
+      agenthead: {
         attempts: 4,
         successes: 1,
         successRate: 0.25,
@@ -200,7 +200,7 @@ describe("benchmark report", () => {
         passedAny: true,
         passedAll: false,
       },
-      cortex: {
+      agenthead: {
         attempts: 2,
         successes: 1,
         successRate: 0.5,
@@ -219,11 +219,11 @@ describe("benchmark report", () => {
       },
     });
     expect(report.tasks[1]?.baseline.passedAll).toBe(true);
-    expect(report.tasks[1]?.cortex.passedAny).toBe(false);
+    expect(report.tasks[1]?.agenthead.passedAny).toBe(false);
   });
 
   it("reports n/a for zero successes, including absent configurations and empty runs", () => {
-    for (const configuration of ["baseline", "cortex"] as const) {
+    for (const configuration of ["baseline", "agenthead"] as const) {
       expect(report.groups[1]?.[configuration].costPerSuccess).toBe("n/a");
       expect(report.tasks[2]?.[configuration]).toMatchObject({
         costPerSuccess: "n/a",
@@ -250,28 +250,28 @@ describe("benchmark report", () => {
     }
     const partial = buildReport(config, attempts.slice(0, 1));
     expect(partial.summary.baseline.successRate).toBe(1);
-    expect(partial.summary.cortex.costPerSuccess).toBe("n/a");
-    expect(partial.tasks[0]?.cortex.passedAll).toBe(false);
+    expect(partial.summary.agenthead.costPerSuccess).toBe("n/a");
+    expect(partial.tasks[0]?.agenthead.passedAll).toBe(false);
     expect(renderMarkdown(buildReport(config, []))).toContain("n/a");
   });
 
-  it("renders baseline and cortex in adjacent column blocks with the same metrics", () => {
+  it("renders baseline and agenthead in adjacent column blocks with the same metrics", () => {
     const markdown = renderMarkdown(report);
     expect(markdown).toContain("baseline Cost per success (USD)");
     expect(markdown).toContain(
-      "cortex Input tokens | cortex Output tokens | cortex Recoveries | cortex Noop attempts | cortex Wall time (s)",
+      "agenthead Input tokens | agenthead Output tokens | agenthead Recoveries | agenthead Noop attempts | agenthead Wall time (s)",
     );
     expect(markdown).toContain(
       "| Overall |  |  | 6 | 3 | 50% | 48 | 16 | 48000000 | 90 | 0 | 0 | 0.1 |  |  | 6 | 1 | 16.67% | 10 | 10 | 10000000 | 90 | 9 | 3 | 0.1 |  |  |",
     );
     expect(markdown).toContain(
-      "Cortex sent no pack (noop) in 3 of 6 attempts; those attempts got baseline's input.",
+      "AgentHead sent no pack (noop) in 3 of 6 attempts; those attempts got baseline's input.",
     );
     expect(markdown).toContain(
       "| Group | text |  | 4 | 3 | 75% | 26 | 8.6666667 |",
     );
     expect(markdown).toContain("| Task | json | c | 2 | 0 | 0% | 22 | n/a |");
-    expect(markdown).toContain("baseline 2 of 3; cortex 1 of 3.");
+    expect(markdown).toContain("baseline 2 of 3; agenthead 1 of 3.");
     const escaped = buildReport(config, [attempt("a|b", "c\nd", 1, 0, false)]);
     expect(renderMarkdown(escaped)).toContain("| Task | a\\|b | c d |");
   });
@@ -281,13 +281,13 @@ describe("benchmark report", () => {
     const failed = buildReport(config, [
       attempt("text", "a", 1, 0, true),
       {
-        ...attempt("text", "a", 2, 0, false, "cortex"),
+        ...attempt("text", "a", 2, 0, false, "agenthead"),
         reason: "agent_error",
         error: "provider said | no\nretry later",
       },
     ]);
     expect(renderMarkdown(failed)).toMatch(
-      /Tasks solved at least once: .*\n\nAdapter errors:\n\n\| Group \| Task \| Configuration \| Repeat \| Error \|\n\| --- \| --- \| --- \| ---: \| --- \|\n\| text \| a \| cortex \| 2 \| provider said \\\| no retry later \|\n$/,
+      /Tasks solved at least once: .*\n\nAdapter errors:\n\n\| Group \| Task \| Configuration \| Repeat \| Error \|\n\| --- \| --- \| --- \| ---: \| --- \|\n\| text \| a \| agenthead \| 2 \| provider said \\\| no retry later \|\n$/,
     );
   });
 });
@@ -297,15 +297,15 @@ describe("report JSON", () => {
     const noisy = [
       attempt("g", "t", 1, 0.1 + 0.2, true),
       attempt("g", "t", 2, 1 / 3, false),
-      attempt("g", "t", 1, 0.1 + 0.2, true, "cortex"),
-      attempt("g", "t", 2, 1 / 3, false, "cortex"),
+      attempt("g", "t", 1, 0.1 + 0.2, true, "agenthead"),
+      attempt("g", "t", 2, 1 / 3, false, "agenthead"),
     ];
     const report = buildReport(config, noisy);
     const json = JSON.parse(serializeReport(report)) as typeof report;
     expect(json.attempts.map((a) => a.cost)).toEqual([
       0.3, 0.333333333333, 0.3, 0.333333333333,
     ]);
-    for (const configuration of ["baseline", "cortex"] as const) {
+    for (const configuration of ["baseline", "agenthead"] as const) {
       expect(json.summary[configuration].totalCost).toBe(0.633333333333);
       expect(json.summary[configuration].costPerSuccess).toBe(0.633333333333);
       expect(json.groups[0]?.[configuration].totalCost).toBe(0.633333333333);

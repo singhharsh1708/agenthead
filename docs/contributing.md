@@ -7,7 +7,7 @@ nav_order: 24
 
 Work on one issue per branch from `main`. Open a pull request linking the issue,
 add or update tests for changes, and keep CI green. The repository's
-[contributing policy](https://github.com/singhharsh1708/cortex/blob/main/CONTRIBUTING.md)
+[contributing policy](https://github.com/singhharsh1708/agenthead/blob/main/CONTRIBUTING.md)
 is the source of these rules.
 
 ## Development
@@ -45,7 +45,7 @@ repository files outside `docs/` need GitHub links. No local Ruby, Jekyll or npm
 documentation dependency is required.
 
 GitHub Pages builds from the branch's `/docs` folder. Maintainers can follow
-the [publishing instructions](https://github.com/singhharsh1708/cortex/blob/main/docs/PUBLISHING.md).
+the [publishing instructions](https://github.com/singhharsh1708/agenthead/blob/main/docs/PUBLISHING.md).
 The docs test checks local links, navigation and the command/tool inventories.
 
 For a benchmark run, commit its unedited JSON report under
@@ -57,5 +57,5 @@ needs evidence, not an empty claim of coverage. Update the written interpretatio
 and limitations when the data warrants it.
 
 Report vulnerabilities through
-[private advisories](https://github.com/singhharsh1708/cortex/security/advisories/new),
+[private advisories](https://github.com/singhharsh1708/agenthead/security/advisories/new),
 not public issues.

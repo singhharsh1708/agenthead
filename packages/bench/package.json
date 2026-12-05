@@ -1,5 +1,5 @@
 {
-  "name": "@singhharsh1708/cortex-bench",
+  "name": "@agenthead/bench",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     }
   },
   "bin": {
-    "cortex-bench": "./bin/cortex-bench.js"
+    "agenthead-bench": "./bin/agenthead-bench.js"
   },
   "files": [
     "bin",
@@ -22,9 +22,9 @@
   ],
   "dependencies": {
     "@anthropic-ai/sdk": "1.17.0",
-    "@singhharsh1708/cortex-core": "0.0.0",
-    "@singhharsh1708/cortex-graph": "0.0.0",
-    "@singhharsh1708/cortex-conductor": "0.0.0",
+    "@agenthead/core": "0.0.0",
+    "@agenthead/graph": "0.0.0",
+    "@agenthead/conductor": "0.0.0",
     "typescript": "6.0.3"
   }
 }

@@ -8,8 +8,8 @@ import {
   type EvidenceRecord,
   type PackItem,
   type RecoveryHandle,
-} from "@singhharsh1708/cortex-core";
-import { loadGraphSignals } from "@singhharsh1708/cortex-graph";
+} from "@agenthead/core";
+import { loadGraphSignals } from "@agenthead/graph";
 import type { Configuration } from "./runner.js";
 
 /** A fixture file as the prepared input shows it. Omitted items have no text. */
@@ -43,7 +43,7 @@ async function collectEvidence(
   });
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const entry of entries) {
-    if ([".git", ".cortex", "node_modules"].includes(entry.name)) continue;
+    if ([".git", ".agenthead", "node_modules"].includes(entry.name)) continue;
     const path = directory ? `${directory}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
       records.push(
@@ -72,7 +72,7 @@ async function collectEvidence(
               end_line: content.split("\n").length,
             },
             provenance: "observed",
-            produced_by: "cortex-bench",
+            produced_by: "agenthead-bench",
             task_id: taskId,
             // Relative ages should not depend on filesystem enumeration timing.
             extracted_at: "1970-01-01T00:00:00.000Z",
@@ -101,7 +101,7 @@ export async function prepareContext(
     sourcePrefix,
   );
   const pack =
-    configuration === "cortex"
+    configuration === "agenthead"
       ? buildPack({
           task: task.prompt,
           candidates,

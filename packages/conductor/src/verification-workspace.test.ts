@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { verificationWorkspace } from "./verification-workspace.js";
 
 it("copies a linked worktree's staged, dirty, untracked and ignored files without sharing edits", () => {
-  const directory = mkdtempSync(join(tmpdir(), "cortex-verify-test-"));
+  const directory = mkdtempSync(join(tmpdir(), "agenthead-verify-test-"));
   const source = join(directory, "source");
   const linked = join(directory, "linked");
   mkdirSync(source);
@@ -82,7 +82,7 @@ describe("verification workspace symlinks", () => {
 
   beforeEach(() => {
     directory = realpathSync(
-      mkdtempSync(join(tmpdir(), "cortex-verify-links-")),
+      mkdtempSync(join(tmpdir(), "agenthead-verify-links-")),
     );
     source = join(directory, "source");
     mkdirSync(source);
@@ -162,7 +162,7 @@ describe("verification workspace symlinks", () => {
 
 it("isolates nested submodule gitfiles and repository directories, preserving dirty indexes", () => {
   const directory = realpathSync(
-    mkdtempSync(join(tmpdir(), "cortex-verify-submodules-")),
+    mkdtempSync(join(tmpdir(), "agenthead-verify-submodules-")),
   );
   const source = join(directory, "source");
   const leaf = join(directory, "leaf");

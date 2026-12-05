@@ -5,14 +5,14 @@ nav_order: 22
 
 # Benchmarks
 
-Does Cortex lower what a coding agent spends to get a task done? The primary
+Does AgentHead lower what a coding agent spends to get a task done? The primary
 metric is **cost per success**: total cost of all attempts, including failures,
-divided by successful attempts, separately for baseline and Cortex. Read success
+divided by successful attempts, separately for baseline and AgentHead. Read success
 counts, token totals, wall time and recoveries alongside it.
 
 **Most of the adaptive run's -11% comes from prompt caching across repeats.**
 Repeats 2 and 3 reused the first prompt within the five-minute cache lifetime.
-Cortex's larger first prompt gains more from that cache. First cold attempts were
+AgentHead's larger first prompt gains more from that cache. First cold attempts were
 only 1.3% cheaper (95% CI -6.0% to +3.7%, no significant difference), compared
 with 17.6% cheaper on repeats 2 and 3. Read these historical figures separately from the fully cold runs below.
 They describe the earlier 2026-12-05 adaptive run, not a general saving or a
@@ -27,11 +27,11 @@ claim about future models.
   30-turn limit and prompt caching on both sides. The agent uses `list_files`,
   `read_file`, `write_file` and `run_check`.
 - Codex runs: the Codex CLI (`gpt-6.1-sol`, medium effort) with its native
-  tools on both sides. Cortex gets the same context pack in the prompt, and
-  Codex reaches Cortex's MCP server, whose `recover` takes a path or handle.
+  tools on both sides. AgentHead gets the same context pack in the prompt, and
+  Codex reaches AgentHead's MCP server, whose `recover` takes a path or handle.
   Neither Codex run used stop-on-pass.
-  See the [harness documentation](https://github.com/singhharsh1708/cortex/blob/main/packages/bench/README.md).
-- Baseline starts with the prompt and explores with its tools. Cortex also gets
+  See the [harness documentation](https://github.com/singhharsh1708/agenthead/blob/main/packages/bench/README.md).
+- Baseline starts with the prompt and explores with its tools. AgentHead also gets
   a context pack; in the Claude runs it also gets a benchmark-specific `recover`
   tool for compressed or omitted paths. On a noop it receives baseline's input
   (Codex still registers the MCP server).
@@ -44,13 +44,13 @@ claim about future models.
   figures are API-equivalent estimates from an assumed price table, labelled
   "estimated USD" in the tables below; they are not bills.
 
-The [harness documentation](https://github.com/singhharsh1708/cortex/blob/main/packages/bench/README.md)
+The [harness documentation](https://github.com/singhharsh1708/agenthead/blob/main/packages/bench/README.md)
 defines report fields, pricing, adapters and checks. Claude API list prices in these
 reports were recorded on 2026-12-04; they are not a current price quotation.
 
 ## Cold-cache runs
 
-Cortex was cheaper in all three cold runs (-4% to -16%) and consistently faster
+AgentHead was cheaper in all three cold runs (-4% to -16%) and consistently faster
 (-22% to -37% wall time), but the cost difference is not statistically significant
 at 30 to 50 attempts per side. **Every cold-run 95% interval still crosses zero:
 the effect is suggestive, not yet significant.**
@@ -61,33 +61,33 @@ task-content caches (the default since #78), target-first packs (#84), adaptive
 context budgets, a $5 run cap and a $1 per-attempt cap. Conversation caching
 within an attempt remains enabled; `prefixCache` is false in all three JSONs.
 
-Changes are Cortex against baseline; cost per success is USD. Each linked JSON
+Changes are AgentHead against baseline; cost per success is USD. Each linked JSON
 is the source for its row. Totals are recomputed from `attempts[]` and checked
 against `summary`; task counts use `tasks[]`.
 
-| Run / raw JSON                                                                                                     | Repeats | Success, baseline / Cortex | Cost/success, baseline | Cost/success, Cortex | Cost change | 95% task-paired CI | Spend |
-| ------------------------------------------------------------------------------------------------------------------ | ------- | -------------------------- | ---------------------- | -------------------- | ----------- | ------------------ | ----- |
-| [cold-default](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-default.json) | 3       | 30/30 vs 30/30             | $0.0238                | $0.0229              | -4.0%       | -10.9% to +3.9%    | $1.40 |
-| [cold-loop-3x](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.json) | 3       | 30/30 vs 30/30             | $0.0171                | $0.0144              | -15.9%      | -31.2% to +1.0%    | $0.94 |
-| [cold-loop-5x](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.json) | 5       | 50/50 vs 50/50             | $0.0159                | $0.0147              | -7.3%       | -15.7% to +2.4%    | $1.53 |
+| Run / raw JSON                                                                                                        | Repeats | Success, baseline / AgentHead | Cost/success, baseline | Cost/success, AgentHead | Cost change | 95% task-paired CI | Spend |
+| --------------------------------------------------------------------------------------------------------------------- | ------- | ----------------------------- | ---------------------- | ----------------------- | ----------- | ------------------ | ----- |
+| [cold-default](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-default.json) | 3       | 30/30 vs 30/30                | $0.0238                | $0.0229                 | -4.0%       | -10.9% to +3.9%    | $1.40 |
+| [cold-loop-3x](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.json) | 3       | 30/30 vs 30/30                | $0.0171                | $0.0144                 | -15.9%      | -31.2% to +1.0%    | $0.94 |
+| [cold-loop-5x](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.json) | 5       | 50/50 vs 50/50                | $0.0159                | $0.0147                 | -7.3%       | -15.7% to +2.4%    | $1.53 |
 
-| Run / raw JSON                                                                                                     | Wall time | Output tokens | Input tokens | Cortex recoveries | Tasks cheaper |
-| ------------------------------------------------------------------------------------------------------------------ | --------- | ------------- | ------------ | ----------------- | ------------- |
-| [cold-default](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-default.json) | -21.8%    | -11.9%        | -6.2%        | 33                | 6/10          |
-| [cold-loop-3x](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.json) | -36.5%    | -21.7%        | -35.6%       | 29                | 7/10          |
-| [cold-loop-5x](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.json) | -33.0%    | -19.1%        | -25.3%       | 53                | 8/10          |
+| Run / raw JSON                                                                                                        | Wall time | Output tokens | Input tokens | AgentHead recoveries | Tasks cheaper |
+| --------------------------------------------------------------------------------------------------------------------- | --------- | ------------- | ------------ | -------------------- | ------------- |
+| [cold-default](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-default.json) | -21.8%    | -11.9%        | -6.2%        | 33                   | 6/10          |
+| [cold-loop-3x](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.json) | -36.5%    | -21.7%        | -35.6%       | 29                   | 7/10          |
+| [cold-loop-5x](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.json) | -33.0%    | -19.1%        | -25.3%       | 53                   | 8/10          |
 
 The loop runs add `--stop-on-pass --edit-tool` to **both configurations**. They
 reduce work on both sides: both have lower cost per success, and lower output and wall time per attempt,
 than in `cold-default`. These separate runs do not isolate the flag effects from
-run variance, and the improvement is not solely a Cortex change.
+run variance, and the improvement is not solely an AgentHead change.
 
 The intervals use 20,000 task-paired bootstrap resamples, seed 1, Mulberry32,
 report task order and linearly interpolated percentiles. Each draw keeps both
 configurations and all repeats of a task together, then recomputes the ratio of
 pooled cost per success. There are only ten task pairs. Run
 `node bench-results/compare.mjs` offline for the totals and intervals; see
-[method, exact commands and provenance](https://github.com/singhharsh1708/cortex/blob/main/bench-results/README.md#check-the-numbers).
+[method, exact commands and provenance](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/README.md#check-the-numbers).
 
 ## Results by model
 
@@ -100,10 +100,10 @@ when runs exist; no results are implied for unmeasured models.
 
 Two agents have been measured so far:
 
-| Model               | Evidence                                                                                                                                                                                                               |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claude-sonnet-5-5` | Earlier pilot/adaptive reports and the three cold-cache reports above                                                                                                                                                  |
-| Codex `gpt-6.1-sol` | Codex CLI, medium effort, cold, 3 repeats: est. cost/success -5.9% (95% CI -19.6% to +11.6%), wall time -3.4%; see [Codex runs](https://github.com/singhharsh1708/cortex/blob/main/bench-results/README.md#codex-runs) |
+| Model               | Evidence                                                                                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude-sonnet-5-5` | Earlier pilot/adaptive reports and the three cold-cache reports above                                                                                                                                                     |
+| Codex `gpt-6.1-sol` | Codex CLI, medium effort, cold, 3 repeats: est. cost/success -5.9% (95% CI -19.6% to +11.6%), wall time -3.4%; see [Codex runs](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/README.md#codex-runs) |
 
 On github.com the live loader does not run, so see the cold tables above and the
 earlier-run snapshot below.
@@ -115,35 +115,35 @@ earlier-run snapshot below.
 ### claude-sonnet-5-5
 
 Historical snapshot from the two earlier raw JSON reports. Cold-cache results
-are above. Costs are USD. Changes are Cortex
+are above. Costs are USD. Changes are AgentHead
 against baseline; negative means less cost/time/tokens. All attempts passed.
 
-| Run                           | Attempts per side | Success baseline / Cortex | Baseline cost/success | Cortex cost/success | Change | Total spend |
-| ----------------------------- | ----------------- | ------------------------- | --------------------- | ------------------- | ------ | ----------- |
-| 2026-12-05 pilot, fixed 4,000 | 10                | 10/10 / 10/10             | $0.0247               | $0.0377             | +52.6% | $0.6237     |
-| 2026-12-05 adaptive           | 30                | 30/30 / 30/30             | $0.0202               | $0.0180             | -11.1% | $1.1467     |
+| Run                           | Attempts per side | Success baseline / AgentHead | Baseline cost/success | AgentHead cost/success | Change | Total spend |
+| ----------------------------- | ----------------- | ---------------------------- | --------------------- | ---------------------- | ------ | ----------- |
+| 2026-12-05 pilot, fixed 4,000 | 10                | 10/10 / 10/10                | $0.0247               | $0.0377                | +52.6% | $0.6237     |
+| 2026-12-05 adaptive           | 30                | 30/30 / 30/30                | $0.0202               | $0.0180                | -11.1% | $1.1467     |
 
-| Run      | Wall time | Input tokens | Output tokens | Cortex recoveries | Cortex noops |
-| -------- | --------- | ------------ | ------------- | ----------------- | ------------ |
-| Pilot    | -21.2%    | +98.6%       | -19.2%        | 0                 | 0            |
-| Adaptive | -21.1%    | +5.5%        | -15.8%        | 21                | 0            |
+| Run      | Wall time | Input tokens | Output tokens | AgentHead recoveries | AgentHead noops |
+| -------- | --------- | ------------ | ------------- | -------------------- | --------------- |
+| Pilot    | -21.2%    | +98.6%       | -19.2%        | 0                    | 0               |
+| Adaptive | -21.1%    | +5.5%        | -15.8%        | 21                   | 0               |
 
 #### Adaptive per task
 
 Three attempts per side; cost per success in USD.
 
-| Task                   | Language   | Baseline | Cortex  | Change | Cortex recoveries |
-| ---------------------- | ---------- | -------- | ------- | ------ | ----------------- |
-| csv-quoted-fields      | TypeScript | $0.0165  | $0.0141 | -14.1% | 0                 |
-| flag-rollout           | TypeScript | $0.0115  | $0.0102 | -11.7% | 0                 |
-| invoice-tax            | TypeScript | $0.0276  | $0.0191 | -30.7% | 0                 |
-| order-pagination       | TypeScript | $0.0282  | $0.0272 | -3.8%  | 8                 |
-| retry-backoff          | TypeScript | $0.0185  | $0.0145 | -21.4% | 0                 |
-| inventory-reservations | Python     | $0.0302  | $0.0324 | +7.5%  | 6                 |
-| markdown-toc           | Python     | $0.0267  | $0.0200 | -25.0% | 3                 |
-| rate-limit-refill      | Python     | $0.0144  | $0.0155 | +7.5%  | 0                 |
-| settings-merge         | Python     | $0.0116  | $0.0112 | -3.6%  | 3                 |
-| slug-accents           | Python     | $0.0172  | $0.0156 | -9.2%  | 1                 |
+| Task                   | Language   | Baseline | AgentHead | Change | AgentHead recoveries |
+| ---------------------- | ---------- | -------- | --------- | ------ | -------------------- |
+| csv-quoted-fields      | TypeScript | $0.0165  | $0.0141   | -14.1% | 0                    |
+| flag-rollout           | TypeScript | $0.0115  | $0.0102   | -11.7% | 0                    |
+| invoice-tax            | TypeScript | $0.0276  | $0.0191   | -30.7% | 0                    |
+| order-pagination       | TypeScript | $0.0282  | $0.0272   | -3.8%  | 8                    |
+| retry-backoff          | TypeScript | $0.0185  | $0.0145   | -21.4% | 0                    |
+| inventory-reservations | Python     | $0.0302  | $0.0324   | +7.5%  | 6                    |
+| markdown-toc           | Python     | $0.0267  | $0.0200   | -25.0% | 3                    |
+| rate-limit-refill      | Python     | $0.0144  | $0.0155   | +7.5%  | 0                    |
+| settings-merge         | Python     | $0.0116  | $0.0112   | -3.6%  | 3                    |
+| slug-accents           | Python     | $0.0172  | $0.0156   | -9.2%  | 1                    |
 
 </div>
 
@@ -153,21 +153,21 @@ Three attempts per side; cost per success in USD.
 ## Raw results and reproduction
 
 The two Codex reports and their exact commands are listed under
-[Codex runs](https://github.com/singhharsh1708/cortex/blob/main/bench-results/README.md#codex-runs).
+[Codex runs](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/README.md#codex-runs).
 
 The JSON reports are the evidence; the companion Markdown files are the tables
 printed by the harness. The loader above uses GitHub's public tree API and raw
 files without a token. If it is unavailable or rate-limited, the labelled
-historical snapshot remains. Browse [all raw results](https://github.com/singhharsh1708/cortex/tree/main/bench-results)
+historical snapshot remains. Browse [all raw results](https://github.com/singhharsh1708/agenthead/tree/main/bench-results)
 for the current repository contents.
 
-| Run                      | Raw JSON                                                                                                                | Markdown                                                                                                            | Code commit                                                    | Settings                                 |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------- |
-| Pilot, 2026-12-05        | [pilot.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05/pilot.json)                    | [pilot.md](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05/pilot.md)                    | `278bbc4ab3d79b7f65c3f45a6180d27bd0cdced3` (before PR #60)     | `--repeats 1 --context-budget 4000`      |
-| Adaptive, 2026-12-05     | [adaptive.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05/adaptive.json)              | [adaptive.md](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05/adaptive.md)              | `901b6f8bbac5e6dc5f0ef010c820465253c87e14` (after PR #60)      | `--repeats 3`                            |
-| cold-default, 2026-12-05 | [cold-default.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-default.json) | [cold-default.md](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-default.md) | `9396e3a1562c5b8719b70b7fe28156a685e1ac52` (after PRs #78/#84) | `--repeats 3`                            |
-| cold-loop-3x, 2026-12-05 | [cold-loop-3x.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.json) | [cold-loop-3x.md](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.md) | `9396e3a1562c5b8719b70b7fe28156a685e1ac52` (after PRs #78/#84) | `--repeats 3 --stop-on-pass --edit-tool` |
-| cold-loop-5x, 2026-12-05 | [cold-loop-5x.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.json) | [cold-loop-5x.md](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.md) | `9396e3a1562c5b8719b70b7fe28156a685e1ac52` (after PRs #78/#84) | `--repeats 5 --stop-on-pass --edit-tool` |
+| Run                      | Raw JSON                                                                                                                   | Markdown                                                                                                               | Code commit                                                    | Settings                                 |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------- |
+| Pilot, 2026-12-05        | [pilot.json](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05/pilot.json)                    | [pilot.md](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05/pilot.md)                    | `278bbc4ab3d79b7f65c3f45a6180d27bd0cdced3` (before PR #60)     | `--repeats 1 --context-budget 4000`      |
+| Adaptive, 2026-12-05     | [adaptive.json](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05/adaptive.json)              | [adaptive.md](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05/adaptive.md)              | `901b6f8bbac5e6dc5f0ef010c820465253c87e14` (after PR #60)      | `--repeats 3`                            |
+| cold-default, 2026-12-05 | [cold-default.json](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-default.json) | [cold-default.md](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-default.md) | `9396e3a1562c5b8719b70b7fe28156a685e1ac52` (after PRs #78/#84) | `--repeats 3`                            |
+| cold-loop-3x, 2026-12-05 | [cold-loop-3x.json](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.json) | [cold-loop-3x.md](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.md) | `9396e3a1562c5b8719b70b7fe28156a685e1ac52` (after PRs #78/#84) | `--repeats 3 --stop-on-pass --edit-tool` |
+| cold-loop-5x, 2026-12-05 | [cold-loop-5x.json](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.json) | [cold-loop-5x.md](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.md) | `9396e3a1562c5b8719b70b7fe28156a685e1ac52` (after PRs #78/#84) | `--repeats 5 --stop-on-pass --edit-tool` |
 
 The pilot sent fixed 4,000-token packs and long recovery handles; it lost on all
 ten tasks with no recoveries. PR #60 introduced adaptive budgets, path-based
@@ -182,13 +182,13 @@ settings. They require Python 3 and `ANTHROPIC_API_KEY`, **call a real model and
 spend money**. Results vary:
 
 ```sh
-npx cortex-bench run --agent claude --repeats 1 --budget-usd 5 --context-budget 4000 --out pilot.json > pilot.md
-npx cortex-bench run --agent claude --repeats 3 --budget-usd 5 --out adaptive.json > adaptive.md
+npx agenthead-bench run --agent claude --repeats 1 --budget-usd 5 --context-budget 4000 --out pilot.json > pilot.md
+npx agenthead-bench run --agent claude --repeats 3 --budget-usd 5 --out adaptive.json > adaptive.md
 
 # At 9396e3a1562c5b8719b70b7fe28156a685e1ac52:
-npx cortex-bench run --agent claude --model claude-sonnet-5-5 --repeats 3 --budget-usd 5 --out cold-default.json > cold-default.md
-npx cortex-bench run --agent claude --model claude-sonnet-5-5 --repeats 3 --budget-usd 5 --stop-on-pass --edit-tool --out cold-loop-3x.json > cold-loop-3x.md
-npx cortex-bench run --agent claude --model claude-sonnet-5-5 --repeats 5 --budget-usd 5 --stop-on-pass --edit-tool --out cold-loop-5x.json > cold-loop-5x.md
+npx agenthead-bench run --agent claude --model claude-sonnet-5-5 --repeats 3 --budget-usd 5 --out cold-default.json > cold-default.md
+npx agenthead-bench run --agent claude --model claude-sonnet-5-5 --repeats 3 --budget-usd 5 --stop-on-pass --edit-tool --out cold-loop-3x.json > cold-loop-3x.md
+npx agenthead-bench run --agent claude --model claude-sonnet-5-5 --repeats 5 --budget-usd 5 --stop-on-pass --edit-tool --out cold-loop-5x.json > cold-loop-5x.md
 ```
 
 To recompute the published figures offline, with no model calls:
@@ -214,10 +214,10 @@ verifiers run in disposable repository copies; their edits are discarded.
 Normal conductor runs still require an independent verifier.
 
 The Codex-only example assignments are
-[team.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/routing/team.json)
+[team.json](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/routing/team.json)
 (plan `gpt-6.1-sol` low, implement `gpt-6.1-sol` high, verify `gpt-6.2-astra`
 high) and
-[single.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/routing/single.json)
+[single.json](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/routing/single.json)
 (`gpt-6.2-astra` high for every role). Routing JSON contains `plan`, `implement`
 and `verify` targets with `agent`, `model` and `effort`. These fixed assignments
 have no implicit model fallback. The CLI uses the existing Codex login, with
@@ -226,7 +226,7 @@ no model SDK or new npm dependency is needed.
 
 Prepare one model-keyed USD-per-million-token price table covering both model
 IDs, recording its source and date. From a built checkout with Codex logged
-in and `cortex-mcp` available, the commands below **contact real agents and
+in and `agenthead-mcp` available, the commands below **contact real agents and
 consume subscription usage**:
 
 ```sh
@@ -236,7 +236,7 @@ npm run bench -- compare --team team.json --single single.json --out comparison.
 ```
 
 Every task/repeat retains both `baseline` (prompt and repository exploration)
-and `cortex` (the same prompt plus its initial pack and recovery MCP server,
+and `agenthead` (the same prompt plus its initial pack and recovery MCP server,
 including noops). Compare team with single **within the same context
 configuration**. Both use identical tasks, permissions, cache settings, checks,
 time and token limits and fix-round limits; `compare` checks these settings,
@@ -279,8 +279,8 @@ JSON reports and Markdown companions in a dated `bench-results/YYYY-MM-DD-team/`
 folder with exact commands, code/repository revisions, pricing provenance and
 limitations. The site loader discovers comparison JSON at the published
 revision and renders its team/single columns separately from the earlier
-per-model studies. Publishing still follows [the docs deployment process](https://github.com/singhharsh1708/cortex/blob/main/docs/PUBLISHING.md).
-See the [harness guide](https://github.com/singhharsh1708/cortex/blob/main/packages/bench/README.md#routed-team-against-a-single-model)
+per-model studies. Publishing still follows [the docs deployment process](https://github.com/singhharsh1708/agenthead/blob/main/docs/PUBLISHING.md).
+See the [harness guide](https://github.com/singhharsh1708/agenthead/blob/main/packages/bench/README.md#routed-team-against-a-single-model)
 for flags, accounting and large-repository preparation. Offline tests use
 fake adapters only; no real agents or model APIs run in CI.
 
@@ -298,7 +298,7 @@ fake adapters only; no real agents or model APIs run in CI.
   time accompany the saving; it did not come from sending less input.
 - The Claude runs measure one model, and the Codex runs one more. Other models
   have different prices and exploration behavior. Keep future per-model and per-method rows separate.
-- Hidden checks are not sandboxed ([issue #58](https://github.com/singhharsh1708/cortex/issues/58)).
+- Hidden checks are not sandboxed ([issue #58](https://github.com/singhharsh1708/agenthead/issues/58)).
   They run trusted task code from private copies with the user's access. See
   [security](security.md).
 - Fake-agent dry runs test the harness, not real-agent effectiveness. A budget

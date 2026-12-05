@@ -1,5 +1,1 @@
-export {
-  renderPack,
-  sentPack,
-  renderTaskPrompt,
-} from "@singhharsh1708/cortex-conductor";
+export { renderPack, sentPack, renderTaskPrompt } from "@agenthead/conductor";

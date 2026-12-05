@@ -1,12 +1,12 @@
 {
-  "name": "cortex-local",
+  "name": "agenthead-local",
   "owner": {
     "name": "singhharsh1708",
     "email": "hs1663531@gmail.com"
   },
   "plugins": [
     {
-      "name": "cortex",
+      "name": "agenthead",
       "source": "./",
       "description": "Local context, code navigation, project memory and verification. No API key required.",
       "version": "0.0.0"

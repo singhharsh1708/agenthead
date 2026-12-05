@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadRoutingConfig } from "@singhharsh1708/cortex-core";
+import { loadRoutingConfig } from "@agenthead/core";
 import {
   DEFAULT_BUDGET_TOKENS,
   DEFAULT_MAX_ROUNDS,
@@ -9,7 +9,7 @@ import {
   runTask,
   type AgentAdapter,
   type RunDependencies,
-} from "@singhharsh1708/cortex-conductor";
+} from "@agenthead/conductor";
 import {
   CommandError,
   UsageError,
@@ -105,7 +105,7 @@ export async function conductorRun(
   });
   const [task, ...extra] = positionals;
   if (!task?.trim() || extra.length)
-    throw new UsageError("cortex run takes one quoted task");
+    throw new UsageError("agenthead run takes one quoted task");
   const budgetTokens = integer(
     values["budget-tokens"],
     DEFAULT_BUDGET_TOKENS,
@@ -120,7 +120,7 @@ export async function conductorRun(
   );
   if (maxRounds > 2)
     throw new UsageError("--max-rounds cannot exceed two fix rounds");
-  const path = values.agents ?? process.env.CORTEX_AGENTS_MODULE;
+  const path = values.agents ?? process.env.AGENTHEAD_AGENTS_MODULE;
   const dependencies: RunDependencies = path
     ? await loadAgents(path, ctx.cwd)
     : await nativeAgents(ctx.cwd);
@@ -140,7 +140,7 @@ export async function conductorRun(
         `Fix rounds: ${summary.fixRounds}/${maxRounds}; tokens: ${summary.tokensUsed}/${summary.budgetTokens}${summary.estimatedUsage ? " (includes estimates)" : ""}`,
         `Changed files: ${summary.changedFiles.join(", ") || "none"}`,
         `Agents: ${summary.attempts.map((a) => `${a.role}=${a.agent}/${a.model}`).join(", ") || "none"}`,
-        `Ledger: ${summary.ledger.verified ? "verified" : "unverified"}; inspect with cortex ledger show --task ${summary.taskId}`,
+        `Ledger: ${summary.ledger.verified ? "verified" : "unverified"}; inspect with agenthead ledger show --task ${summary.taskId}`,
         ...(summary.findings ? [summary.findings] : []),
       ].join("\n"),
     );

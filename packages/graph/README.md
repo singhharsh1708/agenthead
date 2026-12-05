@@ -1,4 +1,4 @@
-# @singhharsh1708/cortex-graph
+# @agenthead/graph
 
 A persistent, incremental **syntactic** code graph for one project. Requires
 Node 22 or newer. It parses `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.jsx`, `.mjs`,
@@ -6,7 +6,7 @@ Node 22 or newer. It parses `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.jsx`, `.mjs`
 compiler service or native parser build is required.
 
 ```ts
-import { GraphStore } from "@singhharsh1708/cortex-graph";
+import { GraphStore } from "@agenthead/graph";
 
 const graph = new GraphStore("/path/to/project", {
   excludedPaths: [/^generated\//],
@@ -48,8 +48,8 @@ and all transitive importers in sorted order. Traversal handles cycles and
 duplicate imports; distances are cached for each supplied root array.
 
 ```ts
-import { buildPack } from "@singhharsh1708/cortex-core";
-import { loadGraphSignals } from "@singhharsh1708/cortex-graph";
+import { buildPack } from "@agenthead/core";
+import { loadGraphSignals } from "@agenthead/graph";
 
 const pack = buildPack({
   task: "Refactor Counter.run",
@@ -60,7 +60,7 @@ const pack = buildPack({
 });
 ```
 
-`loadGraphSignals(project, options?)` opens an existing `.cortex/graph.db`, takes
+`loadGraphSignals(project, options?)` opens an existing `.agenthead/graph.db`, takes
 a ranking/outline snapshot and closes the connection. It returns `undefined` when no
 index exists, without creating a database or reading source contents. Existing
 graph boundary/exclusion and storage-symlink checks apply. Signals remain usable
@@ -114,12 +114,12 @@ specifiers and nonliteral imports are skipped.
 
 ## Storage and incremental indexing
 
-Graph data lives in the project's **`.cortex/graph.db`**, with SQLite WAL and
+Graph data lives in the project's **`.agenthead/graph.db`**, with SQLite WAL and
 foreign keys. This separate, rebuildable cache keeps graph schema/parser releases
 independent of immutable evidence migrations and avoids coupling parser tables to
 `EvidenceStore`'s private connection. Schema migration 1 creates file hashes,
 parser versions and indexed symbol/import/call/reference rows. Unknown future
-schema versions fail rather than overwrite data. Evidence remains in `cortex.db`.
+schema versions fail rather than overwrite data. Evidence remains in `agenthead.db`.
 Close all graph connections before deleting `graph.db` and its sidecars to rebuild.
 
 Every run reads every supported file and SHA-256 hashes valid UTF-8 sources.
@@ -145,7 +145,7 @@ Tree-sitter trees and parsers are freed after each parse; grammars are shared.
 
 All source enumeration and reads use core `WorkspaceBoundary.listSourceFiles()`
 and `readSource()`. Its default secret-path exclusions and caller exclusions apply
-to both supplied and canonical paths. `.cortex` is never a source. The graph also
+to both supplied and canonical paths. `.agenthead` is never a source. The graph also
 skips `.git`, `node_modules`, `dist`, `build`, `.next`, `out`, `coverage`,
 `__pycache__`, `.venv` and `venv` components, plus `*.min.js` files. This does not
 interpret `.gitignore`. File symlinks within the boundary
@@ -162,13 +162,13 @@ references to, the symbol at a position. When no server is available or healthy,
 it answers from the graph instead. It is optional: nothing starts until a query
 needs a server. It lives in this package because it answers from `GraphStore`
 and checks every path with the graph's boundary. It has its own entry point,
-`@singhharsh1708/cortex-graph/lsp`, so importing the package root never loads the code
+`@agenthead/graph/lsp`, so importing the package root never loads the code
 that starts processes.
 
-The CLI's `cortex definitions` and `cortex references` and the MCP server's
+The CLI's `agenthead definitions` and `agenthead references` and the MCP server's
 `definitions` and `references` tools use it. Because a language server can run
 code from the project (see Trust), they start servers only when their
-environment has `CORTEX_LSP=on`; then they use the default servers.
+environment has `AGENTHEAD_LSP=on`; then they use the default servers.
 `lspOptionsFromEnv(env)`, exported here, is that switch: `on` gives `{}`, and
 unset, empty or `off` disables both servers, so the graph answers with reason
 `disabled`. Any other value throws. Each command or tool indexes the graph
@@ -178,8 +178,8 @@ keeps one for its lifetime, passes it every index report, and closes it on
 shutdown.
 
 ```ts
-import { GraphStore } from "@singhharsh1708/cortex-graph";
-import { LspBridge } from "@singhharsh1708/cortex-graph/lsp";
+import { GraphStore } from "@agenthead/graph";
+import { LspBridge } from "@agenthead/graph/lsp";
 
 const graph = new GraphStore("/path/to/project");
 await graph.index();
@@ -213,14 +213,14 @@ with `false`. `command` is an absolute path, used as given, or a bare name looke
 up on `PATH`. The lookup skips relative entries, and directories and executables
 that resolve inside the project, so it never picks an executable the project
 provides; configure an absolute path to use one from the project. The server runs
-in the project root with Cortex's environment, minus relative `PATH` entries,
+in the project root with AgentHead's environment, minus relative `PATH` entries,
 which would resolve inside the project, and with `TMPDIR`, `TMP` and `TEMP` set to
 the bridge's own temporary directory. The bridge makes that directory, readable
 only by you, in the system temporary directory when its first server starts, and
 `close()` removes it with whatever the servers left there, such as the files of a
 server that was killed. If Node exits without `close()`, it stays. That is not
 isolation (see Trust).
-Cortex never installs a server and makes no network requests. It starts the
+AgentHead never installs a server and makes no network requests. It starts the
 server without a shell and discards its stderr.
 
 **Protocol.** The client speaks JSON-RPC 2.0 over stdio with `Content-Length`
@@ -265,7 +265,7 @@ only after an index run reports it.
 **Results.** A location is kept only if its URI is a `file:` URI whose path passes
 the graph's `WorkspaceBoundary`. Locations outside the project, in excluded files
 (credential files, generated directories such as `node_modules`, and
-`excludedPaths`), in `.cortex`, or with malformed ranges are dropped. Kept paths
+`excludedPaths`), in `.agenthead`, or with malformed ranges are dropped. Kept paths
 are canonical (symlinks followed), project-relative and slash separated, and
 locations are deduplicated and sorted. An empty answer from a healthy server is
 returned as it is. A position outside the project or in an excluded file throws
@@ -302,7 +302,7 @@ exits without `close()`, the servers read end of input and exit. `close()` sends
 group; later queries throw.
 
 **Trust.** A language server is a separate program that runs with your
-permissions. It reads the project itself, beyond what the boundary lets Cortex
+permissions. It reads the project itself, beyond what the boundary lets AgentHead
 read and return, and it may run code from the project. typescript-language-server
 prefers the project's own `node_modules/typescript`, whose tsserver loads the
 plugins `tsconfig.json` names from that `node_modules`. Pyright runs `python3` or
@@ -331,7 +331,7 @@ Its `cgmanifest.json` identifies the Tree-sitter runtime as `0.25.1` at commit
 for JavaScript and Python), not exact source revisions.
 
 The [package notices](THIRD_PARTY_NOTICES.md) record the distribution's licence
-evidence, every shipped WASM artifact's SHA-256, which four grammars Cortex loads,
+evidence, every shipped WASM artifact's SHA-256, which four grammars AgentHead loads,
 and the retain decision for the unused grammar payload. They also reproduce
 all supplied runtime dependency legal texts and SQLite's public-domain statement.
 The [root audit](../../THIRD_PARTY_NOTICES.md) covers the other workspaces,

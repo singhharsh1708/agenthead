@@ -94,7 +94,7 @@ describe("evidence security", () => {
   let project: string;
   let store: EvidenceStore;
   beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), "cortex-security-"));
+    directory = mkdtempSync(join(tmpdir(), "agenthead-security-"));
     project = join(directory, "project");
     mkdirSync(project);
     store = new EvidenceStore(project);
@@ -150,8 +150,10 @@ describe("evidence security", () => {
       indexed,
     );
 
-    const cortex = join(project, ".cortex");
-    const db = new Database(join(cortex, "cortex.db"), { readonly: true });
+    const agenthead = join(project, ".agenthead");
+    const db = new Database(join(agenthead, "agenthead.db"), {
+      readonly: true,
+    });
     try {
       expectRedacted(
         JSON.stringify(db.prepare("SELECT * FROM evidence").all()),
@@ -169,7 +171,7 @@ describe("evidence security", () => {
     }
 
     // Include the live WAL and every blob, including any orphaned original.
-    for (const entry of readdirSync(cortex, {
+    for (const entry of readdirSync(agenthead, {
       recursive: true,
       withFileTypes: true,
     })) {
@@ -207,7 +209,7 @@ describe("evidence security", () => {
       redacted,
     );
 
-    const files = readdirSync(join(project, ".cortex"), {
+    const files = readdirSync(join(project, ".agenthead"), {
       recursive: true,
       withFileTypes: true,
     })
@@ -286,7 +288,7 @@ describe("evidence security", () => {
     expect(store.get(first.record.id)?.stale).toBe(true);
     expect(store.get(second.record.id)?.stale).toBe(false);
 
-    const db = new Database(join(project, ".cortex", "cortex.db"), {
+    const db = new Database(join(project, ".agenthead", "agenthead.db"), {
       readonly: true,
     });
     try {
@@ -367,7 +369,7 @@ describe("evidence security", () => {
   it("refuses an archive directory redirected outside the project", () => {
     const outside = join(directory, "outside-blobs");
     mkdirSync(outside);
-    const blobs = join(project, ".cortex", "blobs");
+    const blobs = join(project, ".agenthead", "blobs");
     rmSync(blobs, { recursive: true, force: true });
     symlinkSync(outside, blobs);
     expect(() => store.archiveRaw(Buffer.from("safe bytes"))).toThrow(

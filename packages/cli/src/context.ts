@@ -1,14 +1,14 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
-import { EvidenceStore } from "@singhharsh1708/cortex-core";
+import { EvidenceStore } from "@agenthead/core";
 
 export interface Writable {
   write(chunk: string | Uint8Array): unknown;
 }
 
 export interface Context {
-  /** The project root: every command works on `.cortex/` under this directory. */
+  /** The project root: every command works on `.agenthead/` under this directory. */
   cwd: string;
   stdin: AsyncIterable<Uint8Array> & { isTTY?: boolean };
   stdout: Writable;
@@ -25,7 +25,7 @@ export class CommandError extends Error {
   override readonly name = "CommandError";
 }
 
-export const databaseFile = join(".cortex", "cortex.db");
+export const databaseFile = join(".agenthead", "agenthead.db");
 
 export function parse<const O extends ParseArgsOptionsConfig>(
   args: string[],
@@ -46,7 +46,7 @@ export function parse<const O extends ParseArgsOptionsConfig>(
 export function openStore(ctx: Context): EvidenceStore {
   if (!existsSync(join(ctx.cwd, databaseFile))) {
     throw new CommandError(
-      `No cortex store in ${ctx.cwd}. Run \`cortex init\` first.`,
+      `No agenthead store in ${ctx.cwd}. Run \`agenthead init\` first.`,
     );
   }
   return new EvidenceStore(ctx.cwd);

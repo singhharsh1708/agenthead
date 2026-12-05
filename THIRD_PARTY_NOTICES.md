@@ -1,6 +1,6 @@
 # Third-party notices and attribution audit
 
-Audited offline on 2026-12-05 against Cortex revision `5518959e6339d078322254ad9c9ab0a529b661e1`. This file records the source, dependency, grammar, fixture and reference-project decisions for issue #68. Issue #81 adds upstream grammar LICENSE references and an automated drift check; the existing TypeScript compiler is now declared as a benchmark runtime dependency. No installed package version changes.
+Audited offline on 2026-12-05 against AgentHead revision `5518959e6339d078322254ad9c9ab0a529b661e1`. This file records the source, dependency, grammar, fixture and reference-project decisions for issue #68. Issue #81 adds upstream grammar LICENSE references and an automated drift check; the existing TypeScript compiler is now declared as a benchmark runtime dependency. No installed package version changes.
 
 ## Evidence and pins
 
@@ -8,18 +8,18 @@ The root `package-lock.json` (lockfile v3) is the shared lock for all six npm wo
 
 112 runtime install paths collapse to 107 distinct name/version pairs below. Nested duplicates retain their own lock entries; legal-text sections record all installed paths. Full licence texts and copyright notices ship in each package's `THIRD_PARTY_NOTICES.md`, including its transitive runtime closure, rather than requiring recipients to find this root file.
 
-| Workspace (0.0.0)                  | Direct runtime dependencies                                                                                                                                         | Shipped notices                                        |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `@singhharsh1708/cortex-core`      | `better-sqlite3@^13.2.0`, `@types/better-sqlite3@^9.6.0`, `@types/node@^22.20.7`                                                                                    | [core](packages/core/THIRD_PARTY_NOTICES.md)           |
-| `@singhharsh1708/cortex-cli`       | `@singhharsh1708/cortex-conductor@0.0.0`, `@singhharsh1708/cortex-core@0.0.0`, `@singhharsh1708/cortex-graph@0.0.0`, `@types/node@^22.20.7`                         | [cli](packages/cli/THIRD_PARTY_NOTICES.md)             |
-| `@singhharsh1708/cortex-mcp`       | `@singhharsh1708/cortex-core@0.0.0`, `@singhharsh1708/cortex-graph@0.0.0`, `@modelcontextprotocol/sdk@1.32.2`, `zod@4.6.7`                                          | [mcp](packages/mcp/THIRD_PARTY_NOTICES.md)             |
-| `@singhharsh1708/cortex-graph`     | `@singhharsh1708/cortex-core@0.0.0`, `@vscode/tree-sitter-wasm@0.3.1`, `better-sqlite3@^13.2.0`, `@types/better-sqlite3@9.6.0`, `@types/node@^22.20.7`              | [graph](packages/graph/THIRD_PARTY_NOTICES.md)         |
-| `@singhharsh1708/cortex-bench`     | `@anthropic-ai/sdk@1.17.0`, `@singhharsh1708/cortex-core@0.0.0`, `@singhharsh1708/cortex-graph@0.0.0`, `@singhharsh1708/cortex-conductor@0.0.0`, `typescript@6.0.3` | [bench](packages/bench/THIRD_PARTY_NOTICES.md)         |
-| `@singhharsh1708/cortex-conductor` | `@singhharsh1708/cortex-core@0.0.0`, `@types/node@^22.20.7`                                                                                                         | [conductor](packages/conductor/THIRD_PARTY_NOTICES.md) |
+| Workspace (0.0.0)      | Direct runtime dependencies                                                                                                                | Shipped notices                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `@agenthead/core`      | `better-sqlite3@^13.2.0`, `@types/better-sqlite3@^9.6.0`, `@types/node@^22.20.7`                                                           | [core](packages/core/THIRD_PARTY_NOTICES.md)           |
+| `@agenthead/cli`       | `@agenthead/conductor@0.0.0`, `@agenthead/core@0.0.0`, `@agenthead/graph@0.0.0`, `@types/node@^22.20.7`                                    | [cli](packages/cli/THIRD_PARTY_NOTICES.md)             |
+| `@agenthead/mcp`       | `@agenthead/core@0.0.0`, `@agenthead/graph@0.0.0`, `@modelcontextprotocol/sdk@1.32.2`, `zod@4.6.7`                                         | [mcp](packages/mcp/THIRD_PARTY_NOTICES.md)             |
+| `@agenthead/graph`     | `@agenthead/core@0.0.0`, `@vscode/tree-sitter-wasm@0.3.1`, `better-sqlite3@^13.2.0`, `@types/better-sqlite3@9.6.0`, `@types/node@^22.20.7` | [graph](packages/graph/THIRD_PARTY_NOTICES.md)         |
+| `@agenthead/bench`     | `@anthropic-ai/sdk@1.17.0`, `@agenthead/core@0.0.0`, `@agenthead/graph@0.0.0`, `@agenthead/conductor@0.0.0`, `typescript@6.0.3`            | [bench](packages/bench/THIRD_PARTY_NOTICES.md)         |
+| `@agenthead/conductor` | `@agenthead/core@0.0.0`, `@types/node@^22.20.7`                                                                                            | [conductor](packages/conductor/THIRD_PARTY_NOTICES.md) |
 
 ## Runtime dependency decisions
 
-Retain means the installed licence permits the existing use with the accompanying notices preserved. The inventory conservatively covers the complete installed runtime closure, including HTTP/authentication paths in the MCP SDK and webhook support in the Anthropic SDK that Cortex may never call. It does not imply those transports or API calls run automatically. No runtime dependency has an unidentified licence.
+Retain means the installed licence permits the existing use with the accompanying notices preserved. The inventory conservatively covers the complete installed runtime closure, including HTTP/authentication paths in the MCP SDK and webhook support in the Anthropic SDK that AgentHead may never call. It does not imply those transports or API calls run automatically. No runtime dependency has an unidentified licence.
 
 | Locked component                   | Licence      | Use                                                                                                                                                                                                                                  | Decision                          |
 | ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- |
@@ -151,31 +151,31 @@ a legal notice, here is a blessing:
 
 ## Tree-sitter distribution and grammar artifacts
 
-Graph loads the CommonJS bindings and four grammars from the unchanged, exact-pinned `@vscode/tree-sitter-wasm@0.3.1` npm distribution. No grammar is copied into Cortex source or downloaded at install time. The dependency also ships the unused grammars listed below.
+Graph loads the CommonJS bindings and four grammars from the unchanged, exact-pinned `@vscode/tree-sitter-wasm@0.3.1` npm distribution. No grammar is copied into AgentHead source or downloaded at install time. The dependency also ships the unused grammars listed below.
 
 Licence decision for every artifact: retain under the distribution's declared MIT licence and its supplied Microsoft copyright/permission notice (reproduced in the legal texts). This is the licence evidence available locally for these distributable binaries; upstream source ranges are not asserted as exact versions or revisions.
 
 `node_modules/@vscode/tree-sitter-wasm/cgmanifest.json` identifies Tree-sitter runtime `0.25.1` at `fc15f621334a262039ffaded5937e2844f88da61`, MIT. The grammar source ranges come from `node_modules/@vscode/tree-sitter-wasm/package.json`. Every artifact is pinned by distribution version, lockfile integrity and the SHA-256 below. The JavaScript binding `wasm/tree-sitter.js` has SHA-256 `874f4a37c4beddef04d8eb9a8dbd28a65b63111f2d2123a38fd3f5333ee046dd`.
 
-| Artifact under wasm/          | Source metadata                         | Licence                                                                   | SHA-256                                                            | Use and decision                               |
-| ----------------------------- | --------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------- |
-| `tree-sitter-bash.wasm`       | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `a14e9ed880b2c3f16cd00c796c38d237a3e9b028bdec5b4315c76976e67b01ca` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-c-sharp.wasm`    | Pinned distribution 0.3.1               | MIT (distribution)                                                        | `d12d85996c25957b4c1b71e26db2d7cc8a294997b60642e9c2a3b031b2c66dd3` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-cpp.wasm`        | Pinned distribution 0.3.1               | MIT (distribution)                                                        | `77a65bd42f43c2dcd69af40c12a6c32d6ed81d360c025e9feb28911f8339fd69` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-css.wasm`        | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `8a23977fe271357cce6f254ef88c9bebf3854602d8046605aef6a45c02135c59` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-go.wasm`         | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `9504573f352b20be7f2f1911754d710622aedc15afff16d5ed8fb5645681aee7` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-ini.wasm`        | Pinned distribution 0.3.1               | Apache-2.0 (upstream justinmk/tree-sitter-ini); distribution declares MIT | `1e8cdf3027209100fa54a43d0faed69721ae1116428164c8ad6dcc496a9aa6af` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-java.wasm`       | `^0.23.5` (source range only)           | MIT (distribution)                                                        | `4fdeac4ca6ca089f06c6f7e562abcac1733cd465728cc7031ebb73c2019122c4` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-javascript.wasm` | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `5fb488d0cabb4775a594bab85682de5ad6ce83c0d6ac997a9f82dd084d571240` | Retain: graph parsing                          |
-| `tree-sitter-php.wasm`        | `0.24.2` (source range only)            | MIT (distribution)                                                        | `d4df6a6ff08c87c3ec4f9cbb785fe09998a0cb570e03f57d7b19b3acfb146aa7` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-powershell.wasm` | Pinned distribution 0.3.1               | MIT (distribution)                                                        | `55526edd3545fb7e78ff88c39dd617d8b3c03a1d1a88209fffe5c64c7c7c8500` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-python.wasm`     | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `16108b50df4ee9a30168794252ab55e7c93bfc5765d7fa0aa3e335752c515f47` | Retain: graph parsing                          |
-| `tree-sitter-regex.wasm`      | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `e63c28e3a023614e14f2086b0d818e190239ebe5b2fcce7e64a9940091d83a79` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-ruby.wasm`       | `^0.23.1` (source range only)           | MIT (distribution)                                                        | `09a96427d7c72f0613ed470cd9812223fc4a91d6a9c025c0235cc6bd59ff96f4` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-rust.wasm`       | Pinned distribution 0.3.1               | MIT (distribution)                                                        | `0dac14947cb04d94466e3df659f80a4e264c216a60b3eda175eae4cf12ed7a8d` | Retain in dependency payload; unused by Cortex |
-| `tree-sitter-tsx.wasm`        | `^0.23.2` (source range only)           | MIT (distribution)                                                        | `79e5da75ea62855a0cd67177685f0164eac87d5f630b3cbe1e0a099751ad30f8` | Retain: graph parsing                          |
-| `tree-sitter-typescript.wasm` | `^0.23.2` (source range only)           | MIT (distribution)                                                        | `778025db5a8be0e70f8ccc3671e486dfeddd048c25d9e8a70c26de2e1bf6f97d` | Retain: graph parsing                          |
-| `tree-sitter.wasm`            | Runtime 0.25.1; cgmanifest commit below | MIT (distribution)                                                        | `3a31af706ffdf4a7116b064cdd4988df6791823298615009fc5b6bccbd42909b` | Retain: parser runtime                         |
+| Artifact under wasm/          | Source metadata                         | Licence                                                                   | SHA-256                                                            | Use and decision                                  |
+| ----------------------------- | --------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------- |
+| `tree-sitter-bash.wasm`       | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `a14e9ed880b2c3f16cd00c796c38d237a3e9b028bdec5b4315c76976e67b01ca` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-c-sharp.wasm`    | Pinned distribution 0.3.1               | MIT (distribution)                                                        | `d12d85996c25957b4c1b71e26db2d7cc8a294997b60642e9c2a3b031b2c66dd3` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-cpp.wasm`        | Pinned distribution 0.3.1               | MIT (distribution)                                                        | `77a65bd42f43c2dcd69af40c12a6c32d6ed81d360c025e9feb28911f8339fd69` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-css.wasm`        | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `8a23977fe271357cce6f254ef88c9bebf3854602d8046605aef6a45c02135c59` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-go.wasm`         | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `9504573f352b20be7f2f1911754d710622aedc15afff16d5ed8fb5645681aee7` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-ini.wasm`        | Pinned distribution 0.3.1               | Apache-2.0 (upstream justinmk/tree-sitter-ini); distribution declares MIT | `1e8cdf3027209100fa54a43d0faed69721ae1116428164c8ad6dcc496a9aa6af` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-java.wasm`       | `^0.23.5` (source range only)           | MIT (distribution)                                                        | `4fdeac4ca6ca089f06c6f7e562abcac1733cd465728cc7031ebb73c2019122c4` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-javascript.wasm` | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `5fb488d0cabb4775a594bab85682de5ad6ce83c0d6ac997a9f82dd084d571240` | Retain: graph parsing                             |
+| `tree-sitter-php.wasm`        | `0.24.2` (source range only)            | MIT (distribution)                                                        | `d4df6a6ff08c87c3ec4f9cbb785fe09998a0cb570e03f57d7b19b3acfb146aa7` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-powershell.wasm` | Pinned distribution 0.3.1               | MIT (distribution)                                                        | `55526edd3545fb7e78ff88c39dd617d8b3c03a1d1a88209fffe5c64c7c7c8500` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-python.wasm`     | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `16108b50df4ee9a30168794252ab55e7c93bfc5765d7fa0aa3e335752c515f47` | Retain: graph parsing                             |
+| `tree-sitter-regex.wasm`      | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `e63c28e3a023614e14f2086b0d818e190239ebe5b2fcce7e64a9940091d83a79` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-ruby.wasm`       | `^0.23.1` (source range only)           | MIT (distribution)                                                        | `09a96427d7c72f0613ed470cd9812223fc4a91d6a9c025c0235cc6bd59ff96f4` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-rust.wasm`       | Pinned distribution 0.3.1               | MIT (distribution)                                                        | `0dac14947cb04d94466e3df659f80a4e264c216a60b3eda175eae4cf12ed7a8d` | Retain in dependency payload; unused by AgentHead |
+| `tree-sitter-tsx.wasm`        | `^0.23.2` (source range only)           | MIT (distribution)                                                        | `79e5da75ea62855a0cd67177685f0164eac87d5f630b3cbe1e0a099751ad30f8` | Retain: graph parsing                             |
+| `tree-sitter-typescript.wasm` | `^0.23.2` (source range only)           | MIT (distribution)                                                        | `778025db5a8be0e70f8ccc3671e486dfeddd048c25d9e8a70c26de2e1bf6f97d` | Retain: graph parsing                             |
+| `tree-sitter.wasm`            | Runtime 0.25.1; cgmanifest commit below | MIT (distribution)                                                        | `3a31af706ffdf4a7116b064cdd4988df6791823298615009fc5b6bccbd42909b` | Retain: parser runtime                            |
 
 ### Upstream licences for the four loaded grammars
 
@@ -203,43 +203,43 @@ copyright lines were checked against the linked release LICENSE files.
 | standardwebhooks@1.3.0                                                                                         | MIT (installed package.json)                      | SDK webhook signature support                  | Retain; preserve author metadata and standard MIT permission text; no standalone licence supplied |
 | typescript@6.0.3                                                                                               | Apache-2.0 plus supplied ThirdPartyNoticeText.txt | Offline coding-task check compiler             | Retain; full licence and third-party notices in bench notices                                     |
 
-## Cortex and fixture terms
+## AgentHead and fixture terms
 
-Cortex workspace packages are first-party code at version `0.0.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
+AgentHead workspace packages are first-party code at version `0.0.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
 
-The fixture repositories are synthetic Cortex test material, recorded in this repository's history, rather than downloads of similarly named npm or Python projects. Fixture code, sample data, documentation, logs, changelogs, expected outputs, checks and reference fixes are covered by Apache-2.0 unless an embedded manifest explicitly declares MIT. Those MIT declarations are retained below. Names, example URLs and tool-output formats do not add dependencies.
+The fixture repositories are synthetic AgentHead test material, recorded in this repository's history, rather than downloads of similarly named npm or Python projects. Fixture code, sample data, documentation, logs, changelogs, expected outputs, checks and reference fixes are covered by Apache-2.0 unless an embedded manifest explicitly declares MIT. Those MIT declarations are retained below. Names, example URLs and tool-output formats do not add dependencies.
 
-### @singhharsh1708/cortex-core
+### @agenthead/core
 
-| Path within package                            | Git object at audited revision             | Licence    | Use                                                       | Decision                    |
-| ---------------------------------------------- | ------------------------------------------ | ---------- | --------------------------------------------------------- | --------------------------- |
-| `src/compressors/fixtures/large-diff.txt`      | `2d6867513092ebf6ed90ed3286d6bab1ce619f25` | Apache-2.0 | Synthetic unified diff; compressor hunk/omission tests    | Retain; first-party fixture |
-| `src/compressors/fixtures/node-stack.txt`      | `0f67076974d0cd679b90f5820842c12b59348675` | Apache-2.0 | Synthetic Node recursion stack; repeated-frame folding    | Retain; first-party fixture |
-| `src/compressors/fixtures/npm-install.log.txt` | `e233824b26b4e7a69f982bcf2194627aa442fcd7` | Apache-2.0 | Synthetic npm install log; timestamp and noise folding    | Retain; first-party fixture |
-| `src/compressors/fixtures/pytest.txt`          | `ebe6c12626c946af34c9690d25b51484b81fbde9` | Apache-2.0 | Synthetic pytest output; passing/failing test compression | Retain; first-party fixture |
-| `src/compressors/fixtures/python-stack.txt`    | `336be0a01d48a3a535ca2e06b6238550d879f219` | Apache-2.0 | Synthetic Python recursion stack; repeated-frame folding  | Retain; first-party fixture |
-| `src/compressors/fixtures/vitest.txt`          | `35e0641d88ef06c4fbfddc32f30ff7a3d3074a8f` | Apache-2.0 | Synthetic Vitest output; passing/failing test compression | Retain; first-party fixture |
-| `src/compressors/fixtures/worker-retry.txt`    | `ec03f22a17dbd834345f3a399351849e9679e76f` | Apache-2.0 | Synthetic retry log; duplicate and timestamp folding      | Retain; first-party fixture |
-| `src/fixtures/schema-v1.sql`                   | `33dd891a666ad73bc3d84512c5f6cd16875e29a8` | Apache-2.0 | Cortex schema v1; database migration coverage             | Retain; first-party fixture |
-| `src/fixtures/schema-v4.sql`                   | `ab1e0bd1568969fa0849875720b982322fc9aee1` | Apache-2.0 | Cortex schema v4; project memory/link migration coverage  | Retain; first-party fixture |
+| Path within package                            | Git object at audited revision             | Licence    | Use                                                         | Decision                    |
+| ---------------------------------------------- | ------------------------------------------ | ---------- | ----------------------------------------------------------- | --------------------------- |
+| `src/compressors/fixtures/large-diff.txt`      | `2d6867513092ebf6ed90ed3286d6bab1ce619f25` | Apache-2.0 | Synthetic unified diff; compressor hunk/omission tests      | Retain; first-party fixture |
+| `src/compressors/fixtures/node-stack.txt`      | `0f67076974d0cd679b90f5820842c12b59348675` | Apache-2.0 | Synthetic Node recursion stack; repeated-frame folding      | Retain; first-party fixture |
+| `src/compressors/fixtures/npm-install.log.txt` | `e233824b26b4e7a69f982bcf2194627aa442fcd7` | Apache-2.0 | Synthetic npm install log; timestamp and noise folding      | Retain; first-party fixture |
+| `src/compressors/fixtures/pytest.txt`          | `ebe6c12626c946af34c9690d25b51484b81fbde9` | Apache-2.0 | Synthetic pytest output; passing/failing test compression   | Retain; first-party fixture |
+| `src/compressors/fixtures/python-stack.txt`    | `336be0a01d48a3a535ca2e06b6238550d879f219` | Apache-2.0 | Synthetic Python recursion stack; repeated-frame folding    | Retain; first-party fixture |
+| `src/compressors/fixtures/vitest.txt`          | `35e0641d88ef06c4fbfddc32f30ff7a3d3074a8f` | Apache-2.0 | Synthetic Vitest output; passing/failing test compression   | Retain; first-party fixture |
+| `src/compressors/fixtures/worker-retry.txt`    | `ec03f22a17dbd834345f3a399351849e9679e76f` | Apache-2.0 | Synthetic retry log; duplicate and timestamp folding        | Retain; first-party fixture |
+| `src/fixtures/schema-v1.sql`                   | `33dd891a666ad73bc3d84512c5f6cd16875e29a8` | Apache-2.0 | AgentHead schema v1; database migration coverage            | Retain; first-party fixture |
+| `src/fixtures/schema-v4.sql`                   | `ab1e0bd1568969fa0849875720b982322fc9aee1` | Apache-2.0 | AgentHead schema v4; project memory/link migration coverage | Retain; first-party fixture |
 
-No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
+No external reference-project source or checkout is included. Reference solutions and the fake LSP server are AgentHead-owned.
 
-### @singhharsh1708/cortex-cli
+### @agenthead/cli
 
 | Path within package         | Git object at audited revision             | Licence    | Use                                                                               | Decision                    |
 | --------------------------- | ------------------------------------------ | ---------- | --------------------------------------------------------------------------------- | --------------------------- |
 | `test-fixtures/claude-code` | `b8a1fed79e281a228431e7bf5da78dcf8ee4c325` | Apache-2.0 | Six synthetic hook/configuration JSON files; setup, merge, removal and hook tests | Retain; first-party fixture |
 
-No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
+No external reference-project source or checkout is included. Reference solutions and the fake LSP server are AgentHead-owned.
 
-### @singhharsh1708/cortex-mcp
+### @agenthead/mcp
 
-No standalone fixture or reference-project directory. Inline test data is Cortex-owned Apache-2.0 material.
+No standalone fixture or reference-project directory. Inline test data is AgentHead-owned Apache-2.0 material.
 
-No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
+No external reference-project source or checkout is included. Reference solutions and the fake LSP server are AgentHead-owned.
 
-### @singhharsh1708/cortex-graph
+### @agenthead/graph
 
 | Path within package                 | Git object at audited revision             | Licence    | Use                                                                                    | Decision                    |
 | ----------------------------------- | ------------------------------------------ | ---------- | -------------------------------------------------------------------------------------- | --------------------------- |
@@ -248,9 +248,9 @@ No external reference-project source or checkout is included. Reference solution
 | `test-fixtures/fake-lsp-server.mjs` | `ed54d4accb24eedc53035562cfa0d929e008461c` | Apache-2.0 | Scripted local JSON-RPC peer; LSP protocol and lifecycle tests                         | Retain; first-party fixture |
 | `test-fixtures/README.md`           | `d590753eb1425f863f2e3d7923c1c226d984f103` | Apache-2.0 | Fixture relationship and position notes                                                | Retain; first-party fixture |
 
-No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
+No external reference-project source or checkout is included. Reference solutions and the fake LSP server are AgentHead-owned.
 
-### @singhharsh1708/cortex-bench
+### @agenthead/bench
 
 | Path within package                   | Git object at audited revision             | Licence    | Use                                                                                                                                                    | Decision                    |
 | ------------------------------------- | ------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
@@ -264,7 +264,7 @@ No external reference-project source or checkout is included. Reference solution
 | `tasks/coding/retry-backoff`          | `841676f200edb22448c53517855345e07d401487` | Apache-2.0 | fetchkit@3.2.0; synthetic coding repository, hidden check and reference solution                                                                       | Retain; first-party fixture |
 | `tasks/coding/settings-merge`         | `f2117e9f6ee3cfb86a2696a50e9f109579dde244` | Apache-2.0 | settler@2.1.0; synthetic coding repository, hidden check and reference solution                                                                        | Retain; first-party fixture |
 | `tasks/coding/slug-accents`           | `57c28908b2381c89146ffab6441054680d86a5bd` | Apache-2.0 | quill@0.14.0; synthetic coding repository, hidden check and reference solution                                                                         | Retain; first-party fixture |
-| `tasks/coding/ts-harness.mjs`         | `55a417eee0433257fc8de5f6132c532be895497a` | Apache-2.0 | Cortex-owned offline TypeScript transpilation/check harness                                                                                            | Retain; first-party fixture |
+| `tasks/coding/ts-harness.mjs`         | `55a417eee0433257fc8de5f6132c532be895497a` | Apache-2.0 | AgentHead-owned offline TypeScript transpilation/check harness                                                                                         | Retain; first-party fixture |
 | `tasks/dry-run/copy-note`             | `e935a071941f1135f6520e36595bae46626e04e2` | Apache-2.0 | Synthetic task prompt, fixture data/logs and expected answer                                                                                           | Retain; first-party fixture |
 | `tasks/dry-run/incident-summary`      | `2eea12120635369297fbf6439aeeb4aaa2c24eb8` | Apache-2.0 | Synthetic task prompt, fixture data/logs and expected answer                                                                                           | Retain; first-party fixture |
 | `tasks/dry-run/incident-trace`        | `4c190e3199c9d9d00e8c3e902d07cd8eb0b0c7c3` | Apache-2.0 | Task manifest reuses ../incident-summary/fixture; exercises omitted-log recovery                                                                       | Retain; first-party fixture |
@@ -272,11 +272,11 @@ No external reference-project source or checkout is included. Reference solution
 | `tasks/dry-run/sort-lines`            | `78397c2fa9d9ac846967e5b30b182345b95c9950` | Apache-2.0 | Synthetic task prompt, fixture data/logs and expected answer                                                                                           | Retain; first-party fixture |
 | `tasks/dry-run/sum-integers`          | `cd68d066d0ad675f0349cb67d527e466d7dfb7b0` | Apache-2.0 | Synthetic task prompt, fixture data/logs and expected answer                                                                                           | Retain; first-party fixture |
 | `tasks/dry-run/unique-lines`          | `a895f9147b30b18394ab6ce37deac368e940a3b7` | Apache-2.0 | Synthetic task prompt, fixture data/logs and expected answer                                                                                           | Retain; first-party fixture |
-| `tasks/dry-run/check-answer.mjs`      | `2d6c36188b1ca63c62710d94ab2c56561f56b53d` | Apache-2.0 | Cortex-owned exact-answer checker                                                                                                                      | Retain; first-party fixture |
+| `tasks/dry-run/check-answer.mjs`      | `2d6c36188b1ca63c62710d94ab2c56561f56b53d` | Apache-2.0 | AgentHead-owned exact-answer checker                                                                                                                   | Retain; first-party fixture |
 
 The Git object for each coding task pins its complete fixture, manifest, check and solution. In `csv-quoted-fields`, `flag-rollout` and `invoice-tax`, the embedded fixture manifest declares MIT; the MIT permission text in the bench notices accompanies those fixtures and their derived reference fixes. `retry-backoff` explicitly declares Apache-2.0. The remaining task fixtures inherit the repository Apache-2.0 licence; their missing nested licence fields do not denote external unlicensed projects.
 
-No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
+No external reference-project source or checkout is included. Reference solutions and the fake LSP server are AgentHead-owned.
 
 ## Supplied third-party legal texts
 
@@ -374,7 +374,7 @@ SOFTWARE.
 
 ## Build-only dependencies
 
-Other development-only transitive packages are not runtime or copied fixture dependencies and are not shipped in Cortex package payloads. The following tooling declarations are retained for local build, lint, format, types and mocked/offline tests. TypeScript is additionally covered above because the shipped task checks load it. The type packages required by shipped declarations are covered in the runtime inventory and legal texts above.
+Other development-only transitive packages are not runtime or copied fixture dependencies and are not shipped in AgentHead package payloads. The following tooling declarations are retained for local build, lint, format, types and mocked/offline tests. TypeScript is additionally covered above because the shipped task checks load it. The type packages required by shipped declarations are covered in the runtime inventory and legal texts above.
 
 | Installed tool             | Licence from installed package.json | Evidence                                 |
 | -------------------------- | ----------------------------------- | ---------------------------------------- |
@@ -387,7 +387,7 @@ Other development-only transitive packages are not runtime or copied fixture dep
 
 ## External tools and reference material
 
-Node.js and Python are user-provided executables, not redistributed by these packages. The optional graph LSP bridge invokes a user-installed language server over stdio; Cortex installs or bundles none, so no language-server version is pinned here. The reviewed fixtures use the Cortex fake LSP server; real-server tests are optional. Claude Code, example MCP servers and URLs in CLI test JSON are integration/configuration examples, not bundled code or dependencies. Benchmark prices are factual data attributed in the source/README to the documentation read on 2026-12-04, not a copied reference implementation. No external reference project is vendored or used as a bundled fixture.
+Node.js and Python are user-provided executables, not redistributed by these packages. The optional graph LSP bridge invokes a user-installed language server over stdio; AgentHead installs or bundles none, so no language-server version is pinned here. The reviewed fixtures use the AgentHead fake LSP server; real-server tests are optional. Claude Code, example MCP servers and URLs in CLI test JSON are integration/configuration examples, not bundled code or dependencies. Benchmark prices are factual data attributed in the source/README to the documentation read on 2026-12-04, not a copied reference implementation. No external reference project is vendored or used as a bundled fixture.
 
 ## Maintaining this audit
 

@@ -1,7 +1,7 @@
-[mcp_servers.'cortex'] # manually configured
-command = "cortex-mcp"
+[mcp_servers.'agenthead'] # manually configured
+command = "agenthead-mcp"
 args = ["/work/another-project"]
 startup_timeout_sec = 30
 
-[mcp_servers.cortex.env]
-CORTEX_LSP = "on"
+[mcp_servers.agenthead.env]
+AGENTHEAD_LSP = "on"

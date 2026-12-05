@@ -46,12 +46,12 @@ describe("raw evidence archive", () => {
   let blobs: string;
   let archive: BlobArchive;
   beforeEach(() => {
-    project = mkdtempSync(join(tmpdir(), "cortex-blobs-"));
+    project = mkdtempSync(join(tmpdir(), "agenthead-blobs-"));
     archive = new BlobArchive(
       new WorkspaceBoundary(project),
       new SecretFilter(),
     );
-    blobs = join(project, ".cortex", "blobs");
+    blobs = join(project, ".agenthead", "blobs");
   });
   afterEach(() => rmSync(project, { recursive: true, force: true }));
 
@@ -86,7 +86,7 @@ describe("raw evidence archive", () => {
   });
 
   it("rejects malformed digests and reports a missing blob", () => {
-    for (const hash of ["../cortex.db", "A".repeat(64), "0".repeat(63)]) {
+    for (const hash of ["../agenthead.db", "A".repeat(64), "0".repeat(63)]) {
       expect(() => archive.read(hash)).toThrow("Invalid SHA-256 digest");
     }
     expect(() => archive.read("0".repeat(64))).toThrow(BlobNotFoundError);

@@ -1,13 +1,13 @@
 name: Installation or setup problem
-description: Get help installing, building, linking or connecting Cortex.
+description: Get help installing, building, linking or connecting AgentHead.
 title: "[Install]: "
 body:
   - type: markdown
     attributes:
       value: |
-        Cortex currently requires Node 22 and is installed from a source checkout. Start with the [README](https://github.com/singhharsh1708/cortex/blob/main/README.md) and [support guide](https://github.com/singhharsh1708/cortex/blob/main/SUPPORT.md).
+        AgentHead currently requires Node 22 and is installed from a source checkout. Start with the [README](https://github.com/singhharsh1708/agenthead/blob/main/README.md) and [support guide](https://github.com/singhharsh1708/agenthead/blob/main/SUPPORT.md).
 
-        **Report vulnerabilities privately through [GitHub security advisories](https://github.com/singhharsh1708/cortex/security/advisories/new), as described in [SECURITY.md](https://github.com/singhharsh1708/cortex/blob/main/SECURITY.md).** Remove tokens, credentials, private paths and project data from commands and output. Do not upload `.cortex/` or credential files.
+        **Report vulnerabilities privately through [GitHub security advisories](https://github.com/singhharsh1708/agenthead/security/advisories/new), as described in [SECURITY.md](https://github.com/singhharsh1708/agenthead/blob/main/SECURITY.md).** Remove tokens, credentials, private paths and project data from commands and output. Do not upload `.agenthead/` or credential files.
   - type: checkboxes
     id: checks
     attributes:
@@ -20,7 +20,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Cortex version or commit
+      label: AgentHead version or commit
       description: Include git rev-parse HEAD from the checkout, or the version and source you attempted to install.
     validations:
       required: true

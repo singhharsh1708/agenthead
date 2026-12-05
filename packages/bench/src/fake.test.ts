@@ -1,10 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  approximateTokenCounter,
-  type PackItem,
-} from "@singhharsh1708/cortex-core";
+import { approximateTokenCounter, type PackItem } from "@agenthead/core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { fakeAgent } from "./fake.js";
 import { runTasks, type Agent, type RunConfig } from "./runner.js";
@@ -82,7 +79,7 @@ afterAll(() =>
   ),
 );
 
-/** The fake, with each Cortex attempt's pack, input and recovered handles. */
+/** The fake, with each AgentHead attempt's pack, input and recovered handles. */
 function observed() {
   const seen = {
     items: [] as PackItem[],
@@ -112,7 +109,7 @@ it.each(modes)(
   "recovers only the %s file a lookup names, and meters it",
   async (mode) => {
     const { agent, seen } = observed();
-    const [baseline, cortex] = await runTasks([lookups[mode]], agent, {
+    const [baseline, agenthead] = await runTasks([lookups[mode]], agent, {
       ...config,
       fakeRecover: true,
     });
@@ -123,23 +120,27 @@ it.each(modes)(
       ["logs/gateway.log", mode],
     ]);
     expect(seen.recovered).toEqual([packed[0]!.handle]);
-    expect(cortex).toMatchObject({ passed: true, recoveries: 1 });
-    expect(cortex!.inputTokens).toBe(
+    expect(agenthead).toMatchObject({ passed: true, recoveries: 1 });
+    expect(agenthead!.inputTokens).toBe(
       16 +
         approximateTokenCounter.count(seen.input) +
         approximateTokenCounter.count(logs[mode].worker),
     );
-    expect(cortex!.inputTokens).toBeLessThan(baseline!.inputTokens);
+    expect(agenthead!.inputTokens).toBeLessThan(baseline!.inputTokens);
   },
 );
 
 it.each(modes)(
-  "fails a lookup whose file Cortex packed as %s when it may not recover",
+  "fails a lookup whose file AgentHead packed as %s when it may not recover",
   async (mode) => {
     const { agent, seen } = observed();
-    const [baseline, cortex] = await runTasks([lookups[mode]], agent, config);
+    const [baseline, agenthead] = await runTasks(
+      [lookups[mode]],
+      agent,
+      config,
+    );
     expect(baseline).toMatchObject({ passed: true, recoveries: 0 });
-    expect(cortex).toMatchObject({ passed: false, recoveries: 0 });
+    expect(agenthead).toMatchObject({ passed: false, recoveries: 0 });
     expect(seen.recovered).toEqual([]);
   },
 );
@@ -170,14 +171,14 @@ it("recovers nothing for a copy task", async () => {
 
 it("charges nothing when the recovered text would exceed the budget", async () => {
   const { agent, seen } = observed();
-  const [, cortex] = await runTasks([lookups.omitted], agent, {
+  const [, agenthead] = await runTasks([lookups.omitted], agent, {
     ...config,
     fakeRecover: true,
     // Enough for the packed input, not for the recovered log as well.
     budget: 0.002,
   });
   expect(seen.recovered).toHaveLength(1);
-  expect(cortex).toMatchObject({
+  expect(agenthead).toMatchObject({
     passed: false,
     recoveries: 1,
     inputTokens: 0,

@@ -1,12 +1,12 @@
-# Third-party notices — @singhharsh1708/cortex-core
+# Third-party notices — @agenthead/core
 
-Offline audit: 2026-12-05, Cortex revision `5518959e6339d078322254ad9c9ab0a529b661e1`. These notices accompany this package and its complete third-party runtime dependency closure. Exact versions are from the shared root package-lock.json and were matched to installed package metadata and supplied legal files. Dependencies remain separately installed npm packages; these notices also preserve the applicable terms for redistributed copies.
+Offline audit: 2026-12-05, AgentHead revision `5518959e6339d078322254ad9c9ab0a529b661e1`. These notices accompany this package and its complete third-party runtime dependency closure. Exact versions are from the shared root package-lock.json and were matched to installed package metadata and supplied legal files. Dependencies remain separately installed npm packages; these notices also preserve the applicable terms for redistributed copies.
 
-## Cortex and fixture terms
+## AgentHead and fixture terms
 
-Cortex workspace packages are first-party code at version `0.0.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
+AgentHead workspace packages are first-party code at version `0.0.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
 
-The fixture repositories are synthetic Cortex test material, recorded in this repository's history, rather than downloads of similarly named npm or Python projects. Fixture code, sample data, documentation, logs, changelogs, expected outputs, checks and reference fixes are covered by Apache-2.0 unless an embedded manifest explicitly declares MIT. Those MIT declarations are retained below. Names, example URLs and tool-output formats do not add dependencies.
+The fixture repositories are synthetic AgentHead test material, recorded in this repository's history, rather than downloads of similarly named npm or Python projects. Fixture code, sample data, documentation, logs, changelogs, expected outputs, checks and reference fixes are covered by Apache-2.0 unless an embedded manifest explicitly declares MIT. Those MIT declarations are retained below. Names, example URLs and tool-output formats do not add dependencies.
 
 ## Runtime inventory
 
@@ -20,19 +20,19 @@ The fixture repositories are synthetic Cortex test material, recorded in this re
 
 ## Fixtures and reference projects
 
-| Path within package                            | Git object at audited revision             | Licence    | Use                                                       | Decision                    |
-| ---------------------------------------------- | ------------------------------------------ | ---------- | --------------------------------------------------------- | --------------------------- |
-| `src/compressors/fixtures/large-diff.txt`      | `2d6867513092ebf6ed90ed3286d6bab1ce619f25` | Apache-2.0 | Synthetic unified diff; compressor hunk/omission tests    | Retain; first-party fixture |
-| `src/compressors/fixtures/node-stack.txt`      | `0f67076974d0cd679b90f5820842c12b59348675` | Apache-2.0 | Synthetic Node recursion stack; repeated-frame folding    | Retain; first-party fixture |
-| `src/compressors/fixtures/npm-install.log.txt` | `e233824b26b4e7a69f982bcf2194627aa442fcd7` | Apache-2.0 | Synthetic npm install log; timestamp and noise folding    | Retain; first-party fixture |
-| `src/compressors/fixtures/pytest.txt`          | `ebe6c12626c946af34c9690d25b51484b81fbde9` | Apache-2.0 | Synthetic pytest output; passing/failing test compression | Retain; first-party fixture |
-| `src/compressors/fixtures/python-stack.txt`    | `336be0a01d48a3a535ca2e06b6238550d879f219` | Apache-2.0 | Synthetic Python recursion stack; repeated-frame folding  | Retain; first-party fixture |
-| `src/compressors/fixtures/vitest.txt`          | `35e0641d88ef06c4fbfddc32f30ff7a3d3074a8f` | Apache-2.0 | Synthetic Vitest output; passing/failing test compression | Retain; first-party fixture |
-| `src/compressors/fixtures/worker-retry.txt`    | `ec03f22a17dbd834345f3a399351849e9679e76f` | Apache-2.0 | Synthetic retry log; duplicate and timestamp folding      | Retain; first-party fixture |
-| `src/fixtures/schema-v1.sql`                   | `33dd891a666ad73bc3d84512c5f6cd16875e29a8` | Apache-2.0 | Cortex schema v1; database migration coverage             | Retain; first-party fixture |
-| `src/fixtures/schema-v4.sql`                   | `ab1e0bd1568969fa0849875720b982322fc9aee1` | Apache-2.0 | Cortex schema v4; project memory/link migration coverage  | Retain; first-party fixture |
+| Path within package                            | Git object at audited revision             | Licence    | Use                                                         | Decision                    |
+| ---------------------------------------------- | ------------------------------------------ | ---------- | ----------------------------------------------------------- | --------------------------- |
+| `src/compressors/fixtures/large-diff.txt`      | `2d6867513092ebf6ed90ed3286d6bab1ce619f25` | Apache-2.0 | Synthetic unified diff; compressor hunk/omission tests      | Retain; first-party fixture |
+| `src/compressors/fixtures/node-stack.txt`      | `0f67076974d0cd679b90f5820842c12b59348675` | Apache-2.0 | Synthetic Node recursion stack; repeated-frame folding      | Retain; first-party fixture |
+| `src/compressors/fixtures/npm-install.log.txt` | `e233824b26b4e7a69f982bcf2194627aa442fcd7` | Apache-2.0 | Synthetic npm install log; timestamp and noise folding      | Retain; first-party fixture |
+| `src/compressors/fixtures/pytest.txt`          | `ebe6c12626c946af34c9690d25b51484b81fbde9` | Apache-2.0 | Synthetic pytest output; passing/failing test compression   | Retain; first-party fixture |
+| `src/compressors/fixtures/python-stack.txt`    | `336be0a01d48a3a535ca2e06b6238550d879f219` | Apache-2.0 | Synthetic Python recursion stack; repeated-frame folding    | Retain; first-party fixture |
+| `src/compressors/fixtures/vitest.txt`          | `35e0641d88ef06c4fbfddc32f30ff7a3d3074a8f` | Apache-2.0 | Synthetic Vitest output; passing/failing test compression   | Retain; first-party fixture |
+| `src/compressors/fixtures/worker-retry.txt`    | `ec03f22a17dbd834345f3a399351849e9679e76f` | Apache-2.0 | Synthetic retry log; duplicate and timestamp folding        | Retain; first-party fixture |
+| `src/fixtures/schema-v1.sql`                   | `33dd891a666ad73bc3d84512c5f6cd16875e29a8` | Apache-2.0 | AgentHead schema v1; database migration coverage            | Retain; first-party fixture |
+| `src/fixtures/schema-v4.sql`                   | `ab1e0bd1568969fa0849875720b982322fc9aee1` | Apache-2.0 | AgentHead schema v4; project memory/link migration coverage | Retain; first-party fixture |
 
-No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
+No external reference-project source or checkout is included. Reference solutions and the fake LSP server are AgentHead-owned.
 
 ## Embedded SQLite
 
@@ -194,7 +194,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Cortex Apache-2.0 licence
+## AgentHead Apache-2.0 licence
 
 Source: `LICENSE`.
 

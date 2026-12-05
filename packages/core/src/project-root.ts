@@ -16,7 +16,7 @@ export function resolveProjectRoot(
   for (let root = start; ; root = dirname(root)) {
     // Include malformed entries and broken links: the store must reject them
     // rather than silently falling through to a different project's store.
-    if (lstatSync(join(root, ".cortex"), { throwIfNoEntry: false }))
+    if (lstatSync(join(root, ".agenthead"), { throwIfNoEntry: false }))
       return root;
     if (
       lstatSync(join(root, ".git"), { throwIfNoEntry: false }) ||

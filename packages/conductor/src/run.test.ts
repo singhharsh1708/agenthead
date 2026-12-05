@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { EvidenceStore, type RoutingRole } from "@singhharsh1708/cortex-core";
+import { EvidenceStore, type RoutingRole } from "@agenthead/core";
 import Database from "better-sqlite3";
 import type { AgentAdapter, RunOptions } from "./adapters.js";
 import { runTask } from "./run.js";
@@ -171,17 +171,17 @@ it.each([
   "symlink",
   "throw after edit",
 ])("fails closed on a protected storage change: %s", async (kind) => {
-  await writeFile(join(cwd, ".gitignore"), ".cortex/\n");
-  await mkdir(join(cwd, ".cortex/blobs"), { recursive: true });
-  await writeFile(join(cwd, ".cortex/routing.json"), "{}");
-  await writeFile(join(cwd, ".cortex/blobs/hidden"), "existing blob");
+  await writeFile(join(cwd, ".gitignore"), ".agenthead/\n");
+  await mkdir(join(cwd, ".agenthead/blobs"), { recursive: true });
+  await writeFile(join(cwd, ".agenthead/routing.json"), "{}");
+  await writeFile(join(cwd, ".agenthead/blobs/hidden"), "existing blob");
   const { adapter, calls } = fake();
   const original = adapter.run.bind(adapter);
   adapter.run = async (options) => {
     const result = await original(options);
     if (!options.prompt.startsWith("Implement")) return result;
-    expect(options.prompt).toContain("Do not modify .cortex/");
-    const storage = join(cwd, ".cortex");
+    expect(options.prompt).toContain("Do not modify .agenthead/");
+    const storage = join(cwd, ".agenthead");
     if (kind === "deleted file") await rm(join(storage, "routing.json"));
     else if (kind === "deleted blob") await rm(join(storage, "blobs/hidden"));
     else if (kind === "renamed blob")
@@ -189,7 +189,8 @@ it.each([
         join(storage, "blobs/hidden"),
         join(storage, "blobs/renamed"),
       );
-    else if (kind === "deleted database") await rm(join(storage, "cortex.db"));
+    else if (kind === "deleted database")
+      await rm(join(storage, "agenthead.db"));
     else if (kind === "mode") await chmod(join(storage, "routing.json"), 0o444);
     else if (kind === "directory rename")
       await rename(storage, join(cwd, "moved-storage"));
@@ -202,7 +203,7 @@ it.each([
       kind === "user_version" ||
       kind === "application_id"
     ) {
-      const db = new Database(join(storage, "cortex.db"));
+      const db = new Database(join(storage, "agenthead.db"));
       try {
         db.exec(
           kind === "user_version" || kind === "application_id"
@@ -235,19 +236,19 @@ it.each([
     },
   );
   expect(summary.status).toBe("failed");
-  expect(summary.reason).toContain("protected .cortex storage");
+  expect(summary.reason).toContain("protected .agenthead storage");
   expect(summary.attempts).toHaveLength(2);
   expect(calls).toHaveLength(2);
-  expect(summary.attempts[1]!.error).toContain("protected .cortex storage");
-  expect(summary.changedFiles.some((path) => path.startsWith(".cortex"))).toBe(
-    true,
-  );
+  expect(summary.attempts[1]!.error).toContain("protected .agenthead storage");
+  expect(
+    summary.changedFiles.some((path) => path.startsWith(".agenthead")),
+  ).toBe(true);
   expect(summary.ledger.changes).toBe(0);
   expect(JSON.stringify(summary)).not.toContain("tampered-private-content");
 });
 
 it.each(["post-tool", "status", "stop", "all"])(
-  "allows real Cortex %s calls inside an implementer",
+  "allows real AgentHead %s calls inside an implementer",
   async (command) => {
     const store = new EvidenceStore(cwd);
     store.put({
@@ -270,7 +271,7 @@ it.each(["post-tool", "status", "stop", "all"])(
       const result = await original(options);
       if (!options.prompt.startsWith("Implement")) return result;
       const cli = fileURLToPath(
-        new URL("../../cli/bin/cortex.js", import.meta.url),
+        new URL("../../cli/bin/agenthead.js", import.meta.url),
       );
       const call = (args: string[], input = "{}") =>
         execFileSync(process.execPath, [cli, ...args], {
@@ -306,7 +307,7 @@ it.each(["post-tool", "status", "stop", "all"])(
           JSON.parse(call(["hook", "stop", "--task", "hooks"])).decision,
         ).toBe("block");
       // A derived graph cache may be created or rewritten freely.
-      await writeFile(join(cwd, ".cortex/graph.db"), "derived cache");
+      await writeFile(join(cwd, ".agenthead/graph.db"), "derived cache");
       return result;
     };
     const summary = await runTask(
@@ -335,7 +336,7 @@ it("continues verification and records a note for a stale nested gitfile", async
   await writeFile(join(cwd, ".gitignore"), "ignored/\n");
   await writeFile(
     join(cwd, "ignored/nested/.git"),
-    "gitdir: /missing/cortex-git-dir\n",
+    "gitdir: /missing/agenthead-git-dir\n",
   );
   await writeFile(join(cwd, "ignored/nested/input.txt"), "check input");
   const { adapter } = fake();

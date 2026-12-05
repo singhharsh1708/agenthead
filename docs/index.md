@@ -1,20 +1,20 @@
 ---
-title: What is Cortex?
+title: What is AgentHead?
 nav_order: 1
 ---
 
-# Cortex
+# AgentHead
 
-Cortex is a local-first context layer for coding agents. It stores evidence from
+AgentHead is a local-first context layer for coding agents. It stores evidence from
 files and tools, selects context for a task, and keeps originals available for
 recovery. A verification ledger records changes and checks; project memory shares
 explicit decisions and tasks between agents.
 
-It ships as a TypeScript library, the `cortex` CLI, and the `cortex-mcp` stdio
+It ships as a TypeScript library, the `agenthead` CLI, and the `agenthead-mcp` stdio
 server. It is in early development. All npm packages remain private while the
 public name and scope are undecided; [build and install local tarballs](install.md).
 
-Cortex needs no API key or subscription and makes no model calls. Your agent
+AgentHead needs no API key or subscription and makes no model calls. Your agent
 (Claude Code on any plan or API account, Codex, Cursor or any MCP client) uses its
 own account. Only the optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 
@@ -30,9 +30,9 @@ own account. Only the optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 
 ## How it works
 
-Evidence stays in the project's `.cortex/` directory: SQLite at
-`.cortex/cortex.db`, filtered originals under `.cortex/blobs/`, and an optional
-code index at `.cortex/graph.db`. There is no shared cross-project index.
+Evidence stays in the project's `.agenthead/` directory: SQLite at
+`.agenthead/agenthead.db`, filtered originals under `.agenthead/blobs/`, and an optional
+code index at `.agenthead/graph.db`. There is no shared cross-project index.
 
 - [Packing](packing.md) selects and compresses evidence.
 - [Recovery](recovery.md) retrieves filtered originals.

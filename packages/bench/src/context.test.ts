@@ -9,16 +9,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  approximateTokenCounter,
-  EvidenceStore,
-} from "@singhharsh1708/cortex-core";
-import { GraphStore } from "@singhharsh1708/cortex-graph";
+import { approximateTokenCounter, EvidenceStore } from "@agenthead/core";
+import { GraphStore } from "@agenthead/graph";
 import { expect, it } from "vitest";
 import { prepareContext } from "./context.js";
 
 it("uses an existing workspace graph with evidence paths prefixed by workspace/", async () => {
-  const project = mkdtempSync(join(tmpdir(), "cortex-bench-graph-"));
+  const project = mkdtempSync(join(tmpdir(), "agenthead-bench-graph-"));
   const workspace = join(project, "workspace");
   mkdirSync(join(workspace, "src"), { recursive: true });
   const entry =
@@ -34,7 +31,9 @@ it("uses an existing workspace graph with evidence paths prefixed by workspace/"
   const budget =
     approximateTokenCounter.count(entry) +
     approximateTokenCounter.count(helper);
-  async function prepare(configuration: "cortex" | "baseline" = "cortex") {
+  async function prepare(
+    configuration: "agenthead" | "baseline" = "agenthead",
+  ) {
     const store = new EvidenceStore(project);
     try {
       return await prepareContext(
@@ -46,7 +45,7 @@ it("uses an existing workspace graph with evidence paths prefixed by workspace/"
       );
     } finally {
       store.close();
-      rmSync(join(project, ".cortex"), { recursive: true, force: true });
+      rmSync(join(project, ".agenthead"), { recursive: true, force: true });
     }
   }
   try {
@@ -54,7 +53,7 @@ it("uses an existing workspace graph with evidence paths prefixed by workspace/"
     expect(
       without.pack?.items.find((item) => item.id === "src/z-helper.ts")?.mode,
     ).toBe("omitted");
-    expect(existsSync(join(workspace, ".cortex/graph.db"))).toBe(false);
+    expect(existsSync(join(workspace, ".agenthead/graph.db"))).toBe(false);
     const graph = new GraphStore(workspace);
     try {
       await graph.index();
@@ -73,7 +72,7 @@ it("uses an existing workspace graph with evidence paths prefixed by workspace/"
 });
 
 it("keeps the named worker log from the incident fixture at 35,000 calibrated tokens", async () => {
-  const project = mkdtempSync(join(tmpdir(), "cortex-incident-pack-"));
+  const project = mkdtempSync(join(tmpdir(), "agenthead-incident-pack-"));
   const workspace = join(project, "workspace");
   cpSync(
     new URL("../tasks/dry-run/incident-summary/fixture/", import.meta.url),
@@ -94,7 +93,7 @@ it("keeps the named worker log from the incident fixture at 35,000 calibrated to
       store,
       workspace,
       task,
-      "cortex",
+      "agenthead",
       35_000,
     );
     expect(pack?.noop).toBe(false);

@@ -12,12 +12,12 @@ It only returns a plan: it never starts an agent, probes an executable, calls a
 model API or retries work itself.
 
 ```sh
-cortex route "Implement CSV export"
-cortex route "Fix a typo in the help text" --size tiny
-cortex route "Change authorization checks" --risk high --json
+agenthead route "Implement CSV export"
+agenthead route "Fix a typo in the help text" --size tiny
+agenthead route "Change authorization checks" --risk high --json
 ```
 
-Run in the project root; `cortex init` is not required. Text output explains the
+Run in the project root; `agenthead init` is not required. Text output explains the
 classification, each choice and its ordered fallbacks. JSON contains `taskClass`,
 `confidence`, `classificationReasons`, `size`, `risk`, `source` and `plan`. Each
 plan entry has `role`, `agent`, `model`, `effort`, `reason` and `fallbacks` (choices
@@ -45,7 +45,7 @@ Planning and implementation select a profile using these rules, in order:
 3. Other code writing uses `coding`.
 
 Sizes are `tiny`, `small`, `medium`, `large`; risks are `low`, `medium`, `high`.
-Cortex does not estimate line counts or risk from a repository diff. In the
+AgentHead does not estimate line counts or risk from a repository diff. In the
 absence of hints it uses the router class and the narrow mechanical text rules.
 High risk and architecture/security classes take precedence over a tiny hint.
 
@@ -61,7 +61,7 @@ or modify files; planning alone does not make it an author.
 
 ## Project overrides
 
-Use `.cortex/routing.json`. Cortex has no YAML parser dependency (the lockfile's
+Use `.agenthead/routing.json`. AgentHead has no YAML parser dependency (the lockfile's
 optional Vite peer is not installed), so this feature uses JSON without adding
 a dependency. A lone `routing.yaml` or `routing.yml` produces an error explaining
 the JSON path. If both formats exist, JSON takes precedence.
@@ -126,7 +126,7 @@ eligible profile). It excludes that group's identities from all implementation
 choices. Verifier fallbacks exclude every implementation choice, so any combination
 of the returned author and verifier fallbacks preserves independence. This can
 leave a role with no fallback. No eligible author, planner or independent verifier
-is an error; Cortex never silently assigns the same identity to both roles.
+is an error; AgentHead never silently assigns the same identity to both roles.
 
 An executor should try the returned fallbacks in order when a choice fails. It
 must retain the actual author's identity when executing verification and skip
@@ -138,11 +138,7 @@ The policy does not sleep, spawn processes or handle API errors.
 ## Core API
 
 ```ts
-import {
-  classifyTask,
-  loadRoutingConfig,
-  routeTask,
-} from "@singhharsh1708/cortex-core";
+import { classifyTask, loadRoutingConfig, routeTask } from "@agenthead/core";
 
 const task = "Implement CSV export";
 const config = loadRoutingConfig(projectRoot);

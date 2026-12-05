@@ -1,4 +1,4 @@
-export const packageName = "@singhharsh1708/cortex-core";
+export const packageName = "@agenthead/core";
 export {
   approximateTokenCounter,
   CompressorRegistry,

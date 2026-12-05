@@ -34,12 +34,12 @@ export class OutsideProjectError extends Error {
   }
 }
 
-/** A file source is inside `.cortex/`, where the store keeps its own database and blobs. */
+/** A file source is inside `.agenthead/`, where the store keeps its own database and blobs. */
 export class StoreSourceError extends Error {
   override readonly name = "StoreSourceError";
   constructor(readonly path: string) {
     super(
-      `Source file ${JSON.stringify(path)} is inside the evidence store (.cortex/)`,
+      `Source file ${JSON.stringify(path)} is inside the evidence store (.agenthead/)`,
     );
   }
 }

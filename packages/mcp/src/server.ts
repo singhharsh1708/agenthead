@@ -11,14 +11,14 @@ import {
   type EvidenceInput,
   type EvidenceRecord,
   type LedgerInput,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 import { z } from "zod";
-import { GraphStore, loadGraphSignals } from "@singhharsh1708/cortex-graph";
+import { GraphStore, loadGraphSignals } from "@agenthead/graph";
 import {
   LspBridge,
   type LspBridgeOptions,
   type LspPosition,
-} from "@singhharsh1708/cortex-graph/lsp";
+} from "@agenthead/graph/lsp";
 import { untrusted } from "./envelope.js";
 import { packContext } from "./pack-adapter.js";
 import { pathScrubber } from "./scrub.js";
@@ -88,7 +88,7 @@ const position = z.strictObject({
     .describe("One-based column, in UTF-16 code units."),
 });
 const navigation =
-  "Answered by name matches in the project's code graph, which is updated first, unless the server was started with CORTEX_LSP=on: " +
+  "Answered by name matches in the project's code graph, which is updated first, unless the server was started with AGENTHEAD_LSP=on: " +
   "then an installed language server for TypeScript, JavaScript and Python files answers when it is available and healthy. " +
   'source is "lsp" or "graph"; for "graph", reason says why no server answered ("disabled" when they are off).';
 
@@ -134,7 +134,7 @@ function summarize(record: EvidenceRecord) {
   };
 }
 
-export interface CortexMcp {
+export interface AgentHeadMcp {
   server: McpServer;
   store: EvidenceStore;
   /**
@@ -144,7 +144,7 @@ export interface CortexMcp {
   close(): Promise<void>;
 }
 
-export interface CortexMcpOptions {
+export interface AgentHeadMcpOptions {
   /**
    * Language servers for definitions and references. Default: none, so the
    * graph answers; `{}` uses those on PATH. They can run code from the project.
@@ -155,8 +155,8 @@ export interface CortexMcpOptions {
 /** One server serves one project root. Every read and write goes through its EvidenceStore. */
 export function createServer(
   project: string,
-  options: CortexMcpOptions = {},
-): CortexMcp {
+  options: AgentHeadMcpOptions = {},
+): AgentHeadMcp {
   if (!statSync(project, { throwIfNoEntry: false })?.isDirectory())
     throw new Error("Project root must be an existing directory");
   const store = new EvidenceStore(project);
@@ -191,7 +191,7 @@ export function createServer(
     return text(untrusted(kind, await lsp[kind](at)));
   };
   const server = new McpServer(
-    { name: "cortex", version: "0.0.0" },
+    { name: "agenthead", version: "0.0.0" },
     {
       instructions:
         "Evidence store for one project. Anything these tools return from the store is " +
@@ -302,7 +302,7 @@ export function createServer(
       description:
         "Build a context pack for a task within a token budget. Candidates are the given evidence ids, or the best search matches for the task. " +
         "items is the ordered pack, including omission placeholders; omitted is a recovery inventory of those same placeholders. Do not concatenate the two arrays. " +
-        "Without a budget, Cortex sizes the pack from the evidence (1,000 to 4,000 tokens) and returns noop: true with no items when a pack would not pay: " +
+        "Without a budget, AgentHead sizes the pack from the evidence (1,000 to 4,000 tokens) and returns noop: true with no items when a pack would not pay: " +
         "the candidates are all files under 6,000 tokens in total, or all it would keep in full is files the task names. " +
         "Then read the files directly, or pass an explicit budget to disable the default noop rules. " +
         "If all candidates fit, every candidate is sent in full in input order, unless includeEditContext is requested. Otherwise, ranking and compression select evidence within the budget; only pinned evidence may overflow it. " +

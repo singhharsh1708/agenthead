@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ContextPack } from "@singhharsh1708/cortex-core";
+import type { ContextPack } from "@agenthead/core";
 export interface AgentContext {
   configuration: string;
   pack?: ContextPack;
@@ -7,7 +7,7 @@ export interface AgentContext {
 }
 
 /**
- * The Cortex pack as the first message shows it, in pack order. Recovery is by
+ * The AgentHead pack as the first message shows it, in pack order. Recovery is by
  * path, so no handle is shown: each would add dozens of tokens to every turn.
  */
 export function renderPack(pack: ContextPack): string {
@@ -15,7 +15,7 @@ export function renderPack(pack: ContextPack): string {
     .filter((item) => item.mode === "omitted")
     .map((item) => item.id);
   const parts = [
-    "Cortex selected this context from the repository. A view is compressed, and omitted files have no text here: call recover with a path to read the original.",
+    "AgentHead selected this context from the repository. A view is compressed, and omitted files have no text here: call recover with a path to read the original.",
   ];
   for (const item of pack.items) {
     if (item.mode === "omitted") {
@@ -32,12 +32,12 @@ export function renderPack(pack: ContextPack): string {
   return parts.join("\n\n");
 }
 
-/** The pack an attempt sends: none for baseline, nor for a Cortex noop. */
+/** The pack an attempt sends: none for baseline, nor for an AgentHead noop. */
 export function sentPack({
   configuration,
   pack,
 }: AgentContext): ContextPack | undefined {
-  return configuration === "cortex" && pack && !pack.noop ? pack : undefined;
+  return configuration === "agenthead" && pack && !pack.noop ? pack : undefined;
 }
 
 /** The same task content and cold-cache convention for native and API agents. */

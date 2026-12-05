@@ -5,7 +5,7 @@ nav_order: 18
 
 # Conductor run
 
-`cortex run "<task>"` plans a task, dispatches the implementation, and asks a
+`agenthead run "<task>"` plans a task, dispatches the implementation, and asks a
 different agent or model to review the actual worktree and run checks. A `BLOCK` sends
 the findings back to the implementer. Each fix gets a fresh verification call.
 The default permits two fix rounds, for at most three implementation/review
@@ -14,13 +14,13 @@ rounds. Every agent invocation starts without a resumed conversation.
 Run from an initialized Git project's root:
 
 ```sh
-cortex init
-cortex run "Fix the parser's empty-input case"
-cortex run "Fix the parser's empty-input case" --budget-tokens 50000 --max-rounds 1 --json
+agenthead init
+agenthead run "Fix the parser's empty-input case"
+agenthead run "Fix the parser's empty-input case" --budget-tokens 50000 --max-rounds 1 --json
 ```
 
 To override the native adapters, use `--agents /path/to/local-agents.mjs` or
-`CORTEX_AGENTS_MODULE=/path/to/local-agents.mjs`. `--agents` takes precedence.
+`AGENTHEAD_AGENTS_MODULE=/path/to/local-agents.mjs`. `--agents` takes precedence.
 Module paths resolve relative to the project directory.
 Implementation happens directly in that directory. Verification runs in an
 independent temporary copy, including dirty and ignored files needed by checks.
@@ -43,7 +43,7 @@ The conductor has no model API client and adds no npm dependencies.
 ## Agent and routing integration
 
 The runner uses the native [agent adapters](conductor.md) and core's
-[agent routing](routing.md), including `.cortex/routing.json` overrides. Native
+[agent routing](routing.md), including `.agenthead/routing.json` overrides. Native
 agent discovery supplies availability without launching agents. Installed agents
 with unknown login status remain eligible; missing binaries or known missing
 logins are unavailable. Configured availability and model restrictions further
@@ -52,7 +52,7 @@ limit that inventory. Routing's `claude-code` ID maps to the native adapter's
 
 A trusted local ES module can export `adapters: AgentAdapter[]` to replace the
 native inventory. Adapters implement `name` and `run(options)` from
-[`adapters.ts`](https://github.com/singhharsh1708/cortex/blob/main/packages/conductor/src/adapters.ts);
+[`adapters.ts`](https://github.com/singhharsh1708/agenthead/blob/main/packages/conductor/src/adapters.ts);
 there is no adapter availability method. Optionally export `agents` with core's
 `AvailableAgent[]` health/model constraints, `routingConfig: RoutingConfig`, or
 `routeTask` with core's actual routing signature. Without explicit inventory,
@@ -60,14 +60,14 @@ project-configured agents or the supplied adapter names are used.
 
 ```js
 // local-agents.mjs, after building the monorepo:
-import { CodexAgentAdapter } from "@singhharsh1708/cortex-conductor";
+import { CodexAgentAdapter } from "@agenthead/conductor";
 export const adapters = [new CodexAgentAdapter()];
 ```
 
 The router takes `{ task, taskClass, agents }` and an optional `RoutingConfig`.
 It returns `RoutingDecision[]`: each decision has `role`, `agent`, `model`,
 `effort`, `reason` and its own ordered `fallbacks`. See
-[`routing.ts`](https://github.com/singhharsh1708/cortex/blob/main/packages/core/src/routing.ts).
+[`routing.ts`](https://github.com/singhharsh1708/agenthead/blob/main/packages/core/src/routing.ts).
 The conductor supplies the classified task and caller-provided availability;
 no substitute routing policy runs. Each routed agent/model pair is tried once
 per phase. Fixes prefer the successful implementer. Core reserves verifier
@@ -86,7 +86,7 @@ options use the exported `RunTaskOptions`; `RunOptions` remains the native
 adapter request type. The optional store remains caller-owned. Otherwise the
 runner opens and closes an evidence store. `timeoutMs` uses the adapters'
 300,000 ms default and is passed to each call; adapters enforce it. Each request
-receives `CORTEX_TASK` in its environment overrides, and `permissions` is
+receives `AGENTHEAD_TASK` in its environment overrides, and `permissions` is
 `read-only` for planning and `workspace-write` for implementation and verification.
 The verifier can build, test and write artifacts inside its disposable copy,
 subject to its CLI's [permission controls](conductor.md#run-an-adapter).
@@ -127,10 +127,10 @@ The [verification ledger](ledger.md) stores actual file changes captured around
 every call against the project, including failed calls, plus reported checks with their exit codes
 and archived output. Captures include staged changes, deletions and untracked
 files, and exclude pre-existing dirt. Git-ignored files, credential paths and
-the `.cortex/` store are excluded. Binary changes record content hashes instead
+the `.agenthead/` store are excluded. Binary changes record content hashes instead
 of inline bytes. Existing source boundaries and secret filtering apply.
 
-The runner separately audits `.cortex/` around each agent call, including ignored
+The runner separately audits `.agenthead/` around each agent call, including ignored
 files. Routing configuration and other non-database files must remain byte for
 byte unchanged, including modes and symlink targets. The CLI event log
 (`cli-events.jsonl`) may grow only if its old bytes remain an identical prefix.
@@ -149,7 +149,7 @@ without trying another agent or recording more evidence in the potentially
 modified store. The summary lists affected paths and returns the ledger status
 captured before that call. Storage contents are never included in source diffs.
 These checks detect changes left behind by a call; they are not a filesystem
-sandbox and cannot detect changes reverted before the call returns. Cortex hooks,
+sandbox and cannot detect changes reverted before the call returns. AgentHead hooks,
 MCP tools and ledger commands can append evidence during an agent call.
 
 Verifier checks have provenance `reported`, not `executed`: the conductor does
@@ -164,12 +164,12 @@ are also recorded as inferences.
 
 ## Limits and results
 
-| Option                | Default                | Meaning                                                                                                  |
-| --------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------- |
-| `--budget-tokens <n>` | `100000`               | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
-| `--max-rounds <n>`    | `2`                    | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
-| `--agents <module>`   | `CORTEX_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
-| `--json`              | off                    | Print one JSON summary with attempts, usage and ledger status.                                           |
+| Option                | Default                   | Meaning                                                                                                  |
+| --------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `--budget-tokens <n>` | `100000`                  | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
+| `--max-rounds <n>`    | `2`                       | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
+| `--agents <module>`   | `AGENTHEAD_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
+| `--json`              | off                       | Print one JSON summary with attempts, usage and ledger status.                                           |
 
 Before dispatch, the conductor checks whether the estimated prompt fits the
 remaining budget. After each call it counts reported input and output tokens.
@@ -186,8 +186,8 @@ errors exit 2; configuration and store errors use the normal CLI error on stderr
 Changes remain in the worktree when a run stops; there is no automatic rollback.
 
 ```sh
-cortex ledger show --task run-<id>
-cortex ledger status --task run-<id> --require
+agenthead ledger show --task run-<id>
+agenthead ledger status --task run-<id> --require
 ```
 
 The end-to-end tests invoke the built CLI with fake local adapters, real temporary

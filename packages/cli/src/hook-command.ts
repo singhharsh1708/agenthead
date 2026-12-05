@@ -2,10 +2,7 @@ import process from "node:process";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import {
-  resolveProjectRoot,
-  type TaskStatus,
-} from "@singhharsh1708/cortex-core";
+import { resolveProjectRoot, type TaskStatus } from "@agenthead/core";
 import { readStdin } from "./commands.js";
 import { CommandError, openStore, parse, type Context } from "./context.js";
 
@@ -75,7 +72,7 @@ function persistedOutput(path: string, cwd: string): string | undefined {
     // Keep an incomplete UTF-8 character buffered when the byte cap cuts it off.
     const output = decoder.write(buffer.subarray(0, length));
     return stat.size > persistedOutputLimit
-      ? output + "\n[Cortex: persisted output truncated at 32 MiB]\n"
+      ? output + "\n[AgentHead: persisted output truncated at 32 MiB]\n"
       : output + decoder.end();
   } catch {
     // Missing/unreadable output is not evidence; never echo its path or contents.
@@ -219,10 +216,10 @@ function whyNotVerified(status: TaskStatus): string[] {
 
 function blockReason(status: TaskStatus): string {
   return [
-    `Cortex: task ${status.task_id} is not verified.`,
+    `AgentHead: task ${status.task_id} is not verified.`,
     ...whyNotVerified(status).map((line) => `- ${line}`),
     "See ledger_status for the details. Record the change and the checks you ran with the " +
-      "cortex ledger_record tool, then confirm with ledger_status. If it cannot be verified " +
+      "agenthead ledger_record tool, then confirm with ledger_status. If it cannot be verified " +
       "now, say what is still unverified.",
   ].join("\n");
 }
@@ -241,7 +238,7 @@ function stop(input: Input, ctx: Context, task: string): void {
   const output =
     input["stop_hook_active"] === true
       ? {
-          systemMessage: `Cortex: task ${status.task_id} is still not verified (${whyNotVerified(status).join("; ")}).`,
+          systemMessage: `AgentHead: task ${status.task_id} is still not verified (${whyNotVerified(status).join("; ")}).`,
         }
       : { decision: "block", reason: blockReason(status) };
   ctx.stdout.write(JSON.stringify(output) + "\n");
@@ -256,10 +253,10 @@ export async function hook(args: string[], ctx: Context): Promise<void> {
   }
   const [name, ...extra] = parsed.positionals;
   if ((name !== "post-tool" && name !== "stop") || extra.length > 0) {
-    throw new CommandError("cortex hook takes one hook: post-tool or stop");
+    throw new CommandError("agenthead hook takes one hook: post-tool or stop");
   }
   const task =
-    parsed.values.task?.trim() || process.env["CORTEX_TASK"]?.trim() || "";
+    parsed.values.task?.trim() || process.env["AGENTHEAD_TASK"]?.trim() || "";
   try {
     if (name === "stop" && !task) {
       // No task to check: drain stdin and let Claude stop.
@@ -271,6 +268,6 @@ export async function hook(args: string[], ctx: Context): Promise<void> {
     else stop(input, ctx, task);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    ctx.stderr.write(`cortex hook ${name}: ${message}; continuing\n`);
+    ctx.stderr.write(`agenthead hook ${name}: ${message}; continuing\n`);
   }
 }

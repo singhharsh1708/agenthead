@@ -7,11 +7,11 @@ nav_order: 23
 
 ## Do I need an API key or a subscription?
 
-No. Cortex makes no model calls and needs no key. Your agent (Claude Code on
+No. AgentHead makes no model calls and needs no key. Your agent (Claude Code on
 any plan or API account, Codex, Cursor or any MCP client) uses its own account. Only the
 optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 
-## Does Cortex replace an agent or a model?
+## Does AgentHead replace an agent or a model?
 
 No. It provides local context, recovery and shared records through a library, CLI
 or MCP server. The client controls model requests and use of returned evidence.
@@ -27,13 +27,13 @@ budget. CLI packing skips stale evidence. See
 ## Why do my clients see different evidence?
 
 Check the project root. CLI commands use their current directory; MCP uses its
-argument or `CORTEX_PROJECT`. Two different roots have separate `.cortex/` stores.
+argument or `AGENTHEAD_PROJECT`. Two different roots have separate `.agenthead/` stores.
 Claude Code should be started at the root where setup ran. Absolute paths avoid
 working-directory surprises in other clients.
 
 ## Why can the client not start the MCP server?
 
-Check that `cortex-mcp` is built and on the client's `PATH`, and the project
+Check that `agenthead-mcp` is built and on the client's `PATH`, and the project
 directory exists. Use the absolute binary path if necessary. The server uses
 stdio, requires a project root and has no HTTP endpoint. A fresh server creates
 the store automatically. See [install](install.md).
@@ -47,7 +47,7 @@ returns only text; use CLI recovery for binary data. See
 
 ## Does verified mean every required test ran?
 
-It means the recorded changes/checks satisfy the ledger rules. Cortex cannot know
+It means the recorded changes/checks satisfy the ledger rules. AgentHead cannot know
 about an unrecorded command, an omitted required check or a dishonest report.
 `ledger status` needs `--require` to fail a script when unverified. See
 [ledger](ledger.md).
@@ -59,7 +59,7 @@ quoted reasoning tag or a line starting `Thinking:`. Record the decision outcome
 and rationale in ordinary prose. See [memory](memory.md)
 for field limits and known false positives.
 
-## Does Cortex save 11% on every task?
+## Does AgentHead save 11% on every task?
 
 No. That is one warm-repeat aggregate from one model on ten small tasks. Most of
 the measured saving comes from caching across repeats; first cold attempts were

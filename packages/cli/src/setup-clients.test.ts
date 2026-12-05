@@ -24,7 +24,7 @@ import { codexConfig } from "./setup-toml.js";
 const fixtures = fileURLToPath(new URL("../test-fixtures/", import.meta.url));
 let project: string;
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(join(tmpdir(), "cortex-clients-")));
+  project = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-clients-")));
 });
 afterEach(() => {
   rmSync(project, { recursive: true, force: true });
@@ -46,7 +46,7 @@ function snapshot(dir = project, prefix = ""): Record<string, string> {
     }),
   );
 }
-async function cortex(args: string[], cwd = project) {
+async function agenthead(args: string[], cwd = project) {
   let stdout = "",
     stderr = "";
   const code = await run(args, {
@@ -77,17 +77,17 @@ const clients = [
   {
     target: "cursor",
     config: ".cursor/mcp.json",
-    instructions: ".cursor/rules/cortex.mdc",
+    instructions: ".cursor/rules/agenthead.mdc",
     original: "cursor/mcp.json",
-    previous: "cursor/cortex-origin-main.txt",
+    previous: "cursor/agenthead-origin-main.txt",
     text: cursorRule,
   },
 ];
 
 for (const client of clients)
-  describe(`cortex setup ${client.target}`, () => {
+  describe(`agenthead setup ${client.target}`, () => {
     const setup = (...args: string[]) =>
-      cortex(["setup", client.target, ...args]);
+      agenthead(["setup", client.target, ...args]);
     const modes =
       client.target === "codex"
         ? [[], ["--remove"], ["--force"], ["--remove", "--force"]]
@@ -99,7 +99,7 @@ for (const client of clients)
         { file: client.config, action: "created" },
         { file: client.instructions, action: "created" },
       ]);
-      expect(read(client.config)).toContain("cortex-mcp");
+      expect(read(client.config)).toContain("agenthead-mcp");
       expect(read(client.config)).toContain(
         client.target === "cursor" ? "${workspaceFolder}" : project,
       );
@@ -125,7 +125,7 @@ for (const client of clients)
         expect(read(client.config)).toBe(
           original +
             "\n" +
-            `[mcp_servers.cortex]\ncommand = "cortex-mcp"\nargs = [${JSON.stringify(project)}]\n`,
+            `[mcp_servers.agenthead]\ncommand = "agenthead-mcp"\nargs = [${JSON.stringify(project)}]\n`,
         );
         expect(read(client.instructions)).toBe(
           fixture("codex/AGENTS.md") + "\n" + agentsSnippet,
@@ -139,7 +139,10 @@ for (const client of clients)
           ...config,
           mcpServers: {
             ...config.mcpServers,
-            cortex: { command: "cortex-mcp", args: ["${workspaceFolder}"] },
+            agenthead: {
+              command: "agenthead-mcp",
+              args: ["${workspaceFolder}"],
+            },
           },
         });
         expect(read(".cursor/rules/team.mdc")).toBe(
@@ -169,10 +172,13 @@ for (const client of clients)
     it("handles a copied checkout without silently accepting another project's store", async () => {
       await setup();
       const original = snapshot();
-      const copy = realpathSync(mkdtempSync(join(tmpdir(), "cortex-copy-")));
+      const copy = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-copy-")));
       try {
         cpSync(project, copy, { recursive: true });
-        const result = await cortex(["setup", client.target, "--json"], copy);
+        const result = await agenthead(
+          ["setup", client.target, "--json"],
+          copy,
+        );
         expect(result).toMatchObject({ code: 0, stderr: "" });
         const configResult = JSON.parse(result.stdout).files[0];
         expect(configResult).toMatchObject({
@@ -185,17 +191,17 @@ for (const client of clients)
             `points at another directory (${project})`,
           );
           expect(configResult.note).toContain("risk:");
-          expect(configResult.note).toContain("cortex setup codex --force");
-          const again = await cortex(["setup", "codex"], copy);
+          expect(configResult.note).toContain("agenthead setup codex --force");
+          const again = await agenthead(["setup", "codex"], copy);
           expect(again.stdout).toContain(
             `kept: points at another directory (${project})`,
           );
         } else {
           expect(
-            JSON.parse(read(client.config)).mcpServers.cortex.args,
+            JSON.parse(read(client.config)).mcpServers.agenthead.args,
           ).toEqual(["${workspaceFolder}"]);
         }
-        const removed = await cortex(
+        const removed = await agenthead(
           ["setup", client.target, "--remove"],
           copy,
         );
@@ -205,7 +211,7 @@ for (const client of clients)
             `kept: points at another directory (${project})`,
           );
           expect(removed.stdout).toContain(
-            "cortex setup codex --remove --force",
+            "agenthead setup codex --remove --force",
           );
           expect(readFileSync(join(copy, client.config), "utf8")).toBe(
             original[client.config],
@@ -287,7 +293,7 @@ for (const client of clients)
           (version === "current"
             ? client.text
             : fixture(client.previous)
-          ).replace("# Cortex", "# Cortex (team changes)"),
+          ).replace("# AgentHead", "# AgentHead (team changes)"),
         );
         const edited = read(client.instructions);
         const result = await setup();
@@ -326,10 +332,10 @@ for (const client of clients)
           ? fixture("codex/custom.toml")
           : JSON.stringify({
               mcpServers: {
-                cortex: {
-                  command: "cortex-mcp",
+                agenthead: {
+                  command: "agenthead-mcp",
                   args: [project],
-                  env: { CORTEX_LSP: "on" },
+                  env: { AGENTHEAD_LSP: "on" },
                 },
               },
             });
@@ -347,8 +353,8 @@ for (const client of clients)
     it("refuses a conflicting server before writing any other file", async () => {
       const custom =
         client.target === "codex"
-          ? '[mcp_servers.cortex]\ncommand = "other"\n'
-          : '{"mcpServers":{"cortex":{"command":"other"}}}';
+          ? '[mcp_servers.agenthead]\ncommand = "other"\n'
+          : '{"mcpServers":{"agenthead":{"command":"other"}}}';
       place(client.config, custom);
       expect((await setup()).code).toBe(1);
       expect(snapshot()).toEqual({ [client.config]: custom });
@@ -364,7 +370,7 @@ for (const client of clients)
     ])(
       "refuses a symlink at %s before any writes, on setup and removal",
       async (kind) => {
-        const outside = mkdtempSync(join(tmpdir(), "cortex-link-"));
+        const outside = mkdtempSync(join(tmpdir(), "agenthead-link-"));
         try {
           const target = join(outside, "file");
           writeFileSync(target, "unchanged");
@@ -413,9 +419,9 @@ describe("Codex --force", () => {
     "can %s a copied config without changing the original checkout",
     async (action) => {
       place(".codex/config.toml", fixture("codex/config.toml"));
-      await cortex(["setup", "codex"]);
+      await agenthead(["setup", "codex"]);
       const original = snapshot();
-      const copy = realpathSync(mkdtempSync(join(tmpdir(), "cortex-copy-")));
+      const copy = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-copy-")));
       try {
         cpSync(project, copy, { recursive: true });
         chmodSync(join(copy, ".codex/config.toml"), 0o600);
@@ -423,7 +429,7 @@ describe("Codex --force", () => {
           statSync(join(copy, ".codex/config.toml.bak")).mode & 0o777;
         const args = ["setup", "codex", "--force", "--json"];
         if (action === "remove") args.push("--remove");
-        const result = await cortex(args, copy);
+        const result = await agenthead(args, copy);
         expect(result).toMatchObject({ code: 0, stderr: "" });
         expect(JSON.parse(result.stdout).files[0]).toMatchObject({
           file: ".codex/config.toml",
@@ -443,14 +449,14 @@ describe("Codex --force", () => {
         if (action === "rewrite") {
           expect(config).toContain(`args = [${JSON.stringify(copy)}]`);
           expect(config).not.toContain(project);
-          const again = await cortex(["setup", "codex", "--json"], copy);
+          const again = await agenthead(["setup", "codex", "--json"], copy);
           expect(JSON.parse(again.stdout).files[0].action).toBe("unchanged");
         } else {
           expect(config).toBe(fixture("codex/config.toml") + "\n");
           expect(existsSync(join(copy, "AGENTS.md"))).toBe(false);
         }
         const before = snapshot(copy);
-        expect((await cortex(args, copy)).code).toBe(0);
+        expect((await agenthead(args, copy)).code).toBe(0);
         expect(snapshot(copy)).toEqual(before);
         expect(snapshot()).toEqual(original);
       } finally {
@@ -461,7 +467,7 @@ describe("Codex --force", () => {
   it("rewrites only the launch command and args, retaining customized settings", async () => {
     const custom = fixture("codex/custom.toml");
     place(".codex/config.toml", custom);
-    expect((await cortex(["setup", "codex", "--force"])).code).toBe(0);
+    expect((await agenthead(["setup", "codex", "--force"])).code).toBe(0);
     expect(read(".codex/config.toml")).toBe(
       custom.replace(
         'args = ["/work/another-project"]',
@@ -469,28 +475,28 @@ describe("Codex --force", () => {
       ),
     );
     expect(read(".codex/config.toml.bak")).toBe(custom);
-    expect((await cortex(["setup", "codex", "--remove"])).stdout).toContain(
+    expect((await agenthead(["setup", "codex", "--remove"])).stdout).toContain(
       "not the one setup writes",
     );
-    expect((await cortex(["setup", "codex", "--remove", "--force"])).code).toBe(
-      0,
-    );
+    expect(
+      (await agenthead(["setup", "codex", "--remove", "--force"])).code,
+    ).toBe(0);
     expect(existsSync(join(project, ".codex/config.toml"))).toBe(false);
   });
   it("does not overwrite or remove a conflicting server even with --force", async () => {
-    const custom = '[mcp_servers.cortex]\ncommand = "other"\n';
+    const custom = '[mcp_servers.agenthead]\ncommand = "other"\n';
     place(".codex/config.toml", custom);
-    expect((await cortex(["setup", "codex", "--force"])).code).toBe(1);
+    expect((await agenthead(["setup", "codex", "--force"])).code).toBe(1);
     expect(snapshot()).toEqual({ ".codex/config.toml": custom });
-    expect((await cortex(["setup", "codex", "--remove", "--force"])).code).toBe(
-      0,
-    );
+    expect(
+      (await agenthead(["setup", "codex", "--remove", "--force"])).code,
+    ).toBe(0);
     expect(snapshot()).toEqual({ ".codex/config.toml": custom });
   });
   it.each(["claude-code", "cursor", "generic"])(
     "refuses --force for %s",
     async (target) => {
-      expect((await cortex(["setup", target, "--force"])).code).toBe(2);
+      expect((await agenthead(["setup", target, "--force"])).code).toBe(2);
       expect(readdirSync(project)).toEqual([]);
     },
   );
@@ -504,14 +510,14 @@ describe("Codex instruction merging", () => {
       const suffix = "\n# Later notes\n";
       const before = prefix + "\n" + previous + suffix;
       place("AGENTS.md", before);
-      const result = await cortex(["setup", "codex"]);
+      const result = await agenthead(["setup", "codex"]);
       expect(result).toMatchObject({ code: 0, stderr: "" });
       expect(result.stdout).toContain("AGENTS.md: upgraded");
       expect(read("AGENTS.md")).toBe(prefix + "\n" + agentsSnippet + suffix);
       expect(read("AGENTS.md.bak")).toBe(before);
       // Remove the earlier block directly too, without going through an upgrade.
       place("AGENTS.md", before);
-      expect((await cortex(["setup", "codex", "--remove"])).code).toBe(0);
+      expect((await agenthead(["setup", "codex", "--remove"])).code).toBe(0);
       expect(read("AGENTS.md")).toBe(prefix + suffix);
       expect(read("AGENTS.md.bak")).toBe(before);
     },
@@ -520,8 +526,8 @@ describe("Codex instruction merging", () => {
     "round trips existing instructions %j exactly",
     async (text) => {
       place("AGENTS.md", text);
-      await cortex(["setup", "codex"]);
-      await cortex(["setup", "codex", "--remove"]);
+      await agenthead(["setup", "codex"]);
+      await agenthead(["setup", "codex", "--remove"]);
       if (text) expect(read("AGENTS.md")).toBe(text);
       else expect(existsSync(join(project, "AGENTS.md"))).toBe(false);
     },
@@ -530,31 +536,31 @@ describe("Codex instruction merging", () => {
     "keeps lines separate when notes follow the block: %j",
     async (text) => {
       place("AGENTS.md", text);
-      await cortex(["setup", "codex"]);
+      await agenthead(["setup", "codex"]);
       place("AGENTS.md", read("AGENTS.md") + "# Later notes\n");
-      await cortex(["setup", "codex", "--remove"]);
+      await agenthead(["setup", "codex", "--remove"]);
       expect(read("AGENTS.md")).toBe(
         text + (text.endsWith("\n") ? "" : "\n") + "# Later notes\n",
       );
     },
   );
-  it("preserves instructions appended after the Cortex block", async () => {
+  it("preserves instructions appended after the AgentHead block", async () => {
     place("AGENTS.md", "# Team\n");
-    await cortex(["setup", "codex"]);
+    await agenthead(["setup", "codex"]);
     place("AGENTS.md", read("AGENTS.md") + "\n# Later notes\n");
-    await cortex(["setup", "codex", "--remove"]);
+    await agenthead(["setup", "codex", "--remove"]);
     expect(read("AGENTS.md")).toBe("# Team\n\n# Later notes\n");
   });
   it.each([
-    "<!-- cortex:start -->\n",
-    "<!-- cortex:end -->\n",
-    "<!-- cortex:end -->\n<!-- cortex:start -->\n",
+    "<!-- agenthead:start -->\n",
+    "<!-- agenthead:end -->\n",
+    "<!-- agenthead:end -->\n<!-- agenthead:start -->\n",
     agentsSnippet + agentsSnippet,
-    "inline <!-- cortex:start -->\n<!-- cortex:end -->\n",
+    "inline <!-- agenthead:start -->\n<!-- agenthead:end -->\n",
   ])("refuses ambiguous markers without changing config: %j", async (text) => {
     place("AGENTS.md", text);
     for (const args of [[], ["--remove"]]) {
-      const result = await cortex(["setup", "codex", ...args]);
+      const result = await agenthead(["setup", "codex", ...args]);
       expect(result.code).toBe(1);
       expect(snapshot()).toEqual({ "AGENTS.md": text });
     }
@@ -571,7 +577,8 @@ describe("minimal Codex TOML merge", () => {
   ])(
     "reports every non-matching args value and allows an explicit rewrite: %j",
     (args) => {
-      const before = '[mcp_servers.cortex]\ncommand = "cortex-mcp"\n' + args;
+      const before =
+        '[mcp_servers.agenthead]\ncommand = "agenthead-mcp"\n' + args;
       for (const remove of [false, true]) {
         expect(codexConfig(before, project, remove)).toMatchObject({
           leave: "kept",
@@ -597,14 +604,14 @@ describe("minimal Codex TOML merge", () => {
     const suffix = '[mcp_servers.docs]\r\ncommand = "docs"\r\n';
     const before =
       prefix +
-      '["mcp_servers"."cortex"] # ours\r\ncommand = "npx"\r\nargs = ["cortex-mcp", "/other"]\r\nstartup_timeout_sec = 30\r\n[mcp_servers.cortex.env]\r\nMODE = "local"\r\n' +
+      '["mcp_servers"."agenthead"] # ours\r\ncommand = "npx"\r\nargs = ["agenthead-mcp", "/other"]\r\nstartup_timeout_sec = 30\r\n[mcp_servers.agenthead.env]\r\nMODE = "local"\r\n' +
       suffix;
     const rewritten = codexConfig(before, project, false, true);
     expect(rewritten).toMatchObject({
       write: before
-        .replace('command = "npx"', 'command = "cortex-mcp"')
+        .replace('command = "npx"', 'command = "agenthead-mcp"')
         .replace(
-          'args = ["cortex-mcp", "/other"]',
+          'args = ["agenthead-mcp", "/other"]',
           `args = [${JSON.stringify(project)}]`,
         ),
     });
@@ -613,7 +620,7 @@ describe("minimal Codex TOML merge", () => {
     });
     // Handle a missing args key even when the last assignment has no newline.
     const missing = codexConfig(
-      '[mcp_servers.cortex]\ncommand = "cortex-mcp"',
+      '[mcp_servers.agenthead]\ncommand = "agenthead-mcp"',
       project,
       false,
       true,
@@ -654,21 +661,21 @@ describe("minimal Codex TOML merge", () => {
     'model = "a" garbage',
     'model = "a"\nmodel = "b"',
     '"model" = "a"\nmodel = "b"',
-    '[mcp_servers.cortex]\ncommand = "cortex-mcp"\n["mcp_servers"."cortex"]\n',
-    '[mcp_servers.cortex]\ncommand = "cortex-mcp"\n["mcp_servers"."cort\\u0065x"]\n',
-    '[mcp_servers]\ncortex = "other"',
+    '[mcp_servers.agenthead]\ncommand = "agenthead-mcp"\n["mcp_servers"."agenthead"]\n',
+    '[mcp_servers.agenthead]\ncommand = "agenthead-mcp"\n["mcp_servers"."agenth\\u0065ad"]\n',
+    '[mcp_servers]\nagenthead = "other"',
     'mcp_servers = "other"',
     "mcp_servers = {}",
-    'mcp_servers.cortex.command = "other"',
-    '[mcp_servers.cortex.env]\nA = "b"',
-    '[mcp_servers.cortex]\ncommand = "cortex-mcp"\ncommand = "other"',
+    'mcp_servers.agenthead.command = "other"',
+    '[mcp_servers.agenthead.env]\nA = "b"',
+    '[mcp_servers.agenthead]\ncommand = "agenthead-mcp"\ncommand = "other"',
     '[mcp_servers.docs]\ncommand = "docs"\n[mcp_servers.docs]\n',
     '[mcp_servers.docs]\ncommand = "docs"\n[mcp_servers.docs.command]\n',
     '[mcp_servers.docs]\n[mcp_servers]\ndocs = "other"',
-    "[[mcp_servers.cortex]]",
-    "[mcp_servers.cortex",
-    "[mcp_servers..cortex]",
-    "[mcp_servers.cortex] trailing",
+    "[[mcp_servers.agenthead]]",
+    "[mcp_servers.agenthead",
+    "[mcp_servers..agenthead]",
+    "[mcp_servers.agenthead] trailing",
     'model = """multiline\nvalue"""',
     'args = [\n"one",\n]',
     'args = ["one" "two"]',
@@ -689,7 +696,7 @@ describe("minimal Codex TOML merge", () => {
     async (text) => {
       place(".codex/config.toml", text);
       for (const args of [[], ["--remove"]]) {
-        const result = await cortex(["setup", "codex", ...args]);
+        const result = await agenthead(["setup", "codex", ...args]);
         expect(result.code).toBe(1);
         expect(result.stderr).toContain("nothing was changed");
         expect(snapshot()).toEqual({ ".codex/config.toml": text });
@@ -699,19 +706,19 @@ describe("minimal Codex TOML merge", () => {
   it("does not echo secrets on parse errors", async () => {
     const secret = "AKIA" + "FAKE".repeat(4);
     place(".codex/config.toml", `token = ${secret}`);
-    const result = await cortex(["setup", "codex", "--json"]);
+    const result = await agenthead(["setup", "codex", "--json"]);
     expect(result.code).toBe(1);
     expect(JSON.parse(result.stderr).error).not.toContain(secret);
   });
   it("recognizes quoted table aliases, preserves comments and a following table on removal", () => {
-    const before = `# team\n[ 'mcp_servers' . "cort\\u0065x" ] # ours\ncommand = 'cortex-mcp'\n# inside\nargs = [${JSON.stringify(project)},] # root\n\n[features]\nflag = true\n`;
+    const before = `# team\n[ 'mcp_servers' . "agenth\\u0065ad" ] # ours\ncommand = 'agenthead-mcp'\n# inside\nargs = [${JSON.stringify(project)},] # root\n\n[features]\nflag = true\n`;
     expect(codexConfig(before, project, false)).toEqual({ leave: "unchanged" });
     expect(codexConfig(before, project, true)).toMatchObject({
       write: "# team\n# inside\n\n[features]\nflag = true\n",
     });
   });
   it("keeps a customized child table instead of deleting its parent", () => {
-    const before = `[mcp_servers.cortex]\ncommand = "cortex-mcp"\nargs = [${JSON.stringify(project)}]\n[mcp_servers.cortex.env]\nMODE = "local"\n`;
+    const before = `[mcp_servers.agenthead]\ncommand = "agenthead-mcp"\nargs = [${JSON.stringify(project)}]\n[mcp_servers.agenthead.env]\nMODE = "local"\n`;
     expect(codexConfig(before, project, false)).toEqual({ leave: "unchanged" });
     expect(codexConfig(before, project, true)).toMatchObject({ leave: "kept" });
   });
@@ -737,7 +744,7 @@ describe("Cursor config validation", () => {
   ])("refuses %s on setup and removal", async (text) => {
     place(".cursor/mcp.json", text);
     for (const args of [[], ["--remove"]]) {
-      expect((await cortex(["setup", "cursor", ...args])).code).toBe(1);
+      expect((await agenthead(["setup", "cursor", ...args])).code).toBe(1);
       expect(snapshot()).toEqual({ ".cursor/mcp.json": text });
     }
   });
@@ -747,29 +754,31 @@ describe("generic MCP config", () => {
   it.each([{ args: [] }, { args: ["--json"] }])(
     "prints pasteable JSON without writing files: %j",
     async ({ args }) => {
-      const result = await cortex(["setup", "generic", ...args]);
+      const result = await agenthead(["setup", "generic", ...args]);
       expect(result).toMatchObject({ code: 0, stderr: "" });
       expect(JSON.parse(result.stdout)).toEqual({
-        mcpServers: { cortex: { command: "cortex-mcp", args: [project] } },
+        mcpServers: {
+          agenthead: { command: "agenthead-mcp", args: [project] },
+        },
       });
-      expect(await cortex(["setup", "generic", ...args])).toEqual(result);
+      expect(await agenthead(["setup", "generic", ...args])).toEqual(result);
       expect(readdirSync(project)).toEqual([]);
     },
   );
   it("--remove is a repeatable no-op", async () => {
-    const result = await cortex(["setup", "generic", "--remove"]);
+    const result = await agenthead(["setup", "generic", "--remove"]);
     expect(result).toEqual({
       code: 0,
       stderr: "",
       stdout: "Nothing to remove.\n",
     });
-    expect(await cortex(["setup", "generic", "--remove"])).toEqual(result);
+    expect(await agenthead(["setup", "generic", "--remove"])).toEqual(result);
     expect(readdirSync(project)).toEqual([]);
   });
   it.each(["codex", "cursor", "generic"])(
     "refuses --hooks for %s",
     async (target) => {
-      expect((await cortex(["setup", target, "--hooks"])).code).toBe(2);
+      expect((await agenthead(["setup", target, "--hooks"])).code).toBe(2);
       expect(readdirSync(project)).toEqual([]);
     },
   );

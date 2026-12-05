@@ -19,7 +19,7 @@ import { clearTimeout, setTimeout } from "node:timers";
 import { fileURLToPath, URL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "cortex-pack-")));
+const temp = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-pack-")));
 const project = join(temp, "consumer");
 const tarballs = join(temp, "tarballs");
 const stage = join(temp, "stage");
@@ -48,7 +48,7 @@ const env = {
   npm_config_globalconfig: join(temp, "global-npmrc"),
   // Discovery falls back to USERPROFILE with HOME absent; keep credentials local.
   USERPROFILE: join(temp, "home"),
-  CORTEX_LSP: "off",
+  AGENTHEAD_LSP: "off",
 };
 
 function run(command, args, cwd = project) {
@@ -111,7 +111,7 @@ async function handshake(bin) {
           if (message.id !== 1) return;
           assert.equal(message.error, undefined);
           assert.equal(message.result.protocolVersion, "2024-11-05");
-          assert.equal(message.result.serverInfo.name, "cortex");
+          assert.equal(message.result.serverInfo.name, "agenthead");
           assert.ok(message.result.capabilities.tools);
           child.stdin.write(
             JSON.stringify({
@@ -132,7 +132,7 @@ async function handshake(bin) {
           params: {
             protocolVersion: "2024-11-05",
             capabilities: {},
-            clientInfo: { name: "cortex-pack-smoke", version: "0.0.0" },
+            clientInfo: { name: "agenthead-pack-smoke", version: "0.0.0" },
           },
         }) + "\n",
       );
@@ -159,7 +159,7 @@ try {
 
   const dependencies = {};
   const packages = {};
-  const cortexTarballs = [];
+  const agentheadTarballs = [];
   for (const { location, manifest } of workspaces) {
     assert.equal(manifest.private, true, manifest.name);
     assert.equal(manifest.publishConfig, undefined, manifest.name);
@@ -193,7 +193,7 @@ try {
       ),
     );
     const tarball = join(tarballs, packed.filename);
-    cortexTarballs.push(tarball);
+    agentheadTarballs.push(tarball);
     dependencies[manifest.name] = `file:${tarball}`;
     const {
       name,
@@ -215,7 +215,7 @@ try {
 
   // Repack the installed third-party runtime closure as local test fixtures.
   // This retains the already built SQLite binding for this Node/platform and
-  // avoids network-dependent prebuild/header downloads. Cortex itself is always
+  // avoids network-dependent prebuild/header downloads. AgentHead itself is always
   // installed from the unmodified output of npm pack above.
   const locked = readJson(join(root, "package-lock.json")).packages;
   const queue = workspaces.map(({ location, manifest }) => [
@@ -258,7 +258,7 @@ try {
   }
 
   const consumer = {
-    name: "cortex-pack-consumer",
+    name: "agenthead-pack-consumer",
     version: "1.0.0",
     private: true,
     dependencies,
@@ -277,7 +277,7 @@ try {
     "--ignore-scripts",
     "--no-audit",
     "--no-fund",
-    ...cortexTarballs,
+    ...agentheadTarballs,
   ]);
   const installed = readJson(join(project, "package-lock.json")).packages;
   for (const [location, entry] of Object.entries(installed)) {
@@ -287,7 +287,7 @@ try {
     assert.ok(!lstatSync(join(project, location)).isSymbolicLink(), location);
     assert.ok(realpathSync(join(project, location)).startsWith(project + "/"));
   }
-  assert.ok(!installed["node_modules/@singhharsh1708/cortex-bench"]);
+  assert.ok(!installed["node_modules/@agenthead/bench"]);
   assert.ok(!installed["node_modules/@anthropic-ai/sdk"]);
   for (const { location, manifest } of workspaces) {
     const directory = join(project, "node_modules", manifest.name);
@@ -306,12 +306,12 @@ try {
 
   writeFileSync(
     join(project, "consumer.mts"),
-    `import { EvidenceStore, type EvidenceRecord } from "@singhharsh1708/cortex-core";
-import { GraphStore } from "@singhharsh1708/cortex-graph";
-import { lspOptionsFromEnv } from "@singhharsh1708/cortex-graph/lsp";
-import { packageName } from "@singhharsh1708/cortex-cli";
-import { createServer } from "@singhharsh1708/cortex-mcp";
-import { runTask } from "@singhharsh1708/cortex-conductor";
+    `import { EvidenceStore, type EvidenceRecord } from "@agenthead/core";
+import { GraphStore } from "@agenthead/graph";
+import { lspOptionsFromEnv } from "@agenthead/graph/lsp";
+import { packageName } from "@agenthead/cli";
+import { createServer } from "@agenthead/mcp";
+import { runTask } from "@agenthead/conductor";
 const store = new EvidenceStore(".");
 const records: EvidenceRecord[] = store.search("smoke");
 const graph = new GraphStore(".");
@@ -336,16 +336,16 @@ store.close();
     "-e",
     workspaces
       .map(({ manifest }) => `await import(${JSON.stringify(manifest.name)});`)
-      .join("\n") + '\nawait import("@singhharsh1708/cortex-graph/lsp");',
+      .join("\n") + '\nawait import("@agenthead/graph/lsp");',
   ]);
 
   const bin = (name) => join(project, "node_modules/.bin", name);
-  const cortex = (...args) => run(bin("cortex"), args);
-  const agents = cortex("agents");
+  const agenthead = (...args) => run(bin("agenthead"), args);
+  const agents = agenthead("agents");
   for (const id of ["claude", "codex", "cursor"]) {
     assert.match(agents, new RegExp(`^${id}: `, "m"));
   }
-  const route = cortex("route", "x", "--size", "tiny", "--risk", "low");
+  const route = agenthead("route", "x", "--size", "tiny", "--risk", "low");
   for (const role of ["plan", "implement", "verify"]) {
     assert.match(route, new RegExp(`^${role}: `, "m"));
   }
@@ -353,13 +353,13 @@ store.close();
     "The smoke fixture keeps the retry budget at three attempts.\n";
   writeFileSync(join(project, "evidence.txt"), content);
   writeFileSync(join(project, "example.ts"), "export const smoke = 1;\n");
-  assert.equal(JSON.parse(cortex("init", "--json")).created, true);
+  assert.equal(JSON.parse(agenthead("init", "--json")).created, true);
   const ingested = JSON.parse(
-    cortex("ingest", "evidence.txt", "--kind", "doc", "--json"),
+    agenthead("ingest", "evidence.txt", "--kind", "doc", "--json"),
   );
   assert.equal(ingested.redacted, false);
   const pack = JSON.parse(
-    cortex(
+    agenthead(
       "pack",
       "--task",
       "Explain the retry budget",
@@ -372,11 +372,11 @@ store.close();
   assert.ok(
     pack.items.some((item) => item.id === ingested.id && item.text === content),
   );
-  assert.equal(cortex("recover", ingested.handle), content);
+  assert.equal(agenthead("recover", ingested.handle), content);
   // Exercise WASM/grammar resolution from the installed graph package too.
-  cortex("graph", "index", "--json");
+  agenthead("graph", "index", "--json");
   const definition = JSON.parse(
-    cortex("definitions", "example.ts:1:14", "--json"),
+    agenthead("definitions", "example.ts:1:14", "--json"),
   );
   assert.equal(definition.source, "graph");
   assert.ok(
@@ -387,7 +387,7 @@ store.close();
         location.column === 14,
     ),
   );
-  await handshake(bin("cortex-mcp"));
+  await handshake(bin("agenthead-mcp"));
   process.stdout.write(
     "Packed install passed: types, exports, agents, route, init, ingest, pack, recover, graph and MCP initialize (offline, no API key).\n",
   );

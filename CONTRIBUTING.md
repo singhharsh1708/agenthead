@@ -2,7 +2,7 @@
 
 Follow the [code of conduct](CODE_OF_CONDUCT.md). For questions, installation
 help, bug reports and benchmark reports, see [SUPPORT.md](SUPPORT.md) and the
-[issue forms](https://github.com/singhharsh1708/cortex/issues/new/choose).
+[issue forms](https://github.com/singhharsh1708/agenthead/issues/new/choose).
 
 - Work on one issue per branch, branched from `main`.
 - Open a pull request that links the issue.

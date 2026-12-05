@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { buildPack, type EvidenceRecord } from "@singhharsh1708/cortex-core";
+import { buildPack, type EvidenceRecord } from "@agenthead/core";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { GraphStore, loadGraphSignals } from "./index.js";
@@ -22,7 +22,7 @@ let project: string;
 let graph: GraphStore | undefined;
 
 beforeEach(() => {
-  project = mkdtempSync(join(tmpdir(), "cortex-graph-ranking-"));
+  project = mkdtempSync(join(tmpdir(), "agenthead-graph-ranking-"));
   cpSync(new URL("../test-fixtures/repo/", import.meta.url), project, {
     recursive: true,
   });
@@ -223,7 +223,7 @@ it("ranks a named file's dependency above an unrelated shared path word", async 
 
 it("loads only an existing cache and detaches signals before closing it", async () => {
   expect(loadGraphSignals(project)).toBeUndefined();
-  expect(existsSync(join(project, ".cortex"))).toBe(false);
+  expect(existsSync(join(project, ".agenthead"))).toBe(false);
   await index();
   graph!.close();
   graph = undefined;
@@ -240,11 +240,11 @@ it("loads only an existing cache and detaches signals before closing it", async 
 it("rejects a symlinked graph cache", () => {
   const target = join(project, "target.db");
   writeFileSync(target, "unchanged");
-  // Create .cortex without creating graph.db.
+  // Create .agenthead without creating graph.db.
   const store = new GraphStore(project);
   store.close();
-  rmSync(join(project, ".cortex/graph.db"));
-  symlinkSync(target, join(project, ".cortex/graph.db"));
+  rmSync(join(project, ".agenthead/graph.db"));
+  symlinkSync(target, join(project, ".agenthead/graph.db"));
   expect(loadGraphSignals(project)).toBeUndefined();
   expect(readFileSync(target, "utf8")).toBe("unchanged");
 });
@@ -252,7 +252,7 @@ it("rejects a symlinked graph cache", () => {
 it.each([0, 2, 999])(
   "ignores unsupported schema version %s without changing the database",
   (version) => {
-    const directory = join(project, ".cortex");
+    const directory = join(project, ".agenthead");
     mkdirSync(directory);
     const path = join(directory, "graph.db");
     const db = new Database(path);
@@ -277,7 +277,7 @@ it("reads a supported cache without changing its bytes or journal mode", async (
   await index();
   graph!.close();
   graph = undefined;
-  const directory = join(project, ".cortex");
+  const directory = join(project, ".agenthead");
   const path = join(directory, "graph.db");
   const db = new Database(path);
   try {
@@ -298,12 +298,12 @@ it("reads a supported cache without changing its bytes or journal mode", async (
 it.each(["text", "directory", "missing tables", "invalid JSON"])(
   "ignores graph open or snapshot read errors: %s",
   async (corruption) => {
-    const path = join(project, ".cortex/graph.db");
+    const path = join(project, ".agenthead/graph.db");
     if (corruption === "invalid JSON") {
       await index();
       graph!.close();
       graph = undefined;
-    } else mkdirSync(join(project, ".cortex"));
+    } else mkdirSync(join(project, ".agenthead"));
     if (corruption === "text") writeFileSync(path, "not a SQLite database");
     else if (corruption === "directory") mkdirSync(path);
     else {

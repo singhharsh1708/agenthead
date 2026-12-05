@@ -11,10 +11,10 @@ import { route } from "./route-command.js";
 import { conductorRun } from "./run-command.js";
 import { parallel } from "./parallel-command.js";
 
-export const help = `Usage: cortex <command> [options]
+export const help = `Usage: agenthead <command> [options]
 
   agents                                  List installed coding agents and local login status
-  init                                    Create .cortex/ in the current directory
+  init                                    Create .agenthead/ in the current directory
   ingest <file | ->                       Store a file, or piped output, as evidence.
                                           Secrets are redacted first. Piped input is a
                                           tool_output; a file is a source.
@@ -25,7 +25,7 @@ export const help = `Usage: cortex <command> [options]
                                           Print the evidence for a task within a token budget.
                                           The budget counts evidence text only, not the task,
                                           the headers or the omission notes. Without --budget,
-                                          Cortex sizes it from the evidence (1,000 to 4,000
+                                          AgentHead sizes it from the evidence (1,000 to 4,000
                                           tokens), and prints no pack when the matches are
                                           all files under 6,000 tokens in total, or when all
                                           it would keep in full is files the task names.
@@ -36,13 +36,13 @@ export const help = `Usage: cortex <command> [options]
   route "<task>" [--size <size>] [--risk <risk>]
                                           Explain plan, implement and independent verify choices
                                           and fallbacks. Sizes: tiny, small, medium, large;
-                                          risks: low, medium, high. Uses .cortex/routing.json
+                                          risks: low, medium, high. Uses .agenthead/routing.json
                                           overrides; never runs an agent or calls a model
   run "<task>"                            Plan, implement and independently verify a task
       --budget-tokens <tokens>            Dispatch budget (default 100000; usage may be estimated)
       --max-rounds <0|1|2>                Fix rounds after implementation (default 2)
       --agents <module>                   Override native adapters with a trusted local module;
-                                          CORTEX_AGENTS_MODULE also sets it. See docs/conductor-run.md.
+                                          AGENTHEAD_AGENTS_MODULE also sets it. See docs/conductor-run.md.
   parallel <plan.json>                    Run independent parts in isolated git worktrees,
                                           then merge serially. See docs/conductor-parallel.md.
   ledger add <kind> --task <id> ...       Record a fact, inference, change, check or claim for
@@ -76,28 +76,28 @@ export const help = `Usage: cortex <command> [options]
                                           evidence the store no longer holds
   links stale                             Links whose evidence is stale (its file changed) or
                                           missing from the store
-  graph index                             Build or update the code graph in .cortex/graph.db,
+  graph index                             Build or update the code graph in .agenthead/graph.db,
                                           which pack also uses for ranking
   definitions <file>:<line>:<column>      Where the symbol at a position is declared
   references <file>:<line>:<column>       Uses of the symbol at a position, without its
                                           declaration. Both update the graph first and answer
                                           from name matches in it, and say which source
-                                          answered. With CORTEX_LSP=on they first ask an
+                                          answered. With AGENTHEAD_LSP=on they first ask an
                                           installed language server (TypeScript, JavaScript,
                                           Python). A language server can run code from the
                                           project, so they are off unless you set it.
-  setup claude-code [--hooks] [--remove]  Register cortex-mcp in .mcp.json and add the Cortex
+  setup claude-code [--hooks] [--remove]  Register agenthead-mcp in .mcp.json and add the AgentHead
                                           skill; --hooks adds hooks to .claude/settings.json.
                                           Merges with existing entries and backs files up;
-                                          --remove takes out the Cortex entries
+                                          --remove takes out the AgentHead entries
   setup codex [--remove] [--force]        Merge .codex/config.toml and an AGENTS.md snippet;
                                           --force rewrites a different directory or removes
-                                          a customized Cortex server with --remove
-  setup cursor [--remove]                 Merge .cursor/mcp.json and add a Cortex rule
+                                          a customized AgentHead server with --remove
+  setup cursor [--remove]                 Merge .cursor/mcp.json and add an AgentHead rule
   setup generic                           Print MCP JSON for any client; writes no files
   hook post-tool | stop [--task <id>]     Claude Code hooks, reading the event on stdin:
                                           post-tool stores Bash output as evidence; stop, when
-                                          a task is set (--task or CORTEX_TASK), keeps Claude
+                                          a task is set (--task or AGENTHEAD_TASK), keeps Claude
                                           from stopping once while it is not verified.
                                           A hook never fails Claude Code: errors go to stderr
 
@@ -105,7 +105,7 @@ Recoveries count core recovery calls from all clients, including failed attempts
 
 Every command accepts --json for machine-readable output. Errors exit non-zero
 (2 for a usage error, 1 otherwise) and print to stderr.
-Cortex runs locally and needs no API key. Only the real-agent benchmark needs one.
+AgentHead runs locally and needs no API key. Only the real-agent benchmark needs one.
 `;
 
 const commands = {
@@ -158,8 +158,8 @@ export async function run(argv: string[], ctx: Context): Promise<number> {
     ctx.stderr.write(
       json
         ? JSON.stringify({ error: message }) + "\n"
-        : `cortex: ${message}\n` +
-            (usage ? "Run `cortex --help` for usage.\n" : ""),
+        : `agenthead: ${message}\n` +
+            (usage ? "Run `agenthead --help` for usage.\n" : ""),
     );
     return usage ? 2 : 1;
   }

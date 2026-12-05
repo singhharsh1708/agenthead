@@ -64,7 +64,9 @@ export function verificationWorkspace(cwd: string): {
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
   const source = realpathSync(git("rev-parse", "--show-toplevel"));
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), "cortex-verify-")));
+  const directory = realpathSync(
+    mkdtempSync(join(tmpdir(), "agenthead-verify-")),
+  );
   const target = join(directory, "project");
   const dispose = () => rmSync(directory, { recursive: true, force: true });
   const notes: string[] = [];

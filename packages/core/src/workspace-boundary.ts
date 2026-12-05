@@ -43,7 +43,7 @@ const defaultExclusions = [
 
 // The store's own database and blobs. Compared without case, as the project may
 // sit on a case-insensitive filesystem.
-const storeDirectory = ".cortex";
+const storeDirectory = ".agenthead";
 
 const foldCase = (value: string) =>
   sep === "\\" ? value.toLowerCase() : value;
@@ -213,7 +213,7 @@ export class WorkspaceBoundary {
     }
     const relativePath = relative(this.realProject, absolutePath);
     if (source) {
-      // Both names: a link into .cortex is as much the store as the path itself.
+      // Both names: a link into .agenthead is as much the store as the path itself.
       for (const name of [requestedPath, relativePath]) {
         if (name.split(sep)[0]!.toLowerCase() === storeDirectory) {
           throw new StoreSourceError(path);

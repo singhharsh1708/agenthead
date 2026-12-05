@@ -25,12 +25,12 @@ Additional commands and outcomes:
 
 <!-- Explain test coverage, reproduction steps, compatibility concerns or follow-up work.
 For benchmarks, identify the commit, tasks, agent/model, budgets, repeats and cache
-conditions; include both baseline and Cortex outcomes. Fake-agent runs are offline
+conditions; include both baseline and AgentHead outcomes. Fake-agent runs are offline
 and synthetic. No paid model run is required for a pull request. -->
 
 - [ ] I linked the issue and described the change.
 - [ ] I recorded verification commands and their actual outcomes above.
 - [ ] I added or updated tests for behavior changes, or explained why they do not apply.
-- [ ] I followed [CONTRIBUTING.md](https://github.com/singhharsh1708/cortex/blob/main/CONTRIBUTING.md) and the [code of conduct](https://github.com/singhharsh1708/cortex/blob/main/CODE_OF_CONDUCT.md).
+- [ ] I followed [CONTRIBUTING.md](https://github.com/singhharsh1708/agenthead/blob/main/CONTRIBUTING.md) and the [code of conduct](https://github.com/singhharsh1708/agenthead/blob/main/CODE_OF_CONDUCT.md).
 
 <!-- Report vulnerabilities privately using SECURITY.md, not in this pull request. -->

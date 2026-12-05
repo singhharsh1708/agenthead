@@ -6,7 +6,7 @@ import {
   type EvidenceStore,
   type StaleLink,
   type Task,
-} from "@singhharsh1708/cortex-core";
+} from "@agenthead/core";
 import { UsageError, emit, openStore, parse, type Context } from "./context.js";
 
 const listedDecisionStatuses = [...decisionStatuses, "superseded"] as const;
@@ -27,7 +27,7 @@ function choice<T extends string>(
 function oneTitle(positionals: string[], command: string): string {
   const [value, ...extra] = positionals;
   if (value === undefined || extra.length > 0 || !value.trim()) {
-    throw new UsageError(`cortex ${command} takes one quoted title`);
+    throw new UsageError(`agenthead ${command} takes one quoted title`);
   }
   return value;
 }
@@ -54,7 +54,7 @@ function checkId(value: string, kind: "decision" | "task"): void {
 
 function noArguments(positionals: string[], command: string): void {
   if (positionals.length > 0) {
-    throw new UsageError(`cortex ${command} takes no arguments`);
+    throw new UsageError(`agenthead ${command} takes no arguments`);
   }
 }
 

@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { EvidenceStore } from "@singhharsh1708/cortex-core";
+import { EvidenceStore } from "@agenthead/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { renderTaskPrompt } from "./agent-context.js";
 import { CodexAgentAdapter, CODEX_MAX_ATTEMPTS } from "./codex.js";
@@ -24,7 +24,9 @@ import { runTasks, type AgentAdapter, type RunConfig } from "./runner.js";
 import { loadTasks, type Task } from "./tasks.js";
 
 const exec = promisify(execFile);
-const cli = fileURLToPath(new URL("../bin/cortex-bench.js", import.meta.url));
+const cli = fileURLToPath(
+  new URL("../bin/agenthead-bench.js", import.meta.url),
+);
 const rates = { input: 2, cached: 0.5, cacheWrite: 3, output: 8 };
 const eventUsage = {
   input_tokens: 1000,
@@ -82,8 +84,8 @@ beforeEach(async () => {
   env = {
     PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
     CODEX_HOME: login,
-    CORTEX_BENCH_CODEX_BIN: binary,
-    CORTEX_BENCH_MCP_BIN: join(root, "cortex mcp"),
+    AGENTHEAD_BENCH_CODEX_BIN: binary,
+    AGENTHEAD_BENCH_MCP_BIN: join(root, "agenthead mcp"),
     OPENAI_API_KEY: "must-not-reach-child",
     ANTHROPIC_API_KEY: "must-not-reach-child",
     TMPDIR: root,
@@ -138,7 +140,7 @@ function adapter(): CodexAgentAdapter {
 }
 
 describe("Codex CLI adapter (only a mocked executable)", () => {
-  it("uses identical model, effort, sandbox, prompt and limits apart from Cortex MCP flags and pack", async () => {
+  it("uses identical model, effort, sandbox, prompt and limits apart from AgentHead MCP flags and pack", async () => {
     await fake(
       record.replace("RECORD", join(root, "record")) +
         solve +
@@ -165,7 +167,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
         });
         const result = await native.run(t, c);
         expect(await readdir(c.workspace)).not.toContain("check-leak.txt");
-        if (c.configuration === "cortex") {
+        if (c.configuration === "agenthead") {
           // MCP's external store holds the pack's original evidence.
           const store = new EvidenceStore(dirname(c.workspace));
           try {
@@ -181,7 +183,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       },
     };
     const attempts = await runTasks([task], observed, config);
-    const [baseline, cortex] = await recordings();
+    const [baseline, agenthead] = await recordings();
     expect(workspaceFiles).toEqual([["input.txt"], ["input.txt"]]);
     expect(baseline!.args.slice(0, -1)).toEqual([
       "exec",
@@ -196,7 +198,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       "model_reasoning_effort=medium",
     ]);
     expect(baseline!.args.join(" ")).not.toContain("mcp_servers");
-    const common = cortex!.args
+    const common = agenthead!.args
       .slice(0, -1)
       .filter(
         (arg, index, args) =>
@@ -204,29 +206,29 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
           !(arg === "-c" && args[index + 1]?.startsWith("mcp_servers.")),
       );
     expect(common).toEqual(baseline!.args.slice(0, -1));
-    expect(cortex!.args).toContain(
-      `mcp_servers.cortex.command=${JSON.stringify(env.CORTEX_BENCH_MCP_BIN)}`,
+    expect(agenthead!.args).toContain(
+      `mcp_servers.agenthead.command=${JSON.stringify(env.AGENTHEAD_BENCH_MCP_BIN)}`,
     );
-    expect(cortex!.args).toContain(
-      `mcp_servers.cortex.args=${JSON.stringify([dirname(workspaces[1]!)])}`,
+    expect(agenthead!.args).toContain(
+      `mcp_servers.agenthead.args=${JSON.stringify([dirname(workspaces[1]!)])}`,
     );
     expect(baseline!.stdin).toBe(task.prompt);
-    expect(cortex!.stdin).toBe(contexts[1]);
+    expect(agenthead!.stdin).toBe(contexts[1]);
     expect(contexts[1]).toMatch(
-      /^Copy input.txt into answer.txt.\n\nCortex selected/,
+      /^Copy input.txt into answer.txt.\n\nAgentHead selected/,
     );
-    for (const call of [baseline!, cortex!]) {
+    for (const call of [baseline!, agenthead!]) {
       expect(call.args.at(-1)).toBe("-");
       expect(call.args).not.toContain(call.stdin);
       expect(call.files).toEqual(["auth.json"]);
       expect(call.auth).toBe('{"fake":"offline-login"}');
       expect(call.key).toBeUndefined();
       expect(call.anthropic).toBeUndefined();
-      expect(call.cwd).toMatch(/cortex-bench-.*\/workspace$/);
+      expect(call.cwd).toMatch(/agenthead-bench-.*\/workspace$/);
       await expect(access(call.cwd)).rejects.toThrow();
       await expect(access(call.home)).rejects.toThrow();
     }
-    expect(baseline!.home).not.toBe(cortex!.home);
+    expect(baseline!.home).not.toBe(agenthead!.home);
     for (const attempt of attempts) {
       expect(attempt).toMatchObject({
         passed: true,
@@ -249,14 +251,14 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     });
     const markdown = renderMarkdown(report);
     expect(markdown).toContain("baseline Estimated cost per success (USD)");
-    expect(markdown).toContain("cortex Reasoning output tokens");
+    expect(markdown).toContain("agenthead Reasoning output tokens");
     expect(markdown).toContain("Subscription runs have no per-call bill");
     await expect(
       access(join(task.directory!, "check-marker")),
     ).rejects.toThrow();
   });
 
-  it("shares baseline prompt for a Cortex noop and gives every cold attempt its own nonce", async () => {
+  it("shares baseline prompt for an AgentHead noop and gives every cold attempt its own nonce", async () => {
     await fake(
       record.replace("RECORD", join(root, "record")) + solve + completed(),
     );
@@ -276,7 +278,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     expect(attempts.filter((a) => a.noop)).toHaveLength(2);
     expect(
       calls.filter((c) =>
-        c.args.some((a) => a.startsWith("mcp_servers.cortex.command=")),
+        c.args.some((a) => a.startsWith("mcp_servers.agenthead.command=")),
       ),
     ).toHaveLength(2);
   });
@@ -300,7 +302,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     }
   });
 
-  it("accepts a Cortex-only pack larger than Linux's single-argument limit", async () => {
+  it("accepts an AgentHead-only pack larger than Linux's single-argument limit", async () => {
     await writeFile(
       join(task.fixture, "notes.txt"),
       "reference notes\n".repeat(10_000),
@@ -313,11 +315,11 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       contextBudget: 100_000,
     });
     expect(attempts.every((attempt) => attempt.passed)).toBe(true);
-    const [baseline, cortex] = await recordings();
+    const [baseline, agenthead] = await recordings();
     expect(baseline!.stdin).toBe(task.prompt);
-    expect(Buffer.byteLength(cortex!.stdin)).toBeGreaterThan(128 * 1024);
+    expect(Buffer.byteLength(agenthead!.stdin)).toBeGreaterThan(128 * 1024);
     expect(
-      cortex!.args.every((arg) => Buffer.byteLength(arg) < 128 * 1024),
+      agenthead!.args.every((arg) => Buffer.byteLength(arg) < 128 * 1024),
     ).toBe(true);
   });
 
@@ -543,9 +545,9 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     const core = new URL("../../core/dist/index.js", import.meta.url).href;
     await fake(`(async () => {
       ${solve}
-      if (process.argv.some((arg) => arg.startsWith('mcp_servers.cortex.command='))) {
+      if (process.argv.some((arg) => arg.startsWith('mcp_servers.agenthead.command='))) {
         const { EvidenceStore } = await import(${JSON.stringify(core)});
-        const args = process.argv.find((arg) => arg.startsWith('mcp_servers.cortex.args='));
+        const args = process.argv.find((arg) => arg.startsWith('mcp_servers.agenthead.args='));
         const [project] = JSON.parse(args.slice(args.indexOf('=') + 1));
         const store = new EvidenceStore(project);
         store.recover(store.getOriginal('input.txt').handle);
@@ -612,7 +614,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     const missing = await runTasks(
       [task],
       new CodexAgentAdapter({
-        env: { ...env, CORTEX_BENCH_CODEX_BIN: join(root, "missing") },
+        env: { ...env, AGENTHEAD_BENCH_CODEX_BIN: join(root, "missing") },
       }),
       config,
     );
@@ -812,7 +814,7 @@ it("dry-runs the actual CLI against the fake binary and produces an estimated si
   expect(report.attempts.every((a) => a.passed)).toBe(true);
   expect(report.attempts.every((a) => a.cost > 1)).toBe(true);
   expect(stdout).toContain("baseline Estimated total cost (USD)");
-  expect(stdout).toContain("cortex Estimated total cost (USD)");
+  expect(stdout).toContain("agenthead Estimated total cost (USD)");
   expect(stdout).toContain("Subscription runs have no per-call bill");
 });
 

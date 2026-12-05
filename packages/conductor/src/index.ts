@@ -38,7 +38,7 @@ export {
   type TokenUsage,
 } from "./usage.js";
 export { scrubOutputTail } from "./output.js";
-export const packageName = "@singhharsh1708/cortex-conductor";
+export const packageName = "@agenthead/conductor";
 export {
   runTask,
   DEFAULT_BUDGET_TOKENS,

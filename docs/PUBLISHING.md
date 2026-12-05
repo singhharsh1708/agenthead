@@ -8,7 +8,7 @@ Pages build; no workflow, local Jekyll install, Gemfile or npm dependency is nee
    **Deploy from a branch**, branch **main**, folder **/docs**, and save. This
    repository setting requires maintainer access; committing files does not set it.
 3. Wait for GitHub's Pages build/deployment to succeed, then visit
-   `https://singhharsh1708.github.io/cortex/`. Check sidebar navigation, search,
+   `https://singhharsh1708.github.io/agenthead/`. Check sidebar navigation, search,
    and the benchmark page's loaded-data status.
 
 `_config.yml` uses `jekyll-remote-theme` and a pinned Just the Docs release,
