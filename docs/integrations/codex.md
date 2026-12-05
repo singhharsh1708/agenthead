@@ -14,13 +14,9 @@ agent works offline.
 
 Use a Codex CLI version that supports project `.codex/config.toml` files and
 trust the project in Codex so it loads that configuration. `cortex` and
-`cortex-mcp` must be on the CLI's `PATH`. From a Cortex checkout, with Node 22:
-
-```sh
-npm ci
-npm run build
-npm link --workspace packages/cli --workspace packages/mcp
-```
+`cortex-mcp` must be on the CLI's `PATH`. Follow the
+[installation guide](../install.md) to build local tarballs and install them
+globally with Node 22 or newer.
 
 ## Set up
 

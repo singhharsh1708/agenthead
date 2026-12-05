@@ -3,3 +3,5 @@ dist
 .cortex/
 coverage
 *.tsbuildinfo
+packages/*/LICENSE
+/artifacts/

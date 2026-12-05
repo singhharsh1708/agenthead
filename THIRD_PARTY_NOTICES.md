@@ -6,16 +6,16 @@ Audited offline on 2026-12-05 against Cortex revision `5518959e6339d078322254ad9
 
 The root `package-lock.json` (lockfile v3) is the shared lock for all six npm workspaces; there are no workspace-local lockfiles. Every workspace `package.json` and every lock entry was read. Runtime dependency names, exact versions and licence fields were cross-checked against installed `node_modules/**/package.json`; installed LICENSE/licence/notice files are the local legal evidence. Semver ranges in manifests are constraints, while the lockfile's exact version, resolved tarball and integrity pin the audited distribution. Use `npm ci` with this lockfile to reproduce the pins. No online source or model API was used.
 
-109 runtime install paths collapse to 104 distinct name/version pairs below. Nested duplicates retain their own lock entries; legal-text sections record all installed paths. Full licence texts and copyright notices ship in each package's `THIRD_PARTY_NOTICES.md`, including its transitive runtime closure, rather than requiring recipients to find this root file.
+112 runtime install paths collapse to 107 distinct name/version pairs below. Nested duplicates retain their own lock entries; legal-text sections record all installed paths. Full licence texts and copyright notices ship in each package's `THIRD_PARTY_NOTICES.md`, including its transitive runtime closure, rather than requiring recipients to find this root file.
 
 | Workspace (0.0.0)            | Direct runtime dependencies                                                                                                                       | Shipped notices                                        |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `@atelyohq/cortex-core`      | `better-sqlite3@^13.2.0`                                                                                                                          | [core](packages/core/THIRD_PARTY_NOTICES.md)           |
-| `@atelyohq/cortex-cli`       | `@atelyohq/cortex-core@0.0.0`, `@atelyohq/cortex-graph@0.0.0`                                                                                     | [cli](packages/cli/THIRD_PARTY_NOTICES.md)             |
+| `@atelyohq/cortex-core`      | `better-sqlite3@^13.2.0`, `@types/better-sqlite3@^9.6.0`, `@types/node@^22.20.7`                                                                  | [core](packages/core/THIRD_PARTY_NOTICES.md)           |
+| `@atelyohq/cortex-cli`       | `@atelyohq/cortex-conductor@0.0.0`, `@atelyohq/cortex-core@0.0.0`, `@atelyohq/cortex-graph@0.0.0`, `@types/node@^22.20.7`                         | [cli](packages/cli/THIRD_PARTY_NOTICES.md)             |
 | `@atelyohq/cortex-mcp`       | `@atelyohq/cortex-core@0.0.0`, `@atelyohq/cortex-graph@0.0.0`, `@modelcontextprotocol/sdk@1.32.2`, `zod@4.6.7`                                    | [mcp](packages/mcp/THIRD_PARTY_NOTICES.md)             |
-| `@atelyohq/cortex-graph`     | `@atelyohq/cortex-core@0.0.0`, `@vscode/tree-sitter-wasm@0.3.1`, `better-sqlite3@13.2.0`                                                          | [graph](packages/graph/THIRD_PARTY_NOTICES.md)         |
+| `@atelyohq/cortex-graph`     | `@atelyohq/cortex-core@0.0.0`, `@vscode/tree-sitter-wasm@0.3.1`, `better-sqlite3@^13.2.0`, `@types/better-sqlite3@9.6.0`, `@types/node@^22.20.7`  | [graph](packages/graph/THIRD_PARTY_NOTICES.md)         |
 | `@atelyohq/cortex-bench`     | `@anthropic-ai/sdk@1.17.0`, `@atelyohq/cortex-core@0.0.0`, `@atelyohq/cortex-graph@0.0.0`, `@atelyohq/cortex-conductor@0.0.0`, `typescript@6.0.3` | [bench](packages/bench/THIRD_PARTY_NOTICES.md)         |
-| `@atelyohq/cortex-conductor` | `@atelyohq/cortex-core@0.0.0`                                                                                                                     | [conductor](packages/conductor/THIRD_PARTY_NOTICES.md) |
+| `@atelyohq/cortex-conductor` | `@atelyohq/cortex-core@0.0.0`, `@types/node@^22.20.7`                                                                                             | [conductor](packages/conductor/THIRD_PARTY_NOTICES.md) |
 
 ## Runtime dependency decisions
 
@@ -29,6 +29,8 @@ Retain means the installed licence permits the existing use with the accompanyin
 | `@modelcontextprotocol/sdk@1.32.2` | MIT          | MCP stdio server, transports and protocol/schema support in mcp                                                                                                                                                                      | Retain; preserve supplied notices |
 | `@opentelemetry/api@1.10.0`        | Apache-2.0   | Public API for OpenTelemetry; installed via `@anthropic-ai/sdk`                                                                                                                                                                      | Retain; preserve supplied notices |
 | `@stablelib/base64@1.0.1`          | MIT          | Base64 encoding and decoding; installed via `standardwebhooks`                                                                                                                                                                       | Retain; preserve supplied notices |
+| `@types/better-sqlite3@9.6.0`      | MIT          | Type declarations for the shipped SQLite API; installed via core and graph                                                                                                                                                           | Retain; preserve supplied notices |
+| `@types/node@22.20.7`              | MIT          | Node.js type declarations used by shipped package declarations                                                                                                                                                                       | Retain; preserve supplied notices |
 | `@vscode/tree-sitter-wasm@0.3.1`   | MIT          | Precompiled parser runtime and TypeScript, TSX, JavaScript and Python grammars in graph                                                                                                                                              | Retain; preserve supplied notices |
 | `accepts@2.0.0`                    | MIT          | Higher-level content negotiation; installed via `express`                                                                                                                                                                            | Retain; preserve supplied notices |
 | `ajv-formats@3.0.1`                | MIT          | Format validation for Ajv v7+; installed via `@modelcontextprotocol/sdk`                                                                                                                                                             | Retain; preserve supplied notices |
@@ -121,6 +123,7 @@ Retain means the installed licence permits the existing use with the accompanyin
 | `ts-algebra@2.0.0`                 | MIT          | Types on steroids 💊; installed via `json-schema-to-ts`                                                                                                                                                                              | Retain; preserve supplied notices |
 | `type-is@2.1.0`                    | MIT          | Infer the content-type of a request.; installed via `body-parser`, `express`                                                                                                                                                         | Retain; preserve supplied notices |
 | `typescript@6.0.3`                 | Apache-2.0   | Offline compiler imported by the bundled benchmark harness                                                                                                                                                                           | Retain; preserve supplied notices |
+| `undici-types@6.21.0`              | MIT          | Fetch API type declarations; installed via `@types/node`                                                                                                                                                                             | Retain; preserve supplied notices |
 | `unpipe@1.0.0`                     | MIT          | Unpipe a stream from all destinations; installed via `raw-body`                                                                                                                                                                      | Retain; preserve supplied notices |
 | `vary@1.1.2`                       | MIT          | Manipulate the HTTP Vary header; installed via `cors`, `express`                                                                                                                                                                     | Retain; preserve supplied notices |
 | `which@2.0.2`                      | ISC          | Like which(1) unix command. Find the first instance of an executable in the PATH.; installed via `cross-spawn`                                                                                                                       | Retain; preserve supplied notices |
@@ -275,20 +278,112 @@ The Git object for each coding task pins its complete fixture, manifest, check a
 
 No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
 
+## Supplied third-party legal texts
+
+The blocks preserve the installed copyright, permission, conditions and disclaimers; line endings are normalized to LF and trailing whitespace is removed. Identical copies for the same name/version are reproduced once. Licence evidence paths are relative to the audited monorepo root, including nested npm installs.
+
+### @types/better-sqlite3@9.6.0
+
+Installed at `node_modules/@types/better-sqlite3`. Declared licence: MIT.
+
+Source: `node_modules/@types/better-sqlite3/LICENSE`.
+
+```text
+    MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+```
+
+### @types/node@22.20.7
+
+Installed at `node_modules/@types/node`. Declared licence: MIT.
+
+Source: `node_modules/@types/node/LICENSE`.
+
+```text
+    MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+```
+
+### undici-types@6.21.0
+
+Installed at `node_modules/undici-types`. Declared licence: MIT.
+
+Source: `node_modules/undici-types/LICENSE`.
+
+```text
+MIT License
+
+Copyright (c) Matteo Collina and Undici contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Build-only dependencies
 
-Other development-only transitive packages are not runtime or copied fixture dependencies and are not shipped in Cortex package payloads. The direct tooling declarations resolve as follows; these are retained for local build, lint, format, types and mocked/offline tests. TypeScript is additionally covered above because the shipped task checks load it.
+Other development-only transitive packages are not runtime or copied fixture dependencies and are not shipped in Cortex package payloads. The following tooling declarations are retained for local build, lint, format, types and mocked/offline tests. TypeScript is additionally covered above because the shipped task checks load it. The type packages required by shipped declarations are covered in the runtime inventory and legal texts above.
 
-| Installed tool                | Licence from installed package.json | Evidence                                     |
-| ----------------------------- | ----------------------------------- | -------------------------------------------- |
-| `@eslint/js@10.0.1`           | MIT                                 | `node_modules/@eslint/js/LICENSE`            |
-| `@types/node@22.20.7`         | MIT                                 | `node_modules/@types/node/LICENSE`           |
-| `eslint@10.16.0`              | MIT                                 | `node_modules/eslint/LICENSE`                |
-| `prettier@3.10.2`             | MIT                                 | `node_modules/prettier/LICENSE`              |
-| `typescript@6.0.3`            | Apache-2.0                          | `node_modules/typescript/LICENSE.txt`        |
-| `typescript-eslint@8.74.0`    | MIT                                 | `node_modules/typescript-eslint/LICENSE`     |
-| `vitest@5.1.2`                | MIT                                 | `node_modules/vitest/LICENSE.md`             |
-| `@types/better-sqlite3@9.6.0` | MIT                                 | `node_modules/@types/better-sqlite3/LICENSE` |
+| Installed tool             | Licence from installed package.json | Evidence                                 |
+| -------------------------- | ----------------------------------- | ---------------------------------------- |
+| `@eslint/js@10.0.1`        | MIT                                 | `node_modules/@eslint/js/LICENSE`        |
+| `eslint@10.16.0`           | MIT                                 | `node_modules/eslint/LICENSE`            |
+| `prettier@3.10.2`          | MIT                                 | `node_modules/prettier/LICENSE`          |
+| `typescript@6.0.3`         | Apache-2.0                          | `node_modules/typescript/LICENSE.txt`    |
+| `typescript-eslint@8.74.0` | MIT                                 | `node_modules/typescript-eslint/LICENSE` |
+| `vitest@5.1.2`             | MIT                                 | `node_modules/vitest/LICENSE.md`         |
 
 ## External tools and reference material
 

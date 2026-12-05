@@ -10,10 +10,13 @@ The fixture repositories are synthetic Cortex test material, recorded in this re
 
 ## Runtime inventory
 
-| Locked component        | Licence | Use                                                                                | Decision                          |
-| ----------------------- | ------- | ---------------------------------------------------------------------------------- | --------------------------------- |
-| `better-sqlite3@13.2.0` | MIT     | Native SQLite connection, transactions and FTS5 for core evidence and graph stores | Retain; preserve supplied notices |
-| `node-addon-api@8.5.0`  | MIT     | Node.js API (Node-API); installed via `better-sqlite3`                             | Retain; preserve supplied notices |
+| Locked component              | Licence | Use                                                                                | Decision                          |
+| ----------------------------- | ------- | ---------------------------------------------------------------------------------- | --------------------------------- |
+| `@types/better-sqlite3@9.6.0` | MIT     | Type declarations for the shipped SQLite API; installed via core and graph         | Retain; preserve supplied notices |
+| `@types/node@22.20.7`         | MIT     | Node.js type declarations used by shipped package declarations                     | Retain; preserve supplied notices |
+| `better-sqlite3@13.2.0`       | MIT     | Native SQLite connection, transactions and FTS5 for core evidence and graph stores | Retain; preserve supplied notices |
+| `node-addon-api@8.5.0`        | MIT     | Node.js API (Node-API); installed via `better-sqlite3`                             | Retain; preserve supplied notices |
+| `undici-types@6.21.0`         | MIT     | Fetch API type declarations; installed via `@types/node`                           | Retain; preserve supplied notices |
 
 ## Fixtures and reference projects
 
@@ -52,6 +55,66 @@ a legal notice, here is a blessing:
 ## Supplied third-party legal texts
 
 The blocks preserve the installed copyright, permission, conditions and disclaimers; line endings are normalized to LF and trailing whitespace is removed. Identical copies for the same name/version are reproduced once. Licence evidence paths are relative to the audited monorepo root, including nested npm installs.
+
+### @types/better-sqlite3@9.6.0
+
+Installed at `node_modules/@types/better-sqlite3`. Declared licence: MIT.
+
+Source: `node_modules/@types/better-sqlite3/LICENSE`.
+
+```text
+    MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+```
+
+### @types/node@22.20.7
+
+Installed at `node_modules/@types/node`. Declared licence: MIT.
+
+Source: `node_modules/@types/node/LICENSE`.
+
+```text
+    MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+```
 
 ### better-sqlite3@13.2.0
 
@@ -99,6 +162,36 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### undici-types@6.21.0
+
+Installed at `node_modules/undici-types`. Declared licence: MIT.
+
+Source: `node_modules/undici-types/LICENSE`.
+
+```text
+MIT License
+
+Copyright (c) Matteo Collina and Undici contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## Cortex Apache-2.0 licence
