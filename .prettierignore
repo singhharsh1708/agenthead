@@ -3,3 +3,4 @@ coverage
 package-lock.json
 # Raw Markdown reports are preserved exactly as printed by agenthead-bench.
 bench-results/20*/*.md
+docs/search.json

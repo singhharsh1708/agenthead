@@ -1,10 +1,15 @@
-{% assign ordered_pages = site.pages | where_exp: 'p', 'p.nav_order' | sort:
-'nav_order' %} {% for item in ordered_pages %} {% if item.url == page.url %} {%
-unless forloop.first %} {% assign previous_index = forloop.index0 | minus: 1 %}
-{% assign previous_page = ordered_pages[previous_index] %} {% endunless %} {%
-unless forloop.last %} {% assign next_index = forloop.index0 | plus: 1 %} {%
-assign next_page = ordered_pages[next_index] %} {% endunless %} {% endif %} {%
-endfor %}
+{% comment %} Previous and next follow the sidebar order in
+_data/navigation.yml. {% endcomment %} {% assign paths = "" | split: "" %} {%
+for group in site.data.navigation %} {% assign paths = paths | concat:
+group.pages %} {% endfor %} {% assign here = -1 %} {% for path in paths %} {% if
+path == page.path %}{% assign here = forloop.index0 %}{% endif %} {% endfor %}
+{% assign previous_page = nil %} {% assign next_page = nil %} {% if here > 0 %}
+{% assign previous_index = here | minus: 1 %} {% assign previous_path =
+paths[previous_index] %} {% assign previous_page = site.pages | where: 'path',
+previous_path | first %} {% endif %} {% assign next_index = here | plus: 1 %} {%
+if here >= 0 and next_index < paths.size %} {% assign next_path =
+paths[next_index] %} {% assign next_page = site.pages | where: 'path', next_path
+| first %} {% endif %} {% if previous_page or next_page %}
 <nav class="page-pagination" aria-label="Previous and next pages">
   <div>
     {% if previous_page %}
@@ -23,6 +28,7 @@ endfor %}
     {% endif %}
   </div>
 </nav>
+{% endif %}
 <p class="edit-page">
   <a
     href="https://github.com/{{ site.repository }}/edit/main/docs/{{ page.path }}"

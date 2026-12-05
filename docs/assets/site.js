@@ -24,6 +24,8 @@
     const status = document.getElementById("copy-status");
     if (!command || !status) continue;
     button.hidden = false;
+    const label = button.textContent.trim();
+    let reset;
     button.addEventListener("click", async () => {
       try {
         await globalThis.navigator.clipboard.writeText(command.textContent);
@@ -39,6 +41,12 @@
           "Clipboard unavailable. Commands selected; copy them manually.";
         button.textContent = "Selected";
       }
+      // Return to the idle label (and let the next copy announce again).
+      globalThis.clearTimeout(reset);
+      reset = globalThis.setTimeout(() => {
+        button.textContent = label;
+        status.textContent = "";
+      }, 2000);
     });
   }
 })();
