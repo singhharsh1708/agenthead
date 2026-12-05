@@ -306,8 +306,8 @@ pointing to a trusted local task set for a **pinned large repository snapshot**,
 with offline dependencies prepared and hidden checks outside the fixture.
 Use the same snapshot and tasks on both sides. Record the repository commit,
 snapshot preparation, task/check prerequisites and settings; keep those
-reports separate from the small coding suite. The harness downloads no
-repository. No large-repository run is bundled or implied by this method.
+reports separate from the small coding suite. Fixture tasks download no
+repository; checkout tasks can fetch pinned repos as described below. No large-repository run is bundled or implied by this method.
 
 To publish future measurements, commit unedited team, single and comparison
 JSON reports and Markdown companions in a dated `bench-results/YYYY-MM-DD-team/`
@@ -318,6 +318,65 @@ per-model studies. Publishing still follows [the docs deployment process](https:
 See the [harness guide](https://github.com/singhharsh1708/agenthead/blob/main/packages/bench/README.md#routed-team-against-a-single-model)
 for flags, accounting and large-repository preparation. Offline tests use
 fake adapters only; no real agents or model APIs run in CI.
+
+## Repository tasks and validation
+
+The harness accepts a pinned `repo` in place of `fixture`: `url`, full 40-hex
+`baseCommit` and `fixCommit`, optional `treeSha`, nonempty `testPaths`, and a
+required `patchSha256` of the test-only diff. Branches and tags are rejected.
+No repository benchmark tasks or large-repository results are bundled yet.
+
+Each run initializes a separate bare repository for each URL/base pair and
+fetches only history reachable from `baseCommit`, without tags or other branches.
+Materialisation never fetches the fix. Private `0700` caches live under
+`--cache-dir` (default `~/.cache/agenthead-bench`), with a randomly named parent
+separate from the randomly named temporary workspace parent. Environment
+variables naming either private parent, and inherited temporary-directory
+variables, are stripped from commands and checks. Attempts copy base files and remove
+`.git` before packing, so fix history and new hidden regression tests are not
+in the agent workspace. At check time, a fresh `0700` scoring directory under the
+cache fetches the fix into a separate repository. A check copy restores tracked
+test paths to base and applies the hash-verified test-only diff. Only the existing
+check's outcome returns. The scoring directory and all fix objects are deleted
+before the next agent step. Scoring is serialized with agent commands and waits
+for native agent processes to exit, including turn-boundary checks.
+Repo checks support per-task `checkTimeout` up to 1800 seconds.
+
+```sh
+npm run bench -- validate --tasks /path/to/repo-tasks --cache-dir /tmp/bench-cache
+```
+
+`validate` makes no model calls. For every repo task it requires a failing check
+on base plus tests and a passing check on fix plus those tests, prints a table,
+and exits nonzero on failures, timeouts or integrity errors. Fixture tasks are
+skipped. Prepare dependencies and validate before spending model usage, and
+revalidate after changing pins, tests, checks or the runtime environment.
+
+Claude can use local language/build commands with the optional `--run-command`
+flag (disabled by default). The tool accepts argv, runs without a shell in the
+attempt workspace, and bounds runtime (default 60 seconds, maximum 1800) and
+combined output (100,000 bytes). Read-only runs refuse it. A working macOS
+`sandbox-exec` profile or Linux `bwrap` confines commands to the writable workspace
+and read-only system/runtime paths. Both block network access by default
+(`--unshare-net` on Linux). Repo tasks refuse commands when no sandbox works,
+unless `--allow-unsandboxed-run-command` explicitly accepts host filesystem and
+network access. Attempts record `commandSandbox` as `sandbox-exec`, `bwrap`, or
+`none`, also shown in Markdown. Codex uses its native sandbox settings and tools.
+
+The threat model includes parent-directory/cache discovery, reading a cached fix
+with `git show`, and absolute-path access to hidden tests. Random private cache
+paths reduce discovery, while the command sandbox enforces the filesystem
+boundary for processes running as the same user. As in SWE-bench, an agent with
+network access could fetch the public upstream fix itself; this is why command
+sandboxing blocks the network by default. Native agents and explicitly
+unsandboxed commands require equivalent external isolation for that guarantee.
+Hidden checks still run trusted task code with the user's access, from disposable
+private copies; use a container or VM for untrusted task sets.
+
+Reports show pack evidence tokens and Claude command calls per task and
+attempt. Baseline/noop pack tokens are zero; task totals include repeats.
+For the manifest, exact patch-hash command, cache lifecycle and limits, see the
+[harness repo-task guide](https://github.com/singhharsh1708/agenthead/blob/main/packages/bench/README.md#repository-checkout-tasks).
 
 ## Limitations
 

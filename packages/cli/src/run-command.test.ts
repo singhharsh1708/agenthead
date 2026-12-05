@@ -170,6 +170,8 @@ describe("agenthead run with native adapters and the real router", () => {
         expect(calls.at(-2)!.prompt).toContain(summary.plan);
       }
     },
+    // Three complete native-agent runs share this deadline under parallel CI load.
+    10_000,
   );
 
   it.each(["claude-code", "codex"])(
