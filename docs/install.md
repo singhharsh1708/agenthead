@@ -9,7 +9,7 @@ Use Node 22 (the repository's `.nvmrc`) and npm. Cortex is currently distributed
 as a source checkout; the workspace packages are marked private.
 
 Cortex needs no API key or subscription and makes no model calls. Your agent
-(Claude Code on a Pro or Max plan, Codex, Cursor or any MCP client) uses its own
+(Claude Code (any plan or API account), Codex, Cursor or any MCP client) uses its own
 account. Only the optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 
 ```sh

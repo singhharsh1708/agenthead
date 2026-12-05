@@ -15,7 +15,7 @@ server. It is in early development. The npm workspace packages are private;
 [install from a checkout](install.md).
 
 Cortex needs no API key or subscription and makes no model calls. Your agent
-(Claude Code on a Pro or Max plan, Codex, Cursor or any MCP client) uses its own
+(Claude Code (any plan or API account), Codex, Cursor or any MCP client) uses its own
 account. Only the optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 
 ## Start here

@@ -7,8 +7,8 @@ nav_order: 19
 
 ## Do I need an API key or a subscription?
 
-No. Cortex makes no model calls and needs no key. Your agent (Claude Code on a
-Pro or Max plan, Codex, Cursor or any MCP client) uses its own account. Only the
+No. Cortex makes no model calls and needs no key. Your agent (Claude Code on
+any plan or API account, Codex, Cursor or any MCP client) uses its own account. Only the
 optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 
 ## Does Cortex replace an agent or a model?

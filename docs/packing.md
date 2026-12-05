@@ -29,7 +29,9 @@ and unpinned evidence is then omitted.
 
 Remaining candidates rank by task matches in paths, word overlap, recency,
 duplication, kind policy and optional [graph signals](graph.md).
-Selection tries full text, then a worthwhile compressed view, then omission.
+After pins, up to two relevant implementation files get space first. Generic
+README, `package.json` and `__init__.py` files are picked last when the budget is
+tight. Selection tries full text, then a worthwhile compressed view, then omission.
 Compressors recognize test reports, unified diffs, logs and stack traces; other
 text uses duplicate folding. A view normally needs to save at least 16 tokens
 and 10% of the original. Pinned items lead; other selected evidence alternates
@@ -39,7 +41,7 @@ between the start and end, with omissions in the middle.
 
 Without an explicit budget, the text budget is one token in twenty of the
 candidates, bounded between 1,000 and 4,000. The token estimate is one token per
-four UTF-16 code units, rounded up; it is not a model tokenizer.
+three UTF-8 bytes, rounded up; it is not a model tokenizer.
 
 An automatic pack can send nothing (`noop: true`) when:
 

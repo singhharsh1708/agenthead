@@ -25,42 +25,35 @@ for checks, backups, task selection and removal.
 
 ## Codex CLI
 
-Add this stdio server to `~/.codex/config.toml` (or merge it with your existing
-MCP configuration). Substitute your project's absolute path:
+From the project root:
 
-```toml
-[mcp_servers.cortex]
-command = "cortex-mcp"
-args = ["/absolute/path/to/your/project"]
+```sh
+cortex setup codex
 ```
 
-Restart Codex CLI and check the connected server's tools. This entry always serves
-the named project; update it when switching projects. Cortex has no Codex setup
-subcommand or Codex hooks.
+This merges a `cortex` server into the project's `.codex/config.toml` and adds a
+Cortex section to `AGENTS.md`. Codex reads project configuration only for
+trusted projects. See the [Codex CLI integration](integrations/codex.md) for
+trust, `--force` and removal.
 
 ## Cursor
 
-Create or merge a project `.cursor/mcp.json` entry:
+From the project root:
 
-```json
-{
-  "mcpServers": {
-    "cortex": {
-      "command": "cortex-mcp",
-      "args": ["/absolute/path/to/your/project"]
-    }
-  }
-}
+```sh
+cortex setup cursor
 ```
 
-Reload Cursor, enable the server in its MCP settings, and check its tools. Cortex
-has no Cursor setup subcommand. Share configuration only after replacing paths
-appropriately for each collaborator.
+This writes `.cursor/mcp.json` with `${workspaceFolder}` as the project, so the
+file stays correct when committed or cloned, and adds a Cursor rule. Reload
+Cursor and enable the server. See the [Cursor integration](integrations/cursor.md).
 
 ## Any MCP client
 
-Configure a **stdio** server with executable `cortex-mcp` and one argument: the
-existing project directory. The generic process invocation is:
+`cortex setup generic` prints the MCP JSON for any client; see the
+[generic integration](integrations/generic.md). Otherwise configure a **stdio**
+server with executable `cortex-mcp` and one argument: the existing project
+directory. The generic process invocation is:
 
 ```sh
 cortex-mcp /absolute/path/to/your/project
