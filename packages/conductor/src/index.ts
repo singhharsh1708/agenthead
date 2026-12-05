@@ -38,3 +38,13 @@ export {
   type TokenUsage,
 } from "./usage.js";
 export { scrubOutputTail } from "./output.js";
+
+export const packageName = "@atelyohq/cortex-conductor";
+export { runParallel } from "./parallel.js";
+export type {
+  ParallelPart,
+  ParallelOptions,
+  ParallelPartResult,
+  ParallelReport,
+} from "./parallel.js";
+export { validateOwnership } from "./ownership.js";

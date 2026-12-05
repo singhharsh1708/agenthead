@@ -138,3 +138,14 @@ Hooks read a Claude Code event from stdin. Task precedence is `--task`, then
 `CORTEX_TASK`; the stop hook blocks stopping once for an unverified task. Hook
 errors are reported to stderr without failing Claude Code. See the
 [integration guide](integrations/claude-code.md).
+
+## Parallel workers
+
+```sh
+cortex parallel /tmp/plan.json --json
+```
+
+Run independent parts with declared file ownership in isolated Git worktrees,
+then merge their branches serially. Overlapping splits and out-of-scope changes
+are refused. See [parallel workers](conductor-parallel.md) for the plan schema,
+command adapter, failure reports and recovery.

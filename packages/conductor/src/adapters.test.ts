@@ -102,6 +102,20 @@ afterEach(async () => {
 });
 
 describe("native adapters (fake binaries only)", () => {
+  it("does not launch an agent when cancelled during its Git snapshot", async () => {
+    await fake(record);
+    const controller = new AbortController();
+    const running = new CommandAgentAdapter({ command: [binary], env }).run({
+      prompt: "task",
+      cwd,
+      signal: controller.signal,
+    });
+    // run() is awaiting its initial Git status; no agent has been spawned yet.
+    controller.abort();
+    expect(await running).toMatchObject({ exitCode: null, timedOut: false });
+    await expect(recordings()).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("runs Claude headless with documented effort and normalizes cache usage", async () => {
     await fake(
       record +

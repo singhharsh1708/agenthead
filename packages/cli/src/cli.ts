@@ -8,6 +8,7 @@ import { ledger } from "./ledger-command.js";
 import { decision, links, task } from "./memory-command.js";
 import { setup } from "./setup-command.js";
 import { route } from "./route-command.js";
+import { parallel } from "./parallel-command.js";
 
 export const help = `Usage: cortex <command> [options]
 
@@ -36,6 +37,8 @@ export const help = `Usage: cortex <command> [options]
                                           and fallbacks. Sizes: tiny, small, medium, large;
                                           risks: low, medium, high. Uses .cortex/routing.json
                                           overrides; never runs an agent or calls a model
+  parallel <plan.json>                    Run independent parts in isolated git worktrees,
+                                          then merge serially. See docs/conductor-parallel.md.
   ledger add <kind> --task <id> ...       Record a fact, inference, change, check or claim for
                                           a task. Secrets are redacted first.
       fact | inference | claim   --text <t>   (a claim may take --check <id>, repeatable)
@@ -107,6 +110,7 @@ const commands = {
   recover,
   stats,
   route,
+  parallel,
   ledger,
   decision,
   task,

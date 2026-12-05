@@ -24,6 +24,7 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Overrides the adapter's environment (process.env by default). */
   env?: Readonly<NodeJS.ProcessEnv>;
+  signal?: AbortSignal;
 }
 
 export interface RunResult {
@@ -231,6 +232,7 @@ class NativeAdapter implements AgentAdapter {
     let exitCode: number | null = null;
     let timedOut = false;
     try {
+      options.signal?.throwIfAborted();
       const { child, closed, stdinError } = startAgentProcess(
         this.binary,
         this.args(options),
@@ -240,6 +242,8 @@ class NativeAdapter implements AgentAdapter {
           prompt: options.prompt,
         },
       );
+      const abort = () => killProcessGroup(child);
+      options.signal?.addEventListener("abort", abort, { once: true });
       let termination: Promise<void> | undefined;
       const timer = setTimeout(() => {
         timedOut = true;
@@ -265,6 +269,7 @@ class NativeAdapter implements AgentAdapter {
         else if (stdinError())
           stderr.append("\nCannot write prompt to agent stdin\n");
       } finally {
+        options.signal?.removeEventListener("abort", abort);
         clearTimeout(timer);
         if (termination) await termination;
         else killProcessGroup(child);
