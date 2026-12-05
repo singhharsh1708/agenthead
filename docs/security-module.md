@@ -199,6 +199,12 @@ writes, schema changes and modifications to existing database rows. It permits
 append-only additions, so it cannot authenticate newly inserted approval rows.
 This detection is not a substitute for restricting direct storage access.
 
+An agent running as the same OS user can drive a pseudo-terminal, read the
+confirmation code and type it back. The interactive check is friction against
+accidental or naive self-approval, not authentication. Real separation requires
+a different OS user with restricted storage access or an out-of-band approval
+channel; a TTY does not establish human identity.
+
 Fingerprints use tool, rule, canonical relative path and a scanner partial
 fingerprint or normalized snippet, falling back to the filtered message.
 Dependency identities include package name, version and advisory. Line numbers
@@ -224,19 +230,27 @@ including its operation ID, exact context, binding and expiry:
 
 ```sh
 agenthead security fix <finding-id>
-# The user reviews and authorises in their own terminal, with stdin AND stdout on a TTY:
+# The user reviews in their own terminal, with stdin AND stdout on a TTY,
+# then types the 6-character code shown on /dev/tty within 60 seconds:
 agenthead security approve <request-id>
 # After authorisation, repeat the exact original operation and arguments:
 agenthead security fix <finding-id> --approve <request-id>
-agenthead security deny <request-id>  # revoke on a TTY
+agenthead security deny <request-id>  # revoke with the same terminal confirmation
 ```
 
-Only `agenthead security approve <request-id>`, with both stdin and stdout
-interactive TTYs, writes the matching `approval_authorised` audit event. A
-consuming `--approve` call requires that event after the request, with the same
+The CLI's `agenthead security approve <request-id>` requires both stdin and
+stdout to be interactive TTYs and opens `/dev/tty` directly for review and input.
+It displays the operation, scope hash and request context (including argv or a
+patch digest and file summary), then a random 6-character code generated with
+`crypto.randomInt`. Only an exact typed match within 60 seconds lets the CLI
+write `approval_authorised`; wrong input, EOF, terminal errors or timeout refuse
+approval. The code is printed only to `/dev/tty`, never to the audit, stdout,
+stderr or a file. Expiry, scope and revocation are checked again after input.
+`security deny` uses the same TTY requirements and confirmation.
+A consuming `--approve` call requires the authorisation event after the request, with the same
 binding. A printed ID alone never authorises an operation. Non-TTY errors direct
 the user to this terminal command and never print a ready-to-paste `--approve`
-hint. There is no inline prompt, environment-variable bypass or MCP approval
+hint. There is no inline approval during an operation, environment-variable bypass or MCP approval
 tool. Changed bytes, inputs, argv, revoked IDs, expiry and reuse fail closed.
 Application and execution are separate approvals and each needs terminal
 authorisation before its ID can be consumed.

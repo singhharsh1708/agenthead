@@ -1,4 +1,5 @@
 import { Readable } from "node:stream";
+import { terminal, confirmationCode, resetTerminal } from "./terminal.js";
 import { run } from "../../cli/src/cli.js";
 import {
   ApprovalRequired,
@@ -13,6 +14,9 @@ export async function authorise(
   stdinTTY = true,
   stdoutTTY = true,
 ) {
+  resetTerminal();
+  terminal.reply = (output, input) =>
+    input.write(`${confirmationCode(output)}\n`);
   let stdout = "";
   let stderr = "";
   const code = await run(["security", "approve", id], {

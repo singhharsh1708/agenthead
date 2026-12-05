@@ -256,9 +256,15 @@ Security audit and finding records are append-only SQLite tables, with triggers
 rejecting UPDATE, DELETE and replacement. Existing append-boundary storage audits
 cover their rows and schema. Audit events also appear in the verification
 ledger. Approval IDs bind exact argv or patch/input digests plus exact scope and
-tool-config bytes, expire after 15 minutes and are consumed once. Only
-`agenthead security approve <id>` with interactive TTYs on both stdin and stdout
-can authorise a request. Consumption requires its matching `approval_authorised`
+tool-config bytes, expire after 15 minutes and are consumed once. The CLI's
+`agenthead security approve <id>` requires interactive TTYs on both stdin and
+stdout and opens `/dev/tty` directly to show the operation, scope hash and argv
+or patch summary. It prints a random 6-character `crypto.randomInt` confirmation
+code only to `/dev/tty` and reads the reply there. The CLI writes authorisation
+only on an exact match within 60 seconds, after rechecking request validity;
+wrong input, EOF, terminal errors and timeout fail closed. The code never goes
+to the audit, stdout, stderr or a file. `security deny` uses the same terminal
+requirements and confirmation. Consumption requires its matching `approval_authorised`
 audit event after the request; submitting a printed ID alone is refused.
 Requests fail closed with exit 3 and direct the user to authorise in their own
 terminal. Remediation execution and stored-patch application each require this
@@ -271,6 +277,12 @@ direct write access to `.agenthead`. During `agenthead run`, the conductor's
 storage audit detects protected file writes, schema changes and changes to
 existing database rows. Its append boundary permits new rows and cannot
 authenticate forged inserts. Restricting storage access remains necessary.
+
+An agent running as the same OS user can drive a pseudo-terminal, read the
+confirmation code and type it back. Interactive confirmation is friction
+against accidental or naive self-approval, not authentication. Real separation
+requires a different OS user with restricted storage access or an out-of-band
+approval channel. A TTY does not establish human identity.
 
 Finding state is computed from immutable observations, later applied changes,
 covering scans and accepted non-stale memory decisions. Fingerprints exclude

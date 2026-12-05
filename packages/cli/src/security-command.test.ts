@@ -3,15 +3,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { EvidenceStore } from "@agenthead/core";
-import { events, parseSarif, Security } from "@agenthead/security";
+import { audit, events, parseSarif, Security } from "@agenthead/security";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  terminal,
+  confirmationCode,
+  resetTerminal,
+} from "../../security/test/terminal.js";
 import { run } from "./cli.js";
 
 let root: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "agenthead-security-cli-"));
+  resetTerminal();
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 });
@@ -140,6 +147,8 @@ it("does not import an executable agent module before human approval", async () 
       false,
     );
     expect(existsSync(join(root, "module-executed"))).toBe(false);
+    terminal.reply = (output, input) =>
+      input.write(`${confirmationCode(output)}\n`);
     expect((await command(["approve", id], true, true)).code).toBe(0);
     const log = events(store);
     expect(
@@ -165,6 +174,161 @@ it("does not import an executable agent module before human approval", async () 
   } finally {
     store.close();
   }
+});
+
+async function approvalRequest() {
+  await command(["scope", "init"]);
+  const store = new EvidenceStore(root);
+  const request = {
+    id: "security-test-request",
+    operation: "execute security remediation",
+    scopeHash: new Security(root, store).guard().scopeHash,
+    binding: "test-binding",
+    context: { argv: ["npm", "test"], patchHash: "test-patch-digest" },
+    createdAt: Date.now(),
+    expiresAt: Date.now() + 15 * 60_000,
+  };
+  audit(store, "approval_requested", request);
+  store.close();
+  return request;
+}
+
+function approvalLog() {
+  const store = new EvidenceStore(root);
+  try {
+    return {
+      events: events(store),
+      ledger: store.ledgerEntries("security"),
+    };
+  } finally {
+    store.close();
+  }
+}
+
+it("requires interactive stdin/stdout and an actual controlling TTY for approval", async () => {
+  const request = await approvalRequest();
+  for (const [stdin, stdout] of [
+    [false, false],
+    [false, true],
+    [true, false],
+  ])
+    expect((await command(["approve", request.id], stdin, stdout)).code).toBe(
+      3,
+    );
+  expect(terminal.opens).toBe(0);
+  for (const failure of ["unavailable", "not-a-tty"]) {
+    terminal.available = failure !== "unavailable";
+    terminal.isTTY = failure !== "not-a-tty";
+    expect((await command(["approve", request.id], true, true)).code).toBe(3);
+  }
+  expect(terminal.output).toBe("");
+  expect(terminal.closes).toBe(1);
+  expect(
+    approvalLog().events.some((e) => e.action === "approval_authorised"),
+  ).toBe(false);
+});
+
+it.each(["correct", "wrong", "whitespace", "timeout", "eof", "error"])(
+  "handles %s terminal confirmation without leaking its code",
+  async (response) => {
+    const request = await approvalRequest();
+    terminal.reply = (output, input) => {
+      const code = confirmationCode(output);
+      if (response === "correct") input.write(`${code}\n`);
+      if (response === "wrong") input.write("wrong-code\n");
+      if (response === "whitespace") input.write(` ${code} \n`);
+      if (response === "eof") input.end();
+      if (response === "error") input.destroy(new Error(`I/O error ${code}`));
+    };
+    if (response === "timeout") vi.useFakeTimers();
+    const pending = command(["approve", request.id], true, true);
+    if (response === "timeout") {
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(
+        approvalLog().events.some((e) => e.action === "approval_authorised"),
+      ).toBe(false);
+      expect(terminal.input?.destroyed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    const result = await pending;
+    expect(result.code).toBe(response === "correct" ? 0 : 3);
+    const code = confirmationCode(terminal.output);
+    for (const detail of [
+      request.operation,
+      request.scopeHash,
+      "npm",
+      "test-patch-digest",
+    ])
+      expect(terminal.output).toContain(detail);
+    const log = approvalLog();
+    expect(
+      log.events.filter((e) => e.action === "approval_authorised"),
+    ).toHaveLength(response === "correct" ? 1 : 0);
+    expect(JSON.stringify(log)).not.toContain(code);
+    expect(result.stdout).not.toContain(code);
+    expect(result.stderr).not.toContain(code);
+    expect(terminal.input?.destroyed).toBe(true);
+    if (response === "timeout") expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it.each(["expired", "revoked", "consumed", "changed-scope"])(
+  "refuses a request that becomes %s while awaiting confirmation",
+  async (change) => {
+    const request = await approvalRequest();
+    terminal.reply = (output, input) => {
+      if (change === "expired") vi.setSystemTime(request.expiresAt);
+      else if (change === "changed-scope")
+        writeFileSync(
+          join(root, ".agenthead/security/scope.json"),
+          '{"version":1,"allowedPaths":[]}',
+        );
+      else {
+        const store = new EvidenceStore(root);
+        audit(
+          store,
+          change === "revoked" ? "approval_revoked" : "approval_granted",
+          { id: request.id },
+        );
+        store.close();
+      }
+      input.write(`${confirmationCode(output)}\n`);
+    };
+    if (change === "expired") vi.useFakeTimers();
+    expect((await command(["approve", request.id], true, true)).code).toBe(3);
+    expect(
+      approvalLog().events.some((e) => e.action === "approval_authorised"),
+    ).toBe(false);
+  },
+);
+
+it("uses the same terminal rules and confirmation for deny", async () => {
+  const request = await approvalRequest();
+  for (const [stdin, stdout] of [
+    [false, false],
+    [false, true],
+    [true, false],
+  ])
+    expect((await command(["deny", request.id], stdin, stdout)).code).toBe(2);
+  expect(terminal.opens).toBe(0);
+  terminal.available = false;
+  expect((await command(["deny", request.id], true, true)).code).toBe(2);
+  terminal.available = true;
+  terminal.reply = (_output, input) => input.write("wrong-code\n");
+  expect((await command(["deny", request.id], true, true)).code).toBe(2);
+  expect(
+    approvalLog().events.some((e) => e.action === "approval_revoked"),
+  ).toBe(false);
+  terminal.reply = (output, input) =>
+    input.write(`${confirmationCode(output)}\n`);
+  const result = await command(["deny", request.id], true, true);
+  expect(result.code).toBe(0);
+  expect(approvalLog().events).toContainEqual(
+    expect.objectContaining({ action: "approval_revoked", id: request.id }),
+  );
+  const code = confirmationCode(terminal.output);
+  expect(JSON.stringify(approvalLog())).not.toContain(code);
+  expect(result.stdout + result.stderr).not.toContain(code);
 });
 
 it("refuses free-form scanner arguments and non-interactive approval review", async () => {

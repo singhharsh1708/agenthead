@@ -43,7 +43,7 @@ export class ApprovalRequired extends Error {
   override name = "ApprovalRequired";
   constructor(readonly request: ApprovalRequest) {
     super(
-      `Human approval required for ${request.operation}. Run 'agenthead security approve ${request.id}' in your own terminal to review and authorise this request (stdin and stdout must both be interactive TTYs; unknown, unauthorised, stale, mismatched, expired or consumed IDs are refused)`,
+      `Human approval required for ${request.operation}. Run 'agenthead security approve ${request.id}' in your own terminal to review and authorise this request (stdin and stdout must both be interactive TTYs; enter the confirmation code shown on /dev/tty within 60 seconds; unknown, unauthorised, stale, mismatched, expired or consumed IDs are refused)`,
     );
   }
 }

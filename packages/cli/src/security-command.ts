@@ -14,6 +14,7 @@ import {
 } from "@agenthead/security";
 import { UsageError, emit, openStore, parse, type Context } from "./context.js";
 import { loadAgents, nativeAgents } from "./run-command.js";
+import { confirmSecurityRequest } from "./security-confirmation.js";
 
 export async function security(args: string[], ctx: Context): Promise<number> {
   const { values, positionals } = parse(args, {
@@ -89,32 +90,35 @@ export async function security(args: string[], ctx: Context): Promise<number> {
       const request = events(store).find(
         (e) => e.action === "approval_requested" && e.id === argument,
       );
+      const refused = new ApprovalRequired({
+        id: argument!,
+        operation: "review security request",
+        context: request?.context ?? null,
+        binding: String(request?.binding ?? ""),
+        createdAt: Number(request?.createdAt ?? 0),
+        expiresAt: Number(request?.expiresAt ?? 0),
+        scopeHash: String(request?.scopeHash ?? ""),
+      });
+      const valid = () =>
+        !!request &&
+        typeof request.expiresAt === "number" &&
+        Number.isFinite(request.expiresAt) &&
+        request.expiresAt > Date.now() &&
+        request.scopeHash === service.guard().scopeHash &&
+        !events(store).some(
+          (e) =>
+            ["approval_granted", "approval_revoked"].includes(e.action) &&
+            e.id === argument,
+        );
       if (
         !ctx.stdin.isTTY ||
         !ctx.stdout.isTTY ||
         !request ||
-        typeof request.expiresAt !== "number" ||
-        !Number.isFinite(request.expiresAt) ||
-        Number(request.expiresAt) <= Date.now() ||
-        request.scopeHash !== service.guard().scopeHash ||
-        events(store).some(
-          (e) =>
-            ["approval_granted", "approval_revoked"].includes(e.action) &&
-            e.id === argument,
-        )
+        !valid() ||
+        !(await confirmSecurityRequest("approve", request)) ||
+        !valid()
       )
-        throw new ApprovalRequired({
-          id: argument!,
-          operation: "review security request",
-          context: request?.context ?? null,
-          binding: String(request?.binding ?? ""),
-          createdAt: Number(request?.createdAt ?? 0),
-          expiresAt: Number(request?.expiresAt ?? 0),
-          scopeHash: String(request?.scopeHash ?? ""),
-        });
-      ctx.stderr.write(
-        `Reviewed security request: ${JSON.stringify(request)}\n`,
-      );
+        throw refused;
       audit(store, "approval_authorised", {
         id: argument,
         binding: request.binding,
@@ -129,13 +133,14 @@ export async function security(args: string[], ctx: Context): Promise<number> {
       return 0;
     }
     if (command === "deny") {
-      if (!ctx.stdin.isTTY) throw new UsageError("Deny requires a human TTY");
-      if (
-        !events(store).some(
-          (e) => e.action === "approval_requested" && e.id === argument,
-        )
-      )
-        throw new UsageError("Unknown approval request");
+      if (!ctx.stdin.isTTY || !ctx.stdout.isTTY)
+        throw new UsageError("Deny requires interactive stdin and stdout TTYs");
+      const request = events(store).find(
+        (e) => e.action === "approval_requested" && e.id === argument,
+      );
+      if (!request) throw new UsageError("Unknown approval request");
+      if (!(await confirmSecurityRequest("deny", request)))
+        throw new UsageError("Deny requires confirmation on /dev/tty");
       audit(store, "approval_revoked", { id: argument });
       return 0;
     }
