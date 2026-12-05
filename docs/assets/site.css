@@ -265,10 +265,10 @@ figcaption {
 
 .masthead {
   margin: 1.3rem 0 0;
-  font-size: clamp(3rem, 18.25vw, 14.7rem);
-  font-size: clamp(3rem, 21cqi, 14.7rem);
+  font-size: clamp(2.6rem, 17.3vw, 13.9rem);
+  font-size: clamp(2.6rem, 19.9cqi, 13.9rem);
   font-weight: 750;
-  letter-spacing: -0.085em;
+  letter-spacing: -0.035em;
   line-height: 1.15;
   white-space: nowrap;
 }
