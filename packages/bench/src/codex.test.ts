@@ -722,6 +722,25 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     await expect(access(binary)).rejects.toThrow();
   });
 
+  it.each([undefined, 600_000])(
+    "keeps the native default and accepts the 600-second ceiling: %s",
+    async (attemptTimeoutMs) => {
+      await fake(solve + completed());
+      const cfg = { ...config, attemptTimeoutMs };
+      const attempts = await runTasks([task], adapter(), cfg);
+      expect(attempts).toHaveLength(2);
+      expect(attempts.every((attempt) => attempt.passed)).toBe(true);
+      expect(buildReport(cfg, attempts).config.attemptTimeoutMs).toBe(
+        attemptTimeoutMs ?? 300_000,
+      );
+      await expect(
+        runTasks([task], adapter(), { ...config, attemptTimeoutMs: 600_001 }),
+      ).rejects.toThrow(
+        "Codex attempt timeout must be positive and at most 600 seconds",
+      );
+    },
+  );
+
   it.each([
     "none",
     "minimal",

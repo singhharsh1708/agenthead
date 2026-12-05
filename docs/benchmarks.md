@@ -262,9 +262,10 @@ without successes), success rate, total/mean wall time, implementation/review
 rounds and fix rounds. Wall time covers agent work and final scoring; per-call
 timing excludes conductor's snapshot/copy overhead. Stopped runs stay labelled
 and may have unequal sample counts. Default limits are 100,000 tokens and two
-fix rounds per attempt, a 300-second agent deadline (maximum 600), and at most
-100 attempts per run across both context configurations. The existing check
-timeout remains separate. Estimated USD caps stop between attempts and can
+fix rounds per attempt, a 1800-second conductor deadline (maximum 3600), and at most
+100 attempts per run across both context configurations. The deadline is shared across plan, implement, verify and all fix rounds.
+Native Codex attempts retain their 300-second default and 600-second maximum.
+The existing check timeout remains separate. Estimated USD caps stop between attempts and can
 overshoot within one. `--stop-on-pass` is rejected for routed runs so scoring
 cannot skip verification.
 

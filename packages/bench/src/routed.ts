@@ -13,9 +13,13 @@ import {
   type RunSummary,
 } from "@agenthead/conductor";
 import { renderTaskPrompt } from "./agent-context.js";
-import { CODEX_DEFAULT_TIMEOUT_MS } from "./codex-config.js";
 import { calculateCost, type Usage } from "./pricing.js";
-import { benchRoute, roles, validateRoutedConfig } from "./routing-config.js";
+import {
+  benchRoute,
+  roles,
+  ROUTED_DEFAULT_TIMEOUT_MS,
+  validateRoutedConfig,
+} from "./routing-config.js";
 import {
   AgentTimeoutError,
   AgentBudgetError,
@@ -150,7 +154,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
       "Benchmark fixture",
     );
     const start = performance.now();
-    const timeout = config.attemptTimeoutMs ?? CODEX_DEFAULT_TIMEOUT_MS;
+    const timeout = config.attemptTimeoutMs ?? ROUTED_DEFAULT_TIMEOUT_MS;
     let timedOut = false;
     let fatal: StopRunError | undefined;
     const times: number[] = [];

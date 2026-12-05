@@ -395,7 +395,7 @@ describe("routed conductor benchmark", () => {
       { pricing: { "gpt-6.1-sol": pricing["gpt-6.1-sol"]! } },
       { repeats: 51 },
       { maxRounds: 3 },
-      { attemptTimeoutMs: 600_001 },
+      { attemptTimeoutMs: 3_600_001 },
       { stopOnPass: true },
       { maxAttempts: 0 },
     ]) {
@@ -450,89 +450,121 @@ describe("routed conductor benchmark", () => {
     }
   });
 
-  it("runs CLI team/single and compare offline, with comparable estimated reports", async () => {
-    const output: string[] = [];
-    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
-      output.push(String(chunk));
-      return true;
-    });
-    const prices = join(directory, "prices.json");
-    await writeFile(prices, JSON.stringify(pricing));
-    const reports: Report[] = [];
-    for (const mode of ["team", "single"] as const) {
-      const { adapter } = fake();
-      await runCli(
-        [
-          "run",
-          "--agent",
-          mode,
-          "--routing",
-          join(root, `bench-results/routing/${mode}.json`),
-          "--pricing",
-          prices,
-          "--tasks",
-          join(directory, "set"),
-          "--out",
-          join(directory, `${mode}.json`),
-        ],
-        { conductorAdapters: [adapter] },
+  it.each([undefined, 3600])(
+    "runs CLI team/single and compare offline with timeout %s",
+    async (timeoutSeconds) => {
+      const output: string[] = [];
+      vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+        output.push(String(chunk));
+        return true;
+      });
+      const prices = join(directory, "prices.json");
+      await writeFile(prices, JSON.stringify(pricing));
+      const reports: Report[] = [];
+      for (const mode of ["team", "single"] as const) {
+        const { adapter, calls } = fake();
+        await runCli(
+          [
+            "run",
+            "--agent",
+            mode,
+            "--routing",
+            join(root, `bench-results/routing/${mode}.json`),
+            "--pricing",
+            prices,
+            "--tasks",
+            join(directory, "set"),
+            "--out",
+            join(directory, `${mode}.json`),
+            ...(timeoutSeconds === undefined
+              ? []
+              : ["--attempt-timeout", String(timeoutSeconds)]),
+          ],
+          { conductorAdapters: [adapter] },
+        );
+        reports.push(
+          JSON.parse(await readFile(join(directory, `${mode}.json`), "utf8")),
+        );
+        const expectedTimeoutMs = (timeoutSeconds ?? 1800) * 1000;
+        expect(reports.at(-1)!.config.attemptTimeoutMs).toBe(expectedTimeoutMs);
+        expect(calls).toHaveLength(6);
+        for (const call of calls) {
+          expect(call.timeoutMs).toBeGreaterThan(expectedTimeoutMs - 10_000);
+          expect(call.timeoutMs).toBeLessThanOrEqual(expectedTimeoutMs);
+        }
+      }
+      await runCli([
+        "compare",
+        "--team",
+        join(directory, "team.json"),
+        "--single",
+        join(directory, "single.json"),
+        "--out",
+        join(directory, "comparison.json"),
+      ]);
+      const comparison: RoutedComparison = JSON.parse(
+        await readFile(join(directory, "comparison.json"), "utf8"),
       );
-      reports.push(
-        JSON.parse(await readFile(join(directory, `${mode}.json`), "utf8")),
+      expect(comparison.kind).toBe("routed-team-vs-single");
+      const markdown = renderRoutedComparison(comparison);
+      for (const text of [
+        "team Estimated USD/success",
+        "single Estimated USD/success",
+        "team Success rate",
+        "single Wall time (s)",
+        "single Fix rounds",
+        "team Checks passed while BLOCK",
+        "single Checks passed while BLOCK",
+        "self-verification",
+        "baseline",
+        "agenthead",
+      ])
+        expect(markdown).toContain(text);
+      expect(output.join("")).toContain(markdown);
+      expect(JSON.parse(serializeReport(comparison))).toEqual(comparison);
+      expect(() => buildRoutedComparison(reports[1]!, reports[0]!)).toThrow(
+        /requires/,
       );
-    }
-    await runCli([
-      "compare",
-      "--team",
-      join(directory, "team.json"),
-      "--single",
-      join(directory, "single.json"),
-      "--out",
-      join(directory, "comparison.json"),
-    ]);
-    const comparison: RoutedComparison = JSON.parse(
-      await readFile(join(directory, "comparison.json"), "utf8"),
-    );
-    expect(comparison.kind).toBe("routed-team-vs-single");
-    const markdown = renderRoutedComparison(comparison);
-    for (const text of [
-      "team Estimated USD/success",
-      "single Estimated USD/success",
-      "team Success rate",
-      "single Wall time (s)",
-      "single Fix rounds",
-      "team Checks passed while BLOCK",
-      "single Checks passed while BLOCK",
-      "self-verification",
-      "baseline",
-      "agenthead",
-    ])
-      expect(markdown).toContain(text);
-    expect(output.join("")).toContain(markdown);
-    expect(JSON.parse(serializeReport(comparison))).toEqual(comparison);
-    expect(() => buildRoutedComparison(reports[1]!, reports[0]!)).toThrow(
-      /requires/,
-    );
-    expect(() =>
-      buildRoutedComparison(reports[0]!, {
-        ...reports[1]!,
-        config: { ...reports[1]!.config, coldCache: false },
-      }),
-    ).toThrow(/coldCache/);
-    expect(() =>
-      buildRoutedComparison(reports[0]!, { ...reports[1]!, tasks: [] }),
-    ).toThrow(/task sets/);
-    expect(() =>
-      buildRoutedComparison(reports[0]!, {
-        ...reports[1]!,
-        attempts: reports[1]!.attempts.map((attempt) => ({
-          ...attempt,
-          taskFingerprint: "changed",
-        })),
-      }),
-    ).toThrow(/fingerprints differ/);
-    await expect(runCli(["run", "--agent", "team"])).rejects.toThrow(
-      /--routing is required/,
-    );
-  });
+      expect(() =>
+        buildRoutedComparison(reports[0]!, {
+          ...reports[1]!,
+          config: { ...reports[1]!.config, coldCache: false },
+        }),
+      ).toThrow(/coldCache/);
+      expect(() =>
+        buildRoutedComparison(reports[0]!, { ...reports[1]!, tasks: [] }),
+      ).toThrow(/task sets/);
+      expect(() =>
+        buildRoutedComparison(reports[0]!, {
+          ...reports[1]!,
+          attempts: reports[1]!.attempts.map((attempt) => ({
+            ...attempt,
+            taskFingerprint: "changed",
+          })),
+        }),
+      ).toThrow(/fingerprints differ/);
+      await expect(runCli(["run", "--agent", "team"])).rejects.toThrow(
+        /--routing is required/,
+      );
+    },
+  );
+
+  it.each(["team", "single"] as const)(
+    "rejects invalid %s timeouts above the routed ceiling",
+    async (mode) => {
+      const { adapter, calls } = fake();
+      for (const attemptTimeoutMs of [0, -1, NaN, Infinity, 3_600_001]) {
+        await expect(
+          runTasks(
+            tasks,
+            new RoutedAgentAdapter(mode, [adapter]),
+            config(mode, { attemptTimeoutMs }),
+          ),
+        ).rejects.toThrow(
+          "Routed attempt timeout must be positive and at most 3600 seconds",
+        );
+      }
+      expect(calls).toHaveLength(0);
+    },
+  );
 });

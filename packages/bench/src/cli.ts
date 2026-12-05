@@ -70,7 +70,8 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
   --pricing <file>                     JSON rates in USD per million tokens (required for
                                        codex/team/single estimates; Claude prices are built in)
   --max-attempts <count>               Native agent total attempt cap (default and hard maximum 100)
-  --attempt-timeout <seconds>          Native agent wall-time per attempt (default 300, maximum 600)
+  --attempt-timeout <seconds>          Wall-time per attempt: codex default 300, maximum 600;
+                                       team/single default 1800, maximum 3600 (whole conductor run)
   --budget <usd>                       Per-attempt USD limit (default 1; Codex: unlimited,
                                        or an explicit estimate acceptance threshold)
   --budget-usd <usd>                   Run cap (required for claude; Codex: estimated,

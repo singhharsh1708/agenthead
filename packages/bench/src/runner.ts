@@ -25,6 +25,7 @@ import {
 import type { RoutedTelemetry } from "./routed.js";
 import {
   isRoutedAgent,
+  ROUTED_DEFAULT_TIMEOUT_MS,
   validateRoutedConfig,
   type BenchRouting,
 } from "./routing-config.js";
@@ -47,7 +48,7 @@ export interface RunConfig {
   readonly pricing?: Readonly<PricingTable>;
   readonly budgetTokens?: number;
   readonly maxRounds?: number;
-  /** Codex process wall-time limit; default 300 seconds, hard ceiling 600 seconds. */
+  /** Attempt wall time: Codex defaults to 300s (max 600s), routed to 1800s (max 3600s). */
   readonly attemptTimeoutMs?: number;
   /** Codex total attempt cap, including both configurations; at most 100. */
   readonly maxAttempts?: number;
@@ -87,7 +88,11 @@ export function withRunDefaults(config: RunConfig): RunConfig {
     ...config,
     ...(config.agent === "codex" || isRoutedAgent(config.agent)
       ? {
-          attemptTimeoutMs: config.attemptTimeoutMs ?? CODEX_DEFAULT_TIMEOUT_MS,
+          attemptTimeoutMs:
+            config.attemptTimeoutMs ??
+            (isRoutedAgent(config.agent)
+              ? ROUTED_DEFAULT_TIMEOUT_MS
+              : CODEX_DEFAULT_TIMEOUT_MS),
           maxAttempts: config.maxAttempts ?? CODEX_MAX_ATTEMPTS,
           ...(isRoutedAgent(config.agent)
             ? {
