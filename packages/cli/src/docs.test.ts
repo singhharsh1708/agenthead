@@ -168,7 +168,7 @@ function requestFor(
 }
 
 describe("benchmark page data", () => {
-  it("reads both 2026-12-05 reports and renders their measured totals, tasks and sources", async () => {
+  it("reads historical and cold-cache reports and renders their measured totals, tasks and sources", async () => {
     const calls: string[] = [];
     const runs = await benchmarks.loadReports(
       repository,
@@ -182,6 +182,9 @@ describe("benchmark page data", () => {
       expect.arrayContaining([
         "bench-results/2026-12-05/adaptive.json",
         "bench-results/2026-12-05/pilot.json",
+        "bench-results/2026-12-05-cold/cold-default.json",
+        "bench-results/2026-12-05-cold/cold-loop-3x.json",
+        "bench-results/2026-12-05-cold/cold-loop-5x.json",
       ]),
     );
     expect(runs).toHaveLength(reportPaths.length);
@@ -199,6 +202,11 @@ describe("benchmark page data", () => {
       "$0.0180",
       "+52.6%",
       "-11.1%",
+      "-4.0%",
+      "-15.9%",
+      "-7.3%",
+      "50/50",
+      "cold task cache; stop-on-pass=true; edit-tool=true; prefix-cache=false",
       "30/30",
       "Raw JSON",
       "Markdown report",

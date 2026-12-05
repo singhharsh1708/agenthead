@@ -14,9 +14,9 @@ counts, token totals, wall time and recoveries alongside it.
 Repeats 2 and 3 reused the first prompt within the five-minute cache lifetime.
 Cortex's larger first prompt gains more from that cache. First cold attempts were
 only 1.3% cheaper (95% CI -6.0% to +3.7%, no significant difference), compared
-with 17.6% cheaper on repeats 2 and 3. Treat the cold figure as the honest one
-until every attempt starts cold. These figures describe the 2026-12-05 adaptive
-run, not a general saving or a claim about future models.
+with 17.6% cheaper on repeats 2 and 3. Read these historical figures separately from the fully cold runs below.
+They describe the earlier 2026-12-05 adaptive run, not a general saving or a
+claim about future models.
 
 ## Method for the 2026-12-05 runs
 
@@ -30,7 +30,7 @@ run, not a general saving or a claim about future models.
   paths. On a noop it receives exactly baseline's input and tools.
 - Every attempt gets a fresh fixture workspace and evidence store. Fresh files
   do not imply a cold model prompt cache. Attempts include their check time.
-- Both recorded runs had a $5 whole-run cap and $1 per-attempt cap. Usage-based
+- All recorded runs had a $5 whole-run cap and $1 per-attempt cap. Usage-based
   costs include cache reads and writes at the harness's recorded prices. No
   model call starts that could exceed the remaining budget.
 
@@ -38,23 +38,74 @@ The [harness documentation](https://github.com/singhharsh1708/cortex/blob/main/p
 defines report fields, pricing, adapters and checks. API list prices in these
 reports were recorded on 2026-12-04; they are not a current price quotation.
 
+## Cold-cache runs
+
+Cortex was cheaper in all three cold runs (-4% to -16%) and consistently faster
+(-22% to -37% wall time), but the cost difference is not statistically significant
+at 30 to 50 attempts per side. **Every cold-run 95% interval still crosses zero:
+the effect is suggestive, not yet significant.**
+
+All ran on 2026-12-05 with `claude-sonnet-5-5` at
+`9396e3a1562c5b8719b70b7fe28156a685e1ac52` (main after PRs #78 and #84): cold
+task-content caches (the default since #78), target-first packs (#84), adaptive
+context budgets, a $5 run cap and a $1 per-attempt cap. Conversation caching
+within an attempt remains enabled; `prefixCache` is false in all three JSONs.
+
+Changes are Cortex against baseline; cost per success is USD. Each linked JSON
+is the source for its row. Totals are recomputed from `attempts[]` and checked
+against `summary`; task counts use `tasks[]`.
+
+| Run / raw JSON                                                                                                     | Repeats | Success, baseline / Cortex | Cost/success, baseline | Cost/success, Cortex | Cost change | 95% task-paired CI | Spend |
+| ------------------------------------------------------------------------------------------------------------------ | ------- | -------------------------- | ---------------------- | -------------------- | ----------- | ------------------ | ----- |
+| [cold-default](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-default.json) | 3       | 30/30 vs 30/30             | $0.0238                | $0.0229              | -4.0%       | -10.9% to +3.9%    | $1.40 |
+| [cold-loop-3x](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.json) | 3       | 30/30 vs 30/30             | $0.0171                | $0.0144              | -15.9%      | -31.2% to +1.0%    | $0.94 |
+| [cold-loop-5x](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.json) | 5       | 50/50 vs 50/50             | $0.0159                | $0.0147              | -7.3%       | -15.7% to +2.4%    | $1.53 |
+
+| Run / raw JSON                                                                                                     | Wall time | Output tokens | Input tokens | Cortex recoveries | Tasks cheaper |
+| ------------------------------------------------------------------------------------------------------------------ | --------- | ------------- | ------------ | ----------------- | ------------- |
+| [cold-default](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-default.json) | -21.8%    | -11.9%        | -6.2%        | 33                | 6/10          |
+| [cold-loop-3x](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.json) | -36.5%    | -21.7%        | -35.6%       | 29                | 7/10          |
+| [cold-loop-5x](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.json) | -33.0%    | -19.1%        | -25.3%       | 53                | 8/10          |
+
+The loop runs add `--stop-on-pass --edit-tool` to **both configurations**. They
+reduce work on both sides: both have lower cost per success, and lower output and wall time per attempt,
+than in `cold-default`. These separate runs do not isolate the flag effects from
+run variance, and the improvement is not solely a Cortex change.
+
+The intervals use 20,000 task-paired bootstrap resamples, seed 1, Mulberry32,
+report task order and linearly interpolated percentiles. Each draw keeps both
+configurations and all repeats of a task together, then recomputes the ratio of
+pooled cost per success. There are only ten task pairs. Run
+`node bench-results/compare.mjs` offline for the totals and intervals; see
+[method, exact commands and provenance](https://github.com/singhharsh1708/cortex/blob/main/bench-results/README.md#check-the-numbers).
+
 ## Results by model
 
 Each model gets its own run table; different pack methods remain separate rows.
-As reports are committed under `bench-results/YYYY-MM-DD/*.json`, the table
+As reports are committed under `bench-results/YYYY-MM-DD/*.json` or
+`bench-results/YYYY-MM-DD-suffix/*.json`, the table
 loader discovers them at the site's build revision. It reads each report's
 `config.model`, `summary` and `tasks` directly. Additional model tables appear
 when runs exist; no results are implied for unmeasured models.
 
-On github.com the live loader does not run, so see the historical snapshot below.
+Only one model has been measured so far:
 
-<p id="benchmark-status" role="status">Historical snapshot: the two runs below are from 2026-12-05. Loading committed reports from GitHub…</p>
+| Model               | Evidence                                                              |
+| ------------------- | --------------------------------------------------------------------- |
+| `claude-sonnet-5-5` | Earlier pilot/adaptive reports and the three cold-cache reports above |
+| Codex               | Unmeasured; no benchmark report yet                                   |
+
+On github.com the live loader does not run, so see the cold tables above and the
+earlier-run snapshot below.
+
+<p id="benchmark-status" role="status">Historical snapshot: the earlier runs below and cold-cache runs above are from 2026-12-05. Loading committed reports from GitHub…</p>
 
 <div id="benchmark-results" data-repository="{{ site.repository | escape }}" data-revision="{{ site.github.build_revision | default: 'main' | escape }}" markdown="1">
 
 ### claude-sonnet-5-5
 
-Historical snapshot from both raw JSON reports. Costs are USD. Changes are Cortex
+Historical snapshot from the two earlier raw JSON reports. Cold-cache results
+are above. Costs are USD. Changes are Cortex
 against baseline; negative means less cost/time/tokens. All attempts passed.
 
 | Run                           | Attempts per side | Success baseline / Cortex | Baseline cost/success | Cortex cost/success | Change | Total spend |
@@ -97,10 +148,13 @@ files without a token. If it is unavailable or rate-limited, the labelled
 historical snapshot remains. Browse [all raw results](https://github.com/singhharsh1708/cortex/tree/main/bench-results)
 for the current repository contents.
 
-| Run                  | Raw JSON                                                                                                   | Markdown                                                                                               | Code commit                                                | Settings                            |
-| -------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | ----------------------------------- |
-| Pilot, 2026-12-05    | [pilot.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05/pilot.json)       | [pilot.md](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05/pilot.md)       | `278bbc4ab3d79b7f65c3f45a6180d27bd0cdced3` (before PR #60) | `--repeats 1 --context-budget 4000` |
-| Adaptive, 2026-12-05 | [adaptive.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05/adaptive.json) | [adaptive.md](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05/adaptive.md) | `901b6f8bbac5e6dc5f0ef010c820465253c87e14` (after PR #60)  | `--repeats 3`                       |
+| Run                      | Raw JSON                                                                                                                | Markdown                                                                                                            | Code commit                                                    | Settings                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------- |
+| Pilot, 2026-12-05        | [pilot.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05/pilot.json)                    | [pilot.md](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05/pilot.md)                    | `278bbc4ab3d79b7f65c3f45a6180d27bd0cdced3` (before PR #60)     | `--repeats 1 --context-budget 4000`      |
+| Adaptive, 2026-12-05     | [adaptive.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05/adaptive.json)              | [adaptive.md](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05/adaptive.md)              | `901b6f8bbac5e6dc5f0ef010c820465253c87e14` (after PR #60)      | `--repeats 3`                            |
+| cold-default, 2026-12-05 | [cold-default.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-default.json) | [cold-default.md](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-default.md) | `9396e3a1562c5b8719b70b7fe28156a685e1ac52` (after PRs #78/#84) | `--repeats 3`                            |
+| cold-loop-3x, 2026-12-05 | [cold-loop-3x.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.json) | [cold-loop-3x.md](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-3x.md) | `9396e3a1562c5b8719b70b7fe28156a685e1ac52` (after PRs #78/#84) | `--repeats 3 --stop-on-pass --edit-tool` |
+| cold-loop-5x, 2026-12-05 | [cold-loop-5x.json](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.json) | [cold-loop-5x.md](https://github.com/singhharsh1708/cortex/blob/main/bench-results/2026-12-05-cold/cold-loop-5x.md) | `9396e3a1562c5b8719b70b7fe28156a685e1ac52` (after PRs #78/#84) | `--repeats 5 --stop-on-pass --edit-tool` |
 
 The pilot sent fixed 4,000-token packs and long recovery handles; it lost on all
 ten tasks with no recoveries. PR #60 introduced adaptive budgets, path-based
@@ -117,6 +171,11 @@ spend money**. Results vary:
 ```sh
 npx cortex-bench run --agent claude --repeats 1 --budget-usd 5 --context-budget 4000 --out pilot.json > pilot.md
 npx cortex-bench run --agent claude --repeats 3 --budget-usd 5 --out adaptive.json > adaptive.md
+
+# At 9396e3a1562c5b8719b70b7fe28156a685e1ac52:
+npx cortex-bench run --agent claude --model claude-sonnet-5-5 --repeats 3 --budget-usd 5 --out cold-default.json > cold-default.md
+npx cortex-bench run --agent claude --model claude-sonnet-5-5 --repeats 3 --budget-usd 5 --stop-on-pass --edit-tool --out cold-loop-3x.json > cold-loop-3x.md
+npx cortex-bench run --agent claude --model claude-sonnet-5-5 --repeats 5 --budget-usd 5 --stop-on-pass --edit-tool --out cold-loop-5x.json > cold-loop-5x.md
 ```
 
 To recompute the published figures offline, with no model calls:
@@ -127,17 +186,17 @@ node bench-results/compare.mjs
 
 ## Limitations
 
-- **Caching across repeats explains most of the -11%.** The cold-repeat
+- **Caching across repeats explains most of the earlier adaptive run's -11%.** The cold-repeat
   confidence interval crosses zero; these results do not establish a cold-start
-  cost benefit.
-- Ten small repositories, roughly 6,000–15,000 tokens each; the adaptive run has
-  only 30 attempts per side. Large-repository testing is still to come.
+  cost benefit. The three fully cold runs also have 95% intervals crossing zero.
+- Ten small repositories, roughly 6,000–15,000 tokens each; the earlier adaptive run has
+  only 30 attempts per side, and the cold runs have 30 to 50. Large-repository testing is still to come.
 - Baseline cost per success moved from $0.0247 to $0.0202 between runs, a swing
   larger than the claimed effect. Runs vary, and the pilot's one repeat versus
   the adaptive run's three further limits comparison.
 - Adaptive input tokens **increased 5.5%**. Lower output tokens and shorter wall
   time accompany the saving; it did not come from sending less input.
-- The two 2026-12-05 runs measure only one model. Other models have different
+- The five 2026-12-05 runs measure only one model. Other models have different
   prices and exploration behavior. Keep future per-model and per-method rows separate.
 - Hidden checks are not sandboxed ([issue #58](https://github.com/singhharsh1708/cortex/issues/58)).
   They run trusted task code from private copies with the user's access. See
