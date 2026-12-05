@@ -71,6 +71,9 @@ export const help = `Usage: cortex <command> [options]
                                           skill; --hooks adds hooks to .claude/settings.json.
                                           Merges with existing entries and backs files up;
                                           --remove takes out the Cortex entries
+  setup codex [--remove]                 Merge .codex/config.toml and an AGENTS.md snippet
+  setup cursor [--remove]                Merge .cursor/mcp.json and add a Cortex rule
+  setup generic                         Print MCP JSON for any client; writes no files
   hook post-tool | stop [--task <id>]     Claude Code hooks, reading the event on stdin:
                                           post-tool stores Bash output as evidence; stop, when
                                           a task is set (--task or CORTEX_TASK), keeps Claude
@@ -81,6 +84,7 @@ Recoveries count core recovery calls from all clients, including failed attempts
 
 Every command accepts --json for machine-readable output. Errors exit non-zero
 (2 for a usage error, 1 otherwise) and print to stderr.
+Cortex runs locally and needs no API key. Only the real-agent benchmark needs one.
 `;
 
 const commands = {

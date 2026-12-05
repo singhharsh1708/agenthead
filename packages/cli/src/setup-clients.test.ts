@@ -1,0 +1,501 @@
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { run } from "./cli.js";
+import { agentsSnippet, cursorRule } from "./setup-instructions.js";
+import { codexConfig } from "./setup-toml.js";
+
+const fixtures = fileURLToPath(new URL("../test-fixtures/", import.meta.url));
+let project: string;
+beforeEach(() => {
+  project = realpathSync(mkdtempSync(join(tmpdir(), "cortex-clients-")));
+});
+afterEach(() => {
+  rmSync(project, { recursive: true, force: true });
+});
+const read = (file: string) => readFileSync(join(project, file), "utf8");
+const fixture = (file: string) => readFileSync(join(fixtures, file), "utf8");
+function place(file: string, text: string): void {
+  mkdirSync(dirname(join(project, file)), { recursive: true });
+  writeFileSync(join(project, file), text);
+}
+function snapshot(dir = project, prefix = ""): Record<string, string> {
+  return Object.assign(
+    {},
+    ...readdirSync(dir, { withFileTypes: true }).map((entry) => {
+      const name = join(prefix, entry.name);
+      return entry.isDirectory()
+        ? snapshot(join(dir, entry.name), name)
+        : { [name]: readFileSync(join(dir, entry.name), "utf8") };
+    }),
+  );
+}
+async function cortex(args: string[]) {
+  let stdout = "",
+    stderr = "";
+  const code = await run(args, {
+    cwd: project,
+    stdin: Readable.from([]),
+    stdout: {
+      write: (chunk) => {
+        stdout += chunk;
+      },
+    },
+    stderr: {
+      write: (chunk) => {
+        stderr += chunk;
+      },
+    },
+  });
+  return { code, stdout, stderr };
+}
+const clients = [
+  {
+    target: "codex",
+    config: ".codex/config.toml",
+    instructions: "AGENTS.md",
+    original: "codex/config.toml",
+    text: agentsSnippet,
+  },
+  {
+    target: "cursor",
+    config: ".cursor/mcp.json",
+    instructions: ".cursor/rules/cortex.mdc",
+    original: "cursor/mcp.json",
+    text: cursorRule,
+  },
+];
+
+for (const client of clients)
+  describe(`cortex setup ${client.target}`, () => {
+    const setup = (...args: string[]) =>
+      cortex(["setup", client.target, ...args]);
+    it("creates project configuration and instructions, pinned to the project root", async () => {
+      const result = await setup("--json");
+      expect(result).toMatchObject({ code: 0, stderr: "" });
+      expect(JSON.parse(result.stdout).files).toEqual([
+        { file: client.config, action: "created" },
+        { file: client.instructions, action: "created" },
+      ]);
+      expect(read(client.config)).toContain("cortex-mcp");
+      expect(read(client.config)).toContain(project);
+      expect(read(client.instructions)).toBe(client.text);
+      expect(Object.keys(snapshot()).sort()).toEqual(
+        [client.config, client.instructions].sort(),
+      );
+    });
+    it("merges fixture config, keeps other settings, and backs up with the same permissions", async () => {
+      const original = fixture(client.original);
+      place(client.config, original);
+      chmodSync(join(project, client.config), 0o600);
+      if (client.target === "codex")
+        place(client.instructions, fixture("codex/AGENTS.md"));
+      else place(".cursor/rules/team.mdc", fixture("cursor/local.mdc"));
+      expect((await setup()).code).toBe(0);
+      expect(read(client.config + ".bak")).toBe(original);
+      expect(statSync(join(project, client.config)).mode & 0o777).toBe(0o600);
+      expect(statSync(join(project, client.config + ".bak")).mode & 0o777).toBe(
+        0o600,
+      );
+      if (client.target === "codex") {
+        expect(read(client.config)).toBe(
+          original +
+            "\n" +
+            `[mcp_servers.cortex]\ncommand = "cortex-mcp"\nargs = [${JSON.stringify(project)}]\n`,
+        );
+        expect(read(client.instructions)).toBe(
+          fixture("codex/AGENTS.md") + "\n" + agentsSnippet,
+        );
+        expect(read(client.instructions + ".bak")).toBe(
+          fixture("codex/AGENTS.md"),
+        );
+      } else {
+        const config = JSON.parse(original);
+        expect(JSON.parse(read(client.config))).toEqual({
+          ...config,
+          mcpServers: {
+            ...config.mcpServers,
+            cortex: { command: "cortex-mcp", args: [project] },
+          },
+        });
+        expect(read(".cursor/rules/team.mdc")).toBe(
+          fixture("cursor/local.mdc"),
+        );
+      }
+    });
+    it("is idempotent including bytes, backups and modification times", async () => {
+      place(client.config, fixture(client.original));
+      await setup();
+      const before = snapshot();
+      const mtimes = Object.keys(before).map(
+        (f) => statSync(join(project, f)).mtimeMs,
+      );
+      const again = await setup("--json");
+      expect(again.code).toBe(0);
+      expect(
+        JSON.parse(again.stdout).files.every(
+          (f: { action: string }) => f.action === "unchanged",
+        ),
+      ).toBe(true);
+      expect(snapshot()).toEqual(before);
+      expect(
+        Object.keys(before).map((f) => statSync(join(project, f)).mtimeMs),
+      ).toEqual(mtimes);
+    });
+    it("removes its entries, restores fixture settings and leaves unrelated rules", async () => {
+      const original = fixture(client.original);
+      place(client.config, original);
+      if (client.target === "codex")
+        place(client.instructions, fixture("codex/AGENTS.md"));
+      else place(".cursor/rules/team.mdc", fixture("cursor/local.mdc"));
+      await setup();
+      const merged = read(client.config);
+      expect((await setup("--remove")).code).toBe(0);
+      expect(read(client.config + ".bak")).toBe(merged);
+      if (client.target === "codex") {
+        expect(read(client.config)).toBe(original);
+        expect(read(client.instructions)).toBe(fixture("codex/AGENTS.md"));
+      } else {
+        expect(JSON.parse(read(client.config))).toEqual(JSON.parse(original));
+        expect(existsSync(join(project, client.instructions))).toBe(false);
+        expect(read(".cursor/rules/team.mdc")).toBe(
+          fixture("cursor/local.mdc"),
+        );
+      }
+      const before = snapshot();
+      expect((await setup("--remove")).code).toBe(0);
+      expect(snapshot()).toEqual(before);
+    });
+    it("leaves an empty project empty after removal and repeated removal", async () => {
+      await setup();
+      expect((await setup("--remove")).code).toBe(0);
+      expect(readdirSync(project)).toEqual([]);
+      expect(await setup("--remove")).toEqual({
+        code: 0,
+        stderr: "",
+        stdout: "Nothing to remove.\n",
+      });
+    });
+    it("keeps edited instructions on setup and removal", async () => {
+      await setup();
+      place(
+        client.instructions,
+        client.text.replace("# Cortex", "# Cortex (team changes)"),
+      );
+      const edited = read(client.instructions);
+      expect((await setup()).stdout).toContain("local changes");
+      expect((await setup("--remove")).stdout).toContain("local changes");
+      expect(read(client.instructions)).toBe(edited);
+    });
+    it("refuses malformed config without creating instructions or backups", async () => {
+      const broken =
+        client.target === "codex"
+          ? fixture("codex/malformed.toml")
+          : '{"mcpServers":';
+      place(client.config, broken);
+      for (const args of [[], ["--remove"]]) {
+        const result = await setup(...args);
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain("nothing was changed");
+        expect(snapshot()).toEqual({ [client.config]: broken });
+      }
+    });
+    it("keeps a customized server and reports it on removal", async () => {
+      const custom =
+        client.target === "codex"
+          ? fixture("codex/custom.toml")
+          : JSON.stringify({
+              mcpServers: {
+                cortex: {
+                  command: "cortex-mcp",
+                  args: [project],
+                  env: { CORTEX_LSP: "on" },
+                },
+              },
+            });
+      place(client.config, custom);
+      expect((await setup()).code).toBe(0);
+      expect(read(client.config)).toBe(custom);
+      expect((await setup("--remove")).stdout).toContain(
+        "not the one setup writes",
+      );
+      expect(read(client.config)).toBe(custom);
+      expect(existsSync(join(project, client.config + ".bak"))).toBe(false);
+    });
+    it("refuses a conflicting server before writing any other file", async () => {
+      const custom =
+        client.target === "codex"
+          ? '[mcp_servers.cortex]\ncommand = "other"\n'
+          : '{"mcpServers":{"cortex":{"command":"other"}}}';
+      place(client.config, custom);
+      expect((await setup()).code).toBe(1);
+      expect(snapshot()).toEqual({ [client.config]: custom });
+      expect((await setup("--remove")).code).toBe(0);
+      expect(read(client.config)).toBe(custom);
+    });
+    it.each([
+      "config",
+      "instructions",
+      "config-backup",
+      "instructions-backup",
+      "parent",
+    ])(
+      "refuses a symlink at %s before any writes, on setup and removal",
+      async (kind) => {
+        const outside = mkdtempSync(join(tmpdir(), "cortex-link-"));
+        try {
+          const target = join(outside, "file");
+          writeFileSync(target, "unchanged");
+          const link =
+            kind === "config"
+              ? client.config
+              : kind === "instructions"
+                ? client.instructions
+                : kind === "config-backup"
+                  ? client.config + ".bak"
+                  : kind === "instructions-backup"
+                    ? client.instructions + ".bak"
+                    : dirname(client.config);
+          mkdirSync(dirname(join(project, link)), { recursive: true });
+          symlinkSync(
+            kind === "parent" ? outside : target,
+            join(project, link),
+          );
+          for (const args of [[], ["--remove"]]) {
+            const result = await setup(...args);
+            expect(result.code).toBe(1);
+            expect(result.stderr).toContain("symbolic link");
+            expect(readdirSync(outside)).toEqual(["file"]);
+            expect(readFileSync(target, "utf8")).toBe("unchanged");
+            if (kind !== "config" && kind !== "parent")
+              expect(existsSync(join(project, client.config))).toBe(false);
+          }
+        } finally {
+          rmSync(outside, { recursive: true, force: true });
+        }
+      },
+    );
+    it("preflights a non-file backup before writing the config", async () => {
+      mkdirSync(join(project, client.instructions + ".bak"), {
+        recursive: true,
+      });
+      const result = await setup();
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("not a regular file");
+      expect(existsSync(join(project, client.config))).toBe(false);
+    });
+  });
+
+describe("Codex instruction merging", () => {
+  it.each(["", "# Team", "# Team\n", "# Team\r\n"])(
+    "round trips existing instructions %j exactly",
+    async (text) => {
+      place("AGENTS.md", text);
+      await cortex(["setup", "codex"]);
+      await cortex(["setup", "codex", "--remove"]);
+      if (text) expect(read("AGENTS.md")).toBe(text);
+      else expect(existsSync(join(project, "AGENTS.md"))).toBe(false);
+    },
+  );
+  it.each(["# Team", "# Team\n"])(
+    "keeps lines separate when notes follow the block: %j",
+    async (text) => {
+      place("AGENTS.md", text);
+      await cortex(["setup", "codex"]);
+      place("AGENTS.md", read("AGENTS.md") + "# Later notes\n");
+      await cortex(["setup", "codex", "--remove"]);
+      expect(read("AGENTS.md")).toBe(
+        text + (text.endsWith("\n") ? "" : "\n") + "# Later notes\n",
+      );
+    },
+  );
+  it("preserves instructions appended after the Cortex block", async () => {
+    place("AGENTS.md", "# Team\n");
+    await cortex(["setup", "codex"]);
+    place("AGENTS.md", read("AGENTS.md") + "\n# Later notes\n");
+    await cortex(["setup", "codex", "--remove"]);
+    expect(read("AGENTS.md")).toBe("# Team\n\n# Later notes\n");
+  });
+  it.each([
+    "<!-- cortex:start -->\n",
+    "<!-- cortex:end -->\n",
+    "<!-- cortex:end -->\n<!-- cortex:start -->\n",
+    agentsSnippet + agentsSnippet,
+    "inline <!-- cortex:start -->\n<!-- cortex:end -->\n",
+  ])("refuses ambiguous markers without changing config: %j", async (text) => {
+    place("AGENTS.md", text);
+    for (const args of [[], ["--remove"]]) {
+      const result = await cortex(["setup", "codex", ...args]);
+      expect(result.code).toBe(1);
+      expect(snapshot()).toEqual({ "AGENTS.md": text });
+    }
+  });
+});
+
+describe("minimal Codex TOML merge", () => {
+  it.each([
+    "",
+    "# comment",
+    "# comment\r\n",
+    'model = "a # [not a table]"',
+    String.raw`model = "a\"b"` + "\n",
+    "model = 'a\\b'\n",
+    "n = -1_000\nf = +1.2e-3\n",
+    '[projects."/work/team.repo"]\ntrust_level = "trusted"\n',
+    '[mcp_servers.docs]\nargs = ["one", [true, 0],]\n',
+    '"model" = "unicode \\u0041 \\U0001f680" # comment\n',
+    "[mcp_servers]\n[mcp_servers.docs]\ncommand = 'docs'\n",
+  ])("adds and removes without altering the existing bytes: %j", (before) => {
+    const added = codexConfig(before, project, false);
+    expect(added && "write" in added).toBe(true);
+    if (!added || !("write" in added)) throw new Error("missing write");
+    expect(codexConfig(added.write, project, false)).toEqual({
+      leave: "unchanged",
+    });
+    const removed = codexConfig(added.write, project, true);
+    expect(removed).toMatchObject({ write: before || undefined });
+  });
+  it.each([
+    'model = "unterminated',
+    'model = "bad\\q"',
+    'model = "bad\\/"',
+    'model = "bad\\uD800"',
+    'model = "bad\\U00110000"',
+    'model = "a" garbage',
+    'model = "a"\nmodel = "b"',
+    '"model" = "a"\nmodel = "b"',
+    '[mcp_servers.cortex]\ncommand = "cortex-mcp"\n["mcp_servers"."cortex"]\n',
+    '[mcp_servers.cortex]\ncommand = "cortex-mcp"\n["mcp_servers"."cort\\u0065x"]\n',
+    '[mcp_servers]\ncortex = "other"',
+    'mcp_servers = "other"',
+    "mcp_servers = {}",
+    'mcp_servers.cortex.command = "other"',
+    '[mcp_servers.cortex.env]\nA = "b"',
+    '[mcp_servers.cortex]\ncommand = "cortex-mcp"\ncommand = "other"',
+    '[mcp_servers.docs]\ncommand = "docs"\n[mcp_servers.docs]\n',
+    '[mcp_servers.docs]\ncommand = "docs"\n[mcp_servers.docs.command]\n',
+    '[mcp_servers.docs]\n[mcp_servers]\ndocs = "other"',
+    "[[mcp_servers.cortex]]",
+    "[mcp_servers.cortex",
+    "[mcp_servers..cortex]",
+    "[mcp_servers.cortex] trailing",
+    'model = """multiline\nvalue"""',
+    'args = [\n"one",\n]',
+    'args = ["one" "two"]',
+    'args = ["one",,]',
+    'args = ["one",',
+    "enabled = yes",
+    "n = 01",
+    "n = 1__0",
+    "n = 1e999",
+    'value = { a = "b" }',
+    "value = null",
+    "value =",
+    "not an assignment",
+    "# bad\0comment",
+    '\ufeffmodel = "a"',
+  ])(
+    "refuses ambiguous or unsupported syntax without quoting it: %j",
+    async (text) => {
+      place(".codex/config.toml", text);
+      for (const args of [[], ["--remove"]]) {
+        const result = await cortex(["setup", "codex", ...args]);
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain("nothing was changed");
+        expect(snapshot()).toEqual({ ".codex/config.toml": text });
+      }
+    },
+  );
+  it("does not echo secrets on parse errors", async () => {
+    const secret = "AKIA" + "FAKE".repeat(4);
+    place(".codex/config.toml", `token = ${secret}`);
+    const result = await cortex(["setup", "codex", "--json"]);
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stderr).error).not.toContain(secret);
+  });
+  it("recognizes quoted table aliases, preserves comments and a following table on removal", () => {
+    const before = `# team\n[ 'mcp_servers' . "cort\\u0065x" ] # ours\ncommand = 'cortex-mcp'\n# inside\nargs = [${JSON.stringify(project)},] # root\n\n[features]\nflag = true\n`;
+    expect(codexConfig(before, project, false)).toEqual({ leave: "unchanged" });
+    expect(codexConfig(before, project, true)).toMatchObject({
+      write: "# team\n# inside\n\n[features]\nflag = true\n",
+    });
+  });
+  it("keeps a customized child table instead of deleting its parent", () => {
+    const before = `[mcp_servers.cortex]\ncommand = "cortex-mcp"\nargs = [${JSON.stringify(project)}]\n[mcp_servers.cortex.env]\nMODE = "local"\n`;
+    expect(codexConfig(before, project, false)).toEqual({ leave: "unchanged" });
+    expect(codexConfig(before, project, true)).toMatchObject({ leave: "kept" });
+  });
+  it("escapes project paths as TOML strings", () => {
+    const root = '/work/a "quoted" path\\with\ttabs 🚀';
+    const added = codexConfig(undefined, root, false);
+    if (!added || !("write" in added)) throw new Error("missing write");
+    expect(codexConfig(added.write, root, false)).toEqual({
+      leave: "unchanged",
+    });
+    expect(codexConfig(added.write, root, true)).toMatchObject({
+      write: undefined,
+    });
+  });
+});
+
+describe("Cursor config validation", () => {
+  it.each([
+    "[]",
+    '{"mcpServers":[]}',
+    '{"mcpServers":null}',
+    "{ // comment\n}",
+  ])("refuses %s on setup and removal", async (text) => {
+    place(".cursor/mcp.json", text);
+    for (const args of [[], ["--remove"]]) {
+      expect((await cortex(["setup", "cursor", ...args])).code).toBe(1);
+      expect(snapshot()).toEqual({ ".cursor/mcp.json": text });
+    }
+  });
+});
+
+describe("generic MCP config", () => {
+  it.each([{ args: [] }, { args: ["--json"] }])(
+    "prints pasteable JSON without writing files: %j",
+    async ({ args }) => {
+      const result = await cortex(["setup", "generic", ...args]);
+      expect(result).toMatchObject({ code: 0, stderr: "" });
+      expect(JSON.parse(result.stdout)).toEqual({
+        mcpServers: { cortex: { command: "cortex-mcp", args: [project] } },
+      });
+      expect(await cortex(["setup", "generic", ...args])).toEqual(result);
+      expect(readdirSync(project)).toEqual([]);
+    },
+  );
+  it("--remove is a repeatable no-op", async () => {
+    const result = await cortex(["setup", "generic", "--remove"]);
+    expect(result).toEqual({
+      code: 0,
+      stderr: "",
+      stdout: "Nothing to remove.\n",
+    });
+    expect(await cortex(["setup", "generic", "--remove"])).toEqual(result);
+    expect(readdirSync(project)).toEqual([]);
+  });
+  it.each(["codex", "cursor", "generic"])(
+    "refuses --hooks for %s",
+    async (target) => {
+      expect((await cortex(["setup", target, "--hooks"])).code).toBe(2);
+      expect(readdirSync(project)).toEqual([]);
+    },
+  );
+});
