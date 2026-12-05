@@ -1,0 +1,70 @@
+name: Installation or setup problem
+description: Get help installing, building, linking or connecting Cortex.
+title: "[Install]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Cortex currently requires Node 22 and is installed from a source checkout. Start with the [README](https://github.com/singhharsh1708/cortex/blob/main/README.md) and [support guide](https://github.com/singhharsh1708/cortex/blob/main/SUPPORT.md).
+
+        **Report vulnerabilities privately through [GitHub security advisories](https://github.com/singhharsh1708/cortex/security/advisories/new), as described in [SECURITY.md](https://github.com/singhharsh1708/cortex/blob/main/SECURITY.md).** Remove tokens, credentials, private paths and project data from commands and output. Do not upload `.cortex/` or credential files.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I checked the installation instructions and searched existing issues.
+          required: true
+        - label: This public report contains no secrets, private project data or undisclosed vulnerabilities.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: Cortex version or commit
+      description: Include git rev-parse HEAD from the checkout, or the version and source you attempted to install.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include OS and architecture, shell, node --version, npm --version, and relevant MCP client or Claude Code versions. Do not paste your full environment or npm configuration.
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Failing stage
+      options:
+        - Installing dependencies (npm ci)
+        - Building (npm run build)
+        - Linking or finding commands on PATH
+        - Claude Code setup or hooks
+        - Connecting an MCP client
+        - Language server setup
+        - Other installation or setup step
+    validations:
+      required: true
+  - type: textarea
+    id: commands
+    attributes:
+      label: Installation and setup commands
+      description: Include the exact commands in order and where you ran them relative to the checkout or target project root.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual result
+      description: Explain what you expected, what happened, and any workaround you tried.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Sanitized error output
+      description: Include the failing command's exit code and relevant output. For native dependency failures, include compiler or build-tool versions if available.
+      render: text
+    validations:
+      required: true
