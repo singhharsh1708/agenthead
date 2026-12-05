@@ -5,10 +5,14 @@ nav_order: 2
 
 # Install
 
+> **Not on npm yet.** Install the v0.1.0 release tarballs, or build from source.
+
 Use Node 22 (the repository's `.nvmrc`) or newer and npm. The packages are
 `@agenthead/core`, `@agenthead/graph`, `@agenthead/conductor`, `@agenthead/cli`
 and `@agenthead/mcp`. They are not on npm yet (`private: true`), so install them
-from the tarballs attached to a GitHub release or built with `npm pack`. They share version `0.1.0`; internal dependencies
+from the tarballs attached to the
+[v0.1.0 GitHub release](https://github.com/singhharsh1708/agenthead/releases/tag/v0.1.0)
+or built with `npm pack`. They share version `0.1.0`; internal dependencies
 use that exact version. The benchmark stays source-only.
 
 AgentHead's evidence commands and MCP server need no API key or subscription and
@@ -17,7 +21,21 @@ make no model calls. Your agent
 account, including when invoked by the optional conductor commands. Only the
 optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 
-## Build local tarballs
+## Download the release
+
+Download the five `agenthead-*-0.1.0.tgz` files and `SHA256SUMS` from the
+[v0.1.0 release](https://github.com/singhharsh1708/agenthead/releases/tag/v0.1.0)
+into one directory, then check them:
+
+```sh
+shasum -a 256 -c SHA256SUMS
+```
+
+Continue with [Install globally](#install-globally-recommended) or
+[Install in a project](#install-in-a-project), using that directory in place of
+`artifacts`. To build the tarballs yourself instead, see the next section.
+
+## Build from source
 
 These instructions build local artifacts; they do not publish anything or assume
 the packages are available on the npm registry. From a source checkout with its

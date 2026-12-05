@@ -1,0 +1,35 @@
+- title: Start
+  pages:
+    - index.md
+    - install.md
+    - quick-start.md
+    - integrations/claude-code.md
+    - integrations/claude-code-plugin.md
+    - integrations/codex.md
+    - integrations/cursor.md
+    - integrations/generic.md
+- title: Guides
+  pages:
+    - packing.md
+    - recovery.md
+    - ledger.md
+    - memory.md
+    - graph.md
+- title: Conductor
+  pages:
+    - conductor.md
+    - routing.md
+    - conductor-run.md
+    - conductor-parallel.md
+- title: Reference
+  pages:
+    - cli.md
+    - mcp.md
+    - benchmarks.md
+    - faq.md
+- title: Project
+  pages:
+    - security.md
+    - threat-model.md
+    - contributing.md
+    - attribution-audit.md

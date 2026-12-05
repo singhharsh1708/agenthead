@@ -15,7 +15,7 @@ agent works offline.
 Use a Codex CLI version that supports project `.codex/config.toml` files and
 trust the project in Codex so it loads that configuration. `agenthead` and
 `agenthead-mcp` must be on the CLI's `PATH`. Follow the
-[installation guide](../install.md) to build local tarballs and install them
+[installation guide](../install.md) to install the release tarballs
 globally with Node 22 or newer.
 
 ## Set up

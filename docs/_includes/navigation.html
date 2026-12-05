@@ -1,0 +1,30 @@
+<details class="sidebar" id="site-nav" open>
+  <summary>
+    <span>Menu</span
+    ><span class="sidebar-current">{{ page.title | escape }}</span>
+  </summary>
+  <nav aria-label="Documentation">
+    {% for group in site.data.navigation %}
+    <div class="nav-group">
+      <h2>{{ group.title }}</h2>
+      <ul>
+        {% for path in group.pages %} {% assign item = site.pages | where:
+        'path', path | first %}
+        <li>
+          <a
+            href="{{ item.url | relative_url }}"
+            aria-current="{% if page.url == item.url %}page{% else %}false{% endif %}"
+            >{{ item.title | escape }}</a
+          >
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+  </nav>
+</details>
+<script>
+  // Collapse the menu on narrow screens before first paint; desktop keeps it open.
+  if (window.matchMedia("(max-width: 800px)").matches)
+    document.getElementById("site-nav").open = false;
+</script>

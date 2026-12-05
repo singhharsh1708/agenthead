@@ -1,0 +1,90 @@
+<figure class="interval-figure">
+  <div
+    class="plot"
+    aria-label="Historical change in cost per successful task, 5 December 2026"
+  >
+    <div class="plot-direction" aria-hidden="true">
+      <div></div>
+      <div class="plot-sides"><span>Cheaper</span><span>Costlier</span></div>
+    </div>
+    {% for run in site.data.intervals %} {% assign left = run.low | plus: 35 |
+    times: 2 %} {% assign width = run.high | minus: run.low | times: 2 %} {%
+    assign point = run.estimate | plus: 35 | times: 2 %}
+    <div class="plot-row">
+      <div class="plot-label">
+        <a
+          href="https://github.com/{{ site.repository }}/blob/main/bench-results/{{ run.source }}"
+          >{{ run.name }}</a
+        ><span>{{ run.note }}</span>
+      </div>
+      <div
+        class="plot-track"
+        role="img"
+        aria-label="{{ run.name }}: cost change {{ run.change }}, 95% interval {{ run.interval }}"
+      >
+        <i class="plot-zero" style="left: 70%"></i>
+        <i
+          class="plot-interval"
+          style="left:{{ left }}%;width:{{ width }}%"
+        ></i>
+        <i class="plot-point" style="left:{{ point }}%"></i>
+      </div>
+      <div class="plot-number">
+        <span>{{ run.change }}</span><small>{{ run.interval }}</small>
+      </div>
+    </div>
+    {% endfor %}
+    <div class="plot-axis" aria-hidden="true">
+      <div></div>
+      <div class="plot-ticks">
+        <span style="left: 10%">−30%</span><span style="left: 30%">−20%</span
+        ><span style="left: 50%">−10%</span><span style="left: 70%">0</span
+        ><span style="left: 90%">+10%</span>
+      </div>
+    </div>
+  </div>
+  <figcaption>
+    Points show cost per success against baseline; lines show 95% intervals. All
+    four cross zero. Historical snapshot, 5 December 2026: 20,000 task-paired
+    bootstrap resamples over ten tasks. Claude rows use
+    <code>claude-sonnet-5-5</code>, commit <code>9396e3a</code>. The Codex row
+    uses estimated API-equivalent costs, not subscription bills. Each run links
+    to its raw JSON.
+    <a
+      href="https://github.com/{{ site.repository }}/blob/main/bench-results/README.md#check-the-numbers"
+      >Method and provenance</a
+    >.
+  </figcaption>
+</figure>
+<p class="table-caption" id="interval-table-caption">
+  Historical snapshot: attempts per side; changes against baseline
+</p>
+<div
+  class="table-wrapper"
+  role="region"
+  aria-labelledby="interval-table-caption"
+  tabindex="0"
+>
+  <table class="compact-table">
+    <thead>
+      <tr>
+        <th scope="col">Run</th>
+        <th scope="col">Attempts</th>
+        <th scope="col">Cost / success</th>
+        <th scope="col">95% interval</th>
+        <th scope="col">Wall time</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in site.data.intervals %}
+      <tr>
+        <th scope="row">{{ run.name }}</th>
+        <td>{{ run.attempts }}</td>
+        <td>{{ run.change }}</td>
+        <td>{{ run.interval }}</td>
+        <td>{{ run.wall }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

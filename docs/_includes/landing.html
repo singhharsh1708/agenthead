@@ -1,0 +1,208 @@
+<div class="masthead" aria-hidden="true">Agent<span>Head</span></div>
+<div class="hero">
+  <div class="hero-intro">
+    <h1>Local context and a conductor for your coding agents.</h1>
+    <p class="intro">
+      Keep the evidence. Pack what matters. Give each task an agent, a model,
+      and a second pair of eyes.
+    </p>
+    <p class="download-row">
+      <a
+        class="download-link"
+        href="https://github.com/{{ site.repository }}/releases/tag/v0.1.0"
+        >Download v0.1.0</a
+      ><span>Five tarballs and SHA256SUMS</span>
+    </p>
+    <div class="source-install">
+      <div class="code-heading">
+        <span>Install v0.1.0 / Node 22+</span
+        ><button
+          class="copy"
+          type="button"
+          data-copy-target="source-command"
+          hidden
+        >
+          Copy
+        </button>
+      </div>
+      <pre
+        id="source-command"
+      ><code>npm install --global ./agenthead-{core,graph,conductor,cli,mcp}-0.1.0.tgz</code></pre>
+    </div>
+    <p class="install-note">
+      <strong>Not on npm yet.</strong> Run the command in the folder where you
+      saved the tarballs. Or
+      <a href="{{ '/install.html#build-from-source' | relative_url }}"
+        >build from source</a
+      >: <code>git clone</code> the repository, then <code>npm ci</code>.
+    </p>
+    <div class="hero-links">
+      <a href="{{ '/install.html' | relative_url }}">Full install steps</a
+      ><a href="{{ '/quick-start.html' | relative_url }}"
+        >Connect your first agent</a
+      >
+    </div>
+  </div>
+  <figure class="transcript">
+    <div
+      class="terminal"
+      role="group"
+      aria-label="AgentHead route output and example run summary"
+    >
+      <div class="terminal-bar">
+        <span>~/code/api</span><span>Route + example run</span>
+      </div>
+      <pre><code><span class="command">$ agenthead route "Implement CSV export"</span>
+<span class="dim">Task class: feature (confidence 0.95); defaults.</span>
+<span class="phase">plan:</span> claude-code / claude-sonnet-5-5 / high
+<span class="dim">  fallback: codex / gpt-6.1-sol / high</span>
+<span class="phase">implement:</span> claude-code / claude-sonnet-5-5 / high
+<span class="dim">  fallback: codex / gpt-6.1-sol / high</span>
+<span class="phase">verify:</span> codex / gpt-6.2-astra / high
+<span class="dim">  fallback: claude-code / claude-opus-5-5 / high</span>
+
+<span class="command">$ agenthead run "Implement CSV export"</span>
+<span class="phase">SHIP: Independent verifier returned SHIP</span>
+Task: run-5d1e8a40-6b0c-4c7e-9a52-1f3c0b7d2e91
+Fix rounds: 1/2; tokens: 61840/100000
+Changed files: src/export/csv.ts, test/export.test.ts
+Agents: plan=claude-code/claude-sonnet-5-5, implement=claude-code/claude-sonnet-5-5, verify=codex/gpt-6.2-astra, implement=claude-code/claude-sonnet-5-5, verify=codex/gpt-6.2-astra
+Ledger: unverified; inspect with agenthead ledger show --task run-5d1e8a40-6b0c-4c7e-9a52-1f3c0b7d2e91</code></pre>
+    </div>
+    <figcaption>
+      Route output is trimmed to the first fallback per role. The run summary
+      keeps the CLI’s format; ids, counts and file names are example values. The
+      first review blocked, then the implementer fixed it, hence two implement
+      and two verify entries. Checks are recorded as reported, not executed, so
+      the ledger says <code>unverified</code>.
+      <a href="{{ '/conductor-run.html' | relative_url }}"
+        >Read the run protocol</a
+      >.
+    </figcaption>
+  </figure>
+</div>
+<div class="principles" aria-label="Project principles">
+  <span>Open source</span><span>Evidence stays local</span
+  ><span>No extra API key</span><span>Speaks MCP</span>
+</div>
+<section class="section-layout" id="routing" aria-labelledby="routing-title">
+  <div>
+    <h2 id="routing-title">A small layer.<br />A deliberate handoff.</h2>
+    <p class="section-aside">
+      Your agents do the coding. AgentHead keeps the context and coordinates the
+      work.
+    </p>
+  </div>
+  <div class="section-body">
+    <dl class="routing-rows">
+      <div class="routing-row">
+        <dt>Context</dt>
+        <dd>
+          Store project evidence locally. Build a small context pack for the
+          task at hand.<small
+            >Original evidence stays available for recovery when an agent needs
+            more.</small
+          >
+        </dd>
+      </div>
+      <div class="routing-row">
+        <dt>Routing</dt>
+        <dd>
+          Choose an agent, model, and effort from the task type, size, risk
+          hints, and available agents.<small
+            >Deterministic policy, explicit fallbacks, project overrides. No
+            model call to pick a model.</small
+          >
+        </dd>
+      </div>
+      <div class="routing-row">
+        <dt>Execution</dt>
+        <dd>
+          Plan, implement, then verify with a different agent or model in a
+          fresh repository copy.<small
+            >A BLOCK sends findings back for a fix, then a fresh review. Without
+            an independent verifier, implementation does not start.</small
+          >
+        </dd>
+      </div>
+    </dl>
+    <div class="routing-foot">
+      <p>
+        Already split the work? <code>agenthead parallel plan.json</code> runs
+        parts in separate Git worktrees, checks path ownership, and merges in
+        plan order.
+      </p>
+      <a href="{{ '/routing.html' | relative_url }}">Read the routing policy</a>
+    </div>
+  </div>
+</section>
+<section
+  class="section-layout"
+  id="benchmarks"
+  aria-labelledby="benchmarks-title"
+>
+  <div>
+    <h2 id="benchmarks-title">Measured, with limits.</h2>
+    <p class="section-aside">
+      Context-layer benchmarks<br /><time datetime="2026-12-05"
+        >5 December 2026</time
+      >
+    </p>
+  </div>
+  <div class="section-body">
+    <h3 class="benchmark-lead">
+      Small savings, not yet statistically significant.
+    </h3>
+    <p>
+      Ten small coding tasks: five TypeScript, five Python. Same model and tools
+      on both sides, with hidden checks. Every attempt passed in the three
+      Claude cold-cache runs.
+    </p>
+    {% include interval-plot.html %}
+    <p class="table-note">
+      Loop runs enable stop-on-pass and the edit tool on both sides; they do not
+      isolate the effect of those flags. The earlier adaptive run’s −11.1%
+      largely came from prompt caching across repeats. These results do not
+      establish savings on large repositories. No routed-team versus
+      single-model result is claimed.
+    </p>
+    <a href="{{ '/benchmarks.html' | relative_url }}"
+      >Full results, reproduction, and caveats</a
+    >
+  </div>
+</section>
+<section class="section-layout" id="works-with" aria-labelledby="works-title">
+  <div>
+    <h2 id="works-title">Keep your tools.</h2>
+    <p class="section-aside">
+      Works with the agents you already use, through their own accounts.
+    </p>
+  </div>
+  <div class="section-body">
+    <ul class="works-list">
+      <li>
+        <a href="{{ '/integrations/claude-code.html' | relative_url }}"
+          >Claude Code</a
+        ><code>agenthead setup claude-code</code>
+      </li>
+      <li>
+        <a href="{{ '/integrations/codex.html' | relative_url }}">Codex</a
+        ><code>agenthead setup codex</code>
+      </li>
+      <li>
+        <a href="{{ '/integrations/cursor.html' | relative_url }}">Cursor</a
+        ><code>agenthead setup cursor</code>
+      </li>
+      <li>
+        <a href="{{ '/integrations/generic.html' | relative_url }}"
+          >Any MCP client</a
+        ><code>agenthead-mcp /path/to/project</code>
+      </li>
+    </ul>
+    <p class="works-note">
+      The context layer makes no model calls and needs no API key. Conductor
+      invokes your installed agents; their normal account usage applies. Cursor
+      execution needs a configured routing target.
+    </p>
+  </div>
+</section>

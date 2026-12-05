@@ -222,7 +222,7 @@ export function renderReports(runs) {
           const estimated =
             report.costBasis === "estimated" ? " (estimated USD)" : "";
           return `<details><summary>${escape(path)} — per-task results and metrics${estimated}</summary>
-            <p><a href="${escape(url)}">Raw JSON</a>${markdownUrl ? ` · <a href="${escape(markdownUrl)}">Markdown report</a>` : ""}</p>
+            <p><a href="${escape(url)}">Raw JSON</a>${markdownUrl ? ` / <a href="${escape(markdownUrl)}">Markdown report</a>` : ""}</p>
             ${stopped}${metrics}${tasks}</details>`;
         })
         .join("");
@@ -294,8 +294,8 @@ function renderRoutedComparison({ path, url, markdownUrl, report }) {
         : "",
     )
     .join("");
-  return `<section><h3>Routed team vs single model</h3><p>${escape(path)} · estimated USD</p>
-    <p><a href="${escape(url)}">Raw JSON</a>${markdownUrl ? ` · <a href="${escape(markdownUrl)}">Markdown report</a>` : ""}</p>
+  return `<section><h3>Routed team vs single model</h3><p>${escape(path)} / estimated USD</p>
+    <p><a href="${escape(url)}">Raw JSON</a>${markdownUrl ? ` / <a href="${escape(markdownUrl)}">Markdown report</a>` : ""}</p>
     <p>Single uses self-verification by the same model in a separate fresh call. Team uses an independent agent/model. Hidden isolated checks decide success. Cost includes failed attempts; subscription costs are estimated API equivalents. Missing token usage is estimated from visible text and may undercount tool traffic.</p>
     ${routes}${stops}${table(["Scope", "Context", ...headings.map((heading) => `Team ${heading}`), ...headings.map((heading) => `Single ${heading}`)], rows)}</section>`;
 }
