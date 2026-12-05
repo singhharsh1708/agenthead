@@ -372,10 +372,10 @@ describe("cortex setup claude-code", () => {
     expect(statSync(path(settingsFile + ".bak")).mode & 0o777).toBe(0o600);
   });
 
-  it("takes exactly the claude-code target", async () => {
+  it("requires one supported target", async () => {
     for (const args of [
       ["setup"],
-      ["setup", "cursor"],
+      ["setup", "unknown"],
       ["setup", "claude-code", "x"],
     ]) {
       expect((await cortex(args)).code).toBe(2);

@@ -48,12 +48,435 @@ function included(items: PackItem[]) {
   return items.filter((item) => item.mode !== "omitted");
 }
 
+function source(path: string, text: string): EvidenceRecord {
+  return record(path, text, {
+    kind: "source",
+    source: {
+      type: "file",
+      path,
+      start_line: 1,
+      end_line: text.split("\n").length,
+    },
+  });
+}
+
+describe("target-first selection", () => {
+  it.each([
+    ["Fix rate limits", "gatekeeper/limiter.py"],
+    ["Fix CSV parsing", "src/csv/parser.ts"],
+    ["Fix retry delays", "src/retries.ts"],
+    ["Fix order pagination", "src/orderPagination.ts"],
+    ["Fix token buckets", "src/token_bucket.py"],
+  ])("stems task and path words and splits identifiers: %s", (task, path) => {
+    const candidates = [
+      source("src/other.ts", "unrelated"),
+      source(path, "implementation"),
+    ];
+    const pack = buildPack({
+      task,
+      candidates,
+      budget: 14,
+      tokenCounter: chars,
+    });
+    expect(included(pack.items).map((item) => item.id)).toEqual([path]);
+  });
+
+  it("stems body words as well as paths", () => {
+    const pack = buildPack({
+      task: "limit",
+      candidates: [record("a", "widgets"), record("z", "limiter")],
+      budget: 7,
+      tokenCounter: chars,
+    });
+    expect(included(pack.items).map((item) => item.id)).toEqual(["z"]);
+  });
+
+  it.each([
+    ["order", "ordering"],
+    ["filter", "filtering"],
+    ["render", "rendered"],
+    ["buffer", "buffering"],
+    ["user", "users"],
+    ["call", "called"],
+    ["install", "installed"],
+    ["pass", "passed"],
+    ["fill", "filled"],
+    ["poll", "polling"],
+    ["refill", "refilled"],
+    ["add", "added"],
+    ["buzz", "buzzed"],
+    ["stop", "stopped"],
+  ])("matches %s and %s in either direction in bodies and paths", (a, b) => {
+    for (const [task, term] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      const bodyPack = buildPack({
+        task,
+        candidates: [record("a", "x".repeat(term.length)), record("z", term)],
+        budget: term.length,
+        tokenCounter: chars,
+      });
+      expect(included(bodyPack.items).map((item) => item.id)).toEqual(["z"]);
+      const path = `src/${term}.ts`;
+      const pathPack = buildPack({
+        task,
+        candidates: [
+          source("src/other.ts", "details"),
+          source(path, "details"),
+        ],
+        budget: 7,
+        tokenCounter: chars,
+      });
+      expect(included(pathPack.items).map((item) => item.id)).toEqual([path]);
+    }
+  });
+
+  it.each([
+    ["time", "timer"],
+    ["timer", "time"],
+  ])("does not confuse %s with %s", (task, unrelated) => {
+    const pack = buildPack({
+      task,
+      candidates: [
+        record("a", unrelated.padEnd(8)),
+        record("z", task.padEnd(8)),
+      ],
+      budget: 8,
+      tokenCounter: chars,
+    });
+    expect(included(pack.items).map((item) => item.id)).toEqual(["z"]);
+  });
+
+  it("reserves room for two source files before a higher-ranked document", () => {
+    const candidates = [
+      source("src/a.ts", "cache"),
+      source("src/b.ts", "cache"),
+      record("guide", "cache", {
+        source: {
+          type: "file",
+          path: "docs/cache.md",
+          start_line: 1,
+          end_line: 1,
+        },
+      }),
+    ];
+    const options = {
+      task: "Fix cache",
+      candidates,
+      budget: 10,
+      tokenCounter: chars,
+    };
+    const pack = buildPack(options);
+    expect(included(pack.items).map((item) => item.id)).toEqual([
+      "src/a.ts",
+      "src/b.ts",
+    ]);
+    expect(pack.omitted.map((item) => item.id)).toEqual(["guide"]);
+    expect(pack.pinnedOverflow).toBe(0);
+    expect(
+      buildPack({ ...options, candidates: [...candidates].reverse() }),
+    ).toEqual(pack);
+    // Pins still take precedence over reservations.
+    const error = record("error", "boom!", { kind: "error" });
+    const pinned = buildPack({
+      ...options,
+      candidates: [...candidates, error],
+    });
+    expect(pinned.items[0]?.id).toBe("error");
+    expect(pinned.usedTokens).toBe(10);
+  });
+
+  it("keeps relevant deploy logs full before reserving unrelated source files", () => {
+    const log = record(
+      "deploy-log",
+      "healthcheck timeout after deploy\n".repeat(90),
+      {
+        kind: "tool_output",
+        source: {
+          type: "command",
+          command: "kubectl logs deploy/api",
+          exit_code: 0,
+        },
+      },
+    );
+    const candidates = [
+      source("src/widget.ts", "const widget = 1;\n".repeat(60)),
+      source("src/palette.ts", "const palette = 2;\n".repeat(60)),
+      log,
+    ];
+    const options = {
+      task: "Explain why the deploy log shows a healthcheck timeout",
+      candidates,
+      budget: 1200,
+    };
+    const pack = buildPack(options);
+    expect(pack.candidateTokens).toBeGreaterThan(pack.budget);
+    expect(pack.items[0]).toMatchObject({
+      id: log.id,
+      mode: "full",
+      text: log.content,
+    });
+    expect(pack.usedTokens).toBeLessThanOrEqual(pack.budget);
+    expect(
+      buildPack({ ...options, candidates: [...candidates].reverse() }),
+    ).toEqual(pack);
+  });
+
+  it("reserves a graph-relevant source with no lexical overlap before a document", () => {
+    const options = {
+      task: "Explain cache",
+      candidates: [
+        source("src/helper.ts", "tools"),
+        record("guide", "cache", {
+          source: {
+            type: "file",
+            path: "docs/cache.md",
+            start_line: 1,
+            end_line: 1,
+          },
+        }),
+      ],
+      budget: 5,
+      tokenCounter: chars,
+    };
+    expect(included(buildPack(options).items).map((item) => item.id)).toEqual([
+      "guide",
+    ]);
+    const pack = buildPack({
+      ...options,
+      graphSignals: {
+        resolveTaskFiles: () => ["src/entry.ts"],
+        distance: (_, to) => (to === "src/helper.ts" ? 2 : undefined),
+        impacted: () => [],
+      },
+    });
+    expect(included(pack.items).map((item) => item.id)).toEqual([
+      "src/helper.ts",
+    ]);
+  });
+
+  it.each(["README.md", "package.json", "pkg/__init__.py"])(
+    "keeps %s in input order when everything fits, regardless of relevance",
+    (path) => {
+      for (const text of ["cache expiry", "unrelated details"]) {
+        const candidates = [
+          source(path, text),
+          record("other", "cache expiry"),
+        ];
+        const pack = buildPack({
+          task: "Fix cache expiry",
+          candidates,
+          budget: 100,
+          tokenCounter: chars,
+        });
+        expect(pack.items.map((item) => [item.id, item.mode])).toEqual(
+          candidates.map((candidate) => [candidate.id, "full"]),
+        );
+        expect(pack.omitted).toEqual([]);
+        expect(pack.usedTokens).toBe(
+          candidates.reduce((sum, item) => sum + item.content!.length, 0),
+        );
+      }
+      expect(
+        buildPack({
+          task: `Change ${path}`,
+          candidates: [source(path, "cache expiry")],
+          budget: 0,
+        }).items[0]?.mode,
+      ).toBe("full");
+    },
+  );
+
+  it.each([
+    [
+      "Document the new --verbose flag in the usage section",
+      "README.md",
+      "Usage: tool --verbose",
+    ],
+    [
+      "Upgrade lodash to 4.17.21",
+      "package.json",
+      '{ "dependencies": { "lodash": "4.17.20" } }',
+    ],
+  ])("honors a generous explicit budget: %s", (task, path, text) => {
+    const pack = buildPack({
+      task,
+      candidates: [source(path, text)],
+      budget: 10000,
+    });
+    expect(pack.items).toMatchObject([{ id: path, mode: "full", text }]);
+    expect(pack.omitted).toEqual([]);
+  });
+
+  it.each(["README.md", "package.json", "pkg/__init__.py"])(
+    "selects unrelated %s last but still uses remaining space for it",
+    (path) => {
+      const candidates = [
+        source(path, "background"),
+        record("z", "unrelated!"),
+      ];
+      const options = {
+        task: "Explain cache",
+        candidates,
+        tokenCounter: chars,
+        // Filler would win on score alone; demotion must take precedence.
+        policy: { kindWeights: { source: 10, doc: 0 } },
+      };
+      const tight = buildPack({ ...options, budget: 10 });
+      expect(included(tight.items).map((item) => item.id)).toEqual(["z"]);
+      expect(tight.omitted.map((item) => item.id)).toEqual([path]);
+      const spare = buildPack({
+        ...options,
+        candidates: [...candidates, record("large", "x".repeat(80))],
+        budget: 20,
+      });
+      expect(included(spare.items).map((item) => item.id)).toEqual(["z", path]);
+    },
+  );
+
+  it.each([
+    ["cache", "README.md", "cache"],
+    ["lodash", "package.json", "lodash"],
+    ["cache", "pkg/__init__.py", "cache"],
+    ["guide", "docs/guide/README.md", "notes"],
+  ])(
+    "counts body or path relevance for generic files: %s in %s",
+    (task, path, text) => {
+      const pack = buildPack({
+        task,
+        candidates: [record("a", "x".repeat(text.length)), source(path, text)],
+        budget: text.length,
+        tokenCounter: chars,
+      });
+      expect(included(pack.items).map((item) => item.id)).toEqual([path]);
+    },
+  );
+
+  it.each([
+    ["Explain installation", "README.md"],
+    ["Update dependencies", "package.json"],
+    ["Fix package exports", "pkg/__init__.py"],
+  ])("keeps generic files for relevant work: %s", (task, path) => {
+    expect(
+      buildPack({ task, candidates: [source(path, "details")], budget: 100 })
+        .items[0]?.mode,
+    ).toBe("full");
+  });
+
+  it("keeps graph-relevant initializers ahead of filler in a tight budget", () => {
+    const pack = buildPack({
+      task: "Explain Widget",
+      candidates: [record("a", "xxxxx"), source("pkg/__init__.py", "notes")],
+      budget: 5,
+      tokenCounter: chars,
+      graphSignals: {
+        resolveTaskFiles: () => ["pkg/__init__.py"],
+        distance: (from, to) => (from.includes(to) ? 0 : undefined),
+        impacted: () => [],
+      },
+    });
+    expect(pack.items[0]).toMatchObject({
+      id: "pkg/__init__.py",
+      mode: "full",
+    });
+  });
+
+  it("keeps an oversized target as a labeled source excerpt around a task match", () => {
+    const text = Array.from({ length: 80 }, (_, n) =>
+      n === 40 ? "def release_reservation():" : `    value_${n} = ${n}`,
+    ).join("\n");
+    const pack = buildPack({
+      task: "Fix releasing reservations",
+      candidates: [source("inventory.py", text)],
+      budget: 250,
+      tokenCounter: chars,
+    });
+    expect(pack.items[0]).toMatchObject({
+      mode: "view",
+      text: expect.stringContaining("def release_reservation():"),
+    });
+    expect(pack.items[0]).toMatchObject({
+      text: expect.stringContaining("Source excerpt: lines"),
+    });
+    expect(pack.usedTokens).toBeLessThanOrEqual(250);
+    expect(pack.pinnedOverflow).toBe(0);
+  });
+
+  it("fuzzes budgets, Unicode, pins, excerpts, counters and input permutations", () => {
+    let seed = 63;
+    const random = (max: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed % max;
+    };
+    for (let iteration = 0; iteration < 250; iteration++) {
+      const candidates = Array.from({ length: 2 + random(8) }, (_, n) =>
+        source(
+          `src/limiter_${n}.ts`,
+          Array.from(
+            { length: 1 + random(20) },
+            (_, line) =>
+              `const limit_${line} = ${random(100)}; // café 🍎 ${"x".repeat(random(40))}`,
+          ).join("\n"),
+        ),
+      );
+      candidates.push(source("README.md", "limit modules overview"));
+      candidates.push(source("package.json", '{ "private": true }'));
+      if (random(2))
+        candidates.push(
+          record("error", "failure".repeat(1 + random(15)), { kind: "error" }),
+        );
+      const tokenCounter = [
+        chars,
+        approximateTokenCounter,
+        {
+          count: (text: string) =>
+            text.length === 0 ? 0 : Math.ceil(Buffer.byteLength(text) / 2) + 3,
+        },
+      ][random(3)]!;
+      const budget = random(700);
+      const options = {
+        task: "Fix rate limits",
+        candidates,
+        budget,
+        tokenCounter,
+      };
+      const pack = buildPack(options);
+      expect(pack.usedTokens).toBe(
+        pack.items.reduce((sum, item) => sum + item.tokens, 0),
+      );
+      expect(pack.usedTokens).toBeLessThanOrEqual(budget + pack.pinnedOverflow);
+      const pinned = candidates
+        .filter((entry) => entry.kind === "error")
+        .reduce((sum, entry) => sum + tokenCounter.count(entry.content!), 0);
+      expect(pack.pinnedOverflow).toBe(Math.max(0, pinned - budget));
+      expect(pack.items).toHaveLength(candidates.length);
+      expect(new Set(pack.items.map((item) => item.id)).size).toBe(
+        candidates.length,
+      );
+      for (const item of included(pack.items))
+        expect(item.tokens).toBe(tokenCounter.count(item.text!));
+      const reversed = buildPack({
+        ...options,
+        candidates: [...candidates].reverse(),
+      });
+      // A fitting pack preserves input order; tight packs use stable ranking.
+      expect(reversed).toEqual(
+        pack.candidateTokens <= budget
+          ? { ...pack, items: [...pack.items].reverse() }
+          : pack,
+      );
+    }
+  });
+});
+
 describe("context pack", () => {
   it("leaves fitting items intact, in input order, without running compressors", () => {
     const spy = vi.spyOn(CompressorRegistry.prototype, "compress");
     try {
       const candidates = [
         record("later", "cache trace\n".repeat(50)),
+        source("README.md", "unrelated overview"),
         record("first", "cache failed", { kind: "error" }),
       ];
       const before = structuredClone(candidates);
