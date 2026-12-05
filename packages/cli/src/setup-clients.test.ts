@@ -297,7 +297,13 @@ for (const client of clients)
             ? "delete the block and run again"
             : "delete it and run again",
         );
-        expect((await setup("--remove")).stdout).toContain("local changes");
+        const removal = await setup("--remove");
+        expect(removal.stdout).toContain("local changes");
+        expect(removal.stdout).not.toContain("run again to replace it");
+        if (client.target === "codex")
+          expect(removal.stdout).toContain(
+            "delete the block manually to remove it",
+          );
         expect(read(client.instructions)).toBe(edited);
       },
     );
