@@ -3,8 +3,6 @@
 Please report vulnerabilities privately through
 [GitHub security advisories](https://github.com/singhharsh1708/cortex/security/advisories/new):
 sign in, open this repository's Security tab and choose **Report a vulnerability**.
-If that option is unavailable, email the repository maintainer at
-[hs1663531@gmail.com](mailto:hs1663531@gmail.com) instead.
 
 Do not open public issues, pull requests or discussions for security problems.
 

@@ -27,12 +27,11 @@ are also bound by it.
 
 ## Reporting and enforcement
 
-Report conduct concerns privately to the repository maintainer at
-[hs1663531@gmail.com](mailto:hs1663531@gmail.com). Include what happened,
-relevant links or messages, and how you would like to be contacted. Do not post
-sensitive details in a public issue. If a report concerns the maintainer, or you
-prefer an independent route for abuse on GitHub, use
-[GitHub's abuse reporting tools](https://github.com/contact/report-abuse).
+Report conduct concerns privately through
+[GitHub's abuse reporting tools](https://github.com/contact/report-abuse),
+naming this repository. Include what happened, relevant links or messages, and
+how you would like to be contacted. Do not post sensitive details in a public
+issue.
 
 The maintainer will review reports fairly, protect the reporter's privacy, and
 share identifying details only when needed to investigate or address the
@@ -40,7 +39,7 @@ incident. Enforcement will consider severity, impact and repeated behavior.
 Responses may include a request to change behavior, a warning, removal of
 content, or a temporary or permanent ban from project spaces. Serious incidents
 may warrant an immediate ban. People affected by a moderation decision can
-request review through the same private contact.
+request review through GitHub's abuse reporting tools.
 
 For technical help, see [SUPPORT.md](SUPPORT.md). Report vulnerabilities through
 the private channels in [SECURITY.md](SECURITY.md).
