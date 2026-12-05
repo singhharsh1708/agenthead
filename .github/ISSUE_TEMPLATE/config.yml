@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Custom setup for your company
+    url: https://github.com/singhharsh1708/agenthead/issues/new?template=company.yml
+    about: Ask about a team deployment, custom integrations, benchmarks on your repositories or support.
   - name: Questions and support
     url: https://github.com/singhharsh1708/agenthead/blob/main/SUPPORT.md
     about: Find setup guidance and the right place for questions, bugs and benchmark reports.
