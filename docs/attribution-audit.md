@@ -14,12 +14,12 @@ full legal texts, including the repository's Apache-2.0 licence.
 
 ## Updating the inventory
 
-1. Read the root and all five workspace manifests and the shared
+1. Read the root and all six workspace manifests and the shared
    `package-lock.json`. Traverse dependencies, optional dependencies and installed
    peers from each workspace, following workspace links and nested `node_modules`
    resolution. Include the entire runtime closure even when Cortex uses only a
    subset of an SDK's exports. Build-only dependencies are separate; the bundled
-   benchmark checks also require the installed TypeScript compiler.
+   benchmark harness declares its TypeScript compiler as a runtime dependency.
 2. Match each lock entry's exact name/version and licence to the installed
    `package.json`. Read its LICENSE, LICENCE, COPYING and NOTICE files, including
    embedded subdirectories. Preserve all applicable texts, rather than copying
@@ -37,7 +37,8 @@ full legal texts, including the repository's Apache-2.0 licence.
    binaries shipped inside the dependency. The exact distribution and hashes pin
    the artifacts. Grammar source dependency ranges do not establish exact source
    commits. The current retain decision uses the distributor's supplied MIT grant;
-   do not invent upstream revisions or copyright statements.
+   do not invent upstream revisions or copyright statements. The four loaded
+   grammars also link their upstream LICENSE files in each affected notice.
 5. Inventory each fixture directory and any reference project or solution.
    Record a full Git revision and its tree/blob object. Inspect nested manifests
    and Git history before treating a project name as an external package. Preserve
@@ -61,9 +62,21 @@ full legal texts, including the repository's Apache-2.0 licence.
 ## Verification
 
 Use installed tools and local evidence; no package install, online licence lookup
-or real model call is needed for this audit. Run the repository gates:
+or real model call is needed for this audit.
+
+The CI drift gate runs `npm ls --omit=dev --all --json --long` offline and compares
+the exact runtime name/version and licence sets with the root and each workspace's
+runtime inventory. It hashes every bundled WASM and the JavaScript binding and
+checks the affected notices, including upstream LICENSE references. Additions,
+removals, version/licence changes and hash changes fail the gate. A dependency
+update requires a reviewed notice update; the script never rewrites the audit.
+Missing optional peers represented by empty npm entries are ignored; invalid or
+missing required dependencies fail through npm. No remote licences are fetched.
+
+Run the repository gates:
 
 ```sh
+npm run check:notices
 npm run lint
 npm run format:check
 npm run typecheck
@@ -74,6 +87,6 @@ npm run build
 Also inspect `npm pack --dry-run --json --ignore-scripts` for each workspace to
 confirm its notice is in the file list. Set npm's cache to a writable temporary
 directory if needed. A dry run does not publish a package or download anything.
-Compare package versions and dependency declarations with the audited base to
-ensure only the `files` fields changed. Check fixture Git objects and grammar
+Review manifest and lockfile changes alongside the inventory, including the
+benchmark compiler runtime declaration. Check fixture Git objects and grammar
 hashes after editing so notice work cannot silently change benchmark inputs.

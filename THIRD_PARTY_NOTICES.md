@@ -1,20 +1,21 @@
 # Third-party notices and attribution audit
 
-Audited offline on 2026-12-05 against Cortex revision `5518959e6339d078322254ad9c9ab0a529b661e1`. This file records the source, dependency, grammar, fixture and reference-project decisions for issue #68. No dependency or package version is changed by this audit.
+Audited offline on 2026-12-05 against Cortex revision `5518959e6339d078322254ad9c9ab0a529b661e1`. This file records the source, dependency, grammar, fixture and reference-project decisions for issue #68. Issue #81 adds upstream grammar LICENSE references and an automated drift check; the existing TypeScript compiler is now declared as a benchmark runtime dependency. No installed package version changes.
 
 ## Evidence and pins
 
-The root `package-lock.json` (lockfile v3) is the shared lock for all five npm workspaces; there are no workspace-local lockfiles. Every workspace `package.json` and every lock entry was read. Runtime dependency names, exact versions and licence fields were cross-checked against installed `node_modules/**/package.json`; installed LICENSE/licence/notice files are the local legal evidence. Semver ranges in manifests are constraints, while the lockfile's exact version, resolved tarball and integrity pin the audited distribution. Use `npm ci` with this lockfile to reproduce the pins. No online source or model API was used.
+The root `package-lock.json` (lockfile v3) is the shared lock for all six npm workspaces; there are no workspace-local lockfiles. Every workspace `package.json` and every lock entry was read. Runtime dependency names, exact versions and licence fields were cross-checked against installed `node_modules/**/package.json`; installed LICENSE/licence/notice files are the local legal evidence. Semver ranges in manifests are constraints, while the lockfile's exact version, resolved tarball and integrity pin the audited distribution. Use `npm ci` with this lockfile to reproduce the pins. No online source or model API was used.
 
-108 runtime install paths collapse to 103 distinct name/version pairs below. Nested duplicates retain their own lock entries; legal-text sections record all installed paths. Full licence texts and copyright notices ship in each package's `THIRD_PARTY_NOTICES.md`, including its transitive runtime closure, rather than requiring recipients to find this root file.
+109 runtime install paths collapse to 104 distinct name/version pairs below. Nested duplicates retain their own lock entries; legal-text sections record all installed paths. Full licence texts and copyright notices ship in each package's `THIRD_PARTY_NOTICES.md`, including its transitive runtime closure, rather than requiring recipients to find this root file.
 
-| Workspace (0.0.0)        | Direct runtime dependencies                                                                                    | Shipped notices                                |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `@atelyohq/cortex-core`  | `better-sqlite3@^13.2.0`                                                                                       | [core](packages/core/THIRD_PARTY_NOTICES.md)   |
-| `@atelyohq/cortex-cli`   | `@atelyohq/cortex-core@0.0.0`, `@atelyohq/cortex-graph@0.0.0`                                                  | [cli](packages/cli/THIRD_PARTY_NOTICES.md)     |
-| `@atelyohq/cortex-mcp`   | `@atelyohq/cortex-core@0.0.0`, `@atelyohq/cortex-graph@0.0.0`, `@modelcontextprotocol/sdk@1.32.2`, `zod@4.6.7` | [mcp](packages/mcp/THIRD_PARTY_NOTICES.md)     |
-| `@atelyohq/cortex-graph` | `@atelyohq/cortex-core@0.0.0`, `@vscode/tree-sitter-wasm@0.3.1`, `better-sqlite3@13.2.0`                       | [graph](packages/graph/THIRD_PARTY_NOTICES.md) |
-| `@atelyohq/cortex-bench` | `@anthropic-ai/sdk@1.17.0`, `@atelyohq/cortex-core@0.0.0`                                                      | [bench](packages/bench/THIRD_PARTY_NOTICES.md) |
+| Workspace (0.0.0)            | Direct runtime dependencies                                                                                                                       | Shipped notices                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `@atelyohq/cortex-core`      | `better-sqlite3@^13.2.0`                                                                                                                          | [core](packages/core/THIRD_PARTY_NOTICES.md)           |
+| `@atelyohq/cortex-cli`       | `@atelyohq/cortex-core@0.0.0`, `@atelyohq/cortex-graph@0.0.0`                                                                                     | [cli](packages/cli/THIRD_PARTY_NOTICES.md)             |
+| `@atelyohq/cortex-mcp`       | `@atelyohq/cortex-core@0.0.0`, `@atelyohq/cortex-graph@0.0.0`, `@modelcontextprotocol/sdk@1.32.2`, `zod@4.6.7`                                    | [mcp](packages/mcp/THIRD_PARTY_NOTICES.md)             |
+| `@atelyohq/cortex-graph`     | `@atelyohq/cortex-core@0.0.0`, `@vscode/tree-sitter-wasm@0.3.1`, `better-sqlite3@13.2.0`                                                          | [graph](packages/graph/THIRD_PARTY_NOTICES.md)         |
+| `@atelyohq/cortex-bench`     | `@anthropic-ai/sdk@1.17.0`, `@atelyohq/cortex-core@0.0.0`, `@atelyohq/cortex-graph@0.0.0`, `@atelyohq/cortex-conductor@0.0.0`, `typescript@6.0.3` | [bench](packages/bench/THIRD_PARTY_NOTICES.md)         |
+| `@atelyohq/cortex-conductor` | `@atelyohq/cortex-core@0.0.0`                                                                                                                     | [conductor](packages/conductor/THIRD_PARTY_NOTICES.md) |
 
 ## Runtime dependency decisions
 
@@ -119,6 +120,7 @@ Retain means the installed licence permits the existing use with the accompanyin
 | `toidentifier@1.0.1`               | MIT          | Convert a string of words to a JavaScript identifier; installed via `http-errors`                                                                                                                                                    | Retain; preserve supplied notices |
 | `ts-algebra@2.0.0`                 | MIT          | Types on steroids 💊; installed via `json-schema-to-ts`                                                                                                                                                                              | Retain; preserve supplied notices |
 | `type-is@2.1.0`                    | MIT          | Infer the content-type of a request.; installed via `body-parser`, `express`                                                                                                                                                         | Retain; preserve supplied notices |
+| `typescript@6.0.3`                 | Apache-2.0   | Offline compiler imported by the bundled benchmark harness                                                                                                                                                                           | Retain; preserve supplied notices |
 | `unpipe@1.0.0`                     | MIT          | Unpipe a stream from all destinations; installed via `raw-body`                                                                                                                                                                      | Retain; preserve supplied notices |
 | `vary@1.1.2`                       | MIT          | Manipulate the HTTP Vary header; installed via `cors`, `express`                                                                                                                                                                     | Retain; preserve supplied notices |
 | `which@2.0.2`                      | ISC          | Like which(1) unix command. Find the first instance of an executable in the PATH.; installed via `cross-spawn`                                                                                                                       | Retain; preserve supplied notices |
@@ -171,6 +173,23 @@ Licence decision for every artifact: retain under the distribution's declared MI
 | `tree-sitter-tsx.wasm`        | `^0.23.2` (source range only)           | MIT (distribution)                                                        | `79e5da75ea62855a0cd67177685f0164eac87d5f630b3cbe1e0a099751ad30f8` | Retain: graph parsing                          |
 | `tree-sitter-typescript.wasm` | `^0.23.2` (source range only)           | MIT (distribution)                                                        | `778025db5a8be0e70f8ccc3671e486dfeddd048c25d9e8a70c26de2e1bf6f97d` | Retain: graph parsing                          |
 | `tree-sitter.wasm`            | Runtime 0.25.1; cgmanifest commit below | MIT (distribution)                                                        | `3a31af706ffdf4a7116b064cdd4988df6791823298615009fc5b6bccbd42909b` | Retain: parser runtime                         |
+
+### Upstream licences for the four loaded grammars
+
+The distributor's Microsoft MIT notice is accompanied by these upstream
+LICENSE references, including the upstream copyright lines and MIT terms. Both
+TypeScript and TSX use the tree-sitter-typescript project. The links use the
+lower-bound release tags from the distributor's declared source ranges; they do
+not assert the exact source revision used to build these WASM binaries. The
+artifact hashes and pinned distribution remain the binary identities. These
+references were added offline; no remote content was fetched or copied.
+
+| Loaded grammar | Upstream project and LICENSE                                                                                         |
+| -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `typescript`   | [tree-sitter-typescript v0.23.2 LICENSE](https://github.com/tree-sitter/tree-sitter-typescript/blob/v0.23.2/LICENSE) |
+| `tsx`          | [tree-sitter-typescript v0.23.2 LICENSE](https://github.com/tree-sitter/tree-sitter-typescript/blob/v0.23.2/LICENSE) |
+| `javascript`   | [tree-sitter-javascript v0.25.0 LICENSE](https://github.com/tree-sitter/tree-sitter-javascript/blob/v0.25.0/LICENSE) |
+| `python`       | [tree-sitter-python v0.25.0 LICENSE](https://github.com/tree-sitter/tree-sitter-python/blob/v0.25.0/LICENSE)         |
 
 ## Embedded SDK and check-tool material
 

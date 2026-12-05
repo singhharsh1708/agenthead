@@ -17,7 +17,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "pretest": "tsc -b",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:notices": "node scripts/check-notices.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

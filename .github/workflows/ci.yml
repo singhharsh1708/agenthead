@@ -18,6 +18,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check runtime notices and bundled grammar hashes
+        run: npm run check:notices
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck
