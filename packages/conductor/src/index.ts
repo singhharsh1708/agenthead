@@ -48,3 +48,12 @@ export {
   type RunSummary,
   type RunAttempt,
 } from "./run.js";
+
+export { runParallel } from "./parallel.js";
+export type {
+  ParallelPart,
+  ParallelOptions,
+  ParallelPartResult,
+  ParallelReport,
+} from "./parallel.js";
+export { validateOwnership } from "./ownership.js";

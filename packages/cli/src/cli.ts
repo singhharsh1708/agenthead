@@ -9,6 +9,7 @@ import { decision, links, task } from "./memory-command.js";
 import { setup } from "./setup-command.js";
 import { route } from "./route-command.js";
 import { conductorRun } from "./run-command.js";
+import { parallel } from "./parallel-command.js";
 
 export const help = `Usage: cortex <command> [options]
 
@@ -42,6 +43,8 @@ export const help = `Usage: cortex <command> [options]
       --max-rounds <0|1|2>                Fix rounds after implementation (default 2)
       --agents <module>                   Override native adapters with a trusted local module;
                                           CORTEX_AGENTS_MODULE also sets it. See docs/conductor-run.md.
+  parallel <plan.json>                    Run independent parts in isolated git worktrees,
+                                          then merge serially. See docs/conductor-parallel.md.
   ledger add <kind> --task <id> ...       Record a fact, inference, change, check or claim for
                                           a task. Secrets are redacted first.
       fact | inference | claim   --text <t>   (a claim may take --check <id>, repeatable)
@@ -114,6 +117,7 @@ const commands = {
   stats,
   route,
   run: conductorRun,
+  parallel,
   ledger,
   decision,
   task,
