@@ -384,6 +384,43 @@ describe("cortex setup claude-code", () => {
   });
 });
 
+describe("setup output guidance", () => {
+  it.each([
+    ["claude-code", skillFile],
+    ["codex", "AGENTS.md"],
+    ["cursor", ".cursor/rules/cortex.mdc"],
+  ])("writes output-saving instructions for %s", async (target, file) => {
+    expect((await cortex(["setup", target])).code).toBe(0);
+    const text = read(file);
+    expect(text).toContain(
+      "Edit files with small targeted replacements rather than rewriting whole files.",
+    );
+    expect(text).toContain(
+      "Run the project's required checks after editing and record the results. Stop",
+    );
+    expect(text).toContain(
+      "once those checks pass, the requested work is complete and `ledger_status`\n  says verified.",
+    );
+    expect(text).toContain("No closing summary unless asked.");
+    expect(text).toContain(
+      "Recover omitted or compressed context only when needed for the task.",
+    );
+    expect(text).toContain("`includeEditContext: true`");
+    expect(text).toContain(
+      "source files with exact recorded\n  line ranges as likely edit locations.",
+    );
+    expect(text).toContain(
+      "Follow the router's `outputStyle` returned by `pack`: `concise` for\n`question`, `bug_fix`, `feature` and `refactor`; `detailed` for\n`security_review`, `architecture` and `learning`.",
+    );
+    expect(text).toContain("`normal` output.");
+    if (target !== "claude-code") {
+      expect(text).not.toContain("mcp__cortex__");
+      expect(text).not.toContain("Cortex stop hook");
+      expect(text).toContain("this integration installs no hooks.");
+    }
+  });
+});
+
 describe("the skill", () => {
   const tools = [
     ...readFileSync(mcpServerSource, "utf8").matchAll(
@@ -404,6 +441,16 @@ describe("the skill", () => {
       "claim",
       "check_ids",
       "links",
+      "question",
+      "bug_fix",
+      "feature",
+      "refactor",
+      "security_review",
+      "architecture",
+      "learning",
+      "concise",
+      "normal",
+      "detailed",
     ]);
     expect(named.filter((name) => !known.has(name))).toEqual([]);
   });
