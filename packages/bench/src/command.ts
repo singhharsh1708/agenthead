@@ -39,6 +39,7 @@ export function macSandboxProfile(
     "(allow process-exec process-fork)",
     "(allow signal (target same-sandbox))",
     "(allow sysctl-read)",
+    '(allow file-read* (literal "/"))',
     `(allow file-read-metadata file-test-existence (path-ancestors ${path(workspace)}))`,
     `(allow file-read* file-test-existence file-map-executable ${system.map((p) => `(subpath ${path(p)})`).join(" ")})`,
     `(allow file-read* file-test-existence file-write* file-map-executable (subpath ${path(workspace)}))`,
