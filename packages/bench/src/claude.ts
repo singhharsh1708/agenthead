@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, sep } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { WorkspaceBoundary } from "@atelyohq/cortex-core";
+import { parseClaudeUsage } from "@atelyohq/cortex-conductor";
 import { renderTaskPrompt, sentPack } from "./agent-context.js";
 import { calculateCost, type Rates, type Usage } from "./pricing.js";
 import {
@@ -558,9 +559,11 @@ export class ClaudeAgentAdapter implements AgentAdapter {
         }
       }
       const reported = response.usage;
-      const cacheRead = reported.cache_read_input_tokens ?? 0;
-      const cacheWrite = reported.cache_creation_input_tokens ?? 0;
-      const promptTokens = reported.input_tokens + cacheRead + cacheWrite;
+      const {
+        inputTokens: promptTokens,
+        cachedTokens: cacheRead,
+        cacheWriteTokens: cacheWrite,
+      } = parseClaudeUsage(reported);
       usage.inputTokens += promptTokens;
       usage.cachedTokens += cacheRead;
       usage.cacheWriteTokens += cacheWrite;
