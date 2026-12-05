@@ -95,7 +95,7 @@ benchmark harness is documented in [packages/bench](packages/bench/README.md).
 
 ## Companies
 
-Want AgentHead set up for your team, with custom routing, benchmarks on your repositories or support? [Open a company request](https://github.com/singhharsh1708/agenthead/issues/new?template=company.yml) or read the [contact page](https://singhharsh1708.github.io/agenthead/contact.html).
+Want AgentHead fully set up for your company on contract, with custom routing, benchmarks on your repositories and onboarding? Email [singhharsha1708@gmail.com](mailto:singhharsha1708@gmail.com?subject=AgentHead%20setup%20for%20my%20company), or [open a company request](https://github.com/singhharsh1708/agenthead/issues/new?template=company.yml) on GitHub.
 
 ## License
 
