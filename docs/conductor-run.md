@@ -24,9 +24,12 @@ To override the native adapters, use `--agents /path/to/local-agents.mjs` or
 Module paths resolve relative to the project directory.
 Implementation happens directly in that directory. Verification runs in an
 independent temporary copy, including dirty and ignored files needed by checks.
-The copy has its own Git metadata and no remotes or push URLs, so a verifier's
-`git push origin` cannot update the project. All verifier edits are discarded,
-including when verification fails. No verifier edits are merged back into the project.
+The copy, including initialized submodules and nested repositories, has independent
+Git metadata and no remotes or push URLs. This protects against accidental edits
+and pushes through inherited remotes. It is not a sandbox against a hostile agent:
+an agent still runs as your user and could write to, or push to, the source's
+absolute path. Edits inside the verifier copy are discarded, including when
+verification fails. No verifier edits are merged back into the project.
 Symlinks are copied verbatim, preserving relative workspace links, dangling links
 and cycles inside the copy. Links that escape the copy are retained only when
 they resolve to an existing regular file outside the project with no write bits
@@ -83,7 +86,8 @@ runner opens and closes an evidence store. `timeoutMs` uses the adapters'
 300,000 ms default and is passed to each call; adapters enforce it. Each request
 receives `CORTEX_TASK` in its environment overrides, and `permissions` is
 `read-only` for planning and `workspace-write` for implementation and verification.
-The verifier can build, test and write artifacts inside its disposable copy.
+The verifier can build, test and write artifacts inside its disposable copy,
+subject to its CLI's [permission controls](conductor.md#run-an-adapter).
 
 Adapters capture `finalMessage` while streaming stdout, separately from the
 4 KiB diagnostic tails. Claude supplies its JSON result text; Codex supplies the

@@ -9,10 +9,19 @@ import {
   mkdtempSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 
 function contains(root: string, path: string): boolean {
   const entry = relative(root, path);
@@ -57,13 +66,26 @@ export function verificationWorkspace(cwd: string): {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "cortex-verify-")));
   const target = join(directory, "project");
   const dispose = () => rmSync(directory, { recursive: true, force: true });
+  const clone = (from: string, to: string) => {
+    git("clone", "--no-hardlinks", "--no-checkout", "--", from, to);
+    for (const remote of git("-C", to, "remote").split("\n").filter(Boolean))
+      git("-C", to, "remote", "remove", remote);
+    // Preserve staged vs unstaged changes and locally cloned staged blobs.
+    const index = git(
+      "-C",
+      from,
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-path",
+      "index",
+    );
+    if (existsSync(index)) copyFileSync(index, join(to, ".git/index"));
+  };
   try {
     // No shared Git files, even when the source is itself a linked worktree.
-    git("clone", "--no-hardlinks", "--no-checkout", "--", source, target);
-    const cloneGit = (...args: string[]) => git("-C", target, ...args);
-    for (const remote of cloneGit("remote").split("\n").filter(Boolean))
-      cloneGit("remote", "remove", remote);
+    clone(source, target);
     const links: string[] = [];
+    const repositories: string[] = [];
     cpSync(source, target, {
       recursive: true,
       // Preserve relative workspace links, dangling links and cycles verbatim.
@@ -72,7 +94,10 @@ export function verificationWorkspace(cwd: string): {
       verbatimSymlinks: true,
       mode: constants.COPYFILE_FICLONE,
       filter: (path, destination) => {
-        if (path === join(source, ".git")) return false;
+        if (basename(path) === ".git") {
+          if (dirname(path) !== source) repositories.push(dirname(path));
+          return false;
+        }
         if (lstatSync(path).isSymbolicLink()) links.push(destination);
         return true;
       },
@@ -82,15 +107,16 @@ export function verificationWorkspace(cwd: string): {
     // Decide before removing any link so chain handling is order-independent.
     const unsafe = links.filter((path) => !safeLink(path, source, target));
     for (const path of unsafe) rmSync(path);
-    // Preserve staged vs unstaged changes, including new staged blobs copied by
-    // the local clone. No checkout or reset may overwrite the dirty worktree.
-    const index = git(
-      "rev-parse",
-      "--path-format=absolute",
-      "--git-path",
-      "index",
-    );
-    if (existsSync(index)) copyFileSync(index, join(target, ".git/index"));
+    // Submodule .git files point back into the source's modules directory.
+    // Replace all nested Git metadata with independent, remote-free clones too.
+    for (const [index, repository] of repositories.entries()) {
+      const temporary = join(directory, `repository-${index}`);
+      clone(repository, temporary);
+      renameSync(
+        join(temporary, ".git"),
+        join(target, relative(source, repository), ".git"),
+      );
+    }
     return {
       cwd: join(target, relative(source, realpathSync(cwd))),
       dispose,

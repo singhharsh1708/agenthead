@@ -38,7 +38,7 @@ export const help = `Usage: cortex <command> [options]
                                           and fallbacks. Sizes: tiny, small, medium, large;
                                           risks: low, medium, high. Uses .cortex/routing.json
                                           overrides; never runs an agent or calls a model
-  run "<task>"                           Plan, implement and independently verify a task
+  run "<task>"                            Plan, implement and independently verify a task
       --budget-tokens <tokens>            Dispatch budget (default 100000; usage may be estimated)
       --max-rounds <0|1|2>                Fix rounds after implementation (default 2)
       --agents <module>                   Override native adapters with a trusted local module;
