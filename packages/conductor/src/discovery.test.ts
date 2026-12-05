@@ -1,4 +1,12 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -7,7 +15,7 @@ import { agentRegistry, discoverAgents } from "./discovery.js";
 let root: string;
 let env: NodeJS.ProcessEnv;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "conductor-discovery-"));
+  root = await realpath(await mkdtemp(join(tmpdir(), "conductor-discovery-")));
   env = { PATH: join(root, "bin"), HOME: join(root, "home") };
   await mkdir(env.PATH!);
   await mkdir(env.HOME!);
@@ -15,13 +23,12 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
-async function fake(name: string) {
+async function fake(
+  name: string,
+  script = `require('node:fs').writeFileSync(${JSON.stringify(join(root, "was-executed"))}, 'bad'); process.exit(99);`,
+) {
   const path = join(env.PATH!, name);
-  // Discovery must never execute this, including --help/status invocations.
-  await writeFile(
-    path,
-    `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(join(root, "was-executed"))}, 'bad'); process.exit(99);`,
-  );
+  await writeFile(path, `#!${process.execPath}\n${script}`);
   await chmod(path, 0o755);
 }
 async function auth(directory: string, file: string, content: unknown) {
@@ -29,7 +36,7 @@ async function auth(directory: string, file: string, content: unknown) {
   await writeFile(join(directory, file), JSON.stringify(content));
 }
 
-describe("offline discovery", () => {
+describe("agent discovery", () => {
   it("reports missing agents and ignores non-executable files and directories", async () => {
     await writeFile(join(env.PATH!, "claude"), "not executable");
     await mkdir(join(env.PATH!, "codex"));
@@ -106,6 +113,82 @@ describe("offline discovery", () => {
       (await discoverAgents({ env })).find((agent) => agent.id === "cursor")
         ?.status,
     ).toBe("not-installed");
+  });
+
+  it.each([true, false])(
+    "uses Claude auth status loggedIn=%s when no local credentials exist",
+    async (loggedIn) => {
+      const cwd = join(root, "project with spaces");
+      await mkdir(cwd);
+      await fake(
+        "claude",
+        `require('node:fs').writeFileSync(${JSON.stringify(join(root, "probe.json"))}, JSON.stringify({
+          args: process.argv.slice(2), cwd: process.cwd(), home: process.env.HOME,
+          config: process.env.CLAUDE_CONFIG_DIR
+        }));
+        console.log(JSON.stringify({ loggedIn: ${loggedIn}, secret: 'do-not-disclose' }));`,
+      );
+      env.CLAUDE_CONFIG_DIR = join(root, "custom-claude");
+      const result = await discoverAgents({ env, cwd });
+      expect(result[0]).toMatchObject({
+        loggedIn,
+        status: loggedIn ? "available" : "login-required",
+      });
+      expect(
+        JSON.parse(await readFile(join(root, "probe.json"), "utf8")),
+      ).toEqual({
+        args: ["auth", "status", "--json"],
+        cwd,
+        home: env.HOME,
+        config: env.CLAUDE_CONFIG_DIR,
+      });
+      expect(JSON.stringify(result)).not.toContain("do-not-disclose");
+    },
+  );
+
+  it.each([
+    "console.log('not JSON')",
+    "console.log('null')",
+    "console.log('{}')",
+    `console.log('{"loggedIn":"true"}')`,
+    `console.log('{"loggedIn":true}'); process.exit(1)`,
+    `console.error('unknown option --json'); process.exit(1)`,
+    "console.log('x'.repeat(128 * 1024))",
+  ])(
+    "leaves Claude login unknown on invalid or failed status: %s",
+    async (script) => {
+      await fake("claude", script);
+      expect((await discoverAgents({ env }))[0]).toMatchObject({
+        loggedIn: null,
+        status: "auth-unknown",
+      });
+    },
+  );
+
+  it("kills a stalled Claude status probe and leaves login unknown", async () => {
+    await fake(
+      "claude",
+      "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)",
+    );
+    const started = Date.now();
+    expect((await discoverAgents({ env }))[0]).toMatchObject({
+      loggedIn: null,
+      status: "auth-unknown",
+    });
+    expect(Date.now() - started).toBeLessThan(4000);
+  });
+
+  it.each([
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+  ])("skips the Claude status probe when %s establishes login", async (key) => {
+    await fake("claude");
+    env[key] = "offline-claude-secret";
+    const result = await discoverAgents({ env });
+    expect(result[0]).toMatchObject({ loggedIn: true, status: "available" });
+    expect(JSON.stringify(result)).not.toContain("offline-claude-secret");
+    await expect(readFile(join(root, "was-executed"))).rejects.toThrow();
   });
 
   it.each([

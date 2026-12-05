@@ -58,15 +58,23 @@ function installed(...names: string[]) {
 function snapshot(dir = root): Record<string, string> {
   return Object.assign(
     {},
-    ...readdirSync(dir, { withFileTypes: true }).map((entry) =>
-      entry.isDirectory()
-        ? snapshot(join(dir, entry.name))
-        : {
-            [join(dir, entry.name)]: readFileSync(
-              join(dir, entry.name),
-            ).toString("hex"),
-          },
-    ),
+    // Allow shared-memory coordination and empty WALs, but catch WAL data writes.
+    ...readdirSync(dir, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          !/^(agenthead|graph)\.db-shm$/.test(entry.name) &&
+          (!/^(agenthead|graph)\.db-wal$/.test(entry.name) ||
+            readFileSync(join(dir, entry.name)).length > 0),
+      )
+      .map((entry) =>
+        entry.isDirectory()
+          ? snapshot(join(dir, entry.name))
+          : {
+              [join(dir, entry.name)]: readFileSync(
+                join(dir, entry.name),
+              ).toString("hex"),
+            },
+      ),
   );
 }
 async function cli(...args: string[]) {

@@ -4,7 +4,6 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { BlobArchive, sha256 } from "./blobs.js";
-import { openDatabaseSnapshot } from "./database-snapshot.js";
 import {
   BlobCorruptedError,
   BlobNotFoundError,
@@ -127,8 +126,10 @@ export class EvidenceStore {
     const file = ".agenthead/agenthead.db";
     for (const suffix of ["-journal", "-wal", "-shm"])
       boundary.resolveStorage(file + suffix);
-    const snapshot = openDatabaseSnapshot(boundary.resolveStorage(file));
-    const db = snapshot.database;
+    const db = new Database(boundary.resolveStorage(file), {
+      readonly: true,
+      fileMustExist: true,
+    });
     try {
       const version = db.pragma("user_version", { simple: true }) as number;
       const integrity = db.pragma("integrity_check") as {
@@ -142,7 +143,7 @@ export class EvidenceStore {
         integrity: integrity.map((row) => row.integrity_check),
       };
     } finally {
-      snapshot.close();
+      db.close();
     }
   }
 

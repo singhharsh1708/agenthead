@@ -39,8 +39,9 @@ invalid config, safety failures and failed MCP probes produce failures. An
 installed client with missing AgentHead config fails. For an ok check, the JSON
 `fix` is a repeatable verification or maintenance command, omitted in text.
 
-Store and graph inspection open temporary database copies read-only, including
-WAL data, without migrations or project sidecar writes. MCP probing
+Store and graph inspection open the existing databases directly in SQLite's
+read-only mode, without migrations. SQLite coordinates reads with concurrent
+writers and may create `-shm` and `-wal` sidecar files in the project. MCP probing
 requires a healthy, current store and passing safety/binary checks; otherwise it
 reports a blocked failure. The probe starts the MCP process for that project,
 drains stderr without disclosing it, disables language servers, limits stdout to
@@ -49,9 +50,11 @@ launch. Configured launches are checked too. Doctor accepts direct
 `agenthead-mcp` commands with one project argument and an optional string `env`
 map; custom wrappers or unsupported TOML need manual review. Codex uses setup's
 conservative TOML parser. Client approval, project trust, GUI-only installations,
-OS keychains and model entitlements cannot be proved by local inspection.
-Routing uses the conductor's availability rules and configured models; no agent
-or model is invoked and no real login is attempted.
+and model entitlements cannot be proved by local inspection. When environment and
+credential files do not establish a Claude Code login, discovery probes
+`claude auth status --json` with a 2-second timeout to check OS keychain logins;
+failure or timeout leaves login unknown. Routing uses the conductor's
+availability rules and configured models; no model request or login is attempted.
 
 `--fix` initializes a missing store or upgrades a supported old schema, writes
 missing config for installed clients through setup, and indexes the graph. It

@@ -8,7 +8,6 @@ import {
   OutsideProjectError,
   StoreSourceError,
   WorkspaceBoundary,
-  openDatabaseSnapshot,
   type GraphSignals,
   type WorkspaceBoundaryOptions,
 } from "@agenthead/core";
@@ -44,7 +43,6 @@ export class GraphStore {
   /** The project root and exclusions every query applies, including generated directories. */
   readonly boundary: WorkspaceBoundary;
   private readonly db: Database.Database;
-  private readonly inspection?: ReturnType<typeof openDatabaseSnapshot>;
   private indexing = false;
 
   constructor(
@@ -59,10 +57,10 @@ export class GraphStore {
     for (const suffix of ["-journal", "-wal", "-shm"])
       this.boundary.resolveStorage(database + suffix);
     if (!options.readonly) mkdirSync(dirname(path), { recursive: true });
-    if (options.readonly) {
-      this.inspection = openDatabaseSnapshot(path);
-      this.db = this.inspection.database;
-    } else this.db = new Database(path);
+    this.db = new Database(
+      path,
+      options.readonly ? { readonly: true, fileMustExist: true } : {},
+    );
     try {
       if (options.readonly) {
         const version = this.db.pragma("user_version", { simple: true });
@@ -74,8 +72,7 @@ export class GraphStore {
         migrate(this.db);
       }
     } catch (error) {
-      if (this.inspection) this.inspection.close();
-      else this.db.close();
+      this.db.close();
       throw error;
     }
   }
@@ -361,7 +358,6 @@ export class GraphStore {
 
   close(): void {
     if (this.indexing) throw new Error("Cannot close while indexing");
-    if (this.inspection) this.inspection.close();
-    else this.db.close();
+    this.db.close();
   }
 }

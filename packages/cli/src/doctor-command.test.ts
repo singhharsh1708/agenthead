@@ -428,15 +428,23 @@ it("emits the stable JSON schema and propagates all three exit codes through the
 function snapshot(directory = root): Record<string, string> {
   return Object.assign(
     {},
-    ...readdirSync(directory, { withFileTypes: true }).map((entry) =>
-      entry.isDirectory()
-        ? snapshot(join(directory, entry.name))
-        : {
-            [join(directory, entry.name)]: readFileSync(
-              join(directory, entry.name),
-            ).toString("hex"),
-          },
-    ),
+    // Allow shared-memory coordination and empty WALs, but catch WAL data writes.
+    ...readdirSync(directory, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          !/^(agenthead|graph)\.db-shm$/.test(entry.name) &&
+          (!/^(agenthead|graph)\.db-wal$/.test(entry.name) ||
+            readFileSync(join(directory, entry.name)).length > 0),
+      )
+      .map((entry) =>
+        entry.isDirectory()
+          ? snapshot(join(directory, entry.name))
+          : {
+              [join(directory, entry.name)]: readFileSync(
+                join(directory, entry.name),
+              ).toString("hex"),
+            },
+      ),
   );
 }
 
