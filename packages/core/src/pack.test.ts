@@ -492,6 +492,7 @@ describe("context pack", () => {
           tokenCounter: chars,
         }),
       ).toEqual({
+        outputStyle: "concise",
         items: candidates.map((item) => ({
           id: item.id,
           mode: "full",
@@ -515,6 +516,7 @@ describe("context pack", () => {
 
   it("handles an empty pack and uses the approximate counter by default", () => {
     expect(buildPack({ task: "", candidates: [], budget: 0 })).toEqual({
+      outputStyle: "concise",
       items: [],
       usedTokens: 0,
       omitted: [],
@@ -1191,6 +1193,7 @@ describe("noop decision and adaptive budget", () => {
       expect(
         buildPack({ task: "Fix the parser", candidates, tokenCounter: chars }),
       ).toEqual({
+        outputStyle: "concise",
         items: [],
         usedTokens: 0,
         omitted: [],
@@ -1344,6 +1347,124 @@ describe("noop decision and adaptive budget", () => {
     expect(() =>
       buildPack({ task: "", candidates: [record("a", "text")], policy }),
     ).toThrow("Invalid pack policy");
+  });
+});
+
+describe("edit context", () => {
+  const task = "Fix src/cache.ts";
+  const location = {
+    type: "file",
+    path: "src/cache.ts",
+    start_line: 41,
+    end_line: 43,
+  } as const;
+  const candidates = [
+    record("notes", "background"),
+    record("implementation", "return cached;", {
+      kind: "source",
+      source: location,
+    }),
+    record("error", "cache error", { kind: "error" }),
+    record("passed", "2 passed", { kind: "test_result" }),
+    record("failure", "FAIL cache\nExpected 3, received 2", {
+      kind: "test_result",
+    }),
+  ];
+
+  it.each([0, 10_000])(
+    "leads with failures and exact source ranges at budget %i",
+    (budget) => {
+      const before = structuredClone(candidates);
+      const options = { task, candidates, budget, tokenCounter: chars };
+      const pack = buildPack({ ...options, includeEditContext: true });
+      expect(pack.items.slice(0, 2)).toEqual([
+        {
+          id: "failure",
+          mode: "full",
+          text: candidates[4]!.content,
+          tokens: candidates[4]!.content!.length,
+        },
+        {
+          id: "implementation",
+          mode: "full",
+          text: "return cached;",
+          tokens: 14,
+          source: location,
+        },
+      ]);
+      const baseline = buildPack(options);
+      expect(pack.usedTokens).toBe(baseline.usedTokens);
+      expect(pack.pinnedOverflow).toBe(baseline.pinnedOverflow);
+      expect(pack.omitted).toEqual(baseline.omitted);
+      expect(new Set(pack.items.map((item) => item.id)).size).toBe(
+        candidates.length,
+      );
+      expect(candidates).toEqual(before);
+      const implementation = pack.items[1]!;
+      if (implementation.mode !== "full" || !implementation.source)
+        throw new Error("missing source");
+      implementation.source.start_line = 1;
+      expect(candidates[1]!.source).toEqual(location);
+    },
+  );
+
+  it("preserves fitting input order and omits edit metadata unless requested", () => {
+    const options = { task, candidates, budget: 10_000 };
+    const pack = buildPack(options);
+    expect(pack.items.map((item) => item.id)).toEqual(
+      candidates.map((item) => item.id),
+    );
+    for (const item of pack.items) expect(item).not.toHaveProperty("source");
+    expect(buildPack({ ...options, includeEditContext: false })).toEqual(pack);
+  });
+
+  it("does not invent line ranges or promote unpinned source files and passing tests", () => {
+    const pack = buildPack({
+      task: "Fix cache",
+      candidates: [
+        source("src/other.ts", "return cached;"),
+        record("passed", "3 passed", { kind: "test_result" }),
+        record("failure", "FAIL cache at src/cache.ts:20", {
+          kind: "test_result",
+        }),
+      ],
+      budget: 10_000,
+      includeEditContext: true,
+    });
+    expect(pack.items.map((item) => item.id)).toEqual([
+      "failure",
+      "src/other.ts",
+      "passed",
+    ]);
+    for (const item of pack.items) expect(item).not.toHaveProperty("source");
+  });
+
+  it("preserves noop behavior even when edit context is requested", () => {
+    const options = { task, candidates: [candidates[1]!] };
+    expect(buildPack({ ...options, includeEditContext: true })).toEqual(
+      buildPack(options),
+    );
+    expect(buildPack(options).noop).toBe(true);
+  });
+
+  it.each([
+    ["What is the cache?", "concise"],
+    ["Fix the cache", "concise"],
+    ["Add a cache", "concise"],
+    ["Refactor the cache", "concise"],
+    ["Security review of the cache", "detailed"],
+    ["Design the cache architecture", "detailed"],
+    ["Teach me caching", "detailed"],
+  ])("exposes the router's output style for %s", (text, style) => {
+    for (const budget of [undefined, 0, 10_000]) {
+      expect(
+        buildPack({
+          task: text,
+          candidates: [source("src/cache.ts", "cache")],
+          budget,
+        }).outputStyle,
+      ).toBe(style);
+    }
   });
 });
 

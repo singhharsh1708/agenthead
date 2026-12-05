@@ -198,6 +198,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
   const { values, positionals } = parse(args, {
     task: { type: "string" },
     budget: { type: "string" },
+    "edit-context": { type: "boolean" },
   });
   noExtraArguments(positionals, "pack");
   if (!values.task?.trim()) throw new UsageError('--task "<text>" is required');
@@ -231,6 +232,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
       values.task,
       budget,
       loadGraphSignals(ctx.cwd),
+      values["edit-context"],
     );
     if (skippedStale > 0 && !values.json) {
       ctx.stderr.write(
@@ -256,7 +258,15 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
         item.mode === "view"
           ? `compressed view; full text: cortex recover ${item.handle}`
           : "full";
-      lines.push(`## ${item.id} [${item.kind}, ${how}]`, item.text, "");
+      const location =
+        item.mode === "full" && item.source
+          ? `; likely edit: ${item.source.path}:${item.source.start_line}-${item.source.end_line}`
+          : "";
+      lines.push(
+        `## ${item.id} [${item.kind}, ${how}${location}]`,
+        item.text,
+        "",
+      );
     }
     const matched = fresh.length - packed.skippedBinary;
     if (packed.noop && matched > 0) {
@@ -270,8 +280,8 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     }
     lines.push(
       packed.noop
-        ? `Task class ${packed.taskClass}.`
-        : `Used ${packed.usedTokens} of ${packed.budget} tokens; task class ${packed.taskClass}.`,
+        ? `Task class ${packed.taskClass}; output style ${packed.outputStyle}.`
+        : `Used ${packed.usedTokens} of ${packed.budget} tokens; task class ${packed.taskClass}; output style ${packed.outputStyle}.`,
     );
     if (packed.pinnedOverflow > 0) {
       ctx.stderr.write(
@@ -283,6 +293,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
       values.json,
       {
         taskClass: packed.taskClass,
+        outputStyle: packed.outputStyle,
         budget: packed.budget,
         usedTokens: packed.usedTokens,
         savedTokens: packed.savedTokens,
