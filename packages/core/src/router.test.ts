@@ -404,6 +404,25 @@ describe("policyFor", () => {
     );
   });
 
+  it.each([
+    "question",
+    "bug_fix",
+    "feature",
+    "refactor",
+    "architecture",
+    "learning",
+  ] as const)(
+    "accepts normal output for %s without changing other policy fields",
+    (taskClass) => {
+      expect(
+        policyFor(taskClass, { [taskClass]: { outputStyle: "normal" } }),
+      ).toEqual({
+        ...policyFor(taskClass),
+        outputStyle: "normal",
+      });
+    },
+  );
+
   it.each(Object.keys(examples) as TaskClass[])(
     "treats undefined overrides as absent for %s",
     (taskClass) => {
@@ -506,6 +525,7 @@ describe("policyFor", () => {
     [{ security_review: { verification: "none" } }, "verification"],
     [{ security_review: { verification: "light" } }, "verification"],
     [{ security_review: { outputStyle: "concise" } }, "outputStyle"],
+    [{ security_review: { outputStyle: "normal" } }, "outputStyle"],
   ] as const)("rejects weakening security settings: %j", (config, field) => {
     expect(() => policyFor("security_review", config)).toThrow(
       `overrides.security_review.${field} must remain`,

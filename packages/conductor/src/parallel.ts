@@ -5,8 +5,8 @@ import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { RouteStep } from "../../core/src/routing.js";
-import type { AgentAdapter, AgentRunResult } from "./agents.js";
+import type { RoutingDecision } from "@atelyohq/cortex-core";
+import type { AgentAdapter, RunResult } from "./adapters.js";
 import { owns, validateOwnership } from "./ownership.js";
 
 const execute = promisify(execFile);
@@ -16,16 +16,16 @@ export interface ParallelPart {
   prompt: string;
   ownedPaths: string[];
   /** An explicit per-part route, otherwise the run's default route is used. */
-  route?: RouteStep;
+  route?: RoutingDecision;
 }
 
 export interface ParallelOptions {
   cwd: string;
   agents: readonly AgentAdapter[];
-  route: RouteStep;
+  route: RoutingDecision;
   concurrency?: number;
   timeoutMs?: number;
-  env?: Record<string, string>;
+  env?: Readonly<NodeJS.ProcessEnv>;
 }
 
 export interface ParallelPartResult {
@@ -33,7 +33,7 @@ export interface ParallelPartResult {
   branch: string;
   status: "pending" | "ready" | "failed" | "merged" | "conflict";
   changedFiles: string[];
-  agentResult?: AgentRunResult;
+  agentResult?: RunResult;
   error?: string;
 }
 
@@ -166,12 +166,18 @@ export async function runParallel(
     throw new Error("concurrency must be a positive integer");
   if (
     options.timeoutMs !== undefined &&
-    (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 1)
+    (!Number.isSafeInteger(options.timeoutMs) ||
+      options.timeoutMs < 1 ||
+      options.timeoutMs > 2 ** 31 - 1)
   )
-    throw new Error("timeoutMs must be a positive integer");
+    throw new Error("timeoutMs must be a positive integer below 2^31");
   const adapters = new Map(options.agents.map((agent) => [agent.name, agent]));
   if (adapters.size !== options.agents.length)
     throw new Error("Duplicate agent names");
+  // Routing calls Claude Code "claude-code"; the native registry uses "claude".
+  const adapterFor = (name: string) =>
+    adapters.get(name) ??
+    (name === "claude-code" ? adapters.get("claude") : undefined);
   for (const part of parts) {
     if (typeof part.prompt !== "string" || !part.prompt.trim())
       throw new Error(`Part ${part.id} needs a prompt`);
@@ -179,17 +185,11 @@ export async function runParallel(
     if (
       !route?.model?.trim() ||
       route.role !== "implement" ||
-      !adapters.has(route.agent)
+      !adapterFor(route.agent)
     )
       throw new Error(
         `Part ${part.id} needs an implement route with a model and a configured agent`,
       );
-  }
-  for (const name of new Set(
-    parts.map((part) => (part.route ?? options.route).agent),
-  )) {
-    if (!(await adapters.get(name)!.available()))
-      throw new Error(`Agent ${name} is unavailable`);
   }
   const cwd = (await git(options.cwd, "rev-parse", "--show-toplevel")).trim();
   const common = resolve(
@@ -253,11 +253,12 @@ export async function runParallel(
           const worktree = worktrees[index]!;
           const route = part.route ?? options.route;
           try {
-            outcome.agentResult = await adapters.get(route.agent)!.run({
+            outcome.agentResult = await adapterFor(route.agent)!.run({
               cwd: worktree,
               prompt: `${part.prompt}\n\nFile ownership: only change these repository-relative paths:\n${part.ownedPaths.join("\n")}\nDo not switch branches or edit the base worktree.`,
               model: route.model,
               effort: route.effort,
+              permissions: "workspace-write",
               timeoutMs: options.timeoutMs,
               env: options.env,
             });
@@ -276,9 +277,13 @@ export async function runParallel(
               throw new Error(
                 `Part ${part.id} changed paths outside its ownership: ${outside.join(", ")}`,
               );
+            if (outcome.agentResult.timedOut)
+              throw new Error(
+                `Agent for ${part.id} timed out: ${outcome.agentResult.stderrTail}`,
+              );
             if (outcome.agentResult.exitCode !== 0)
               throw new Error(
-                `Agent for ${part.id} exited ${outcome.agentResult.exitCode}: ${outcome.agentResult.stderrTail}`,
+                `Agent for ${part.id} ${outcome.agentResult.exitCode === null ? "could not start or was terminated" : `exited ${outcome.agentResult.exitCode}`}: ${outcome.agentResult.stderrTail}`,
               );
             await git(worktree, "add", "--all", "--force", "--", ".");
             if (await git(worktree, "diff", "--cached", "--name-only", "-z"))

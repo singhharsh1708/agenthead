@@ -37,6 +37,47 @@ text uses duplicate folding. A view normally needs to save at least 16 tokens
 and 10% of the original. Pinned items lead; other selected evidence alternates
 between the start and end, with omissions in the middle.
 
+## Output style and edit context
+
+Packs expose the task router's `outputStyle`. The defaults are `concise` for
+`question`, `bug_fix`, `feature` and `refactor`, and `detailed` for
+`security_review`, `architecture` and `learning`. The router's `policyFor`
+overrides also accept `normal`; security reviews must remain `detailed`.
+Concise output is brief, normal adds essential context, and detailed output
+explains findings, tradeoffs or teaching steps as needed.
+
+The Claude Code skill, Codex `AGENTS.md` block and Cursor rule written by
+`cortex setup` state these defaults. They ask agents to use small targeted
+replacements instead of rewriting whole files, recover omitted or compressed
+context only when needed, and stop once the requested work is complete, the
+project's required checks pass and the ledger reports verified. Closing summaries
+are skipped unless requested. These are agent instructions, not enforced model
+settings, and they do not relax the project's checks.
+
+For editing tasks, request edit context:
+
+```sh
+cortex pack --task "Fix src/parser.ts" --budget 2000 --edit-context
+```
+
+Library callers pass `includeEditContext: true` to `buildPack`; MCP callers set
+the same option on `pack`. Setup's instructions recommend it. The ordered pack
+then starts with pinned failing `test_result` items, followed by pinned `source`
+file items. Each source item includes `source.path`, `source.start_line` and
+`source.end_line`; the CLI prints `likely edit: path:start-end` in its header.
+These are the exact one-based, inclusive ranges recorded at ingestion, used as
+likely edit locations. Ingest a focused source range for a precise hint; a
+whole-file record still describes the whole file. Cortex does not invent ranges
+from failure messages or inspect additional files to predict changes.
+Adaptive line hints need a pinned failing test/error or an explicit budget.
+
+Failure output appears once, in full, and source text stays full. The option
+changes presentation only: selection, token accounting, pinned overflow,
+recovery handles and noop behavior stay the same. Source metadata is outside the
+text budget. When no matching evidence is pinned, no edit hints are added. With
+the option absent or false, packs retain their usual ordering and omit the
+additional source metadata, including when every candidate fits.
+
 ## Adaptive budgets and noops
 
 Without an explicit budget, the text budget is one token in twenty of the

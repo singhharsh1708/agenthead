@@ -10,12 +10,13 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  AgentAdapter,
-  AgentRunRequest,
-  AgentRunResult,
-} from "./agents.js";
-import { createCommandAgent } from "./command-agent.js";
+import { classifyTask, routeTask } from "@atelyohq/cortex-core";
+import {
+  CommandAgentAdapter,
+  type AgentAdapter,
+  type RunOptions,
+  type RunResult,
+} from "./adapters.js";
 import { owns, validateOwnership } from "./ownership.js";
 import {
   runParallel,
@@ -35,11 +36,12 @@ const write = (cwd: string, path: string, content = "worker\n") => {
   mkdirSync(dirname(join(cwd, path)), { recursive: true });
   writeFileSync(join(cwd, path), content);
 };
-const success = (): AgentRunResult => ({
+const success = (): RunResult => ({
   exitCode: 0,
   changedFiles: [],
   stdoutTail: "",
   stderrTail: "",
+  timedOut: false,
 });
 const part = (id: string, ownedPaths = [`${id}.txt`]): ParallelPart => ({
   id,
@@ -47,11 +49,10 @@ const part = (id: string, ownedPaths = [`${id}.txt`]): ParallelPart => ({
   ownedPaths,
 });
 function adapter(
-  run: (request: AgentRunRequest) => Promise<AgentRunResult>,
+  run: (request: RunOptions) => Promise<RunResult>,
 ): AgentAdapter {
   return {
     name: "fake",
-    available: async () => true,
     run: async (request) => {
       seen.push(request.cwd);
       return run(request);
@@ -68,6 +69,7 @@ function options(agent: AgentAdapter, concurrency = 3): ParallelOptions {
       model: "fake-model",
       effort: "low",
       reason: "test",
+      fallbacks: [],
     },
     concurrency,
   };
@@ -158,6 +160,37 @@ describe("ownership", () => {
 });
 
 describe("parallel worktrees", () => {
+  it("accepts an implement decision from real routing with the native Claude adapter name", async () => {
+    const task = "Implement CSV export";
+    const route = routeTask({
+      task,
+      taskClass: classifyTask(task).class,
+      agents: [{ agent: "claude-code" }, { agent: "codex" }],
+    }).find((decision) => decision.role === "implement")!;
+    expect(route.agent).toBe("claude-code");
+    const run = vi.fn(async (request: RunOptions) => {
+      write(request.cwd, "a.txt");
+      return success();
+    });
+    const claude = { ...adapter(run), name: "claude" };
+    const report = await runParallel([part("a")], {
+      ...options(claude),
+      route,
+      timeoutMs: 1000,
+      env: { CORTEX_WORKER_TEST: "yes" },
+    });
+    expect(report.status).toBe("merged");
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: route.model,
+        effort: route.effort,
+        permissions: "workspace-write",
+        timeoutMs: 1000,
+        env: { CORTEX_WORKER_TEST: "yes" },
+      }),
+    );
+    clean();
+  });
   it("runs three agents concurrently from one snapshot and merges in plan order", async () => {
     let release!: () => void;
     const barrier = new Promise<void>((resolve) => {
@@ -204,7 +237,7 @@ describe("parallel worktrees", () => {
   it("respects the concurrency limit and selects each part's adapter", async () => {
     let active = 0;
     let maximum = 0;
-    const run = async (request: AgentRunRequest) => {
+    const run = async (request: RunOptions) => {
       active++;
       maximum = Math.max(maximum, active);
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -347,6 +380,33 @@ describe("parallel worktrees", () => {
     expect(passed.status).toBe("merged");
     clean();
   });
+  it.each([
+    {
+      exitCode: null,
+      timedOut: false,
+      error: "could not start or was terminated",
+    },
+    { exitCode: 0, timedOut: true, error: "timed out" },
+  ])(
+    "rejects a native adapter failure %j without merging edits",
+    async ({ exitCode, timedOut, error }) => {
+      const initial = git(repo, "rev-parse", "HEAD");
+      const report = await runParallel(
+        [part("a")],
+        options(
+          adapter(async ({ cwd }) => {
+            write(cwd, "a.txt");
+            return { ...success(), exitCode, timedOut };
+          }),
+        ),
+      );
+      expect(report.status).toBe("failed");
+      expect(report.parts[0]?.error).toContain(error);
+      expect(report.merged).toEqual([]);
+      expect(git(repo, "rev-parse", "HEAD")).toBe(initial);
+      clean();
+    },
+  );
   it("rejects dirty bases and releases its lock without creating worktrees", async () => {
     write(repo, "dirty.txt");
     const fake = adapter(async () => success());
@@ -399,12 +459,10 @@ describe("parallel worktrees", () => {
     clean();
   });
   it("kills a timed out local executable and cleans up its worktree", async () => {
-    const command = createCommandAgent([
-      process.execPath,
-      "-e",
-      "setInterval(() => {}, 1000)",
-    ]);
-    const original = command.run;
+    const command = new CommandAgentAdapter({
+      command: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+    });
+    const original = command.run.bind(command);
     command.run = (r) => {
       seen.push(r.cwd);
       return original(r);
@@ -414,7 +472,7 @@ describe("parallel worktrees", () => {
       timeoutMs: 100,
     });
     expect(report.status).toBe("failed");
-    expect(report.parts[0]?.agentResult?.exitCode).toBe(124);
+    expect(report.parts[0]?.agentResult?.timedOut).toBe(true);
     expect(report.parts[0]?.error).toContain("timed out");
     clean();
   });

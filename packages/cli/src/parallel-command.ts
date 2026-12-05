@@ -1,12 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
-  createCommandAgent,
+  CommandAgentAdapter,
   runParallel,
   validateOwnership,
   type ParallelPart,
   type ParallelReport,
 } from "@atelyohq/cortex-conductor";
+import type { RoutingEffort } from "@atelyohq/cortex-core";
 import {
   CommandError,
   UsageError,
@@ -17,9 +18,9 @@ import {
 
 interface ParallelPlan {
   parts: ParallelPart[];
-  command: string[];
+  command: [string, ...string[]];
   model: string;
-  effort?: string;
+  effort?: RoutingEffort;
   concurrency?: number;
   timeoutMs?: number;
 }
@@ -38,10 +39,12 @@ function parsePlan(value: unknown): ParallelPlan {
     !value.command[0] ||
     typeof value.model !== "string" ||
     !value.model.trim() ||
-    (value.effort !== undefined && typeof value.effort !== "string")
+    (value.effort !== undefined &&
+      (typeof value.effort !== "string" ||
+        !["low", "medium", "high", "xhigh"].includes(value.effort)))
   )
     throw new UsageError(
-      "Parallel plan requires parts, command (an argv array), and model",
+      "Parallel plan requires parts, command (an argv array), and model; effort must be low, medium, high or xhigh",
     );
   for (const key of ["concurrency", "timeoutMs"] as const) {
     if (
@@ -52,6 +55,8 @@ function parsePlan(value: unknown): ParallelPlan {
     )
       throw new UsageError(`${key} must be a positive integer`);
   }
+  if (typeof value.timeoutMs === "number" && value.timeoutMs > 2 ** 31 - 1)
+    throw new UsageError("timeoutMs must be below 2^31");
   for (const part of value.parts) {
     if (
       !record(part) ||
@@ -101,16 +106,19 @@ export async function parallel(args: string[], ctx: Context): Promise<void> {
     throw new UsageError("Parallel plan must be valid JSON");
   }
   const plan = parsePlan(value);
+  const effort = plan.effort ?? "high";
   const report = await runParallel(plan.parts, {
     cwd: ctx.cwd,
-    agents: [createCommandAgent(plan.command)],
+    agents: [new CommandAgentAdapter({ command: plan.command })],
     route: {
       role: "implement",
       agent: "command",
       model: plan.model,
-      effort: plan.effort,
+      effort,
       reason: "Explicit parallel plan",
+      fallbacks: [],
     },
+    env: { CORTEX_MODEL: plan.model, CORTEX_EFFORT: effort },
     concurrency: plan.concurrency,
     timeoutMs: plan.timeoutMs,
   });

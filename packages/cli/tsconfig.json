@@ -9,13 +9,13 @@
   "exclude": ["src/**/*.test.ts"],
   "references": [
     {
-      "path": "../conductor"
-    },
-    {
       "path": "../core"
     },
     {
       "path": "../graph"
+    },
+    {
+      "path": "../conductor"
     }
   ]
 }

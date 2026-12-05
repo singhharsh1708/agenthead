@@ -1,4 +1,5 @@
 import process from "node:process";
+import { agents } from "./agents-command.js";
 import { UsageError, type Context } from "./context.js";
 import { ingest, init, pack, recover, stats } from "./commands.js";
 import { definitions, graph, references } from "./graph-command.js";
@@ -6,10 +7,12 @@ import { hook } from "./hook-command.js";
 import { ledger } from "./ledger-command.js";
 import { decision, links, task } from "./memory-command.js";
 import { setup } from "./setup-command.js";
+import { route } from "./route-command.js";
 import { parallel } from "./parallel-command.js";
 
 export const help = `Usage: cortex <command> [options]
 
+  agents                                  List installed coding agents and local login status
   init                                    Create .cortex/ in the current directory
   ingest <file | ->                       Store a file, or piped output, as evidence.
                                           Secrets are redacted first. Piped input is a
@@ -17,7 +20,7 @@ export const help = `Usage: cortex <command> [options]
                                           Binary evidence is not searchable or packed;
                                           recover it by the returned handle.
       --kind <kind>                       Override the evidence kind
-  pack --task "<text>" [--budget <tokens>]
+  pack --task "<text>" [--budget <tokens>] [--edit-context]
                                           Print the evidence for a task within a token budget.
                                           The budget counts evidence text only, not the task,
                                           the headers or the omission notes. Without --budget,
@@ -25,8 +28,15 @@ export const help = `Usage: cortex <command> [options]
                                           tokens), and prints no pack when the matches are
                                           all files under 6,000 tokens in total, or when all
                                           it would keep in full is files the task names.
+                                          --edit-context leads with pinned failures and
+                                          source files with their recorded line ranges.
   recover <handle>                        Print the original behind a recovery handle
   stats                                   Store size, records by kind, recoveries, tokens saved
+  route "<task>" [--size <size>] [--risk <risk>]
+                                          Explain plan, implement and independent verify choices
+                                          and fallbacks. Sizes: tiny, small, medium, large;
+                                          risks: low, medium, high. Uses .cortex/routing.json
+                                          overrides; never runs an agent or calls a model
   parallel <plan.json>                    Run independent parts in isolated git worktrees,
                                           then merge serially. See docs/conductor-parallel.md.
   ledger add <kind> --task <id> ...       Record a fact, inference, change, check or claim for
@@ -93,11 +103,14 @@ Cortex runs locally and needs no API key. Only the real-agent benchmark needs on
 `;
 
 const commands = {
+  agents,
   init,
   ingest,
   pack,
   recover,
   stats,
+  route,
+  parallel,
   ledger,
   decision,
   task,
@@ -107,7 +120,6 @@ const commands = {
   references,
   setup,
   hook,
-  parallel,
 };
 
 function describe(error: unknown): string {

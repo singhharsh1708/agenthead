@@ -34,6 +34,19 @@ headers, task text and omission notes; pinned evidence can overflow it. CLI pack
 recheck matching file hashes and skip stale records. See
 [packing](packing.md).
 
+## Agent routing
+
+```sh
+cortex route "Implement CSV export" [--size tiny|small|medium|large] [--risk low|medium|high]
+cortex route "Review authentication security" --json
+```
+
+Explains agent, model and effort choices for planning, implementation and
+independent verification, with ordered fallbacks. Uses `.cortex/routing.json`
+project overrides and caller-configured availability. Requires no initialized
+store and never runs an agent or calls a model. See [agent routing](routing.md)
+for defaults, configuration and fallback safety.
+
 ## Verification ledger
 
 ```text
@@ -86,6 +99,17 @@ first and reports its source. The default is syntactic name matches; setting
 `CORTEX_LSP=on` enables installed language servers, which can run project code.
 See [graph](graph.md).
 
+## Agent discovery
+
+```sh
+cortex agents
+cortex agents --json
+```
+
+List Claude Code, Codex CLI and Cursor CLI with their installed and local login
+status. No model call or agent subprocess is made. See [conductor](conductor.md)
+for status meanings, adapter commands and the library interface.
+
 ## Agent setup
 
 ```text
@@ -124,4 +148,4 @@ cortex parallel /tmp/plan.json --json
 Run independent parts with declared file ownership in isolated Git worktrees,
 then merge their branches serially. Overlapping splits and out-of-scope changes
 are refused. See [parallel workers](conductor-parallel.md) for the plan schema,
-local executable bridge, failure reports and recovery.
+command adapter, failure reports and recovery.

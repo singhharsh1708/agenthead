@@ -134,6 +134,8 @@ it.each([
   {},
   { model: "m", command: "shell command", parts: [] },
   { model: "m", command: ["node"], parts: [], concurrency: 0 },
+  { model: "m", command: ["node"], parts: [], effort: "unsupported" },
+  { model: "m", command: ["node"], parts: [], timeoutMs: 2 ** 31 },
   {
     model: "m",
     command: ["node"],

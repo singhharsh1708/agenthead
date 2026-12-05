@@ -1,0 +1,527 @@
+import { execFile } from "node:child_process";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  ClaudeAgentAdapter,
+  CodexAgentAdapter,
+  CommandAgentAdapter,
+  CursorAgentAdapter,
+} from "./adapters.js";
+import { activeAgents } from "./processes.js";
+
+const exec = promisify(execFile);
+let root: string;
+let cwd: string;
+let binary: string;
+let env: NodeJS.ProcessEnv;
+const claudeUsage = {
+  input_tokens: 100,
+  output_tokens: 12,
+  cache_read_input_tokens: 20,
+  cache_creation_input_tokens: 5,
+};
+const codexUsage = {
+  input_tokens: 100,
+  output_tokens: 12,
+  cached_input_tokens: 20,
+  reasoning_output_tokens: 4,
+};
+const emit = (value: unknown) =>
+  `console.log(${JSON.stringify(JSON.stringify(value))});`;
+const record = `fs.writeFileSync(require('node:path').join(require('node:path').dirname(process.argv[1]), 'record.json'), JSON.stringify({ args: process.argv.slice(2), prompt: fs.readFileSync(0, 'utf8'), cwd: process.cwd(), env: process.env }));`;
+
+async function fake(body: string): Promise<void> {
+  await writeFile(
+    binary,
+    `#!${process.execPath}\nconst fs = require('node:fs');\n${body}`,
+  );
+  await chmod(binary, 0o755);
+}
+async function recordings() {
+  return JSON.parse(await readFile(join(root, "record.json"), "utf8")) as {
+    args: string[];
+    prompt: string;
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+  };
+}
+async function git(...args: string[]) {
+  return exec("git", args, { cwd, env });
+}
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "conductor-adapters-"));
+  cwd = join(root, "workspace");
+  binary = join(root, "fake agent");
+  await mkdir(cwd);
+  const home = join(root, "home");
+  const auth = join(home, ".codex");
+  await mkdir(auth, { recursive: true });
+  await writeFile(
+    join(auth, "auth.json"),
+    JSON.stringify({ tokens: { refresh_token: "offline-secret-value" } }),
+  );
+  env = {
+    PATH: "/usr/bin:/bin",
+    HOME: home,
+    CODEX_HOME: auth,
+    OPENAI_API_KEY: "key-from-parent",
+    CUSTOM: "original",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+  };
+  await git("init", "-q");
+  await writeFile(join(cwd, "tracked.txt"), "original\n");
+  await writeFile(join(cwd, "staged.txt"), "original\n");
+  await git("add", ".");
+  await git(
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-qm",
+    "fixture",
+  );
+});
+afterEach(async () => {
+  expect(activeAgents.size).toBe(0);
+  await rm(root, { recursive: true, force: true });
+});
+
+describe("native adapters (fake binaries only)", () => {
+  it("runs Claude headless with documented effort and normalizes cache usage", async () => {
+    await fake(
+      record +
+        `fs.writeFileSync('tracked.txt', 'changed');` +
+        emit({ type: "result", usage: claudeUsage }),
+    );
+    const result = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "--help is prompt text\n" + "x".repeat(140 * 1024),
+      cwd,
+      model: "test-model",
+      effort: "high",
+      env: { CUSTOM: "override" },
+    });
+    const call = await recordings();
+    expect(call.args).toEqual([
+      "-p",
+      "--permission-mode",
+      "acceptEdits",
+      "--no-session-persistence",
+      "--model",
+      "test-model",
+      "--output-format",
+      "json",
+      "--effort",
+      "high",
+    ]);
+    expect(call.prompt).toBe(
+      "--help is prompt text\n" + "x".repeat(140 * 1024),
+    );
+    expect(call.cwd).toBe(await realpath(cwd));
+    expect(call.env.CUSTOM).toBe("override");
+    expect(result).toMatchObject({
+      exitCode: 0,
+      changedFiles: ["tracked.txt"],
+      timedOut: false,
+      usage: {
+        inputTokens: 125,
+        outputTokens: 12,
+        cachedTokens: 20,
+        cacheWriteTokens: 5,
+      },
+    });
+    expect(result.stderrTail).toBe("");
+  });
+
+  it("omits unspecified model and effort, accepts pretty JSON and preserves nonzero exits", async () => {
+    await fake(
+      record +
+        `console.log(${JSON.stringify(JSON.stringify({ type: "result", usage: claudeUsage }, null, 2))}); process.exitCode = 7;`,
+    );
+    const result = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+    });
+    expect((await recordings()).args).toEqual([
+      "-p",
+      "--permission-mode",
+      "acceptEdits",
+      "--no-session-persistence",
+      "--output-format",
+      "json",
+    ]);
+    expect(result.exitCode).toBe(7);
+    expect(result.usage?.inputTokens).toBe(125);
+  });
+
+  it("runs Codex with real user config, stdin and cumulative usage, redacting refreshed auth", async () => {
+    const source = join(env.CODEX_HOME!, "auth.json");
+    await chmod(source, 0o640);
+    await writeFile(
+      join(env.CODEX_HOME!, "config.toml"),
+      'model = "personal-model"\n[mcp_servers.personal]\ncommand = "personal-mcp"\n',
+    );
+    await fake(
+      record +
+        `
+      fs.writeFileSync('home-files.json', JSON.stringify(fs.readdirSync(process.env.CODEX_HOME)));
+      fs.writeFileSync(process.env.CODEX_HOME + '/auth.json', JSON.stringify({tokens:{refresh_token:'rotated-login-secret'}}));
+      process.stderr.write('offline-secret-value rotated-login-secret key-from-parent\\n');
+      console.log('not json'); console.log('null');
+    ` +
+        emit({ type: "turn.completed", usage: codexUsage }) +
+        emit({ type: "turn.completed", usage: codexUsage }) +
+        `process.exitCode = 3;`,
+    );
+    const result = await new CodexAgentAdapter({ binary, env }).run({
+      prompt: "test prompt",
+      cwd,
+      model: "test-model",
+      effort: "medium",
+    });
+    const call = await recordings();
+    expect(call.args).toEqual([
+      "exec",
+      "--json",
+      "--ephemeral",
+      "--skip-git-repo-check",
+      "-s",
+      "workspace-write",
+      "-m",
+      "test-model",
+      "-c",
+      "model_reasoning_effort=medium",
+      "-",
+    ]);
+    expect(call.prompt).toBe("test prompt");
+    expect(call.env.CODEX_HOME).toBe(env.CODEX_HOME);
+    expect(call.env.OPENAI_API_KEY).toBe(env.OPENAI_API_KEY);
+    expect(
+      JSON.parse(await readFile(join(cwd, "home-files.json"), "utf8")),
+    ).toEqual(["auth.json", "config.toml"]);
+    expect(
+      JSON.parse(await readFile(source, "utf8")).tokens.refresh_token,
+    ).toBe("rotated-login-secret");
+    expect((await stat(source)).mode & 0o777).toBe(0o640);
+    expect(await readdir(env.CODEX_HOME!)).toEqual([
+      "auth.json",
+      "config.toml",
+    ]);
+    expect(result).toMatchObject({
+      exitCode: 3,
+      usage: {
+        inputTokens: 200,
+        outputTokens: 24,
+        cachedTokens: 40,
+        cacheWriteTokens: 0,
+        reasoningTokens: 8,
+      },
+    });
+    expect(result.stderrTail).not.toMatch(
+      /offline-secret-value|rotated-login-secret|key-from-parent/,
+    );
+  });
+
+  it("runs Codex without requiring file-backed credentials or setting CODEX_HOME", async () => {
+    await rm(join(env.CODEX_HOME!, "auth.json"));
+    await writeFile(
+      join(env.CODEX_HOME!, "config.toml"),
+      'cli_auth_credentials_store = "keyring"\n',
+    );
+    delete env.CODEX_HOME;
+    await fake(record);
+    const result = await new CodexAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stderrTail).toBe("");
+    expect((await recordings()).env.CODEX_HOME).toBeUndefined();
+    expect((await recordings()).env.HOME).toBe(env.HOME);
+  });
+
+  it("runs cursor-agent headless and leaves missing usage unknown", async () => {
+    await fake(record + emit({ type: "result", result: "done" }));
+    const result = await new CursorAgentAdapter({ binary, env }).run({
+      prompt: "cursor task",
+      cwd,
+      model: "cursor-model",
+      effort: "high",
+    });
+    expect((await recordings()).args).toEqual([
+      "-p",
+      "--force",
+      "--model",
+      "cursor-model",
+      "--output-format",
+      "json",
+    ]);
+    expect((await recordings()).prompt).toBe("cursor task");
+    expect(result).toMatchObject({ exitCode: 0, timedOut: false });
+    expect(result.usage).toBeUndefined();
+  });
+
+  it("substitutes generic argument templates without a shell, even when named codex", async () => {
+    await fake(record + emit({ type: "result", usage: claudeUsage }));
+    const prompt = "$(touch escaped); --help `false`";
+    const result = await new CommandAgentAdapter({
+      command: [binary, "{model}", "--task={prompt}", "{cwd}", "{effort}"],
+      env,
+      name: "codex",
+    }).run({ prompt, cwd, model: "model with spaces", effort: "low" });
+    expect((await recordings()).args).toEqual([
+      "model with spaces",
+      `--task=${prompt}`,
+      cwd,
+      "low",
+    ]);
+    expect((await recordings()).prompt).toBe(prompt);
+    expect((await recordings()).env.CODEX_HOME).toBe(env.CODEX_HOME);
+    expect(result.usage?.inputTokens).toBe(125);
+    await expect(stat(join(cwd, "escaped"))).rejects.toThrow();
+  });
+
+  it.each([
+    [
+      ClaudeAgentAdapter,
+      [
+        "-p",
+        "--permission-mode",
+        "plan",
+        "--no-session-persistence",
+        "--output-format",
+        "json",
+      ],
+    ],
+    [
+      CodexAgentAdapter,
+      [
+        "exec",
+        "--json",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "-s",
+        "read-only",
+        "-",
+      ],
+    ],
+    [CursorAgentAdapter, ["-p", "--output-format", "json"]],
+  ] as const)("maps read-only permissions for %s", async (Adapter, args) => {
+    await fake(record);
+    await new Adapter({ binary, env }).run({
+      prompt: "review",
+      cwd,
+      permissions: "read-only",
+    });
+    expect((await recordings()).args).toEqual(args);
+  });
+
+  it("reports status changes and new untracked files, excluding untouched dirty paths", async () => {
+    const path = "line\nbreak.txt";
+    await writeFile(join(cwd, path), "original");
+    await git("add", path);
+    await git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      "-qm",
+      "path fixture",
+    );
+    await writeFile(join(cwd, "staged.txt"), "staged");
+    await git("add", "staged.txt");
+    await writeFile(join(cwd, path), "dirty before run");
+    await writeFile(join(cwd, "old-untracked.txt"), "already here");
+    await fake(`
+      fs.writeFileSync('tracked.txt', 'changed');
+      fs.writeFileSync('staged.txt', 'also unstaged');
+      fs.mkdirSync('new');
+      fs.writeFileSync('new/untracked.txt', 'new');
+      fs.writeFileSync('new/line\\nbreak.txt', 'new');
+    `);
+    const result = await new CommandAgentAdapter({
+      command: [binary],
+      env,
+    }).run({ prompt: "task", cwd });
+    expect(result.changedFiles).toEqual([
+      "new/line\nbreak.txt",
+      "new/untracked.txt",
+      "staged.txt",
+      "tracked.txt",
+    ]);
+  });
+
+  it("reports paths that become clean or disappear and parses rename sources", async () => {
+    await writeFile(join(cwd, "tracked.txt"), "dirty");
+    await git("mv", "staged.txt", "old name.txt");
+    await fake(`
+      const {execFileSync} = require('node:child_process');
+      execFileSync('git', ['restore', 'tracked.txt']);
+      execFileSync('git', ['mv', 'old name.txt', 'new name.txt']);
+    `);
+    const result = await new CommandAgentAdapter({
+      command: [binary],
+      env,
+    }).run({ prompt: "task", cwd });
+    expect(result.changedFiles).toEqual([
+      "new name.txt",
+      "old name.txt",
+      "tracked.txt",
+    ]);
+  });
+
+  it("reports paths relative to a repository subdirectory and ignores its siblings", async () => {
+    const subdirectory = join(cwd, "sub dir");
+    await mkdir(subdirectory);
+    await fake(
+      `fs.writeFileSync('local.txt', 'new'); fs.writeFileSync('../tracked.txt', 'outside cwd');`,
+    );
+    const result = await new CommandAgentAdapter({
+      command: [binary],
+      env,
+    }).run({ prompt: "task", cwd: subdirectory });
+    expect(result.changedFiles).toEqual(["local.txt"]);
+  });
+
+  it("handles an unborn repository, a non-git cwd and a missing binary", async () => {
+    await rm(join(cwd, ".git"), { recursive: true });
+    await fake(record + `fs.writeFileSync('created.txt', 'new');`);
+    const adapter = new CommandAgentAdapter({ command: [binary], env });
+    const nonGit = await adapter.run({ prompt: "task", cwd });
+    expect(nonGit.changedFiles).toEqual([]);
+    expect(nonGit.stderrTail).toContain("non-Git cwd");
+    await git("init", "-q");
+    await git("add", "tracked.txt");
+    await fake(`
+      const {execFileSync} = require('node:child_process');
+      fs.writeFileSync('staged.txt', 'changed');
+      execFileSync('git', ['add', 'staged.txt']);
+      fs.writeFileSync('new.txt', 'new');
+    `);
+    expect((await adapter.run({ prompt: "task", cwd })).changedFiles).toEqual([
+      "new.txt",
+      "staged.txt",
+    ]);
+    const missing = await new CursorAgentAdapter({
+      binary: join(root, "missing"),
+      env,
+    }).run({ prompt: "task", cwd });
+    expect(missing.exitCode).toBeNull();
+    expect(missing.changedFiles).toEqual([]);
+    expect(missing.stderrTail).toContain("Cannot start agent binary");
+  });
+
+  it("does not redact short or obvious non-secret environment values", async () => {
+    Object.assign(env, {
+      TOKENIZERS_PARALLELISM: "1",
+      SHORT_TOKEN: "seven77",
+      BOOLEAN_TOKEN: "false",
+      TRUE_TOKEN: "true",
+      NUMERIC_TOKEN: "1234567890",
+      SECRET_PATH: "/some/long/path",
+      TOKEN_DIRECTORY: "./relative/path",
+      KEY_FILE: "C:\\some\\long\\path",
+      SECRET_VALUE: "eight888",
+    });
+    await fake(
+      `console.log('1 seven77 true false 1234567890 /some/long/path ./relative/path C:\\\\some\\\\long\\\\path eight888');`,
+    );
+    const result = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+    });
+    expect(result.stdoutTail).toBe(
+      "1 seven77 true false 1234567890 /some/long/path ./relative/path C:\\some\\long\\path [REDACTED]\n",
+    );
+  });
+
+  it("scrubs both output streams, caps byte tails and drops a partial first line", async () => {
+    await fake(`
+      process.stdout.write('offline-start\\n' + 'x'.repeat(9000) + 'key-from-parent\\nlast line key-from-parent\\n');
+      process.stderr.write('password=unlisted-secret-value\\nAuthorization: Bearer unknown-token-value\\n');
+    `);
+    const result = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+    });
+    expect(Buffer.byteLength(result.stdoutTail)).toBeLessThanOrEqual(4096);
+    expect(result.stdoutTail).toContain("last line [REDACTED]");
+    expect(result.stdoutTail).not.toContain("key-from-parent");
+    expect(result.stderrTail).not.toMatch(
+      /unlisted-secret-value|unknown-token-value/,
+    );
+  });
+
+  it("keeps early reported usage when tails roll over and ignores invalid counts", async () => {
+    await fake(
+      emit({ type: "turn.completed", usage: codexUsage }) +
+        emit({
+          type: "turn.completed",
+          usage: { ...codexUsage, cached_input_tokens: 999 },
+        }) +
+        emit({
+          type: "turn.completed",
+          usage: { ...codexUsage, output_tokens: -1 },
+        }) +
+        `console.log('x'.repeat(20000));`,
+    );
+    const result = await new CodexAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+    });
+    expect(result.usage?.inputTokens).toBe(100);
+    expect(result.stdoutTail).not.toContain("turn.completed");
+  });
+
+  it("kills the process group on timeout and preserves usage already reported", async () => {
+    await fake(
+      emit({ type: "turn.completed", usage: codexUsage }) +
+        `
+      const {spawn} = require('node:child_process');
+      const child = spawn(process.execPath, ['-e', "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"], {stdio:'ignore'});
+      fs.writeFileSync('pid', String(child.pid));
+      process.on('SIGTERM', () => {});
+      setInterval(() => {}, 1000);
+    `,
+    );
+    const result = await new CodexAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+      timeoutMs: 1000,
+    });
+    expect(result).toMatchObject({
+      exitCode: null,
+      timedOut: true,
+      usage: { inputTokens: 100 },
+    });
+    const pid = Number(await readFile(join(cwd, "pid"), "utf8"));
+    expect(() => process.kill(pid, 0)).toThrow();
+  }, 10_000);
+
+  it("handles early stdin closure and rejects invalid deadlines", async () => {
+    await fake("process.exit(5);");
+    const adapter = new ClaudeAgentAdapter({ binary, env });
+    expect(
+      (await adapter.run({ prompt: "x".repeat(500_000), cwd })).exitCode,
+    ).toBe(5);
+    for (const timeoutMs of [0, -1, NaN, Infinity, 2 ** 31])
+      await expect(
+        adapter.run({ prompt: "task", cwd, timeoutMs }),
+      ).rejects.toThrow("timeoutMs");
+  });
+});

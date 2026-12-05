@@ -1,6 +1,6 @@
 ---
 title: Parallel workers
-nav_order: 22
+nav_order: 24
 ---
 
 # Parallel workers
@@ -51,21 +51,25 @@ cortex parallel /tmp/plan.json
 cortex parallel /tmp/plan.json --json
 ```
 
-Until the shared agent registry (#91) and routing (#92) land, the CLI uses an
-explicit local executable. `command` is an argv array executed without a shell.
-Relative executable paths resolve inside each worker's worktree; use an absolute
-path for an external wrapper. The wrapper receives the part's prompt and ownership
-instructions on stdin, the model in `CORTEX_MODEL`, and optional plan `effort` in
-`CORTEX_EFFORT`. It must exit after its child processes stop. Cortex does not
+The CLI uses the shared `CommandAgentAdapter` with an explicit local executable.
+`command` is an argv array executed without a shell. Relative executable paths
+resolve from the directory where Cortex was started; use an absolute path for an
+external wrapper. The wrapper receives the part's prompt and ownership
+instructions on stdin, the model in `CORTEX_MODEL`, and plan `effort` in
+`CORTEX_EFFORT` (default `high`; allowed values: `low`, `medium`, `high`, `xhigh`).
+Arguments can also contain `{prompt}`, `{cwd}`, `{model}` and `{effort}` templates.
+The wrapper must exit after its child processes stop. Cortex does not
 translate these environment variables into provider flags: the wrapper selects
 the agent's model/effort flags. The executable inherits the caller's environment
 and permissions. A configured coding agent may use its own account or network;
 Cortex itself makes no model API calls.
 
 `concurrency` defaults to 3 and must be a positive integer. `timeoutMs` defaults
-to 300000 for the executable bridge; exceeding it kills the process group and
-fails the part. Output tails are limited to 16384 characters per stream. The
-bridge reports spawn errors and nonzero exits as failures. The CLI exits 0 on a
+to 300000 and must be a positive integer below 2^31. Exceeding it terminates the
+process group, allows a two-second grace period, then kills any remaining
+processes and fails the part. Output tails are redacted and limited to 4096 bytes
+per stream. Launch failures, signals, timeouts and nonzero exits fail the part.
+The CLI exits 0 on a
 complete merge, 2 for invalid plans/arguments, and 1 for execution or merge errors.
 With `--json`, stdout contains the structured run report; errors go to stderr.
 
@@ -128,12 +132,21 @@ machine crash can interrupt cleanup; inspect `git worktree list` and the
 ## Library integration
 
 The private `@atelyohq/cortex-conductor` workspace exports `runParallel(parts,
-options)` and the shared `AgentAdapter` types from `src/agents.ts`. Supply
+options)` and the shared `AgentAdapter`, `RunOptions` and `RunResult` types from
+`src/adapters.ts`. Supply
 `options.cwd`, `options.agents`, and an explicit implement `options.route`
-(`RouteStep` from `packages/core/src/routing.ts`). A part can override `route` to
+(`RoutingDecision` from `@atelyohq/cortex-core`, including `effort` and
+`fallbacks`). The implement decision returned by `routeTask` can be passed
+directly; its `claude-code` agent id resolves to the native `claude` adapter.
+A part can override `route` to
 select a different configured agent/model. `concurrency`, `timeoutMs`, and `env`
-are optional. The adapter must enforce its timeout and settle only once its
+are optional. Use the shared native adapters or `CommandAgentAdapter`; availability
+discovery is separate from the adapter interface. The adapter must enforce its timeout and settle only once its
 processes stop, so cleanup cannot race an agent still editing files.
+
+`RunResult.exitCode` can be null for a launch failure or signal, and `timedOut`
+fails a part even if the process exits zero. A decision's fallbacks are retained
+as routing metadata; parallel workers execute the selected implementation once.
 
 Invalid splits and preflight errors throw before agent execution. Worker and
 merge failures return a `ParallelReport` with part outcomes, merged ids, conflict

@@ -30,27 +30,22 @@ function links(content: string): string[] {
 }
 
 describe("documentation site", () => {
-  it("configures a GitHub Pages remote theme and gives every page navigation from the README", () => {
+  it("configures a GitHub Pages remote theme and makes every page reachable from README", () => {
     const config = read(join(docs, "_config.yml"));
     expect(config).toMatch(/^remote_theme: just-the-docs\/just-the-docs@/m);
     expect(config).toContain("jekyll-remote-theme");
     expect(config).toContain("baseurl: /cortex");
-    // Feature guides can be reached through a reference page without growing
-    // the README's landing-page inventory for every new command.
     const reachable = new Set<string>();
-    const pending = [join(root, "README.md")];
-    while (pending.length) {
-      const page = pending.pop()!;
-      if (reachable.has(page)) continue;
+    const visit = (page: string) => {
+      if (reachable.has(page)) return;
       reachable.add(page);
       for (const link of links(read(page))) {
-        const target = link.split(/[?#]/)[0]!;
-        if (!target || /^[a-z]+:/i.test(target) || target.startsWith("/"))
-          continue;
-        const path = resolve(dirname(page), target);
-        if (pages.includes(path)) pending.push(path);
+        if (/^[a-z]+:|^\//i.test(link)) continue;
+        const target = resolve(dirname(page), link.split(/[?#]/)[0]!);
+        if (pages.includes(target)) visit(target);
       }
-    }
+    };
+    visit(join(root, "README.md"));
     const orders: number[] = [];
     for (const page of pages) {
       const frontMatter = read(page).match(/^---\n([\s\S]*?)\n---\n/)?.[1];
@@ -151,7 +146,10 @@ const repository = "singhharsh1708/cortex";
 const reportFiles = files(join(root, "bench-results")).map((path) =>
   relative(root, path),
 );
-const reportPaths = reportFiles.filter((path) => path.endsWith(".json"));
+// Reports live in dated folders; other JSON (such as price tables) is not a report.
+const reportPaths = reportFiles.filter((path) =>
+  /^bench-results\/\d{4}-\d{2}-\d{2}(?:-[^/]+)?\/[^/]+\.json$/.test(path),
+);
 const fixture = (path: string): Report => JSON.parse(read(join(root, path)));
 
 function requestFor(
@@ -222,6 +220,8 @@ describe("benchmark page data", () => {
       "-7.3%",
       "50/50",
       "cold task cache; stop-on-pass=true; edit-tool=true; prefix-cache=false",
+      "(estimated USD)",
+      "gpt-6.1-sol",
       "30/30",
       "Raw JSON",
       "Markdown report",
@@ -231,6 +231,16 @@ describe("benchmark page data", () => {
       expect(html).toContain(run.url);
       for (const task of run.report.tasks) expect(html).toContain(task.taskId);
     }
+    // Estimated (subscription) costs are labelled in the summary row and the
+    // details heading, and metered runs are never labelled.
+    const estimated = runs.filter(
+      (run) => (run.report as { costBasis?: string }).costBasis === "estimated",
+    );
+    expect(estimated.length).toBeGreaterThan(0);
+    expect(html.split("(estimated USD)").length - 1).toBe(estimated.length * 2);
+    expect(
+      benchmarks.renderReports(runs.filter((run) => !estimated.includes(run))),
+    ).not.toContain("(estimated USD)");
     const page = read(join(docs, "benchmarks.md"));
     expect(page).toContain(
       "Most of the adaptive run's -11% comes from prompt caching across repeats.",
