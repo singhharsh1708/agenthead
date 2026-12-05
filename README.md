@@ -68,6 +68,24 @@ suggestive, not yet proven. The tasks are small; Claude Sonnet 5.5 and Codex
 [Benchmarks](docs/benchmarks.md) and
 [bench-results](bench-results/README.md).
 
+## Results
+
+Routed team vs a single model, Codex only. The team plans and implements with
+`gpt-6.1-sol` and is reviewed by `gpt-6.2-astra`; the single model is
+`gpt-6.2-astra` in every role. All 40 attempts passed.
+
+| Comparison                | Cost per success | 95% interval     | Wall time |
+| ------------------------- | ---------------- | ---------------- | --------- |
+| Team vs single, baseline  | -36.4%           | -46.1% to -22.7% | +58.9%    |
+| Team vs single, AgentHead | -39.5%           | -58.0% to -20.4% | +36.0%    |
+| AgentHead packs, team     | -6.8%            | -30.2% to +14.4% | -13.6%    |
+| AgentHead packs, single   | -2.0%            | -10.3% to +10.4% | +0.9%     |
+
+The team was cheaper per success and slower. The effect of AgentHead's packs is
+small and not significant. Method: 10 small tasks, 1 repeat, Codex routing, costs
+estimated from a price table. They are not invoices. Reports:
+[JSON](bench-results/2026-12-06-routed/), [Benchmarks](docs/benchmarks.md).
+
 ## Documentation
 
 - [What AgentHead is](docs/index.md) · [Install](docs/install.md) ·
