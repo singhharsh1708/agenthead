@@ -92,12 +92,14 @@ function whole(value: number, minimum: number, name: string): void {
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+// Routing's public ID differs from the native adapter/discovery ID.
+const routingAgent = (name: string) => {
+  const agent = name.toLowerCase();
+  return agent === "claude" ? "claude-code" : agent;
+};
 type RunStep = RoutingChoice & { role: RoutingRole };
 const identity = (step: RoutingChoice) =>
-  JSON.stringify([step.agent, step.model]);
-// Routing's public ID differs from the native adapter/discovery ID.
-const routingAgent = (name: string) =>
-  name === "claude" ? "claude-code" : name;
+  JSON.stringify([routingAgent(step.agent), step.model.toLowerCase()]);
 
 /** Run agents sequentially. Each review is a new invocation with no session state. */
 export async function runTask(
@@ -132,7 +134,8 @@ export async function runTask(
     [...adapters.keys()].map((agent) => ({ agent }));
   const agents = inventory.map((entry) => ({
     ...entry,
-    status: adapters.has(entry.agent)
+    agent: routingAgent(entry.agent),
+    status: adapters.has(routingAgent(entry.agent))
       ? (entry.status ?? "available")
       : ("unavailable" as const),
   }));
@@ -150,6 +153,7 @@ export async function runTask(
         step,
         ...step.fallbacks.map((choice) => ({ ...choice, role })),
       ])
+      .map((step) => ({ ...step, agent: routingAgent(step.agent) }))
       .filter((step) => {
         const key = identity(step);
         if (seen.has(key)) return false;

@@ -174,13 +174,15 @@ export async function runParallel(
       options.timeoutMs > 2 ** 31 - 1)
   )
     throw new Error("timeoutMs must be a positive integer below 2^31");
-  const adapters = new Map(options.agents.map((agent) => [agent.name, agent]));
+  const adapters = new Map(
+    options.agents.map((agent) => [agent.name.toLowerCase(), agent]),
+  );
   if (adapters.size !== options.agents.length)
     throw new Error("Duplicate agent names");
   // Routing calls Claude Code "claude-code"; the native registry uses "claude".
   const adapterFor = (name: string) =>
-    adapters.get(name) ??
-    (name === "claude-code" ? adapters.get("claude") : undefined);
+    adapters.get(name.toLowerCase()) ??
+    (name.toLowerCase() === "claude-code" ? adapters.get("claude") : undefined);
   for (const part of parts) {
     if (typeof part.prompt !== "string" || !part.prompt.trim())
       throw new Error(`Part ${part.id} needs a prompt`);

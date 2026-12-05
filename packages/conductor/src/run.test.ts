@@ -216,3 +216,42 @@ it.each([
   expect(summary.ledger.changes).toBe(0);
   expect(JSON.stringify(summary)).not.toContain("tampered-private-content");
 });
+
+it("rejects self-verification identities disguised by agent and model case", async () => {
+  const { adapter, calls } = fake();
+  const summary = await runTask(
+    { task: "Fix value", cwd },
+    {
+      adapters: [adapter],
+      routingConfig: {},
+      routeTask: () =>
+        route().map((step) =>
+          step.role === "verify"
+            ? { ...step, agent: "FAKE", model: "SAME-MODEL" }
+            : step,
+        ),
+    },
+  );
+  expect(summary.status).toBe("failed");
+  expect(calls).toHaveLength(0);
+});
+
+it("dispatches case-insensitive inventory and routed adapter names", async () => {
+  const { adapter, calls } = fake();
+  const summary = await runTask(
+    { task: "Fix value", cwd },
+    {
+      adapters: [adapter],
+      agents: [{ agent: "FAKE" }],
+      routingConfig: {},
+      routeTask: () =>
+        route().map((step) => ({
+          ...step,
+          agent: "FaKe",
+          model: step.role === "verify" ? "reviewer" : "author",
+        })),
+    },
+  );
+  expect(summary.status).toBe("ship");
+  expect(calls).toHaveLength(3);
+});

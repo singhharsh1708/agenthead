@@ -132,7 +132,36 @@ describe("cortex route", () => {
     });
     expect(data.plan[1].reason).toContain("Skipped claude-code: rate_limited");
     expect(data.plan[2].model).toBe("custom-verifier");
+    expect(data.plan[2].reason).toContain(
+      "same agent as implementer, different model",
+    );
     expect(existsSync(join(project, ".cortex", "cortex.db"))).toBe(false);
+  });
+
+  it("explains rejected verifier overrides in text and JSON with case-insensitive identities", async () => {
+    config({
+      classes: {
+        feature: {
+          verify: [
+            {
+              agent: "CLAUDE-CODE",
+              model: "CLAUDE-SONNET-5-5",
+              effort: "high",
+            },
+          ],
+        },
+      },
+    });
+    const text = await cortex(["route", "Implement export"]);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain(
+      "Rejected project verifier override CLAUDE-CODE/CLAUDE-SONNET-5-5",
+    );
+    const json = await cortex(["route", "Implement export", "--json"]);
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.stdout).plan[2].reason).toContain(
+      "Rejected project verifier override",
+    );
   });
 
   it.each([
