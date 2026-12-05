@@ -23,7 +23,7 @@ npm link --workspace packages/cli --workspace packages/mcp
 
 Run setup in the project root. The generated MCP configuration and hooks look upward from the session directory for the nearest `.cortex` entry, checking the first directory with a `.git` entry and stopping there (including a worktree's `.git` file). Claude Code can start in a monorepo subdirectory after the project store exists. If no store is found, the MCP server creates one in its starting directory; run `cortex init` at the project root first when starting Claude Code below it.
 
-For MCP, exactly `.`, `./`, or an absolute path resolving to the server's current working directory (including through a symlink) starts this search, whether passed as the argument or through `CORTEX_PROJECT`. All other relative and absolute roots stay pinned, even if their store is missing; relative spellings such as `./.` and `../app` stay pinned even when they resolve to cwd. See the [MCP reference](../mcp.md).
+For MCP, exactly `.` or `./` starts this search, whether passed as the argument or through `CORTEX_PROJECT`. All other relative and absolute roots stay pinned, even if their store is missing or the path equals the working directory (as in the configs `cortex setup codex` and `generic` write); relative spellings such as `./.` and `../app` stay pinned even when they resolve to cwd. See the [MCP reference](../mcp.md).
 
 ```sh
 cortex setup claude-code           # the MCP server and the skill
