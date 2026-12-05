@@ -189,10 +189,10 @@ const originalBytes = store.recover(handle);
 
 Each entry in `registry.compressors` also exposes `name`, `applies(record)`
 and `compress(record)`. The default token counter estimates one token per three
-UTF-8 bytes, rounding up. This adds about a third to ASCII code estimates versus
-the old four-character rule and accounts for multibyte text. Pass a `TokenCounter`
-as the registry's second constructor argument to supply an exact tokenizer or
-another estimate.
+UTF-8 bytes, rounding up. For ASCII, this counts about a third more tokens per
+byte than the old four-character rule and accounts for multibyte text. Pass a
+`TokenCounter` as the registry's second constructor argument to supply an exact
+tokenizer or another estimate.
 
 A handle identifies the archived SHA-256 digest and a half-open byte range.
 Compression snapshots inline text on demand and leaves the evidence row and
@@ -294,15 +294,18 @@ items form the first block. Remaining selected items alternate between the
 start and end in descending importance, with omission placeholders in the
 middle. Selection considers full text first, then a worthwhile view, then
 omission, in priority order. After pins, up to two highest-ranked implementation
-files get first choice of space, ahead of documents and other evidence. These
-reservations cannot overflow the budget. When one cannot fit, the builder can
+files with positive task relevance or a nonzero graph score get first choice of
+space, ahead of documents and other evidence. These reservations cannot overflow
+the budget. When one cannot fit, the builder can
 send a labeled source excerpt around its strongest matching line, with original
-line numbers and a recovery handle. It is an excerpt, not a syntax outline.
+line numbers and a recovery handle. This excerpt is a stopgap; syntax outlines
+are tracked in [issue #78](https://github.com/singhharsh1708/cortex/issues/78).
 
-Generic `README`, `package.json` and `__init__.py` files are omitted unless the
-task names them, concerns their role (such as installation, dependencies or
-exports), or the graph connects them to the task. Incidental body mentions of
-the task's topic do not qualify, even when every candidate would fit.
+When the budget is tight, generic `README`, `package.json` and `__init__.py`
+files are selected last unless the task names them, matches their body or path,
+concerns their role (such as installation, dependencies or exports), or the
+graph connects them to the task. They still use any remaining space, subject to
+the same compression and budget rules as other evidence.
 
 Pass `graphSignals?: GraphSignals` to add graph ranking without coupling core to
 a graph package. The provider resolves task-named files and symbols with
@@ -342,11 +345,12 @@ The agent can open files itself, while command output, errors, failing test
 output and other evidence that is not a file reach it only through a pack. So
 any such candidate stops the size rule, and a pinned one, such as an error,
 stops the named-files rule. On a noop the caller sends nothing in place of a
-pack. An explicit `budget` is used as given, and no
-noop rule applies unless the policy asks for one, so callers that pass a budget
-get the earlier behaviour.
+pack. An explicit `budget` is used as given and disables the default noop rules;
+a policy can opt back into them. If all candidates fit, every candidate is sent
+in full. Otherwise, ranking and compression select evidence within that budget,
+with only pinned evidence allowed to overflow it.
 
-When all full text fits the budget and no filler needs suppression, every candidate is sent in full and in input
+When all full text fits the budget, every candidate is sent in full and in input
 order, and compressors are not called; this is a pack, not a noop (earlier
 versions set `noop` here). Otherwise, a view must save at least 16 tokens and
 10% of the original by default. Smaller savings retain full text if it fits;

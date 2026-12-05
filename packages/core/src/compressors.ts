@@ -15,9 +15,9 @@ export interface TokenCounter {
 }
 
 /**
- * Estimate one token per three UTF-8 bytes, rounding up. The old four-character
- * estimate undercounted code by about 35%; this adds a third to ASCII estimates
- * and accounts for multibyte text. Inject a model tokenizer for exact counts.
+ * Estimate one token per three UTF-8 bytes, rounding up. For ASCII, this counts
+ * about a third more tokens per byte than the old four-character estimate and
+ * accounts for multibyte text. Inject a model tokenizer for exact counts.
  */
 export const approximateTokenCounter: TokenCounter = {
   count: (text) => Math.ceil(Buffer.byteLength(text, "utf8") / 3),

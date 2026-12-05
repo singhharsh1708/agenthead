@@ -304,7 +304,9 @@ export function createServer(
         "items is the ordered pack, including omission placeholders; omitted is a recovery inventory of those same placeholders. Do not concatenate the two arrays. " +
         "Without a budget, Cortex sizes the pack from the evidence (1,000 to 4,000 tokens) and returns noop: true with no items when a pack would not pay: " +
         "the candidates are all files under 6,000 tokens in total, or all it would keep in full is files the task names. " +
-        "Then read the files directly, or pass a budget to pack them anyway.",
+        "Then read the files directly, or pass an explicit budget to disable the default noop rules. " +
+        "If all candidates fit, every candidate is sent in full in input order. Otherwise, ranking and compression select evidence within the budget; only pinned evidence may overflow it. " +
+        "Unrelated generic files are selected last when space is tight. Token estimates use one token per three UTF-8 bytes, about a third more tokens per byte for ASCII than the old four-character estimate.",
       inputSchema: {
         task: z.string().min(1).max(10_000),
         budget: z.number().int().min(1).max(10_000_000).optional(),

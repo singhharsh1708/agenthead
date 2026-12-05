@@ -143,11 +143,22 @@ const commonPathWords = new Set(
 function stem(word: string): string {
   if (word.length <= 3 || !/^[a-z]+$/.test(word)) return word;
   let root = word.replace(/ies$/, "y").replace(/(?<![su])s$/, "");
+  if (root.length < 3) return word;
   const inflected = /(?:ing|ed|er)$/.test(root);
-  root = root.replace(/(?:ing|ed|er)$/, "");
-  if (inflected) root = root.replace(/([b-df-hj-np-tv-z])\1$/, "$1");
-  root = root.replace(/e$/, "");
-  return root.length >= 3 ? root : word;
+  // Apply -er after -ing/-ed too, so order and ordering share a root.
+  for (const suffix of [/(?:ing|ed)$/, /er$/]) {
+    const next = root.replace(suffix, "");
+    if (next.length < 3) return root;
+    root = next;
+  }
+  if (inflected) {
+    // Porter undoubling preserves l, s and z (called -> call, passed -> pass).
+    const next = root.replace(/([^aeioulsz])\1$/, "$1");
+    if (next.length < 3) return root;
+    root = next;
+  }
+  // Keep short final-e words distinct from -er roots (time versus timer).
+  return root.length > 4 ? root.replace(/e$/, "") : root;
 }
 
 function words(text: string): Set<string> {
@@ -184,8 +195,8 @@ function filler(
   const source = entry.record.source;
   if (source.type !== "file") return false;
   const basename = normalizePath(source.path).split("/").at(-1)!.toLowerCase();
-  // Generic entry points often repeat every module name. Body overlap alone
-  // must not let them consume space intended for implementations.
+  // Generic entry points without task overlap can wait until other evidence
+  // has had its choice of space. Body and path matches both count.
   const topics = /^readme(?:\.|$)/.test(basename)
     ? "readme overview onboarding install installation setup"
     : basename === "package.json"
@@ -195,6 +206,7 @@ function filler(
         : undefined;
   return (
     topics !== undefined &&
+    entry.relevance === 0 &&
     !entry.pinned &&
     !namesFile(source.path, names) &&
     ![...words(topics)].some((word) => taskWords.has(word))
@@ -273,7 +285,7 @@ function full(candidate: Candidate): PackItem {
   };
 }
 
-/** A contiguous source window around the line with the most task word matches. */
+/** Stopgap until syntax outlines (#78): a source window around task matches. */
 function sourceExcerpt(
   entry: Candidate,
   taskWords: Set<string>,
@@ -478,10 +490,7 @@ export function buildPack({
     };
   }
   // Everything fits: a pack of every candidate in full, in input order.
-  if (
-    total <= budget &&
-    !entries.some((entry) => filler(entry, names, taskWords))
-  ) {
+  if (total <= budget) {
     return {
       items: entries.map(full),
       usedTokens: total,
@@ -604,26 +613,34 @@ export function buildPack({
   const registry = new CompressorRegistry(source, counter);
   const selected: PackItem[] = [];
   const omitted: OmittedPackItem[] = [];
-  // Reserve the first choice of space for up to two implementation files.
+  // Reserve the first choice of space for up to two relevant implementation files.
   // These are not pins: only pinned evidence may overflow the budget.
   const reserved = ranked
-    .filter((entry) => !entry.pinned && sourceFile(entry))
+    .filter(
+      (entry) =>
+        !entry.pinned &&
+        sourceFile(entry) &&
+        (entry.relevance > 0 || (graphScores.get(entry.record.id) ?? 0) > 0),
+    )
     .slice(0, 2);
+  const remaining = ranked.filter(
+    (entry) => !entry.pinned && !reserved.includes(entry),
+  );
+  const isFiller = (entry: Candidate) =>
+    filler(entry, names, taskWords) && !graphScores.get(entry.record.id);
   const selectionOrder = [
     ...reserved,
-    ...ranked.filter((entry) => !reserved.includes(entry)),
+    ...remaining.filter((entry) => !isFiller(entry)),
+    ...remaining.filter(isFiller),
   ];
   for (const entry of selectionOrder) {
-    if (entry.pinned) continue;
-    const suppressed =
-      filler(entry, names, taskWords) && !graphScores.get(entry.record.id);
-    if (!suppressed && usedTokens + entry.tokens <= budget) {
+    if (usedTokens + entry.tokens <= budget) {
       selected.push(full(entry));
       usedTokens += entry.tokens;
       continue;
     }
     // Pinned overflow is the only permitted budget overflow.
-    if (!suppressed && pinnedTokens <= budget) {
+    if (pinnedTokens <= budget) {
       let result = registry.compress(entry.record);
       if (
         reserved.includes(entry) &&
