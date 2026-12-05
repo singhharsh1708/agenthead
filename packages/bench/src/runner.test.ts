@@ -164,6 +164,10 @@ it("runs every repeat in its own workspace, meters failed work, and cleans up", 
         model: "fixed-model",
         budget: 1,
         permissions: "workspace-write",
+        coldCache: true,
+        stopOnPass: false,
+        editTool: false,
+        prefixCache: false,
       });
       workspaces.push(workspace);
       if (repeat === 1) {

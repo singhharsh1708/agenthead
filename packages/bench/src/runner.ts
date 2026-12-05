@@ -40,15 +40,45 @@ export interface RunConfig {
   readonly contextBudget: number | "adaptive";
   /** Let the fake agent recover the views and omissions of files its task names. */
   readonly fakeRecover?: boolean;
+  /** Isolate task-content caches between attempts (default true). */
+  readonly coldCache?: boolean;
+  /** End the Claude loop immediately after a passing run_check. */
+  readonly stopOnPass?: boolean;
+  /** Offer edit_file alongside write_file in the Claude loop. */
+  readonly editTool?: boolean;
+  /** Cache the Claude system prompt and tools at explicit breakpoints. */
+  readonly prefixCache?: boolean;
+}
+
+/** Defaults shared by library runs and serialized reports. */
+export function withRunDefaults(config: RunConfig): RunConfig {
+  return {
+    ...config,
+    coldCache: config.coldCache ?? true,
+    stopOnPass: config.stopOnPass ?? false,
+    editTool: config.editTool ?? false,
+    prefixCache: config.prefixCache ?? false,
+  };
 }
 
 export const configurations = ["baseline", "cortex"] as const;
 export type Configuration = (typeof configurations)[number];
 
+export interface RequestUsage extends Required<Usage> {
+  /** Logical model turn, starting at 1; retries share a turn. */
+  turn: number;
+  /** False when the request failed without usage; token fields are then zero. */
+  usageReported: boolean;
+}
+
 export type AttemptResult = Required<Usage> & {
   cost: number;
   wallTimeMs: number;
   passed: boolean;
+  /** Number of logical model turns requested, including a failed final turn. */
+  turns: number;
+  /** One entry per API request, retries included, in request order. */
+  requests: RequestUsage[];
 };
 
 /** Why an attempt failed, when the cause is not simply a failing check. */
@@ -56,7 +86,7 @@ export type FailureReason = "timeout" | "agent_error" | "budget";
 
 export interface Attempt extends AttemptResult {
   configuration: Configuration;
-  /** Core recovery calls, including failed reads, during this attempt. */
+  /** Core recoveries plus read_file calls for omitted files, including failed reads. */
   recoveries: number;
   /** Cortex decided to send no pack, so the attempt got baseline's input. */
   noop: boolean;
@@ -84,6 +114,10 @@ export interface AttemptContext {
   readonly remainingRunBudget: number;
   /** Read archived context through core and log the recovery for this attempt. */
   recover(handle: RecoveryHandle): Buffer;
+  /** Count a workspace read of a normalized path the sent pack omitted. */
+  recordFileRead(path: string): void;
+  /** Record each API request's usage, including failed requests and retries. */
+  recordRequest(usage: RequestUsage): void;
   /** Run the task's check on a copy of the workspace as it is now, without finishing. */
   runCheck(): Promise<CheckOutcome>;
   /** Return this after all agent work to obtain checked, priced telemetry. */
@@ -163,7 +197,14 @@ async function runAttempt(
       configuration,
       config.contextBudget,
     );
+    let fileRecoveries = 0;
+    const requests: RequestUsage[] = [];
+    const telemetry = () => ({
+      requests: requests.map((request) => ({ ...request })),
+      turns: requests.reduce((max, request) => Math.max(max, request.turn), 0),
+    });
     const recoveries = () =>
+      fileRecoveries +
       evidenceStore
         .recoveryStats()
         .byTask.reduce((sum, row) => sum + row.count, 0);
@@ -206,6 +247,7 @@ async function runAttempt(
         cost,
         wallTimeMs: performance.now() - start,
         passed: outcome === "passed" && cost <= config.budget,
+        ...telemetry(),
       };
     }
     const { id, group, prompt } = task;
@@ -221,6 +263,17 @@ async function runAttempt(
           ...prepared,
           remainingRunBudget,
           recover: (handle) => evidenceStore.recover(handle, { taskId: id }),
+          recordFileRead: (path) => {
+            if (
+              configuration === "cortex" &&
+              !noop &&
+              prepared.pack?.items.some(
+                (item) => item.id === path && item.mode === "omitted",
+              )
+            )
+              fileRecoveries++;
+          },
+          recordRequest: (request) => requests.push({ ...request }),
           runCheck: () => checkWorkspace(task, workspace, checkTimeoutMs),
           finish,
         },
@@ -243,6 +296,7 @@ async function runAttempt(
           recoveries: recoveries(),
           noop,
           ...known,
+          ...telemetry(),
           cost: calculateCost(known, config.rates),
           wallTimeMs: performance.now() - start,
           passed: false,
@@ -306,7 +360,7 @@ export async function runTasks(
     );
   }
   const fixed = Object.freeze({
-    ...config,
+    ...withRunDefaults(config),
     rates: Object.freeze({ ...config.rates }),
   });
   const attempts: Attempt[] = [];
