@@ -6,6 +6,7 @@ import {
   approximateTokenCounter,
   CompressorRegistry,
   EvidenceStore,
+  tokenContentKind,
 } from "./index.js";
 
 const metadata = {
@@ -22,7 +23,7 @@ function fixture(name: string): Buffer {
 }
 
 describe("compressor registry", () => {
-  it("calibrates ASCII code estimates upward by a third and counts UTF-8 bytes", () => {
+  it("keeps a conservative mixed-format fallback and counts UTF-8 bytes", () => {
     const code = "const value = 123;\n".repeat(100);
     const oldEstimate = Math.ceil(code.length / 4);
     expect(approximateTokenCounter.count(code) / oldEstimate).toBeCloseTo(
@@ -31,6 +32,53 @@ describe("compressor registry", () => {
     );
     expect(approximateTokenCounter.count("café 🍎")).toBe(4);
     expect(approximateTokenCounter.count("界".repeat(30))).toBe(30);
+  });
+  it("tracks frozen real tokenizer counts separately for code and prose", () => {
+    const corpus = JSON.parse(fixture("token-calibration.json").toString()) as {
+      samples: { kind: "code" | "prose"; text: string; tokens: number }[];
+    };
+    for (const kind of ["code", "prose"] as const) {
+      const samples = corpus.samples.filter((sample) => sample.kind === kind);
+      const actual = samples.reduce((sum, sample) => sum + sample.tokens, 0);
+      const estimate = samples.reduce(
+        (sum, sample) => sum + approximateTokenCounter.count(sample.text, kind),
+        0,
+      );
+      // Independently calibrated corpus totals stay conservative and within 10%.
+      expect(estimate).toBeGreaterThanOrEqual(actual);
+      expect(estimate / actual).toBeLessThan(1.1);
+      const previous = samples.reduce(
+        (sum, sample) => sum + approximateTokenCounter.count(sample.text),
+        0,
+      );
+      expect(Math.abs(estimate - actual)).toBeLessThan(
+        Math.abs(previous - actual),
+      );
+    }
+  });
+
+  it("selects code and prose rates from evidence metadata", () => {
+    const record = {
+      kind: "source",
+      source: { type: "file", path: "src/a.ts" },
+    } as Parameters<typeof tokenContentKind>[0];
+    expect(tokenContentKind(record)).toBe("code");
+    expect(
+      tokenContentKind({
+        ...record,
+        source: {
+          ...record.source,
+          type: "file",
+          path: "README.md",
+          start_line: 1,
+          end_line: 1,
+        },
+      }),
+    ).toBe("prose");
+    expect(tokenContentKind({ ...record, kind: "doc" })).toBe("prose");
+    expect(
+      tokenContentKind({ ...record, kind: "tool_output" }),
+    ).toBeUndefined();
   });
   let project: string;
   let store: EvidenceStore;

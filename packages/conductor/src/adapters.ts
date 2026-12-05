@@ -24,7 +24,7 @@ export interface RunOptions {
   cwd: string;
   model?: string;
   effort?: string;
-  /** Defaults to workspace-write for implementation tasks. */
+  /** CLI-specific controls: Claude workspace-write allows edits, not Bash checks. */
   permissions?: "read-only" | "workspace-write";
   timeoutMs?: number;
   /** Overrides the adapter's environment (process.env by default). */
@@ -93,6 +93,8 @@ async function gitStatus(
       const source = /[RC]/.test(status) ? records[++i] : "";
       if (path.startsWith(prefix))
         files.set(path.slice(prefix.length), `${status}\0${source}`);
+      if (/[R]/.test(status) && source?.startsWith(prefix))
+        files.set(source.slice(prefix.length), "D ");
     }
     return files;
   } catch {

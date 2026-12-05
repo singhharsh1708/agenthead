@@ -13,6 +13,7 @@ export function createGraphSignals(
   snapshot: readonly FileGraph[],
   normalize: (file: string) => string,
 ): GraphSignals {
+  const byFile = new Map(snapshot.map((graph) => [graph.file, graph]));
   const dependencies: Edges = new Map(
     snapshot.map(({ file }) => [file, new Set()]),
   );
@@ -76,6 +77,21 @@ export function createGraphSignals(
   // buildPack asks about many candidates from the same roots. Traverse once.
   const distances = new WeakMap<readonly string[], Map<string, number>>();
   return {
+    outline(file, hash) {
+      const path = knownFile(file);
+      const graph = path ? byFile.get(path) : undefined;
+      if (!graph || graph.hash !== hash) return undefined;
+      const lines = graph.symbols.flatMap((symbol) =>
+        symbol.outline
+          ? [
+              `${"  ".repeat(symbol.outline.depth)}${symbol.line}: ${symbol.outline.signature}`,
+            ]
+          : [],
+      );
+      return lines.length
+        ? `[Tree-sitter outline; recover for full file]\n${lines.join("\n")}`
+        : undefined;
+    },
     resolveTaskFiles(task) {
       const names = new Set(
         (task.match(/[\p{L}\p{N}_$@./\\-]+/gu) ?? []).map((name) =>

@@ -19,7 +19,12 @@ import {
   type RunResult,
 } from "./adapters.js";
 import type { TokenUsage } from "./usage.js";
-import { changes, snapshot } from "./changes.js";
+import {
+  changes,
+  snapshot,
+  snapshotStorage,
+  storageChanges,
+} from "./changes.js";
 import { parseReview, type Review } from "./review.js";
 import { responseText } from "./response.js";
 import { verificationWorkspace } from "./verification-workspace.js";
@@ -63,6 +68,7 @@ export interface RunAttempt {
   verdict?: "SHIP" | "BLOCK";
   changedFiles: string[];
   error?: string;
+  notes?: string[];
 }
 
 export interface RunSummary {
@@ -81,6 +87,7 @@ export interface RunSummary {
 }
 
 class BudgetStop extends Error {}
+class ProtectedStorageError extends Error {}
 
 function whole(value: number, minimum: number, name: string): void {
   if (!Number.isSafeInteger(value) || value < minimum) {
@@ -91,12 +98,14 @@ function whole(value: number, minimum: number, name: string): void {
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+// Routing's public ID differs from the native adapter/discovery ID.
+const routingAgent = (name: string) => {
+  const agent = name.toLowerCase();
+  return agent === "claude" ? "claude-code" : agent;
+};
 type RunStep = RoutingChoice & { role: RoutingRole };
 const identity = (step: RoutingChoice) =>
-  JSON.stringify([step.agent, step.model]);
-// Routing's public ID differs from the native adapter/discovery ID.
-const routingAgent = (name: string) =>
-  name === "claude" ? "claude-code" : name;
+  JSON.stringify([routingAgent(step.agent), step.model.toLowerCase()]);
 
 /** Run agents sequentially. Each review is a new invocation with no session state. */
 export async function runTask(
@@ -131,7 +140,8 @@ export async function runTask(
     [...adapters.keys()].map((agent) => ({ agent }));
   const agents = inventory.map((entry) => ({
     ...entry,
-    status: adapters.has(entry.agent)
+    agent: routingAgent(entry.agent),
+    status: adapters.has(routingAgent(entry.agent))
       ? (entry.status ?? "available")
       : ("unavailable" as const),
   }));
@@ -149,6 +159,7 @@ export async function runTask(
         step,
         ...step.fallbacks.map((choice) => ({ ...choice, role })),
       ])
+      .map((step) => ({ ...step, agent: routingAgent(step.agent) }))
       .filter((step) => {
         const key = identity(step);
         if (seen.has(key)) return false;
@@ -172,14 +183,17 @@ export async function runTask(
   let plan = "";
   let findings = "";
   let implementer: RunStep | undefined;
+  let storageFailure = "";
+  let trustedLedger = store.taskStatus(taskId);
 
   function finish(status: RunSummary["status"], reason: string): RunSummary {
-    store.ledgerAdd({
-      kind: "inference",
-      task_id: taskId,
-      produced_by: "cortex-conductor",
-      text: `${status}: ${reason}`,
-    });
+    if (!storageFailure)
+      store.ledgerAdd({
+        kind: "inference",
+        task_id: taskId,
+        produced_by: "cortex-conductor",
+        text: `${status}: ${reason}`,
+      });
     return {
       taskId,
       status,
@@ -192,7 +206,7 @@ export async function runTask(
       estimatedUsage: attempts.some((a) => a.estimated),
       changedFiles: [...changedFiles],
       attempts,
-      ledger: store.taskStatus(taskId),
+      ledger: storageFailure ? trustedLedger : store.taskStatus(taskId),
     };
   }
 
@@ -216,6 +230,8 @@ export async function runTask(
       throw new BudgetStop("Token budget reached before the next agent run");
     const adapter = adapters.get(step.agent)!;
     const before = snapshot(cwd);
+    trustedLedger = store.taskStatus(taskId);
+    const storageBefore = snapshotStorage(cwd);
     const attempt: RunAttempt = {
       role: step.role,
       agent: step.agent,
@@ -234,9 +250,13 @@ export async function runTask(
     };
     attempts.push(attempt);
     let result: RunResult | undefined;
+    let failure: { error: unknown } | undefined;
     let workspace: ReturnType<typeof verificationWorkspace> | undefined;
     try {
-      if (step.role === "verify") workspace = verificationWorkspace(cwd);
+      if (step.role === "verify") {
+        workspace = verificationWorkspace(cwd);
+        if (workspace.notes.length) attempt.notes = workspace.notes.map(clean);
+      }
       result = await adapter.run({
         prompt,
         cwd: workspace?.cwd ?? cwd,
@@ -279,38 +299,54 @@ export async function runTask(
         throw new Error(
           `Agent exited ${result.exitCode}: ${result.stderrTail}`,
         );
-      return { result, attempt };
     } catch (error) {
       attempt.error = clean(message(error));
-      throw error;
-    } finally {
-      workspace?.dispose();
-      tokensUsed += attempt.tokens;
-      const delta = changes(before, snapshot(cwd));
-      attempt.changedFiles = delta.files.map(clean);
-      if (delta.files.length) {
-        writers.add(identity(step));
-        delta.files.forEach((file) => changedFiles.add(clean(file)));
-        store.ledgerAdd({
-          kind: "change",
-          task_id: taskId,
-          produced_by: step.agent,
-          text: `${step.role}, round ${fixRounds}: ${delta.files.join(", ")}`,
-          diff: delta.diff,
-        });
-      }
+      failure = { error };
+    }
+    workspace?.dispose();
+    tokensUsed += attempt.tokens;
+    let protectedPaths: string[];
+    try {
+      protectedPaths = storageChanges(cwd, storageBefore);
+      if (protectedPaths.length)
+        storageFailure = `Agent modified protected .cortex storage: ${protectedPaths.join(", ")}`;
+    } catch (error) {
+      protectedPaths = [".cortex/cortex.db"];
+      storageFailure = `Cannot audit protected .cortex storage: ${message(error)}`;
+    }
+    if (storageFailure) {
+      // Stop before any further database access: it may have been corrupted.
+      attempt.changedFiles = protectedPaths.map(clean);
+      attempt.changedFiles.forEach((path) => changedFiles.add(path));
+      attempt.error = clean(storageFailure);
+      throw new ProtectedStorageError(storageFailure);
+    }
+    const delta = changes(before, snapshot(cwd));
+    attempt.changedFiles = delta.files.map(clean);
+    if (delta.files.length) {
+      writers.add(identity(step));
+      delta.files.forEach((file) => changedFiles.add(clean(file)));
       store.ledgerAdd({
-        kind: "inference",
+        kind: "change",
         task_id: taskId,
         produced_by: step.agent,
-        text: JSON.stringify({
-          ...attempt,
-          reason: step.reason,
-          stdout: result?.stdoutTail,
-          stderr: result?.stderrTail,
-        }),
+        text: `${step.role}, round ${fixRounds}: ${delta.files.join(", ")}`,
+        diff: delta.diff,
       });
     }
+    store.ledgerAdd({
+      kind: "inference",
+      task_id: taskId,
+      produced_by: step.agent,
+      text: JSON.stringify({
+        ...attempt,
+        reason: step.reason,
+        stdout: result?.stdoutTail,
+        stderr: result?.stderrTail,
+      }),
+    });
+    if (failure) throw failure.error;
+    return { result: result!, attempt };
   }
 
   /** A failed call never reuses its session; fallbacks retain the routed model. */
@@ -404,7 +440,11 @@ export async function runTask(
           throw new Error("Planner returned an empty plan");
         return { step, result };
       } catch (error) {
-        if (error instanceof BudgetStop) throw error;
+        if (
+          error instanceof BudgetStop ||
+          error instanceof ProtectedStorageError
+        )
+          throw error;
         const attempt = attempts.at(-1);
         if (attempt?.agent === step.agent && attempt.role === role)
           attempt.error = clean(message(error));
@@ -450,7 +490,7 @@ export async function runTask(
     const basePrompt = `Task:\n${task}\n\nPlan:\n${plan}`;
     let work = await execute(
       "implement",
-      `Implement the task in the current project.\n\n${basePrompt}`,
+      `Implement the task in the current project. Do not modify .cortex/ routing files or existing evidence and blobs. Cortex hooks and tools may append evidence.\n\n${basePrompt}`,
     );
     implementer = work.step;
     for (;;) {
@@ -477,7 +517,7 @@ export async function runTask(
       fixRounds++;
       work = await execute(
         "implement",
-        `Fix the review findings in the current project.\n\n${basePrompt}\n\nVerifier findings:\n${findings}`,
+        `Fix the review findings in the current project. Do not modify .cortex/ routing files or existing evidence and blobs. Cortex hooks and tools may append evidence.\n\n${basePrompt}\n\nVerifier findings:\n${findings}`,
       );
       implementer = work.step;
     }

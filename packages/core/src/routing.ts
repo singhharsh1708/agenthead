@@ -145,9 +145,9 @@ function validateAgents(value: unknown, path: string): void {
     const entry = record(item, at);
     keys(entry, ["agent", "status", "models"], at);
     nonblank(entry.agent, `${at}.agent`);
-    if (seen.has(entry.agent as string))
+    if (seen.has((entry.agent as string).toLowerCase()))
       throw new TypeError(`${at}.agent: duplicate agent`);
-    seen.add(entry.agent as string);
+    seen.add((entry.agent as string).toLowerCase());
     if (Object.hasOwn(entry, "status")) {
       oneOf(
         entry.status,
@@ -292,7 +292,8 @@ interface Candidate extends RoutingChoice {
 }
 
 const sameIdentity = (a: RoutingTarget, b: RoutingTarget) =>
-  a.agent === b.agent && a.model === b.model;
+  a.agent.toLowerCase() === b.agent.toLowerCase() &&
+  a.model.toLowerCase() === b.model.toLowerCase();
 
 function candidates(
   role: RoutingRole,
@@ -313,11 +314,16 @@ function candidates(
   const result: Candidate[] = [];
   for (const [priority, group] of groups.entries()) {
     for (const target of group.targets) {
-      const agent = input.agents.find((entry) => entry.agent === target.agent);
+      const agent = input.agents.find(
+        (entry) => entry.agent.toLowerCase() === target.agent.toLowerCase(),
+      );
       if (
         !agent ||
         (agent.status && agent.status !== "available") ||
-        (agent.models && !agent.models.includes(target.model)) ||
+        (agent.models &&
+          !agent.models.some(
+            (model) => model.toLowerCase() === target.model.toLowerCase(),
+          )) ||
         result.some((entry) => sameIdentity(entry, target))
       )
         continue;
@@ -333,7 +339,7 @@ function candidates(
                 : target.effort
             : target.effort,
         priority,
-        reason: `${group.source}; priority ${priority}.`,
+        reason: `${group.source}; ${role} preference group ${priority} (0 = class override, 1–3 = this role's profile order; lower is preferred).`,
       });
     }
   }
@@ -364,13 +370,20 @@ export function routeTask(
   const author = implementers[0];
   if (!author)
     throw new Error("No available agent/model can implement this task");
+  const rejectedOverrides = (config.classes?.[input.taskClass]?.verify ?? [])
+    .filter((target) => sameIdentity(target, author))
+    .map(
+      (target) =>
+        `Rejected project verifier override ${target.agent}/${target.model}: same agent/model as implementer.`,
+    )
+    .join(" ");
   const verifiers = candidates("verify", "strongest", input, config).filter(
     (entry) => !sameIdentity(entry, author),
   );
   const verifier = verifiers[0];
   if (!verifier)
     throw new Error(
-      "No independent verifier available: verification requires a different agent or model from implement",
+      `No independent verifier available: verification requires a different agent or model from implement${rejectedOverrides ? `. ${rejectedOverrides}` : ""}`,
     );
   const reserved = verifiers.filter(
     (entry) => entry.priority === verifier.priority,
@@ -405,6 +418,15 @@ export function routeTask(
         reason: [
           rationale,
           choiceReason,
+          role === "verify" &&
+          agent.toLowerCase() === author.agent.toLowerCase()
+            ? "same agent as implementer, different model."
+            : "",
+          role === "verify" &&
+          sameIdentity({ agent, model, effort }, choices.plan[0]!)
+            ? "The planner may also verify if it did not implement or modify files."
+            : "",
+          role === "verify" ? rejectedOverrides : "",
           index ? "Fallback in preference order." : "First eligible choice.",
           skipped,
         ]

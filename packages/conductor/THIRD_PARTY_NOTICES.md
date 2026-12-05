@@ -6,30 +6,19 @@ Offline audit: 2026-12-05, Cortex revision `5518959e6339d078322254ad9c9ab0a529b6
 
 Cortex workspace packages are first-party code at version `0.0.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
 
-The fixture repositories are synthetic Cortex test material, recorded in this repository's history, rather than downloads of similarly named npm or Python projects. Fixture code, sample data, documentation, logs, changelogs, expected outputs, checks and reference fixes are covered by Apache-2.0 unless an embedded manifest explicitly declares MIT. Those MIT declarations are retained below. Names, example URLs and tool-output formats do not add dependencies.
-
 ## Runtime inventory
 
-| Locked component        | Licence | Use                                                                                | Decision                          |
-| ----------------------- | ------- | ---------------------------------------------------------------------------------- | --------------------------------- |
-| `better-sqlite3@13.2.0` | MIT     | Native SQLite connection, transactions and FTS5 for core evidence and graph stores | Retain; preserve supplied notices |
-| `node-addon-api@8.5.0`  | MIT     | Node.js API (Node-API); installed via `better-sqlite3`                             | Retain; preserve supplied notices |
+| Locked component              | Licence | Use                                                                                | Decision                          |
+| ----------------------------- | ------- | ---------------------------------------------------------------------------------- | --------------------------------- |
+| `@types/better-sqlite3@9.6.0` | MIT     | Type declarations for the shipped SQLite API; installed via core and graph         | Retain; preserve supplied notices |
+| `@types/node@22.20.7`         | MIT     | Node.js type declarations used by shipped package declarations                     | Retain; preserve supplied notices |
+| `better-sqlite3@13.2.0`       | MIT     | Native SQLite connection, transactions and FTS5 for core evidence and graph stores | Retain; preserve supplied notices |
+| `node-addon-api@8.5.0`        | MIT     | Node.js API (Node-API); installed via `better-sqlite3`                             | Retain; preserve supplied notices |
+| `undici-types@6.21.0`         | MIT     | Fetch API type declarations; installed via `@types/node`                           | Retain; preserve supplied notices |
 
 ## Fixtures and reference projects
 
-| Path within package                            | Git object at audited revision             | Licence    | Use                                                       | Decision                    |
-| ---------------------------------------------- | ------------------------------------------ | ---------- | --------------------------------------------------------- | --------------------------- |
-| `src/compressors/fixtures/large-diff.txt`      | `2d6867513092ebf6ed90ed3286d6bab1ce619f25` | Apache-2.0 | Synthetic unified diff; compressor hunk/omission tests    | Retain; first-party fixture |
-| `src/compressors/fixtures/node-stack.txt`      | `0f67076974d0cd679b90f5820842c12b59348675` | Apache-2.0 | Synthetic Node recursion stack; repeated-frame folding    | Retain; first-party fixture |
-| `src/compressors/fixtures/npm-install.log.txt` | `e233824b26b4e7a69f982bcf2194627aa442fcd7` | Apache-2.0 | Synthetic npm install log; timestamp and noise folding    | Retain; first-party fixture |
-| `src/compressors/fixtures/pytest.txt`          | `ebe6c12626c946af34c9690d25b51484b81fbde9` | Apache-2.0 | Synthetic pytest output; passing/failing test compression | Retain; first-party fixture |
-| `src/compressors/fixtures/python-stack.txt`    | `336be0a01d48a3a535ca2e06b6238550d879f219` | Apache-2.0 | Synthetic Python recursion stack; repeated-frame folding  | Retain; first-party fixture |
-| `src/compressors/fixtures/vitest.txt`          | `35e0641d88ef06c4fbfddc32f30ff7a3d3074a8f` | Apache-2.0 | Synthetic Vitest output; passing/failing test compression | Retain; first-party fixture |
-| `src/compressors/fixtures/worker-retry.txt`    | `ec03f22a17dbd834345f3a399351849e9679e76f` | Apache-2.0 | Synthetic retry log; duplicate and timestamp folding      | Retain; first-party fixture |
-| `src/fixtures/schema-v1.sql`                   | `33dd891a666ad73bc3d84512c5f6cd16875e29a8` | Apache-2.0 | Cortex schema v1; database migration coverage             | Retain; first-party fixture |
-| `src/fixtures/schema-v4.sql`                   | `ab1e0bd1568969fa0849875720b982322fc9aee1` | Apache-2.0 | Cortex schema v4; project memory/link migration coverage  | Retain; first-party fixture |
-
-No external reference-project source or checkout is included. Reference solutions and the fake LSP server are Cortex-owned.
+No fixtures or reference projects are shipped in this package.
 
 ## Embedded SQLite
 
@@ -52,6 +41,66 @@ a legal notice, here is a blessing:
 ## Supplied third-party legal texts
 
 The blocks preserve the installed copyright, permission, conditions and disclaimers; line endings are normalized to LF and trailing whitespace is removed. Identical copies for the same name/version are reproduced once. Licence evidence paths are relative to the audited monorepo root, including nested npm installs.
+
+### @types/better-sqlite3@9.6.0
+
+Installed at `node_modules/@types/better-sqlite3`. Declared licence: MIT.
+
+Source: `node_modules/@types/better-sqlite3/LICENSE`.
+
+```text
+    MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+```
+
+### @types/node@22.20.7
+
+Installed at `node_modules/@types/node`. Declared licence: MIT.
+
+Source: `node_modules/@types/node/LICENSE`.
+
+```text
+    MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+```
 
 ### better-sqlite3@13.2.0
 
@@ -99,6 +148,36 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### undici-types@6.21.0
+
+Installed at `node_modules/undici-types`. Declared licence: MIT.
+
+Source: `node_modules/undici-types/LICENSE`.
+
+```text
+MIT License
+
+Copyright (c) Matteo Collina and Undici contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## Cortex Apache-2.0 licence

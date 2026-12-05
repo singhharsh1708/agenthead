@@ -13,6 +13,8 @@ interface SyntaxNode {
   id: number;
   type: string;
   text: string;
+  startIndex: number;
+  endIndex: number;
   startPosition: { row: number; column: number };
   endPosition: { row: number; column: number };
   namedChildren: SyntaxNode[];
@@ -176,6 +178,85 @@ function jsBindings(node: SyntaxNode): Import["bindings"] {
   return result;
 }
 
+/** Keep declaration headers and member structure, without implementation bodies. */
+function outlineHeader(
+  node: SyntaxNode,
+  scope: string,
+): SymbolDefinition["outline"] {
+  const binding = [
+    "variable_declarator",
+    "assignment",
+    "public_field_definition",
+    "field_definition",
+    "property_signature",
+  ].includes(node.type);
+  if (binding) {
+    for (let parent = node.parent; parent; parent = parent.parent)
+      if (
+        [
+          "function_declaration",
+          "function_definition",
+          "method_definition",
+          "arrow_function",
+          "function_expression",
+          "lambda",
+        ].includes(parent.type)
+      )
+        return undefined;
+  }
+  const value = field(node, "value") ?? field(node, "right");
+  const callable =
+    value &&
+    [
+      "arrow_function",
+      "function_expression",
+      "generator_function",
+      "lambda",
+    ].includes(value.type);
+  const body = field(callable ? value : node, "body");
+  const end =
+    body?.startIndex ??
+    (binding ? value?.startIndex : undefined) ??
+    node.endIndex;
+  let signature = node.text
+    .slice(0, end - node.startIndex)
+    .trim()
+    .replace(/\s+/g, " ");
+  if (binding && !callable) signature = signature.replace(/\s*=\s*$/, "");
+  let parent = node.parent;
+  if (
+    parent &&
+    ["lexical_declaration", "variable_declaration"].includes(parent.type)
+  ) {
+    const keyword = parent.text.match(/^\s*(const|let|var)\b/)?.[1];
+    if (keyword) signature = `${keyword} ${signature}`;
+    parent = parent.parent;
+  }
+  if (parent?.type === "export_statement")
+    signature =
+      parent.text
+        .slice(
+          0,
+          (node.parent?.type === "lexical_declaration" ||
+          node.parent?.type === "variable_declaration"
+            ? node.parent.startIndex
+            : node.startIndex) - parent.startIndex,
+        )
+        .trim() +
+      " " +
+      signature;
+  if (parent?.type === "decorated_definition")
+    signature =
+      parent.namedChildren
+        .filter((child) => child.type === "decorator")
+        .map((child) => child.text)
+        .join(" ") +
+      " " +
+      signature;
+  if (body) signature += body.type === "block" ? " …" : " { … }";
+  return { signature, depth: scope ? scope.split(".").length : 0 };
+}
+
 export async function parseFile(
   file: string,
   source: string,
@@ -216,14 +297,17 @@ export async function parseFile(
       name: SyntaxNode,
       kind: SymbolDefinition["kind"],
       scope: string,
+      declaration: SyntaxNode,
     ) => {
       declarations.add(name.id);
       const qualifiedName = scope ? `${scope}.${name.text}` : name.text;
+      const outline = outlineHeader(declaration, scope);
       graph.symbols.push({
         ...location(file, name),
         name: name.text,
         qualifiedName,
         kind,
+        ...(outline ? { outline } : {}),
       });
       return qualifiedName;
     };
@@ -299,6 +383,7 @@ export async function parseFile(
       let childCaller = caller;
       const definitionKinds: Record<string, SymbolDefinition["kind"]> = {
         function_declaration: "function",
+        function_signature: "function",
         generator_function_declaration: "function",
         function_expression: "function",
         generator_function: "function",
@@ -321,7 +406,7 @@ export async function parseFile(
           node.parent?.parent?.type === "class_definition"
             ? "method"
             : kind;
-        childScope = addSymbol(name, actualKind, scope);
+        childScope = addSymbol(name, actualKind, scope, node);
         if (actualKind === "function" || actualKind === "method")
           childCaller = childScope;
       }
@@ -331,6 +416,7 @@ export async function parseFile(
           "assignment",
           "public_field_definition",
           "field_definition",
+          "property_signature",
         ].includes(node.type)
       ) {
         const pattern = field(node, python ? "left" : "name");
@@ -348,6 +434,7 @@ export async function parseFile(
             binding,
             callable ? "function" : "variable",
             scope,
+            node,
           );
           if (callable) {
             childScope = qualified;

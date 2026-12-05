@@ -1,12 +1,21 @@
 import { execFileSync } from "node:child_process";
 import { isUtf8 } from "node:buffer";
-import { readFileSync, statSync } from "node:fs";
+import {
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  statSync,
+} from "node:fs";
 import { createHash } from "node:crypto";
+import { join } from "node:path";
 import {
   ExcludedPathError,
   OutsideProjectError,
   StoreSourceError,
   WorkspaceBoundary,
+  snapshotEvidenceRows,
+  type EvidenceRowsSnapshot,
 } from "@atelyohq/cortex-core";
 
 interface FileState {
@@ -14,6 +23,96 @@ interface FileState {
   mode: number;
 }
 export type Snapshot = Map<string, FileState>;
+
+interface StorageSnapshot {
+  files: Map<string, string>;
+  database?: EvidenceRowsSnapshot;
+  cliEventsSize?: number;
+}
+
+const cliEvents = ".cortex/cli-events.jsonl";
+
+/** Audit ignored storage too, without following links or diffing private data. */
+export function snapshotStorage(
+  cwd: string,
+  baseline?: StorageSnapshot,
+): StorageSnapshot {
+  const files = new Map<string, string>();
+  let cliEventsSize: number | undefined;
+  const visit = (path: string) => {
+    const absolute = join(cwd, path);
+    const stat = lstatSync(absolute, { throwIfNoEntry: false });
+    if (!stat) return;
+    if (path === ".cortex" && !stat.isDirectory())
+      throw new Error("Not a storage directory: .cortex");
+    if (/^\.cortex\/graph\.db[^/]*$/.test(path)) return;
+    if (/^\.cortex\/cortex\.db(?:-wal|-shm)?$/.test(path)) {
+      if (!stat.isFile())
+        throw new Error(`Not a regular storage file: ${path}`);
+      return;
+    }
+    let content = "";
+    if (stat.isSymbolicLink()) content = readlinkSync(absolute);
+    else if (stat.isFile()) {
+      let bytes = readFileSync(absolute);
+      if (path === cliEvents) {
+        cliEventsSize = bytes.length;
+        // Compare the old prefix's hash; additions alone may change this file.
+        bytes = bytes.subarray(0, baseline?.cliEventsSize);
+      }
+      content = createHash("sha256").update(bytes).digest("hex");
+    }
+    files.set(path, `${stat.mode}:${content}`);
+    if (stat.isDirectory())
+      for (const name of readdirSync(absolute)) visit(`${path}/${name}`);
+  };
+  visit(".cortex");
+  return {
+    files,
+    cliEventsSize,
+    database: lstatSync(join(cwd, ".cortex/cortex.db"), {
+      throwIfNoEntry: false,
+    })
+      ? snapshotEvidenceRows(join(cwd, ".cortex/cortex.db"), baseline?.database)
+      : undefined,
+  };
+}
+
+/** Allow Cortex appends and explicit mutable fields; protect all other state. */
+export function storageChanges(cwd: string, before: StorageSnapshot): string[] {
+  const after = snapshotStorage(cwd, before);
+  const paths = [
+    ...new Set([...before.files.keys(), ...after.files.keys()]),
+  ].filter((path) => {
+    if (path === cliEvents && after.cliEventsSize !== undefined) {
+      if (!before.files.has(path)) return false;
+      if (
+        before.cliEventsSize !== undefined &&
+        after.cliEventsSize < before.cliEventsSize
+      )
+        return true;
+    }
+    if (
+      (path === ".cortex" ||
+        path === ".cortex/blobs" ||
+        path.startsWith(".cortex/blobs/")) &&
+      !before.files.has(path)
+    )
+      return false;
+    return before.files.get(path) !== after.files.get(path);
+  });
+  const rows = after.database;
+  if (
+    before.database &&
+    (!rows ||
+      rows.schema !== before.database.schema ||
+      [...before.database.tables].some(
+        ([name, table]) => rows.tables.get(name)?.hash !== table.hash,
+      ))
+  )
+    paths.push(".cortex/cortex.db");
+  return paths;
+}
 
 /** Capture actual worktree bytes, including staged and untracked files. */
 export function snapshot(cwd: string): Snapshot {

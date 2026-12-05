@@ -108,9 +108,14 @@ describe("offline discovery", () => {
     ).toBe("not-installed");
   });
 
-  it.each([undefined, "custom"])(
-    "reports unknown Codex keyring auth without auth.json (home: %s)",
-    async (custom) => {
+  it.each([
+    { custom: false, store: "keyring" },
+    { custom: true, store: "keyring" },
+    { custom: false, store: "auto" },
+    { custom: true, store: "auto" },
+  ])(
+    "reports unknown Codex $store auth without auth.json (custom home: $custom)",
+    async ({ custom, store }) => {
       await fake("codex");
       const home = custom
         ? join(root, "custom-codex")
@@ -119,7 +124,7 @@ describe("offline discovery", () => {
       await mkdir(home);
       await writeFile(
         join(home, "config.toml"),
-        "cli_auth_credentials_store = 'keyring' # OS login\n[other]\n",
+        `cli_auth_credentials_store = '${store}' # OS login\n[other]\n`,
       );
       expect((await discoverAgents({ env }))[1]).toMatchObject({
         loggedIn: null,
@@ -133,10 +138,34 @@ describe("offline discovery", () => {
     },
   );
 
+  it.each(["CODEX_API_KEY"])(
+    "detects Codex environment auth from %s without returning credentials",
+    async (key) => {
+      await fake("codex");
+      env[key] = "  offline-environment-secret  ";
+      const result = await discoverAgents({ env });
+      expect(result[1]).toMatchObject({ loggedIn: true, status: "available" });
+      expect(JSON.stringify(result)).not.toContain(
+        "offline-environment-secret",
+      );
+      env[key] = "  ";
+      expect((await discoverAgents({ env }))[1]?.status).toBe("login-required");
+    },
+  );
+
+  it("does not count OPENAI_API_KEY alone as a Codex login", async () => {
+    await fake("codex");
+    env.OPENAI_API_KEY = "offline-openai-secret";
+    const result = await discoverAgents({ env });
+    expect(result[1]).toMatchObject({ loggedIn: null, status: "auth-unknown" });
+    expect(JSON.stringify(result)).not.toContain("offline-openai-secret");
+  });
+
   it.each([
     '# cli_auth_credentials_store = "keyring"\n',
     '[profiles.example]\ncli_auth_credentials_store = "keyring"\n',
     'cli_auth_credentials_store = "file"\n',
+    '[profiles.example]\ncli_auth_credentials_store = "auto"\n',
   ])(
     "does not mistake comments or nested settings for keyring auth: %s",
     async (config) => {

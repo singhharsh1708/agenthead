@@ -100,12 +100,6 @@ export async function prepareContext(
     task.id,
     sourcePrefix,
   );
-  const signals =
-    configuration === "cortex" ? loadGraphSignals(workspace) : undefined;
-  const graphPath = (path: string) =>
-    sourcePrefix && path.startsWith(sourcePrefix)
-      ? path.slice(sourcePrefix.length)
-      : path;
   const pack =
     configuration === "cortex"
       ? buildPack({
@@ -113,13 +107,12 @@ export async function prepareContext(
           candidates,
           budget: budget === "adaptive" ? undefined : budget,
           store,
-          // Evidence paths include workspace/, while the graph is workspace-relative.
-          graphSignals: signals && {
-            ...signals,
-            distance: (from, to) =>
-              signals.distance(from.map(graphPath), graphPath(to)),
-            impacted: (files) => signals.impacted(files.map(graphPath)),
-          },
+          graphSignals: loadGraphSignals(workspace, {
+            mapPath: (path) =>
+              sourcePrefix && path.startsWith(sourcePrefix)
+                ? path.slice(sourcePrefix.length)
+                : path,
+          }),
         })
       : undefined;
   // A noop pack sends nothing extra, so the input is baseline's.

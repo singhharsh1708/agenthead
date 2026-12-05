@@ -10,17 +10,41 @@ import { foldDuplicates } from "./compressors/duplicates.js";
 import { foldLogs, isLog } from "./compressors/logs.js";
 import { foldTestOutput, isTestOutput } from "./compressors/test-output.js";
 
+export type TokenContentKind = "code" | "prose";
+
 export interface TokenCounter {
-  count(text: string): number;
+  count(text: string, kind?: TokenContentKind): number;
+}
+
+/** Classify evidence for estimation; unknown/tool formats keep the mixed-text fallback. */
+export function tokenContentKind(
+  record: EvidenceRecord,
+): TokenContentKind | undefined {
+  if (record.kind === "doc" || record.kind === "decision") return "prose";
+  if (record.source.type !== "file" || record.kind !== "source")
+    return undefined;
+  if (
+    /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|rb|php|c|h|cpp|cs|swift)$/i.test(
+      record.source.path,
+    )
+  )
+    return "code";
+  if (/\.(?:md|mdx|rst|txt)$/i.test(record.source.path)) return "prose";
+  return undefined;
 }
 
 /**
- * Estimate one token per three UTF-8 bytes, rounding up. For ASCII, this counts
- * about a third more tokens per byte than the old four-character estimate and
- * accounts for multibyte text. Inject a model tokenizer for exact counts.
+ * Offline tokenizer calibration: 3.2 UTF-8 bytes/token for code and 4.2 for
+ * prose, rounded up. Unknown formats retain the conservative 3-byte fallback.
+ * See docs/packing.md and the frozen token-calibration fixture. Inject a model
+ * tokenizer for exact counts; these corpus averages are not budget guarantees.
  */
 export const approximateTokenCounter: TokenCounter = {
-  count: (text) => Math.ceil(Buffer.byteLength(text, "utf8") / 3),
+  count: (text, kind) =>
+    Math.ceil(
+      Buffer.byteLength(text, "utf8") /
+        (kind === "code" ? 3.2 : kind === "prose" ? 4.2 : 3),
+    ),
 };
 
 export interface CompressionResult {
@@ -106,8 +130,10 @@ export class CompressorRegistry {
     );
     const view = format ? format.fold(original) : original;
     if (view.length < original.length) {
+      const contentKind = tokenContentKind(this.store.get(record.id) ?? record);
       const savedTokens =
-        this.counter.count(original) - this.counter.count(view);
+        this.counter.count(original, contentKind) -
+        this.counter.count(view, contentKind);
       if (savedTokens >= 0) return { view, handle, savedTokens };
     }
     return { view: original, handle, savedTokens: 0 };

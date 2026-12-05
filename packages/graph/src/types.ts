@@ -12,6 +12,8 @@ export interface Location {
 export interface SymbolDefinition extends Location {
   name: string;
   qualifiedName: string;
+  /** Tree-sitter declaration header; absent on local bindings and older caches. */
+  outline?: { signature: string; depth: number };
   kind:
     | "function"
     | "class"

@@ -18,6 +18,7 @@
     "format:check": "prettier --check .",
     "pretest": "tsc -b",
     "test": "vitest run",
+    "check:notices": "node scripts/check-notices.mjs",
     "test:pack": "node scripts/pack-smoke.mjs"
   },
   "devDependencies": {

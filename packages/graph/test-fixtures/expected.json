@@ -93,7 +93,16 @@
       ["greet", "function", 2, 10]
     ],
     "imports": [
-      ["./math", "ts/math.ts", [{ "imported": "double", "local": "double" }]]
+      [
+        "./math",
+        "ts/math.ts",
+        [
+          {
+            "imported": "double",
+            "local": "double"
+          }
+        ]
+      ]
     ],
     "calls": [["double", "greet", "call", 3, 10]],
     "references": [
@@ -142,6 +151,7 @@
     "file": "ts/math.ts",
     "symbols": [
       ["Value", "interface", 1, 18],
+      ["Value.amount", "variable", 2, 3],
       ["base", "variable", 4, 14],
       ["double", "function", 5, 17],
       ["Counter", "class", 8, 14],

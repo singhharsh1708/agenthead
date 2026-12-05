@@ -10,19 +10,24 @@ The fixture repositories are synthetic Cortex test material, recorded in this re
 
 ## Runtime inventory
 
-| Locked component            | Licence    | Use                                                                                                                         | Decision                          |
-| --------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `@anthropic-ai/sdk@1.17.0`  | Apache-2.0 | Optional Claude benchmark adapter; tests inject mocked clients                                                              | Retain; preserve supplied notices |
-| `@babel/runtime@7.29.17`    | MIT        | babel's modular runtime helpers; installed via `json-schema-to-ts`                                                          | Retain; preserve supplied notices |
-| `@opentelemetry/api@1.10.0` | Apache-2.0 | Public API for OpenTelemetry; installed via `@anthropic-ai/sdk`                                                             | Retain; preserve supplied notices |
-| `@stablelib/base64@1.0.1`   | MIT        | Base64 encoding and decoding; installed via `standardwebhooks`                                                              | Retain; preserve supplied notices |
-| `better-sqlite3@13.2.0`     | MIT        | Native SQLite connection, transactions and FTS5 for core evidence and graph stores                                          | Retain; preserve supplied notices |
-| `fast-sha256@1.3.0`         | Unlicense  | SHA-256, HMAC and PBKDF2 implementation with typed arrays for modern browsers and Node.js; installed via `standardwebhooks` | Retain; preserve supplied notices |
-| `json-schema-to-ts@3.1.1`   | MIT        | Infer typescript types from your JSON schemas!; installed via `@anthropic-ai/sdk`                                           | Retain; preserve supplied notices |
-| `node-addon-api@8.5.0`      | MIT        | Node.js API (Node-API); installed via `better-sqlite3`                                                                      | Retain; preserve supplied notices |
-| `standardwebhooks@1.3.0`    | MIT        | Standard Webhooks for TypeScript; installed via `@anthropic-ai/sdk`                                                         | Retain; preserve supplied notices |
-| `ts-algebra@2.0.0`          | MIT        | Types on steroids 💊; installed via `json-schema-to-ts`                                                                     | Retain; preserve supplied notices |
-| `zod@4.6.7`                 | MIT        | MCP tool input schemas and validation                                                                                       | Retain; preserve supplied notices |
+| Locked component                 | Licence    | Use                                                                                                                         | Decision                          |
+| -------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `@anthropic-ai/sdk@1.17.0`       | Apache-2.0 | Optional Claude benchmark adapter; tests inject mocked clients                                                              | Retain; preserve supplied notices |
+| `@babel/runtime@7.29.17`         | MIT        | babel's modular runtime helpers; installed via `json-schema-to-ts`                                                          | Retain; preserve supplied notices |
+| `@opentelemetry/api@1.10.0`      | Apache-2.0 | Public API for OpenTelemetry; installed via `@anthropic-ai/sdk`                                                             | Retain; preserve supplied notices |
+| `@stablelib/base64@1.0.1`        | MIT        | Base64 encoding and decoding; installed via `standardwebhooks`                                                              | Retain; preserve supplied notices |
+| `@types/better-sqlite3@9.6.0`    | MIT        | Type declarations for the shipped SQLite API; installed via core and graph                                                  | Retain; preserve supplied notices |
+| `@types/node@22.20.7`            | MIT        | Node.js type declarations used by shipped package declarations                                                              | Retain; preserve supplied notices |
+| `@vscode/tree-sitter-wasm@0.3.1` | MIT        | Graph parser runtime and bundled grammars                                                                                   | Retain; preserve supplied notices |
+| `better-sqlite3@13.2.0`          | MIT        | Native SQLite connection, transactions and FTS5 for core evidence and graph stores                                          | Retain; preserve supplied notices |
+| `fast-sha256@1.3.0`              | Unlicense  | SHA-256, HMAC and PBKDF2 implementation with typed arrays for modern browsers and Node.js; installed via `standardwebhooks` | Retain; preserve supplied notices |
+| `json-schema-to-ts@3.1.1`        | MIT        | Infer typescript types from your JSON schemas!; installed via `@anthropic-ai/sdk`                                           | Retain; preserve supplied notices |
+| `node-addon-api@8.5.0`           | MIT        | Node.js API (Node-API); installed via `better-sqlite3`                                                                      | Retain; preserve supplied notices |
+| `standardwebhooks@1.3.0`         | MIT        | Standard Webhooks for TypeScript; installed via `@anthropic-ai/sdk`                                                         | Retain; preserve supplied notices |
+| `ts-algebra@2.0.0`               | MIT        | Types on steroids 💊; installed via `json-schema-to-ts`                                                                     | Retain; preserve supplied notices |
+| `typescript@6.0.3`               | Apache-2.0 | Offline compiler imported by bundled ts-harness.mjs                                                                         | Retain; preserve supplied notices |
+| `undici-types@6.21.0`            | MIT        | Fetch API type declarations; installed via `@types/node`                                                                    | Retain; preserve supplied notices |
+| `zod@4.6.7`                      | MIT        | MCP tool input schemas and validation                                                                                       | Retain; preserve supplied notices |
 
 ## Fixtures and reference projects
 
@@ -94,7 +99,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ## TypeScript used by bundled benchmark checks
 
-The five TypeScript task manifests list `typescript` in `checkModules`; `tasks/coding/ts-harness.mjs` loads it to transpile fixture code during offline checks. It is provided by the monorepo's development tooling, not added as a benchmark runtime dependency. The audited installed/lockfile version is `typescript@6.0.3`, Apache-2.0. Decision: retain as an offline check prerequisite and include its complete licence and third-party notices when redistributing these checks with the compiler.
+The five TypeScript task manifests list `typescript` in `checkModules`; `tasks/coding/ts-harness.mjs` loads it to transpile fixture code during offline checks. It is an explicitly declared, exact-pinned benchmark runtime dependency, so a production-only install can run the bundled harness. The audited installed/lockfile version is `typescript@6.0.3`, Apache-2.0. Decision: retain as an offline check prerequisite and include its complete licence and third-party notices when redistributing these checks with the compiler.
 
 Source: `node_modules/typescript/LICENSE.txt`.
 
@@ -381,9 +386,144 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Tree-sitter distribution and grammar artifacts
+
+Graph loads the CommonJS bindings and four grammars from the unchanged, exact-pinned `@vscode/tree-sitter-wasm@0.3.1` npm distribution. No grammar is copied into Cortex source or downloaded at install time. The dependency also ships the unused grammars listed below.
+
+Licence decision for every artifact: retain under the distribution's declared MIT licence and its supplied Microsoft copyright/permission notice (reproduced in the legal texts). This is the licence evidence available locally for these distributable binaries; upstream source ranges are not asserted as exact versions or revisions.
+
+`node_modules/@vscode/tree-sitter-wasm/cgmanifest.json` identifies Tree-sitter runtime `0.25.1` at `fc15f621334a262039ffaded5937e2844f88da61`, MIT. The grammar source ranges come from `node_modules/@vscode/tree-sitter-wasm/package.json`. Every artifact is pinned by distribution version, lockfile integrity and the SHA-256 below. The JavaScript binding `wasm/tree-sitter.js` has SHA-256 `874f4a37c4beddef04d8eb9a8dbd28a65b63111f2d2123a38fd3f5333ee046dd`.
+
+| Artifact under wasm/          | Source metadata                         | Licence                                                                   | SHA-256                                                            | Use and decision                               |
+| ----------------------------- | --------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------- |
+| `tree-sitter-bash.wasm`       | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `a14e9ed880b2c3f16cd00c796c38d237a3e9b028bdec5b4315c76976e67b01ca` | Retain in dependency payload; unused by Cortex |
+| `tree-sitter-c-sharp.wasm`    | Pinned distribution 0.3.1               | MIT (distribution)                                                        | `d12d85996c25957b4c1b71e26db2d7cc8a294997b60642e9c2a3b031b2c66dd3` | Retain in dependency payload; unused by Cortex |
+| `tree-sitter-cpp.wasm`        | Pinned distribution 0.3.1               | MIT (distribution)                                                        | `77a65bd42f43c2dcd69af40c12a6c32d6ed81d360c025e9feb28911f8339fd69` | Retain in dependency payload; unused by Cortex |
+| `tree-sitter-css.wasm`        | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `8a23977fe271357cce6f254ef88c9bebf3854602d8046605aef6a45c02135c59` | Retain in dependency payload; unused by Cortex |
+| `tree-sitter-go.wasm`         | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `9504573f352b20be7f2f1911754d710622aedc15afff16d5ed8fb5645681aee7` | Retain in dependency payload; unused by Cortex |
+| `tree-sitter-ini.wasm`        | Pinned distribution 0.3.1               | Apache-2.0 (upstream justinmk/tree-sitter-ini); distribution declares MIT | `1e8cdf3027209100fa54a43d0faed69721ae1116428164c8ad6dcc496a9aa6af` | Retain in dependency payload; unused by Cortex |
+| `tree-sitter-java.wasm`       | `^0.23.5` (source range only)           | MIT (distribution)                                                        | `4fdeac4ca6ca089f06c6f7e562abcac1733cd465728cc7031ebb73c2019122c4` | Retain in dependency payload; unused by Cortex |
+| `tree-sitter-javascript.wasm` | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `5fb488d0cabb4775a594bab85682de5ad6ce83c0d6ac997a9f82dd084d571240` | Retain: graph parsing                          |
+| `tree-sitter-php.wasm`        | `0.24.2` (source range only)            | MIT (distribution)                                                        | `d4df6a6ff08c87c3ec4f9cbb785fe09998a0cb570e03f57d7b19b3acfb146aa7` | Retain in dependency payload; unused by Cortex |
+| `tree-sitter-powershell.wasm` | Pinned distribution 0.3.1               | MIT (distribution)                                                        | `55526edd3545fb7e78ff88c39dd617d8b3c03a1d1a88209fffe5c64c7c7c8500` | Retain in dependency payload; unused by Cortex |
+| `tree-sitter-python.wasm`     | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `16108b50df4ee9a30168794252ab55e7c93bfc5765d7fa0aa3e335752c515f47` | Retain: graph parsing                          |
+| `tree-sitter-regex.wasm`      | `^0.25.0` (source range only)           | MIT (distribution)                                                        | `e63c28e3a023614e14f2086b0d818e190239ebe5b2fcce7e64a9940091d83a79` | Retain in dependency payload; unused by Cortex |
+| `tree-sitter-ruby.wasm`       | `^0.23.1` (source range only)           | MIT (distribution)                                                        | `09a96427d7c72f0613ed470cd9812223fc4a91d6a9c025c0235cc6bd59ff96f4` | Retain in dependency payload; unused by Cortex |
+| `tree-sitter-rust.wasm`       | Pinned distribution 0.3.1               | MIT (distribution)                                                        | `0dac14947cb04d94466e3df659f80a4e264c216a60b3eda175eae4cf12ed7a8d` | Retain in dependency payload; unused by Cortex |
+| `tree-sitter-tsx.wasm`        | `^0.23.2` (source range only)           | MIT (distribution)                                                        | `79e5da75ea62855a0cd67177685f0164eac87d5f630b3cbe1e0a099751ad30f8` | Retain: graph parsing                          |
+| `tree-sitter-typescript.wasm` | `^0.23.2` (source range only)           | MIT (distribution)                                                        | `778025db5a8be0e70f8ccc3671e486dfeddd048c25d9e8a70c26de2e1bf6f97d` | Retain: graph parsing                          |
+| `tree-sitter.wasm`            | Runtime 0.25.1; cgmanifest commit below | MIT (distribution)                                                        | `3a31af706ffdf4a7116b064cdd4988df6791823298615009fc5b6bccbd42909b` | Retain: parser runtime                         |
+
+### Upstream licences for the four loaded grammars
+
+The distributor's Microsoft MIT notice is accompanied by these upstream
+LICENSE references and inline upstream copyright lines. The links include the MIT terms. Both
+TypeScript and TSX use the tree-sitter-typescript project. The links use the
+lower-bound release tags from the distributor's declared source ranges; they do
+not assert the exact source revision used to build these WASM binaries. The
+artifact hashes and pinned distribution remain the binary identities. These
+copyright lines were checked against the linked release LICENSE files.
+
+| Loaded grammar | Upstream project and LICENSE                                                                                         | Upstream copyright               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `typescript`   | [tree-sitter-typescript v0.23.2 LICENSE](https://github.com/tree-sitter/tree-sitter-typescript/blob/v0.23.2/LICENSE) | Copyright (c) 2017 Max Brunsfeld |
+| `tsx`          | [tree-sitter-typescript v0.23.2 LICENSE](https://github.com/tree-sitter/tree-sitter-typescript/blob/v0.23.2/LICENSE) | Copyright (c) 2017 Max Brunsfeld |
+| `javascript`   | [tree-sitter-javascript v0.25.0 LICENSE](https://github.com/tree-sitter/tree-sitter-javascript/blob/v0.25.0/LICENSE) | Copyright (c) 2014 Max Brunsfeld |
+| `python`       | [tree-sitter-python v0.25.0 LICENSE](https://github.com/tree-sitter/tree-sitter-python/blob/v0.25.0/LICENSE)         | Copyright (c) 2016 Max Brunsfeld |
+
 ## Supplied third-party legal texts
 
 The blocks preserve the installed copyright, permission, conditions and disclaimers; line endings are normalized to LF and trailing whitespace is removed. Identical copies for the same name/version are reproduced once. Licence evidence paths are relative to the audited monorepo root, including nested npm installs.
+
+### @types/better-sqlite3@9.6.0
+
+Installed at `node_modules/@types/better-sqlite3`. Declared licence: MIT.
+
+Source: `node_modules/@types/better-sqlite3/LICENSE`.
+
+```text
+    MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+```
+
+### @types/node@22.20.7
+
+Installed at `node_modules/@types/node`. Declared licence: MIT.
+
+Source: `node_modules/@types/node/LICENSE`.
+
+```text
+    MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+```
+
+### @vscode/tree-sitter-wasm@0.3.1
+
+Installed at `node_modules/@vscode/tree-sitter-wasm`. Declared licence: MIT.
+
+Source: `node_modules/@vscode/tree-sitter-wasm/LICENSE`.
+
+```text
+    MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+```
 
 ### @anthropic-ai/sdk@1.17.0
 
@@ -1031,6 +1171,36 @@ Source: `node_modules/ts-algebra/LICENSE`.
 MIT License
 
 Copyright (c) 2020 Thomas Aribart
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### undici-types@6.21.0
+
+Installed at `node_modules/undici-types`. Declared licence: MIT.
+
+Source: `node_modules/undici-types/LICENSE`.
+
+```text
+MIT License
+
+Copyright (c) Matteo Collina and Undici contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

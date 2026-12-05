@@ -53,6 +53,11 @@ Verification starts with `strongest` and always uses `medium` or `high` effort.
 Profile `low` is raised to `medium` and `xhigh` is reduced to `high` for this role.
 An agent/model pair must differ from the implementer: either a different agent
 or a different model is sufficient. Changing effort alone is insufficient.
+Agent and model identities are compared case-insensitively, including inventory
+matching, model restrictions and fallback deduplication. A verifier using the
+implementer's agent with another model says "same agent as implementer, different
+model" in its reason. A planner may also verify if that identity did not implement
+or modify files; planning alone does not make it an author.
 
 ## Project overrides
 
@@ -90,7 +95,9 @@ by the normal profile preferences. Classes are `question`, `bug_fix`, `feature`,
 `implement`, `verify`. Targets accept arbitrary trimmed agent and model strings
 and the effort levels `low`, `medium`, `high`, `xhigh`. Explicit `verify` overrides
 must use `medium` or `high`. Unsafe verifier identities are skipped even when
-explicitly requested. Overrides cannot disable independent verification.
+explicitly requested. A verifier override equal to the implementer is explicitly
+reported as rejected in verification reasons (or the error if no verifier remains).
+Overrides cannot disable independent verification.
 
 The CLI assumes `claude-code` and `codex` are available unless `agents` replaces
 that inventory. This is a planning assumption, not executable or account
@@ -108,6 +115,10 @@ Profile fallback order is `small → coding → strongest`, `coding → stronges
 small`, or `strongest → coding → small`, starting from the requested profile.
 The first occurrence of an agent/model pair wins, including its effort setting.
 Fallback to a weaker profile is allowed when stronger choices are unavailable.
+Reasons identify a per-role preference group: group 0 is the class override;
+groups 1–3 follow that role's profile order. Lower groups are preferred, and
+targets within a group follow their configured list order. Group numbers describe
+preference sources, not model quality or independence scores.
 
 Before returning author fallbacks, the policy reserves the best eligible
 independent verification preference group (the class override list, or the first

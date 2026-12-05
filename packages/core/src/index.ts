@@ -1,10 +1,15 @@
 export const packageName = "@atelyohq/cortex-core";
-export { approximateTokenCounter, CompressorRegistry } from "./compressors.js";
+export {
+  approximateTokenCounter,
+  CompressorRegistry,
+  tokenContentKind,
+} from "./compressors.js";
 export type {
   CompressionResult,
   CompressionSource,
   Compressor,
   TokenCounter,
+  TokenContentKind,
 } from "./compressors.js";
 export {
   adaptiveBudget,
@@ -36,6 +41,8 @@ export {
 } from "./errors.js";
 export { EvidenceStore } from "./evidence-store.js";
 export { resolveProjectRoot } from "./project-root.js";
+export { snapshotEvidenceRows } from "./evidence-audit.js";
+export type { EvidenceRowsSnapshot } from "./evidence-audit.js";
 export {
   decisionStatuses,
   memoryLimits,

@@ -188,11 +188,10 @@ const originalBytes = store.recover(handle);
 ```
 
 Each entry in `registry.compressors` also exposes `name`, `applies(record)`
-and `compress(record)`. The default token counter estimates one token per three
-UTF-8 bytes, rounding up. For ASCII, this counts about a third more tokens per
-byte than the old four-character rule and accounts for multibyte text. Pass a
-`TokenCounter` as the registry's second constructor argument to supply an exact
-tokenizer or another estimate.
+and `compress(record)`. The default token counter uses separately calibrated
+code/prose rates from UTF-8 bytes, rounding up. See [packing](../../docs/packing.md)
+for the corpus and measurements. Pass a `TokenCounter` as the registry's second
+constructor argument to supply an exact tokenizer or another estimate.
 
 A handle identifies the archived SHA-256 digest and a half-open byte range.
 Compression snapshots inline text on demand and leaves the evidence row and
@@ -297,9 +296,9 @@ omission, in priority order. After pins, up to two highest-ranked implementation
 files with positive task relevance or a nonzero graph score get first choice of
 space, ahead of documents and other evidence. These reservations cannot overflow
 the budget. When one cannot fit, the builder can
-send a labeled source excerpt around its strongest matching line, with original
-line numbers and a recovery handle. This excerpt is a stopgap; syntax outlines
-are tracked in [issue #79](https://github.com/singhharsh1708/cortex/issues/79).
+send a cached Tree-sitter outline through the injected graph provider, with
+signatures, structure and a recovery handle. See [packing](../../docs/packing.md)
+for hash checks, fallback behavior and tokenizer calibration.
 
 When the budget is tight, generic `README`, `package.json` and `__init__.py`
 files are selected last unless the task names them, matches their body or path,

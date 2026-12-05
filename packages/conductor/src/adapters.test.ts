@@ -182,9 +182,13 @@ describe("native adapters (fake binaries only)", () => {
     ).toBe("last");
   });
 
-  it.each([ClaudeAgentAdapter, CodexAgentAdapter, CursorAgentAdapter])(
-    "returns no assistant text for event-only output from %s",
-    async (Adapter) => {
+  it.each(
+    [ClaudeAgentAdapter, CodexAgentAdapter, CursorAgentAdapter].map(
+      (Adapter) => ({ Adapter, name: Adapter.name }),
+    ),
+  )(
+    "returns no assistant text for event-only output from $name",
+    async ({ Adapter }) => {
       await fake(
         emit({ type: "result", usage: claudeUsage }) +
           emit({ type: "turn.completed", usage: codexUsage }),
@@ -429,32 +433,36 @@ describe("native adapters (fake binaries only)", () => {
     await expect(stat(join(cwd, "escaped"))).rejects.toThrow();
   });
 
-  it.each([
-    [
-      ClaudeAgentAdapter,
+  it.each(
+    (
       [
-        "-p",
-        "--permission-mode",
-        "plan",
-        "--no-session-persistence",
-        "--output-format",
-        "json",
-      ],
-    ],
-    [
-      CodexAgentAdapter,
-      [
-        "exec",
-        "--json",
-        "--ephemeral",
-        "--skip-git-repo-check",
-        "-s",
-        "read-only",
-        "-",
-      ],
-    ],
-    [CursorAgentAdapter, ["-p", "--output-format", "json"]],
-  ] as const)("maps read-only permissions for %s", async (Adapter, args) => {
+        [
+          ClaudeAgentAdapter,
+          [
+            "-p",
+            "--permission-mode",
+            "plan",
+            "--no-session-persistence",
+            "--output-format",
+            "json",
+          ],
+        ],
+        [
+          CodexAgentAdapter,
+          [
+            "exec",
+            "--json",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "-s",
+            "read-only",
+            "-",
+          ],
+        ],
+        [CursorAgentAdapter, ["-p", "--output-format", "json"]],
+      ] as const
+    ).map(([Adapter, args]) => ({ Adapter, args, name: Adapter.name })),
+  )("maps read-only permissions for $name", async ({ Adapter, args }) => {
     await fake(record);
     await new Adapter({ binary, env }).run({
       prompt: "review",
@@ -518,6 +526,20 @@ describe("native adapters (fake binaries only)", () => {
       "tracked.txt",
     ]);
   });
+
+  it.each(["new name.txt", "new\nname.txt"])(
+    "reports both paths of a new staged rename to %j",
+    async (destination) => {
+      await fake(
+        `require('node:child_process').execFileSync('git', ['mv', 'tracked.txt', ${JSON.stringify(destination)}]);`,
+      );
+      const result = await new CommandAgentAdapter({
+        command: [binary],
+        env,
+      }).run({ prompt: "task", cwd });
+      expect(result.changedFiles).toEqual([destination, "tracked.txt"].sort());
+    },
+  );
 
   it("reports paths relative to a repository subdirectory and ignores its siblings", async () => {
     const subdirectory = join(cwd, "sub dir");
