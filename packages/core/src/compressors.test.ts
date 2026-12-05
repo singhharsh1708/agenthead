@@ -22,6 +22,16 @@ function fixture(name: string): Buffer {
 }
 
 describe("compressor registry", () => {
+  it("calibrates ASCII code estimates upward by a third and counts UTF-8 bytes", () => {
+    const code = "const value = 123;\n".repeat(100);
+    const oldEstimate = Math.ceil(code.length / 4);
+    expect(approximateTokenCounter.count(code) / oldEstimate).toBeCloseTo(
+      4 / 3,
+      2,
+    );
+    expect(approximateTokenCounter.count("café 🍎")).toBe(4);
+    expect(approximateTokenCounter.count("界".repeat(30))).toBe(30);
+  });
   let project: string;
   let store: EvidenceStore;
   let registry: CompressorRegistry;

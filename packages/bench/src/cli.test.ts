@@ -614,7 +614,15 @@ describe("cortex-bench run --agent claude, with a mocked client", () => {
     expect(report.config.contextBudget).toBe(4000);
     expect(requests).toHaveLength(2);
     const cortexFirst = requests[1]!.messages[0]!.content as string;
-    expect(Buffer.byteLength(cortexFirst)).toBeGreaterThan(12_000);
+    // The explicit budget carries the full target and more than an adaptive
+    // pack; calibrated token counts and filler suppression reduce its bytes.
+    expect(cortexFirst).toContain(
+      await readFile(
+        join(set, "inventory-reservations/fixture/stockroom/inventory.py"),
+        "utf8",
+      ),
+    );
+    expect(Buffer.byteLength(cortexFirst)).toBeGreaterThan(6_000);
     expect(report.summary.cortex.noopAttempts).toBe(0);
   });
 

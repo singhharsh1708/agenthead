@@ -109,6 +109,25 @@ Both configurations snapshot UTF-8 fixture files without NUL bytes in stable pat
 
 `--context-budget` sets the Cortex evidence-text budget. The default, `adaptive`, gives `buildPack` no budget, so core sizes it from the candidates (one token in twenty, from 1,000 to 4,000) and decides when a pack would not pay: candidates that are all files under 6,000 tokens, or a task that names every file the pack would keep in full, get no pack (see the [core README](../core/README.md)). A number, zero included, packs to that budget every time, with no noop, as before this option existed. The budget is separate from the USD `--budget`. Core can exceed the context budget for pinned evidence; the prompt, file labels, the omitted list and other metadata are outside core's evidence budget. Tiny fixtures are noops under `adaptive` and may fit entirely under a number, so both configurations can have identical usage. The bundled `incident-trace` task exercises packing. The fake estimates tokens from the complete prepared input, including metadata, with a fixed cached prefix and output. It copies `input.txt` to `answer.txt`, unless the prompt quotes text in backticks: then it writes the first line containing that text from the files the prompt names ("the worker log" names `logs/worker.log`), reading only its prepared input. `--fake-recover` (or `RunConfig.fakeRecover: true`) lets it first recover each such file that Cortex shows as a view or omits, adding the recovered text's estimated tokens to usage. It recovers nothing else, so copy tasks and named files that fit whole cost no recoveries. Baseline attempts have no packed handles to recover.
 
+## Offline target-selection check
+
+After building, run `npx vitest run packages/bench/src/pack-evaluation.test.ts --reporter=verbose`
+to evaluate selection without an agent or model API. It uses only each coding
+task's prompt and fixture, then compares included file paths with the paths under
+`solution/`; solution contents never enter the pack. It reports each target as
+`full`, `view` or `omitted`, and requires at least 8 of 10 tasks to include their
+targets. The test runs both without a graph and with an existing Tree-sitter
+index. Context preparation reads an existing workspace `.cortex/graph.db` without
+creating or refreshing it.
+
+The calibrated adaptive pack includes 8/10 targets in both modes: seven full
+files and an excerpt of `stockroom/inventory.py`. `flag-rollout` and
+`settings-merge` remain misses. This measures target presence, not task success.
+Core estimates one token per three UTF-8 bytes (about a third more for ASCII
+code than the old four-character estimate); exact model counts still require
+an injected tokenizer. Source reservations and excerpts stay within the text
+budget, with pinned evidence the only allowed overflow.
+
 ## Reading the report
 
 The JSON report records the run settings as `config`, every attempt as `attempts`, and summaries for the run (`summary`), each group (`groups`) and each task (`tasks`). Each summary has adjacent `baseline` and `cortex` objects containing `attempts`, `successes`, `successRate`, `totalCost`, `costPerSuccess`, `inputTokens`, `outputTokens`, `cachedTokens`, `cacheWriteTokens`, `unreportedCost`, `recoveries`, `noopAttempts` (attempts in which Cortex sent no pack, always 0 for baseline) and `wallTimeMs`. `unreportedCost` is the part of the cost charged for calls that reported no usage (see "Cost"). Token, recovery and wall time totals include failed attempts. The Markdown table places baseline and Cortex metrics side by side at each level, with wall time in seconds, and a line under it says in how many attempts Cortex sent no pack.

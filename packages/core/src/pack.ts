@@ -134,14 +134,82 @@ const stopWords = new Set(
   ),
 );
 const commonPathWords = new Set(
-  "src lib index test tests dist log logs".split(" "),
+  "src lib index test dist log ts tsx js jsx mjs cjs mts cts py md json".split(
+    " ",
+  ),
 );
+
+/** Small English stemmer shared by prose, paths and identifier components. */
+function stem(word: string): string {
+  if (word.length <= 3 || !/^[a-z]+$/.test(word)) return word;
+  let root = word.replace(/ies$/, "y").replace(/(?<![su])s$/, "");
+  if (root.length < 3) return word;
+  const inflected = /(?:ing|ed|er)$/.test(root);
+  // Apply -er after -ing/-ed too, so order and ordering share a root.
+  for (const suffix of [/(?:ing|ed)$/, /er$/]) {
+    const next = root.replace(suffix, "");
+    if (next.length < 3) return root;
+    root = next;
+  }
+  if (inflected) {
+    // Porter undoubling preserves l, s and z (called -> call, passed -> pass).
+    const next = root.replace(/([^aeioulsz])\1$/, "$1");
+    if (next.length < 3) return root;
+    root = next;
+  }
+  // Keep short final-e words distinct from -er roots (time versus timer).
+  return root.length > 4 ? root.replace(/e$/, "") : root;
+}
 
 function words(text: string): Set<string> {
   return new Set(
-    (text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).filter(
-      (word) => !stopWords.has(word),
-    ),
+    (
+      text
+        .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+        .toLowerCase()
+        .match(/[\p{L}\p{N}]+/gu) ?? []
+    )
+      .filter((word) => !stopWords.has(word))
+      .map(stem),
+  );
+}
+
+function sourceFile(entry: Candidate): boolean {
+  return (
+    entry.record.kind === "source" &&
+    entry.record.source.type === "file" &&
+    /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|rb|php|c|h|cpp|cs|swift)$/i.test(
+      entry.record.source.path,
+    ) &&
+    !/(?:^|\/)(?:__init__\.py|test[s]?\/)|(?:\.test|\.spec)\.[^.]+$/i.test(
+      entry.record.source.path,
+    )
+  );
+}
+
+function filler(
+  entry: Candidate,
+  names: Set<string>,
+  taskWords: Set<string>,
+): boolean {
+  const source = entry.record.source;
+  if (source.type !== "file") return false;
+  const basename = normalizePath(source.path).split("/").at(-1)!.toLowerCase();
+  // Generic entry points without task overlap can wait until other evidence
+  // has had its choice of space. Body and path matches both count.
+  const topics = /^readme(?:\.|$)/.test(basename)
+    ? "readme overview onboarding install installation setup"
+    : basename === "package.json"
+      ? "package dependency dependencies script build version npm"
+      : basename === "__init__.py"
+        ? "export initialize initialization package import"
+        : undefined;
+  return (
+    topics !== undefined &&
+    entry.relevance === 0 &&
+    !entry.pinned &&
+    !namesFile(source.path, names) &&
+    ![...words(topics)].some((word) => taskWords.has(word))
   );
 }
 
@@ -215,6 +283,55 @@ function full(candidate: Candidate): PackItem {
     text: candidate.text,
     tokens: candidate.tokens,
   };
+}
+
+/** Stopgap until syntax outlines (#79): a source window around task matches. */
+function sourceExcerpt(
+  entry: Candidate,
+  taskWords: Set<string>,
+  limit: number,
+  counter: TokenCounter,
+): string {
+  const lines = entry.text.split("\n");
+  let center = 0;
+  let best = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const matches = [...words(lines[i]!)].filter((word) =>
+      taskWords.has(word),
+    ).length;
+    if (matches > best) {
+      best = matches;
+      center = i;
+    }
+  }
+  let start = center;
+  let end = center + 1;
+  const render = (from: number, to: number) =>
+    `[Source excerpt: lines ${from + 1}-${to} of ${lines.length}; recover for full file]\n${lines.slice(from, to).join("\n")}`;
+  let view = render(start, end);
+  if (counter.count(view) > limit) return "";
+  // Grow on both sides, retaining original line order and exact source bytes.
+  while (start > 0 || end < lines.length) {
+    let grew = false;
+    if (end < lines.length) {
+      const next = render(start, end + 1);
+      if (counter.count(next) <= limit) {
+        end++;
+        view = next;
+        grew = true;
+      }
+    }
+    if (start > 0) {
+      const next = render(start - 1, end);
+      if (counter.count(next) <= limit) {
+        start--;
+        view = next;
+        grew = true;
+      }
+    }
+    if (!grew) break;
+  }
+  return view;
 }
 
 function compare(a: Candidate, b: Candidate): number {
@@ -388,11 +505,29 @@ export function buildPack({
   const graphScores = new Map<string, number>();
   if (graphSignals) {
     try {
+      const resolved = graphSignals.resolveTaskFiles(task);
+      const explicitNames = [...names].filter((name) =>
+        /[/\\]|[\p{L}_]\.[\p{L}_]/u.test(name),
+      );
+      const explicit = explicitNames.length
+        ? graphSignals.resolveTaskFiles(explicitNames.join(" "))
+        : [];
+      // Task prose often names behavior rather than a symbol. The strongest
+      // lexical implementations also anchor graph traversal to their helpers.
+      const inferred = explicit.length
+        ? []
+        : entries
+            .filter((entry) => sourceFile(entry) && entry.relevance > 0)
+            .sort(
+              (a, b) =>
+                6 * b.pathRelevance +
+                  4 * b.relevance -
+                  (6 * a.pathRelevance + 4 * a.relevance) || compare(a, b),
+            )
+            .slice(0, 2)
+            .map((entry) => sourceText(entry.record));
       const anchors = [
-        ...new Set([
-          ...graphSignals.resolveTaskFiles(task),
-          ...(changedFiles ?? []),
-        ]),
+        ...new Set([...resolved, ...inferred, ...(changedFiles ?? [])]),
       ].sort();
       const changeRoots =
         changedFiles ??
@@ -478,8 +613,27 @@ export function buildPack({
   const registry = new CompressorRegistry(source, counter);
   const selected: PackItem[] = [];
   const omitted: OmittedPackItem[] = [];
-  for (const entry of ranked) {
-    if (entry.pinned) continue;
+  // Reserve the first choice of space for up to two relevant implementation files.
+  // These are not pins: only pinned evidence may overflow the budget.
+  const reserved = ranked
+    .filter(
+      (entry) =>
+        !entry.pinned &&
+        sourceFile(entry) &&
+        (entry.relevance > 0 || (graphScores.get(entry.record.id) ?? 0) > 0),
+    )
+    .slice(0, 2);
+  const remaining = ranked.filter(
+    (entry) => !entry.pinned && !reserved.includes(entry),
+  );
+  const isFiller = (entry: Candidate) =>
+    filler(entry, names, taskWords) && !graphScores.get(entry.record.id);
+  const selectionOrder = [
+    ...reserved,
+    ...remaining.filter((entry) => !isFiller(entry)),
+    ...remaining.filter(isFiller),
+  ];
+  for (const entry of selectionOrder) {
     if (usedTokens + entry.tokens <= budget) {
       selected.push(full(entry));
       usedTokens += entry.tokens;
@@ -487,7 +641,20 @@ export function buildPack({
     }
     // Pinned overflow is the only permitted budget overflow.
     if (pinnedTokens <= budget) {
-      const result = registry.compress(entry.record);
+      let result = registry.compress(entry.record);
+      if (
+        reserved.includes(entry) &&
+        counter.count(result.view) > budget - usedTokens
+      ) {
+        const excerpt = sourceExcerpt(
+          entry,
+          taskWords,
+          budget - usedTokens,
+          counter,
+        );
+        if (excerpt && counter.count(excerpt) < counter.count(result.view))
+          result = { ...result, view: excerpt };
+      }
       const tokens = counter.count(result.view);
       const savings = entry.tokens - tokens;
       if (
