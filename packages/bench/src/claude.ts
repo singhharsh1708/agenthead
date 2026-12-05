@@ -1,4 +1,5 @@
 import { isUtf8 } from "node:buffer";
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, sep } from "node:path";
@@ -13,7 +14,7 @@ import {
 } from "./runner.js";
 
 export const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
-/** Model calls per attempt, in both configurations. */
+/** Logical model turns per attempt, in both configurations; retries share a turn. */
 export const CLAUDE_MAX_TURNS = 30;
 /** Output tokens per call, thinking included. */
 export const CLAUDE_MAX_TOKENS = 16_000;
@@ -96,7 +97,7 @@ export interface ClaudeAgentOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-const system = `You are a software engineer resolving an issue in a small repository. The repository is your workspace. Explore it with list_files and read_file, and change it with write_file; paths are relative to the workspace root. run_check runs the task's hidden acceptance check on the workspace and reports only whether it passed. Run it after your change and keep working until it passes. When it passes, or when you cannot make progress, reply with a one-line summary and no tool calls.`;
+const system = `You are a software engineer resolving an issue in a small repository. The repository is your workspace. Explore it with list_files and read_file, and change it with write_file; paths are relative to the workspace root. run_check runs the task's hidden acceptance check on the workspace and reports only whether it passed. Run it after your change and keep working until it passes.`;
 
 const workspaceTools: Anthropic.Tool[] = [
   {
@@ -178,6 +179,39 @@ const recoverTool: Anthropic.Tool = {
     additionalProperties: false,
   },
 };
+
+const editTool: Anthropic.Tool = {
+  name: "edit_file",
+  description:
+    "Replace exactly one occurrence of old_string with new_string in a UTF-8 workspace file. old_string must be nonempty and unique. Use write_file to create files.",
+  input_schema: {
+    type: "object",
+    properties: {
+      path: { type: "string" },
+      old_string: { type: "string" },
+      new_string: { type: "string" },
+    },
+    required: ["path", "old_string", "new_string"],
+    additionalProperties: false,
+  },
+};
+
+function toolsFor(context: AttemptContext): Anthropic.Tool[] {
+  const tools = workspaceTools.flatMap((tool) =>
+    tool.name === "write_file" && context.config.editTool
+      ? [tool, editTool]
+      : [tool],
+  );
+  if (sentPack(context)) tools.push(recoverTool);
+  // Tools precede the system prompt in the provider's cache prefix.
+  return context.config.prefixCache
+    ? tools.map((tool, index) =>
+        index === tools.length - 1
+          ? { ...tool, cache_control: { type: "ephemeral" } }
+          : tool,
+      )
+    : tools;
+}
 
 /**
  * The Cortex pack as the first message shows it, in pack order. Recovery is by
@@ -324,13 +358,43 @@ class Workspace {
       : listed;
   }
 
-  async read(path: string): Promise<string> {
+  relativePath(path: string): string {
+    return this.#boundary.resolveSource(path).relativePath.split(sep).join("/");
+  }
+
+  async #read(path: string): Promise<string> {
     const content = await readFile(
       this.#boundary.resolveSource(path).absolutePath,
     );
     if (content.includes(0) || !isUtf8(content))
       throw new ToolError("Not a UTF-8 text file");
-    return clip(content.toString("utf8"));
+    return content.toString("utf8");
+  }
+
+  async read(path: string): Promise<string> {
+    return clip(await this.#read(path));
+  }
+
+  async edit(
+    path: string,
+    oldString: string,
+    newString: string,
+  ): Promise<string> {
+    if (!this.#writable)
+      throw new ToolError("The workspace is read-only in this run");
+    if (!oldString) throw new ToolError("old_string must not be empty");
+    const content = await this.#read(path);
+    const index = content.indexOf(oldString);
+    if (index < 0) throw new ToolError("old_string was not found in the file");
+    if (content.indexOf(oldString, index + 1) >= 0)
+      throw new ToolError("old_string must occur exactly once in the file");
+    await this.write(
+      path,
+      content.slice(0, index) +
+        newString +
+        content.slice(index + oldString.length),
+    );
+    return `Edited ${path}`;
   }
 
   async write(path: string, content: string): Promise<string> {
@@ -400,6 +464,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
     task: Readonly<{ id: string; group: string; prompt: string }>,
     context: AttemptContext,
   ): Promise<Usage> {
+    let requested = false;
     const usage: Required<Usage> = {
       inputTokens: 0,
       cachedTokens: 0,
@@ -408,15 +473,20 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       unreportedCost: 0,
     };
     try {
-      await this.#loop(task.prompt, context, usage);
+      await this.#loop(
+        task.prompt,
+        {
+          ...context,
+          recordRequest: (request) => {
+            requested = true;
+            context.recordRequest(request);
+          },
+        },
+        usage,
+      );
     } catch (error) {
       // Charge what was spent before the failure, then report it without the key.
-      if (
-        usage.inputTokens > 0 ||
-        usage.outputTokens > 0 ||
-        usage.unreportedCost > 0
-      )
-        await context.finish(usage);
+      if (requested) await context.finish(usage);
       throw this.#safe(error);
     }
     return context.finish(usage);
@@ -440,15 +510,42 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       context.workspace,
       config.permissions === "workspace-write",
     );
-    const tools = pack ? [...workspaceTools, recoverTool] : workspaceTools;
-    const first = pack ? `${prompt}\n\n${renderPack(pack)}` : prompt;
+    const tools = toolsFor(context);
+    const instructions =
+      system +
+      (config.editTool
+        ? " You can also use edit_file for a small, unique text replacement."
+        : "") +
+      (config.stopOnPass
+        ? " A passing run_check ends the attempt immediately; no summary is needed. When you cannot make progress, reply with a one-line summary and no tool calls."
+        : " When it passes, or when you cannot make progress, reply with a one-line summary and no tool calls.");
+    const systemPrompt: string | Anthropic.TextBlockParam[] = config.prefixCache
+      ? [
+          {
+            type: "text",
+            text: instructions,
+            cache_control: { type: "ephemeral" },
+          },
+        ]
+      : instructions;
+    const taskContent = pack ? `${prompt}\n\n${renderPack(pack)}` : prompt;
+    // At the very start of task content, before any reusable task or pack text.
+    // Keep the nonce stable across turns and retries within this attempt.
+    const first =
+      config.coldCache !== false
+        ? `Attempt nonce: ${randomUUID()}\n\n${taskContent}`
+        : taskContent;
     const messages: Anthropic.MessageParam[] = [
       { role: "user", content: first },
     ];
     // Upper bound on the next prompt: no token is shorter than a byte, and
     // later prompts are the last one, its reply and the results added since.
     let nextInput =
-      bytes(system) +
+      bytes(
+        typeof systemPrompt === "string"
+          ? systemPrompt
+          : JSON.stringify(systemPrompt),
+      ) +
       bytes(JSON.stringify(tools)) +
       bytes(first) +
       FRAMING_TOKENS;
@@ -470,7 +567,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
           response = await this.#client.messages.create({
             model: config.model,
             max_tokens: CLAUDE_MAX_TOKENS,
-            system,
+            system: systemPrompt,
             tools,
             messages,
             output_config: { effort: "medium" },
@@ -483,8 +580,18 @@ export class ClaudeAgentAdapter implements AgentAdapter {
         } catch (error) {
           // A timeout or a dropped connection may still have been billed in
           // full, without usage to show for it: charge the whole reservation.
-          if (error instanceof Anthropic.APIConnectionError)
-            usage.unreportedCost += reserve;
+          const unreportedCost =
+            error instanceof Anthropic.APIConnectionError ? reserve : 0;
+          usage.unreportedCost += unreportedCost;
+          context.recordRequest({
+            turn,
+            usageReported: false,
+            inputTokens: 0,
+            cachedTokens: 0,
+            cacheWriteTokens: 0,
+            outputTokens: 0,
+            unreportedCost,
+          });
           if (retry >= CLAUDE_MAX_RETRIES || !retryable(error)) throw error;
           await this.#sleep(retryDelay(error, retry));
         }
@@ -497,6 +604,15 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       usage.cachedTokens += cacheRead;
       usage.cacheWriteTokens += cacheWrite;
       usage.outputTokens += reported.output_tokens;
+      context.recordRequest({
+        turn,
+        usageReported: true,
+        inputTokens: promptTokens,
+        cachedTokens: cacheRead,
+        cacheWriteTokens: cacheWrite,
+        outputTokens: reported.output_tokens,
+        unreportedCost: 0,
+      });
       const unpriced = unpricedBilling(reported);
       if (unpriced)
         throw new StopRunError(
@@ -513,8 +629,17 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       if (response.stop_reason !== "tool_use") return;
       const results: Anthropic.ToolResultBlockParam[] = [];
       for (const block of response.content) {
-        if (block.type === "tool_use")
-          results.push(await this.#runTool(block, workspace, context));
+        if (block.type === "tool_use") {
+          const result = await this.#runTool(block, workspace, context);
+          results.push(result);
+          if (
+            config.stopOnPass &&
+            block.name === "run_check" &&
+            !result.is_error &&
+            result.content === checkReports.passed
+          )
+            return;
+        }
       }
       messages.push({ role: "user", content: results });
       nextInput =
@@ -542,8 +667,11 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       switch (block.name) {
         case "list_files":
           return result(workspace.list(textField(input, "path")));
-        case "read_file":
-          return result(await workspace.read(required(input, "path")));
+        case "read_file": {
+          const path = required(input, "path");
+          context.recordFileRead(workspace.relativePath(path));
+          return result(await workspace.read(path));
+        }
         case "write_file":
           return result(
             await workspace.write(
@@ -553,6 +681,16 @@ export class ClaudeAgentAdapter implements AgentAdapter {
           );
         case "run_check":
           return result(checkReports[await context.runCheck()]);
+        case "edit_file":
+          if (context.config.editTool)
+            return result(
+              await workspace.edit(
+                required(input, "path"),
+                required(input, "old_string"),
+                required(input, "new_string"),
+              ),
+            );
+          break;
         case "recover":
           if (pack) {
             const path = required(input, "path");
@@ -568,7 +706,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
             return result(clip(context.recover(item.handle).toString("utf8")));
           }
       }
-      const names = (pack ? [...workspaceTools, recoverTool] : workspaceTools)
+      const names = toolsFor(context)
         .map((tool) => tool.name)
         .join(", ");
       return result(

@@ -57,6 +57,11 @@ const help = `Usage: cortex-bench run [--tasks <dir>] [options]
                                        pay; a number packs to that budget, every time
   --fake-recover                       Let the fake recover files its task names
                                        when Cortex shows a view or omits them
+  --cold-cache                         Isolate Claude task caches per attempt (default)
+  --no-cold-cache                      Allow task cache reuse across attempts
+  --stop-on-pass                       End on a passing run_check, with no summary turn
+  --edit-tool                          Offer edit_file (old_string/new_string)
+  --prefix-cache                       Cache system prompt and tools explicitly
   --out <file>                         JSON report path (default report.json)
 
 Each task/repeat runs baseline and cortex (core buildPack). The fake gets raw
@@ -132,6 +137,11 @@ export async function runCli(
       "check-timeout": { type: "string" },
       "context-budget": { type: "string", default: "adaptive" },
       "fake-recover": { type: "boolean", default: false },
+      "cold-cache": { type: "boolean", default: true },
+      "no-cold-cache": { type: "boolean", default: false },
+      "stop-on-pass": { type: "boolean", default: false },
+      "edit-tool": { type: "boolean", default: false },
+      "prefix-cache": { type: "boolean", default: false },
       out: { type: "string", default: "report.json" },
     },
   });
@@ -205,6 +215,10 @@ export async function runCli(
     permissions: values.permissions,
     repeats: Number(values.repeats),
     rates,
+    coldCache: values["cold-cache"] && !values["no-cold-cache"],
+    stopOnPass: values["stop-on-pass"],
+    editTool: values["edit-tool"],
+    prefixCache: values["prefix-cache"],
     contextBudget:
       values["context-budget"] === "adaptive"
         ? "adaptive"
