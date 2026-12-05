@@ -1846,6 +1846,186 @@ td.num {
   white-space: nowrap;
 }
 
+/* One-time reveals. They only hide content when JS is running (html.js, set
+   in <head>) and motion is allowed. site.js arms them as soon as it runs; if
+   it never does, the failsafe shows the transcript after 2.5 seconds. */
+@media (prefers-reduced-motion: no-preference) {
+  .js .terminal[data-reveal] .ln {
+    opacity: 0;
+    animation: show 0s 2.5s forwards;
+  }
+
+  .js .terminal.is-armed .ln {
+    animation: none;
+  }
+
+  .js .terminal.is-playing .ln {
+    animation: line-in 0.18s var(--ease) var(--d, 0s) both;
+  }
+
+  .js .terminal.is-playing .cmd {
+    animation: type-in calc(var(--n) * 26ms) steps(var(--n), end) var(--d, 0s)
+      both;
+  }
+
+  .loop-figure.is-armed .loop-node {
+    fill: var(--paper);
+  }
+
+  .loop-figure.is-armed .loop-wide .loop-head {
+    transform: translate(10px, 104px);
+  }
+
+  .loop-figure.is-armed .loop-narrow .loop-head {
+    transform: translate(40px, 20px);
+  }
+
+  .loop-figure.is-playing .loop-node {
+    animation: node-fill 0.3s var(--ease) var(--at) both;
+  }
+
+  .loop-figure.is-playing .loop-wide .loop-head {
+    animation: head-wide 3.9s both;
+  }
+
+  .loop-figure.is-playing .loop-narrow .loop-head {
+    animation: head-narrow 3.9s both;
+  }
+}
+
+@keyframes show {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes line-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes type-in {
+  from {
+    opacity: 1;
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    opacity: 1;
+    clip-path: inset(0);
+  }
+}
+
+@keyframes node-fill {
+  from {
+    fill: var(--paper);
+  }
+
+  to {
+    fill: var(--ink);
+  }
+}
+
+/* One run: plan, implement, verify, BLOCK back to implement, verify, ship.
+   The head rests at each step; the times match the --at delays in
+   run-loop.html. */
+@keyframes head-wide {
+  0%,
+  5% {
+    transform: translate(10px, 104px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  }
+
+  16%,
+  23.5% {
+    transform: translate(180px, 104px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  }
+
+  35%,
+  42.5% {
+    transform: translate(360px, 104px);
+    animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+
+  47% {
+    transform: translate(360px, 34px);
+    animation-timing-function: linear;
+  }
+
+  58.5% {
+    transform: translate(180px, 34px);
+    animation-timing-function: cubic-bezier(0, 0, 0.6, 1);
+  }
+
+  63%,
+  70.5% {
+    transform: translate(180px, 104px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  }
+
+  82%,
+  89.5% {
+    transform: translate(360px, 104px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  }
+
+  100% {
+    transform: translate(520px, 104px);
+  }
+}
+
+@keyframes head-narrow {
+  0%,
+  5% {
+    transform: translate(40px, 20px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  }
+
+  16%,
+  23.5% {
+    transform: translate(40px, 112px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  }
+
+  35%,
+  42.5% {
+    transform: translate(40px, 212px);
+    animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+
+  47% {
+    transform: translate(12px, 212px);
+    animation-timing-function: linear;
+  }
+
+  58.5% {
+    transform: translate(12px, 112px);
+    animation-timing-function: cubic-bezier(0, 0, 0.6, 1);
+  }
+
+  63%,
+  70.5% {
+    transform: translate(40px, 112px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  }
+
+  82%,
+  89.5% {
+    transform: translate(40px, 212px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  }
+
+  100% {
+    transform: translate(40px, 322px);
+  }
+}
+
 @media (max-width: 1050px) {
   .site-wrap {
     padding-inline: 28px;

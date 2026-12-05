@@ -1,6 +1,7 @@
 // Enhance the readable static site; navigation and examples need no JavaScript.
 (() => {
   const document = globalThis.document;
+  const matches = (query) => globalThis.matchMedia(query).matches;
 
   // Kramdown leaves ordinary Markdown tables unwrapped. Keep wide CLI/reference
   // tables inside the text column, while retaining native table semantics.
@@ -94,4 +95,42 @@
       menu.querySelector("summary")?.focus();
     });
   }
+
+  // One-time reveals: the hero transcript types itself and the run loop plays
+  // one run, each the first time it scrolls into view. Without JS, or with
+  // reduced motion, both stay as they are drawn.
+  if (matches("(prefers-reduced-motion: reduce)")) return;
+  const play = (element, start) => {
+    element.classList.add("is-armed");
+    const observer = new globalThis.IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        start();
+        element.classList.add("is-playing");
+      },
+      { threshold: 0.35 },
+    );
+    observer.observe(element);
+  };
+
+  for (const terminal of document.querySelectorAll(".terminal[data-reveal]"))
+    play(terminal, () => {
+      let at = 250;
+      for (const line of terminal.querySelectorAll(".ln")) {
+        // The run's verdict waits a beat, as if the agents were working.
+        if (line.classList.contains("verdict")) at += 650;
+        line.style.setProperty("--d", `${at}ms`);
+        if (line.classList.contains("cmd")) {
+          const length = line.textContent.length;
+          line.style.setProperty("--n", String(length));
+          at += length * 26 + 300;
+        } else at += 55;
+        // Pause before the second command.
+        if (line.nextElementSibling?.classList.contains("gap")) at += 500;
+      }
+    });
+
+  for (const figure of document.querySelectorAll("[data-loop]"))
+    play(figure, () => {});
 })();
