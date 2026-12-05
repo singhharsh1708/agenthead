@@ -20,6 +20,7 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "dependencies": {
+    "@atelyohq/cortex-conductor": "0.0.0",
     "@atelyohq/cortex-core": "0.0.0",
     "@atelyohq/cortex-graph": "0.0.0"
   }
