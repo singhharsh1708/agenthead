@@ -24,7 +24,7 @@ prompt or calls a model. The output includes all three registered agents:
 | ID       | Required executable | Login evidence                                                                  |
 | -------- | ------------------- | ------------------------------------------------------------------------------- |
 | `claude` | `claude`            | `.claude/.credentials.json` or an existing auth environment variable            |
-| `codex`  | `codex`             | `.codex/auth.json` with credential fields                                       |
+| `codex`  | `codex`             | `.codex/auth.json` with credential fields, `OPENAI_API_KEY` or `CODEX_API_KEY`  |
 | `cursor` | `cursor-agent`      | `.cursor/cli-config.json`, `.config/cursor/cli-config.json` or `CURSOR_API_KEY` |
 
 Paths are relative to the user's home. `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
@@ -34,10 +34,10 @@ launcher alone does not provide the Cursor adapter.
 `available` means the binary and local credential evidence were found. It does
 not validate expiration, account entitlement or service connectivity.
 `not-installed` means the required binary was absent. `login-required` means
-Codex has no readable file-backed login and no configured keyring store.
+Codex has no readable file-backed login, environment key or configured OS credential store.
 `auth-unknown` means an installed agent has no supported local login evidence;
 an OS credential store may still hold a valid login. In particular, Codex with
-`cli_auth_credentials_store = "keyring"` in its user `config.toml` reports
+`cli_auth_credentials_store = "keyring"` or `"auto"` in its user `config.toml` reports
 `auth-unknown` when `auth.json` is absent. Discovery never queries the keyring.
 Generic command templates are configured by callers and are not discovered.
 JSON includes `id`, `name`, `binary`, `installed`, `loggedIn` and `status`;
@@ -85,6 +85,11 @@ is omitted because no supported flag is assumed.
 sandbox with `-s` and skips the Git repository check, as documented in the
 [official OpenAI CLI reference](https://developers.openai.com/codex/cli/reference/).
 Claude maps `workspace-write` to `acceptEdits` and `read-only` to `plan`.
+In headless mode, `acceptEdits` permits file edits but denies other Bash
+commands, including test commands, unless the user's Claude tool permissions
+already allow them. Codex's `workspace-write` sandbox permits edits and test
+commands. The option selects each CLI's permission mode; it does not promise
+the same command access across agents.
 Cursor adds `--force` only for `workspace-write`; this flag enables headless
 auto-run, workspace trust and MCP confirmations, as documented in the
 [Cursor CLI changelog](https://cursor.com/changelog/cli-feb-18-2026).

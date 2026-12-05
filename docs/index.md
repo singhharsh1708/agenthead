@@ -41,6 +41,7 @@ code index at `.cortex/graph.db`. There is no shared cross-project index.
 - [The graph](graph.md) helps ranking and code navigation.
 - [Agent routing](routing.md) chooses agents, models and effort with independent
   verification and fallbacks.
+- [Conductor agents](conductor.md) discovers and runs installed coding agents.
 
 The evidence layer sends no model requests. Your agent decides which returned
 content goes to its model. Read [security](security.md)
