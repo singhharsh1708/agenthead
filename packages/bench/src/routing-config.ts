@@ -5,10 +5,12 @@ import {
   type RoutingRole,
   type RoutingTarget,
 } from "@agenthead/core";
-import { validateCodexConfig } from "./codex-config.js";
+import { validateAttemptLimits } from "./codex-config.js";
 import { parsePricingTable, type PricingTable } from "./pricing.js";
 
 export const roles = ["plan", "implement", "verify"] as const;
+export const ROUTED_DEFAULT_TIMEOUT_MS = 1_800_000;
+export const ROUTED_MAX_TIMEOUT_MS = 3_600_000;
 /** A fixed role assignment, independent of task classification. No implicit fallback. */
 export type BenchRouting = Record<RoutingRole, RoutingTarget>;
 export const isRoutedAgent = (agent: string) =>
@@ -68,7 +70,7 @@ export function validateRoutedConfig(config: {
     if (!pricing[routing[role].model])
       throw new Error(`Missing pricing for model '${routing[role].model}'`);
   }
-  validateCodexConfig({ ...config, effort: "high" });
+  validateAttemptLimits(config, ROUTED_MAX_TIMEOUT_MS, "Routed");
   if (
     config.budgetTokens !== undefined &&
     (!Number.isSafeInteger(config.budgetTokens) || config.budgetTokens < 1)

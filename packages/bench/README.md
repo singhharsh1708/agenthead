@@ -285,8 +285,8 @@ and date alongside it. There are no assumed current prices. Then run the
 coding tasks, using identical flags and the same task set on both sides:
 
 ```sh
-npm run bench -- run --agent team --routing bench-results/routing/team.json --pricing codex-prices.json --tasks packages/bench/tasks/coding --repeats 3 --cold-cache --budget-tokens 100000 --max-rounds 2 --attempt-timeout 300 --max-attempts 100 --out team.json > team.md
-npm run bench -- run --agent single --routing bench-results/routing/single.json --pricing codex-prices.json --tasks packages/bench/tasks/coding --repeats 3 --cold-cache --budget-tokens 100000 --max-rounds 2 --attempt-timeout 300 --max-attempts 100 --out single.json > single.md
+npm run bench -- run --agent team --routing bench-results/routing/team.json --pricing codex-prices.json --tasks packages/bench/tasks/coding --repeats 3 --cold-cache --budget-tokens 100000 --max-rounds 2 --attempt-timeout 1800 --max-attempts 100 --out team.json > team.md
+npm run bench -- run --agent single --routing bench-results/routing/single.json --pricing codex-prices.json --tasks packages/bench/tasks/coding --repeats 3 --cold-cache --budget-tokens 100000 --max-rounds 2 --attempt-timeout 1800 --max-attempts 100 --out single.json > single.md
 npm run bench -- compare --team team.json --single single.json --out comparison.json > comparison.md
 ```
 
@@ -322,8 +322,10 @@ Request-level API telemetry remains empty for these native calls.
 
 `--budget-tokens` defaults to 100,000, across all roles and fixes, and
 `--max-rounds` defaults to 2 (range 0–2, excluding the initial round).
-`--attempt-timeout` defaults to 300 seconds, maximum 600, shared by all role
-calls in an attempt; Git snapshots/copies and the final scoring check can add
+`--attempt-timeout` for team/single defaults to 1800 seconds, must be positive,
+and cannot exceed 3600 seconds. The deadline covers the whole conductor run
+(plan, implement, verify and up to two fix rounds), shared by all role calls
+in an attempt; Git snapshots/copies and the final scoring check can add
 overhead. Checks retain their separate timeout. `--max-attempts` defaults to
 100, maximum 100, counting both context configurations. `--budget-usd` is an
 estimated run cap checked between attempts and can overshoot within one.
