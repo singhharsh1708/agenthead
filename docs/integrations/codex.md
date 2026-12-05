@@ -35,8 +35,11 @@ args = ["/absolute/path/to/project"]
 
 Setup uses the canonical absolute project path so starting the server from a
 subdirectory still serves this project's `.cortex/` store. It does not edit
-`~/.codex/config.toml`. Commit the project config if appropriate, but regenerate
-or adjust the absolute path for each checkout. If your Codex version supports
+`~/.codex/config.toml`. You can commit the project config, but after copying,
+moving or cloning the project, or creating a worktree, run
+`cortex setup codex --force` to regenerate the absolute path. Plain setup keeps
+an entry pointing elsewhere and warns that Codex could read or write that
+directory's `.cortex/` store; it does not report that entry as unchanged. If your Codex version supports
 only user config, use the table above in `~/.codex/config.toml` manually, or adapt
 [`cortex setup generic`](generic.md) to that client's format.
 
@@ -48,25 +51,30 @@ verification explicitly. Start Codex in this trusted project, run
 
 ## Safe merging and removal
 
-A second setup writes nothing, including backups. Before modifying an existing
-file, setup saves its exact bytes and permissions to `<file>.bak`, replacing
-an earlier backup, then writes through a temporary file and atomic rename.
+A second setup for the same canonical project path writes nothing, including
+backups. Before modifying an existing file, setup saves its exact bytes and
+permissions to `<file>.bak`, replacing an earlier backup, then writes through
+a temporary file and atomic rename.
 All paths and backups are checked with `WorkspaceBoundary` before any write;
 symbolic links and non-file targets are refused.
 
 The TOML merge has no parser dependency. It accepts comments, ordinary table
 headers (including quoted names), single-line basic and literal strings,
-booleans, decimal numbers and single-line arrays of those values. It preserves
-existing bytes and appends only `[mcp_servers.cortex]`. It refuses duplicate
-keys or tables (including quoted aliases), scalar/table collisions, malformed
+booleans, decimal numbers and single-line arrays of those values. Without
+`--force`, it preserves existing bytes and appends only `[mcp_servers.cortex]`.
+It refuses duplicate keys or tables (including quoted aliases), scalar/table collisions, malformed
 values, dotted assignments, multiline values, inline tables, array tables and
 other unsupported syntax. It reports a line number without quoting config
 contents. On refusal, no file changes; use the table above manually if your
 config uses unsupported TOML.
 
-A conflicting `cortex` server is refused. An existing server that runs
-`cortex-mcp` is left alone. A locally edited Cortex instructions block is kept;
-duplicate, incomplete or misplaced block markers are refused before any write.
+A conflicting `cortex` server is refused, even with `--force`. An existing server
+that runs `cortex-mcp` with args other than this project's canonical path is
+reported as `kept: points at another directory (...)`, with the store risk and
+a `--force` command. `cortex setup codex --force` replaces its command and args
+for this project, preserving other server settings and child tables. A locally
+edited Cortex instructions block is kept; duplicate, incomplete or misplaced
+block markers are refused before any write.
 
 ```sh
 cortex setup codex --remove
@@ -78,6 +86,11 @@ settings, comments, instructions and customized Cortex entries, reporting
 entries it keeps. Empty generated files and directories are removed. Changed
 files are backed up, except deletion of an exact generated file. Removal is
 also idempotent and leaves `.cortex/` alone.
+
+To remove a Cortex server pointing at another checkout or a customized Cortex
+entry, run `cortex setup codex --remove --force`. This removes its table and child
+tables, backing up the old file. It still preserves edited instructions and
+unrelated settings.
 
 Ignore `.cortex/`, `.codex/config.toml.bak` and `AGENTS.md.bak`; backups are local
 copies and can contain private settings. `--json` reports per-file actions.

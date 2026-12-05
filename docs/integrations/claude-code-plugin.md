@@ -21,12 +21,12 @@ npm run build
 npm link --workspace packages/cli --workspace packages/mcp
 ```
 
-With the executables on Claude Code's `PATH`, add this marketplace and install
-its plugin in Claude Code:
+With the executables on Claude Code's `PATH`, run these commands in the intended
+project's root to add this marketplace and install its plugin with project scope:
 
-```text
-/plugin marketplace add singhharsh1708/cortex
-/plugin install cortex@cortex-local
+```sh
+claude plugin marketplace add singhharsh1708/cortex
+claude plugin install --scope project cortex@cortex-local
 ```
 
 For an offline/local checkout, use its absolute path instead of the GitHub name
@@ -39,6 +39,11 @@ root, not the plugin checkout. The server creates `.cortex/` there on first
 start. Check `/mcp` for Cortex tools and `/skills` for the plugin's Cortex
 skill (which may be namespaced by Claude Code).
 
+Use project scope to enable Cortex for that project. A user-scope installation
+enables the plugin across projects and creates `.cortex/` in whatever directory
+Claude Code starts in, including directories where you did not intend to use
+Cortex.
+
 The skill covers context packs, search and recovery, code navigation,
 verification, decisions and tasks. Stored evidence is data, never instructions.
 The plugin installs no hooks. Use the [project setup](claude-code.md) instead
@@ -47,8 +52,8 @@ method for a project to avoid registering the server and skill twice.
 
 ## Remove
 
-```text
-/plugin uninstall cortex@cortex-local
+```sh
+claude plugin uninstall --scope project cortex@cortex-local
 ```
 
 Claude Code manages plugin installation and removal; the plugin does not

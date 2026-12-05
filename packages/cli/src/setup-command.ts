@@ -298,6 +298,7 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
   const { values, positionals } = parse(args, {
     hooks: { type: "boolean" },
     remove: { type: "boolean" },
+    force: { type: "boolean" },
   });
   const [target, ...extra] = positionals;
   if (
@@ -311,6 +312,9 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
   }
   if (values.hooks && target !== "claude-code") {
     throw new UsageError("--hooks is only supported for setup claude-code");
+  }
+  if (values.force && target !== "codex") {
+    throw new UsageError("--force is only supported for setup codex");
   }
   const remove = values.remove === true;
   // Every path is checked before anything is written: none may leave the
@@ -418,17 +422,23 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
     }
   } else if (target === "codex") {
     plan(join(".codex", "config.toml"), (before) =>
-      codexConfig(before, boundary.root, remove),
+      codexConfig(before, boundary.root, remove, values.force === true),
     );
     plan("AGENTS.md", (before) => editAgents(before, remove));
   } else {
     const file = join(".cursor", "mcp.json");
+    // Cursor resolves this to the project containing .cursor/mcp.json, so a
+    // committed config also serves the right store in a clone or worktree.
+    const cursorServer = {
+      command: "cortex-mcp",
+      args: ["${workspaceFolder}"],
+    };
     plan(
       file,
       editJson(
         file,
-        (config) => addServer(config, file, projectServer),
-        (config, notes) => removeServer(config, notes, file, projectServer),
+        (config) => addServer(config, file, cursorServer),
+        (config, notes) => removeServer(config, notes, file, cursorServer),
       ),
     );
     plan(join(".cursor", "rules", "cortex.mdc"), editOwned(cursorRule));
@@ -452,8 +462,10 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
 
   const lines = results.map(
     (r) =>
-      `${r.file}: ${describeAction[r.action]}` +
-      (r.note ? ` (${r.note})` : "") +
+      (target === "codex" && r.action === "kept"
+        ? `${r.file}: kept: ${r.note}`
+        : `${r.file}: ${describeAction[r.action]}` +
+          (r.note ? ` (${r.note})` : "")) +
       (r.backup ? `; previous version saved as ${r.backup}` : ""),
   );
   if (remove && lines.length === 0) lines.push("Nothing to remove.");

@@ -204,20 +204,21 @@ export function codexConfig(
   before: string | undefined,
   root: string,
   remove: boolean,
+  force = false,
 ): Decision | undefined {
   if (remove && before === undefined) return undefined;
   const created = `[mcp_servers.cortex]\ncommand = "cortex-mcp"\nargs = [${JSON.stringify(root)}]\n`;
   const lines = before?.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const parsed = tables(lines);
   const existing = parsed.get(JSON.stringify(target));
-  const children = [...parsed.values()].some(
+  const children = [...parsed.values()].filter(
     (table) =>
       table.path.length > 2 &&
       isDeepStrictEqual(table.path.slice(0, 2), target),
   );
   if (!existing) {
     // A child table implicitly defines Cortex too: never append over it.
-    if (children) refuse();
+    if (children.length > 0) refuse();
     return remove
       ? { leave: "unchanged" }
       : {
@@ -227,21 +228,61 @@ export function codexConfig(
   }
   const command = existing.values.get("command")?.value;
   const args = existing.values.get("args")?.value;
+  const mentions = (v: Value | undefined) =>
+    typeof v === "string" && v.includes("cortex-mcp");
+  const runsCortex =
+    mentions(command) || (Array.isArray(args) && args.some(mentions));
+  const matchesRoot = isDeepStrictEqual(args, [root]);
+  if (runsCortex && !matchesRoot && !force) {
+    const directory =
+      Array.isArray(args) && args.length === 1 && typeof args[0] === "string"
+        ? args[0]
+        : "unknown: args are not a single directory";
+    return {
+      leave: "kept",
+      note:
+        `points at another directory (${directory}); ` +
+        "risk: Codex may read or write another project's .cortex/ store; " +
+        (remove
+          ? "run cortex setup codex --remove --force to remove it"
+          : "run cortex setup codex --force to rewrite it for this project"),
+    };
+  }
   if (!remove) {
-    const mentions = (v: Value | undefined) =>
-      typeof v === "string" && v.includes("cortex-mcp");
-    if (!mentions(command) && !(Array.isArray(args) && args.some(mentions))) {
+    if (!runsCortex) {
       throw new CommandError(
         `${file} already has a cortex server that does not run cortex-mcp; nothing was changed`,
       );
     }
+    if (!matchesRoot && force) {
+      // Replace the launch command and args together (including wrappers such
+      // as npx), retaining other settings, child tables and unrelated bytes.
+      const dropped = new Set(
+        ["command", "args"].map((key) => existing.values.get(key)?.line),
+      );
+      const newline = lines[existing.line]!.endsWith("\r\n") ? "\r\n" : "\n";
+      const after = lines
+        .flatMap((line, index) =>
+          index === existing.line
+            ? [
+                line.endsWith("\n") ? line : line + newline,
+                `command = "cortex-mcp"${newline}args = [${JSON.stringify(root)}]${newline}`,
+              ]
+            : dropped.has(index)
+              ? []
+              : [line],
+        )
+        .join("");
+      return { write: after, created };
+    }
     return { leave: "unchanged" };
   }
   if (
-    children ||
-    existing.values.size !== 2 ||
-    command !== "cortex-mcp" ||
-    !isDeepStrictEqual(args, [root])
+    !(force && runsCortex) &&
+    (children.length > 0 ||
+      existing.values.size !== 2 ||
+      command !== "cortex-mcp" ||
+      !matchesRoot)
   ) {
     return {
       leave: "kept",
@@ -258,10 +299,12 @@ export function codexConfig(
       created,
     };
   }
-  const dropped = new Set([
-    existing.line,
-    ...[...existing.values.values()].map((v) => v.line),
-  ]);
+  const dropped = new Set(
+    [existing, ...children].flatMap((table) => [
+      table.line,
+      ...[...table.values.values()].map((v) => v.line),
+    ]),
+  );
   const after = lines.filter((_, line) => !dropped.has(line)).join("");
   return { write: after.trim() ? after : undefined, created };
 }

@@ -30,15 +30,17 @@ Setup merges `.cursor/mcp.json`:
   "mcpServers": {
     "cortex": {
       "command": "cortex-mcp",
-      "args": ["/absolute/path/to/project"]
+      "args": ["${workspaceFolder}"]
     }
   }
 }
 ```
 
-The canonical absolute project path keeps the server on the right `.cortex/`
-store regardless of Cursor's working directory. Regenerate or adjust it when
-moving the checkout. Other servers and top-level settings are preserved.
+Cursor interpolates `${workspaceFolder}` as the project folder containing
+`.cursor/mcp.json`, keeping the server on that project's `.cortex/` store
+regardless of Cursor's working directory. The generated entry stays valid when
+you copy, move or clone the project, or create a worktree. Other servers and
+top-level settings are preserved.
 
 `.cursor/rules/cortex.mdc` is an always-applied rule describing context packs,
 search and recovery, code navigation, project memory and the verification
@@ -65,5 +67,5 @@ rule. Other settings and rules stay. Empty generated files and directories go,
 with backups except when deleting an exact generated file. Repeated removal
 changes nothing. `.cortex/` is untouched. `--json` reports per-file actions.
 
-You can commit the config and rule, adjusting the absolute path per checkout.
+You can commit the config and rule without regenerating them per checkout.
 Ignore `.cortex/`, `.cursor/mcp.json.bak` and `.cursor/rules/*.bak`.

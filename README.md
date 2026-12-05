@@ -158,13 +158,13 @@ sets `CORTEX_LSP=on`, which you should do only for projects you trust.
 Run setup in the project root after building and putting `cortex` and
 `cortex-mcp` on your `PATH` (see the linked integration pages).
 
-| Client             | Setup                                 | Guide                                                               |
-| ------------------ | ------------------------------------- | ------------------------------------------------------------------- |
-| Claude Code        | `cortex setup claude-code`            | [Project setup](docs/integrations/claude-code.md)                   |
-| Codex CLI          | `cortex setup codex`                  | [Codex](docs/integrations/codex.md)                                 |
-| Cursor             | `cortex setup cursor`                 | [Cursor](docs/integrations/cursor.md)                               |
-| Any MCP client     | `cortex setup generic`                | [Generic MCP](docs/integrations/generic.md)                         |
-| Claude Code plugin | `/plugin install cortex@cortex-local` | [Marketplace installation](docs/integrations/claude-code-plugin.md) |
+| Client             | Setup                                                       | Guide                                                               |
+| ------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| Claude Code        | `cortex setup claude-code`                                  | [Project setup](docs/integrations/claude-code.md)                   |
+| Codex CLI          | `cortex setup codex`                                        | [Codex](docs/integrations/codex.md)                                 |
+| Cursor             | `cortex setup cursor`                                       | [Cursor](docs/integrations/cursor.md)                               |
+| Any MCP client     | `cortex setup generic`                                      | [Generic MCP](docs/integrations/generic.md)                         |
+| Claude Code plugin | `claude plugin install --scope project cortex@cortex-local` | [Marketplace installation](docs/integrations/claude-code-plugin.md) |
 
 The file-writing setup commands merge existing configuration, back it up,
 refuse symbolic links and malformed config, and support `--remove`. Repeated
