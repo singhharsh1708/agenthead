@@ -1,216 +1,630 @@
-<div class="masthead" aria-hidden="true">Agent<span>Head</span></div>
-<div class="hero">
-  <div class="hero-intro">
-    <h1>Local context and a conductor for your coding agents.</h1>
-    <p class="intro">
-      Keep the evidence. Pack what matters. Give each task an agent, a model,
-      and a second pair of eyes.
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-main">
+    <a
+      class="release-link"
+      href="https://github.com/{{ site.repository }}/releases/tag/v0.1.0"
+      ><span class="badge">v0.1.0</span
+      ><span>First release: five tarballs and SHA256SUMS</span></a
+    >
+    <h1 class="hero-title" id="hero-title">
+      Focused context and a second pair of eyes for your coding agents.
+    </h1>
+    <p class="hero-lead">
+      AgentHead runs on your machine. It packs the evidence a task needs, keeps
+      whatever it leaves out recoverable, and takes each change through plan,
+      implement and a review by a different agent or model.
     </p>
-    <p class="download-row">
+    <div class="hero-actions">
       <a
-        class="download-link"
+        class="button button-primary button-lg"
         href="https://github.com/{{ site.repository }}/releases/tag/v0.1.0"
         >Download v0.1.0</a
-      ><span>Five tarballs and SHA256SUMS</span>
-    </p>
-    <div class="source-install">
-      <div class="code-heading">
-        <span>Install v0.1.0 / Node 22+</span
-        ><button class="copy" type="button" data-copy-target="source-command">
+      ><a
+        class="button button-secondary button-lg"
+        href="{{ '/quick-start.html' | relative_url }}"
+        >Quick start</a
+      ><a
+        class="button button-ghost button-lg"
+        href="https://github.com/{{ site.repository }}"
+        ><svg
+          viewBox="0 0 16 16"
+          width="16"
+          height="16"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path
+            d="M8 .2a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.66 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 .2Z"
+          /></svg
+        >GitHub{% include stars.html %}</a
+      >
+    </div>
+    <div class="install">
+      <p class="install-label">
+        Install in the folder with the five tarballs. Needs Node 22 or newer.
+      </p>
+      <div class="command-field">
+        <pre><code id="source-command">npm install --global ./agenthead-{core,graph,conductor,cli,mcp}-0.1.0.tgz</code></pre>
+        <button
+          class="copy"
+          type="button"
+          data-copy-target="source-command"
+          aria-label="Copy the install command"
+        >
           Copy
         </button>
       </div>
-      <pre
-        id="source-command"
-      ><code>npm install --global ./agenthead-{core,graph,conductor,cli,mcp}-0.1.0.tgz</code></pre>
-    </div>
-    <p class="install-note">
-      <strong>Not on npm yet.</strong> Run the command in the folder where you
-      saved the tarballs. Or
-      <a href="{{ '/install.html#build-from-source' | relative_url }}"
-        >build from source</a
-      >: <code>git clone</code> the repository, then <code>npm ci</code>.
-    </p>
-    <details class="install-alt">
-      <summary>PowerShell or cmd?</summary>
       <p class="install-note">
-        They do not expand the <code>{core,…}</code> list. Name the five files
-        instead:
+        <strong>Not on npm yet.</strong> Or
+        <a href="{{ '/install.html#build-from-source' | relative_url }}"
+          >build from source</a
+        >: <code>git clone</code> the repository, then <code>npm ci</code>.
       </p>
-      <pre><code>npm install --global <span class="tok">./agenthead-core-0.1.0.tgz</span> <span class="tok">./agenthead-graph-0.1.0.tgz</span> <span class="tok">./agenthead-conductor-0.1.0.tgz</span> <span class="tok">./agenthead-cli-0.1.0.tgz</span> <span class="tok">./agenthead-mcp-0.1.0.tgz</span></code></pre>
-    </details>
-    <div class="hero-links">
-      <a href="{{ '/install.html' | relative_url }}">Full install steps</a
-      ><a href="{{ '/quick-start.html' | relative_url }}"
-        >Connect your first agent</a
-      >
+      <details class="install-alt">
+        <summary>PowerShell or cmd?</summary>
+        <p class="install-note">
+          They do not expand the <code>{core,…}</code> list. Name the five files
+          instead:
+        </p>
+        <pre><code>npm install --global <span class="tok">./agenthead-core-0.1.0.tgz</span> <span class="tok">./agenthead-graph-0.1.0.tgz</span> <span class="tok">./agenthead-conductor-0.1.0.tgz</span> <span class="tok">./agenthead-cli-0.1.0.tgz</span> <span class="tok">./agenthead-mcp-0.1.0.tgz</span></code></pre>
+      </details>
     </div>
   </div>
-  <figure class="transcript">
-    <div
-      class="terminal"
-      role="group"
-      aria-label="AgentHead route output and example run summary"
-      data-reveal
-    >
-      <div class="terminal-bar">
-        <span>~/code/api</span><span>Route, then an example run</span>
-      </div>
-      <pre><code><span class="ln cmd">$ agenthead route "Implement CSV export"</span><span class="ln dim">Task class: feature (confidence 0.95); defaults.</span><span class="ln"><span class="phase">plan:</span> claude-code / claude-sonnet-5-5 / high</span><span class="ln dim sub">fallback: codex / gpt-6.1-sol / high</span><span class="ln"><span class="phase">implement:</span> claude-code / claude-sonnet-5-5 / high</span><span class="ln dim sub">fallback: codex / gpt-6.1-sol / high</span><span class="ln"><span class="phase">verify:</span> codex / gpt-6.2-astra / high</span><span class="ln dim sub">fallback: claude-code / claude-opus-5-5 / high</span><span class="ln cmd gap">$ agenthead run "Implement CSV export"</span><span class="ln verdict">SHIP: Independent verifier returned SHIP</span><span class="ln">Task: <span class="tok">run-5d1e8a40-6b0c-4c7e-9a52-1f3c0b7d2e91</span></span><span class="ln">Fix rounds: 1/2; tokens: 61840/100000</span><span class="ln">Changed files: <span class="tok">src/export/csv.ts,</span> <span class="tok">test/export.test.ts</span></span><span class="ln">Agents: <span class="tok">plan=claude-code/claude-sonnet-5-5,</span> <span class="tok">implement=claude-code/claude-sonnet-5-5,</span> <span class="tok">verify=codex/gpt-6.2-astra,</span> <span class="tok">implement=claude-code/claude-sonnet-5-5,</span> <span class="tok">verify=codex/gpt-6.2-astra</span></span><span class="ln">Ledger: unverified; inspect with agenthead ledger show --task <span class="tok">run-5d1e8a40-6b0c-4c7e-9a52-1f3c0b7d2e91</span></span></code></pre>
-    </div>
-    <figcaption>
-      Route output is trimmed to the first fallback per role. The run summary
-      keeps the CLI’s format; ids, counts and file names are example values. The
-      first review blocked, then the implementer fixed it, hence two implement
-      and two verify entries. Checks are recorded as reported, not executed, so
-      the ledger says <code>unverified</code>.
-      <a href="{{ '/conductor-run.html' | relative_url }}"
-        >Read the run protocol</a
-      >.
-    </figcaption>
-  </figure>
-</div>
-<ul class="principles" aria-label="Project principles">
-  <li>Open source</li>
-  <li>Evidence stays local</li>
-  <li>No extra API key</li>
-  <li>Speaks MCP</li>
-</ul>
-<section class="section-layout" id="routing" aria-labelledby="routing-title">
+  <ul class="hero-facts" aria-label="Project principles">
+    <li>
+      <strong>Open source</strong><span>Apache-2.0 and free to use.</span>
+    </li>
+    <li>
+      <strong>Evidence stays local</strong
+      ><span>SQLite and blobs in <code>.agenthead/</code>, per project.</span>
+    </li>
+    <li>
+      <strong>No extra API key</strong
+      ><span
+        >AgentHead makes no model calls; your agents use their own
+        accounts.</span
+      >
+    </li>
+    <li>
+      <strong>Speaks MCP</strong
+      ><span>A stdio server for Claude Code, Codex, Cursor or any client.</span>
+    </li>
+  </ul>
+  {% include terminal-demo.html %}
+</section>
+
+<section class="section" id="architecture" aria-labelledby="architecture-title">
   <div class="section-head">
-    <h2 id="routing-title">A small layer.<br />A deliberate handoff.</h2>
-    <p class="section-aside">
+    <h2 id="architecture-title">Where AgentHead sits.</h2>
+    <p class="section-lead">
+      Your agent asks AgentHead for context over MCP or the CLI. When you run a
+      task through it, the conductor runs your installed agents and records what
+      they changed and checked.
+    </p>
+  </div>
+  {% include architecture.html %}
+</section>
+
+<section class="section" id="routing" aria-labelledby="routing-title">
+  <div class="section-head">
+    <h2 id="routing-title">How a task runs.</h2>
+    <p class="section-lead">
       Your agents do the coding. AgentHead keeps the context and coordinates the
       work.
     </p>
   </div>
-  <div class="section-body">
-    <dl class="routing-rows">
-      <div class="routing-row">
-        <dt>Context</dt>
-        <dd>
-          <p>
-            Store project evidence locally. Build a small context pack for the
-            task at hand.<small
-              >Original evidence stays available for recovery when an agent
-              needs more.</small
-            >
-          </p>
-          {% include pack-figure.html bare=true %}
-          <a href="{{ '/packing.html' | relative_url }}">How packing works</a>
-        </dd>
+  <ol class="steps">
+    <li class="step">
+      <div class="step-text">
+        <h3><span class="step-number" aria-hidden="true">1</span>Context</h3>
+        <p>
+          Store project evidence locally. Build a small context pack for the
+          task at hand.
+        </p>
+        <p class="step-detail">
+          Original evidence stays available for recovery when an agent needs
+          more.
+        </p>
+        <a href="{{ '/packing.html' | relative_url }}">How packing works</a>
       </div>
-      <div class="routing-row">
-        <dt>Routing</dt>
-        <dd>
-          <p>
-            Choose an agent, model, and effort from the task type, size, risk
-            hints, and available agents.<small
-              >Deterministic policy, explicit fallbacks, project overrides. No
-              model call to pick a model.</small
-            >
-          </p>
-          {% include routing-figure.html bare=true %}
-          <a href="{{ '/routing.html' | relative_url }}"
-            >Read the routing policy</a
-          >
-        </dd>
+      <div class="step-figure">{% include pack-figure.html bare=true %}</div>
+    </li>
+    <li class="step">
+      <div class="step-text">
+        <h3><span class="step-number" aria-hidden="true">2</span>Routing</h3>
+        <p>
+          Choose an agent, model, and effort from the task type, size, risk
+          hints, and available agents.
+        </p>
+        <p class="step-detail">
+          Deterministic policy, explicit fallbacks, project overrides. No model
+          call to pick a model.
+        </p>
+        <a href="{{ '/routing.html' | relative_url }}"
+          >Read the routing policy</a
+        >
       </div>
-      <div class="routing-row">
-        <dt>Execution</dt>
-        <dd>
-          <p>
-            Plan, implement, then verify with a different agent or model in a
-            fresh repository copy.<small
-              >A <code>BLOCK</code> sends findings back for a fix, then a fresh
-              review. Without an independent verifier, implementation does not
-              start.</small
-            >
-          </p>
-          {% include run-loop.html bare=true %}
-          <a href="{{ '/conductor-run.html' | relative_url }}"
-            >Read the run protocol</a
-          >
-        </dd>
+      <div class="step-figure">{% include routing-figure.html bare=true %}</div>
+    </li>
+    <li class="step">
+      <div class="step-text">
+        <h3><span class="step-number" aria-hidden="true">3</span>Execution</h3>
+        <p>
+          Plan, implement, then verify with a different agent or model in a
+          fresh repository copy.
+        </p>
+        <p class="step-detail">
+          A <code>BLOCK</code> sends findings back for a fix, then a fresh
+          review. Without an independent verifier, implementation does not
+          start.
+        </p>
+        <a href="{{ '/conductor-run.html' | relative_url }}"
+          >Read the run protocol</a
+        >
       </div>
-    </dl>
-    <p class="routing-foot">
-      Already split the work? <code>agenthead parallel plan.json</code> runs
-      parts in separate Git worktrees, checks path ownership, and merges in plan
-      order.
-      <a href="{{ '/conductor-parallel.html' | relative_url }}"
-        >Parallel workers</a
-      >
+      <div class="step-figure">{% include run-loop.html bare=true %}</div>
+    </li>
+  </ol>
+  <p class="steps-foot">
+    Already split the work? <code>agenthead parallel plan.json</code> runs parts
+    in separate Git worktrees, checks path ownership, and merges in plan order.
+    <a href="{{ '/conductor-parallel.html' | relative_url }}"
+      >Parallel workers</a
+    >
+  </p>
+</section>
+
+<section class="section" id="features" aria-labelledby="features-title">
+  <div class="section-head">
+    <h2 id="features-title">What else it does.</h2>
+    <p class="section-lead">
+      Every part runs from the CLI, and most are MCP tools as well.
     </p>
+  </div>
+  <div class="bento">
+    <article class="card bento-ledger">
+      <div class="card-visual" aria-hidden="true">
+        <ol class="mini-ledger">
+          <li>
+            <span class="ml-kind">change</span
+            ><span class="ml-what">src/parser.ts, test/parser.test.ts</span>
+          </li>
+          <li>
+            <span class="ml-kind">check</span
+            ><span class="ml-what"><code>npm test</code></span
+            ><span class="ml-state is-fail">exit 1</span>
+          </li>
+          <li>
+            <span class="ml-kind">change</span
+            ><span class="ml-what">src/parser.ts</span>
+          </li>
+          <li>
+            <span class="ml-kind">check</span
+            ><span class="ml-what"><code>npm test</code></span
+            ><span class="ml-state is-pass">exit 0</span>
+          </li>
+          <li class="ml-status">
+            <span class="ml-kind">status</span
+            ><span class="ml-what">fix-42</span
+            ><span class="ml-state is-pass">verified</span>
+          </li>
+        </ol>
+      </div>
+      <h3>
+        <a href="{{ '/ledger.html' | relative_url }}">Verification ledger</a>
+      </h3>
+      <p>
+        Changes and checks go into an append-only ledger per task. A task counts
+        as verified only when a change is followed by passing, executed checks;
+        a reported check never verifies one.
+      </p>
+    </article>
+    <article class="card bento-recovery">
+      <div class="card-visual" aria-hidden="true">
+        <div class="mini-pack">
+          <span class="mp-row"
+            ><i class="mp-bar is-pin" style="--w: 78%"></i
+            ><span>parser.test.ts</span><span class="mp-tag">full</span></span
+          >
+          <span class="mp-row"
+            ><i class="mp-bar is-view" style="--w: 34%"></i
+            ><span>parser.ts</span><span class="mp-tag">outline</span></span
+          >
+          <span class="mp-row is-gone"
+            ><i class="mp-bar is-gone" style="--w: 58%"></i><span>test.log</span
+            ><span class="mp-tag">omitted</span></span
+          >
+        </div>
+        <p class="mini-command">
+          <span class="prompt">$</span> agenthead recover sha256:9f2c…e41:0:7368
+        </p>
+      </div>
+      <h3><a href="{{ '/recovery.html' | relative_url }}">Recovery</a></h3>
+      <p>
+        Anything a pack compresses or leaves out keeps a durable handle.
+        Recovery returns the archived bytes, after secret filtering.
+      </p>
+    </article>
+    <article class="card bento-graph">
+      <div class="card-visual" aria-hidden="true">
+        <svg class="mini-graph" viewBox="0 0 360 112">
+          <path class="mg-edge" d="M104 30H128M256 30H232M180 44V76" />
+          <path
+            class="mg-head"
+            d="M122 26 128 30 122 34M238 26 232 30 238 34M176 70 180 76 184 70"
+          />
+          <rect class="mg-node" x="4" y="16" width="100" height="28" rx="6" />
+          <text x="54" y="35" text-anchor="middle">cli.ts</text>
+          <rect
+            class="mg-node is-focus"
+            x="130"
+            y="16"
+            width="100"
+            height="28"
+            rx="6"
+          />
+          <text x="180" y="35" text-anchor="middle">parser.ts</text>
+          <rect class="mg-node" x="256" y="16" width="104" height="28" rx="6" />
+          <text x="308" y="35" text-anchor="middle">parser.test.ts</text>
+          <rect class="mg-node" x="130" y="78" width="100" height="28" rx="6" />
+          <text x="180" y="97" text-anchor="middle">tokens.ts</text>
+        </svg>
+      </div>
+      <h3><a href="{{ '/graph.html' | relative_url }}">Code graph</a></h3>
+      <p>
+        Tree-sitter indexes TypeScript, JavaScript and Python: definitions,
+        references and imports. It ranks pack candidates and answers navigation;
+        language servers are opt-in.
+      </p>
+    </article>
+    <article class="card bento-parallel">
+      <div class="card-visual" aria-hidden="true">
+        <svg class="mini-lanes" viewBox="0 0 408 134">
+          <path class="wl-main" d="M4 112H404" />
+          <path
+            class="wl-branch"
+            d="M20 112C38 112 38 22 56 22H280C298 22 298 112 316 112"
+          />
+          <path
+            class="wl-branch"
+            d="M20 112C38 112 38 56 56 56H320C338 56 338 112 356 112"
+          />
+          <path
+            class="wl-branch"
+            d="M20 112C38 112 38 90 56 90H360C378 90 378 112 396 112"
+          />
+          <circle class="wl-base" cx="20" cy="112" r="5" />
+          <circle class="wl-merge" cx="316" cy="112" r="5" />
+          <circle class="wl-merge" cx="356" cy="112" r="5" />
+          <circle class="wl-merge" cx="396" cy="112" r="5" />
+          <text x="64" y="15">parser: src/parser.ts</text>
+          <text x="64" y="49">renderer: src/render/**</text>
+          <text x="64" y="83">guide: docs/usage.md</text>
+          <text class="wl-order" x="316" y="132" text-anchor="middle">1</text>
+          <text class="wl-order" x="356" y="132" text-anchor="middle">2</text>
+          <text class="wl-order" x="396" y="132" text-anchor="middle">3</text>
+        </svg>
+      </div>
+      <h3>
+        <a href="{{ '/conductor-parallel.html' | relative_url }}"
+          >Parallel workers</a
+        >
+      </h3>
+      <p>
+        Runs a split you already planned in separate Git worktrees, refuses
+        overlapping file ownership, and merges the branches in plan order.
+      </p>
+    </article>
+    <article class="card bento-doctor">
+      <div class="card-visual card-visual-term" aria-hidden="true">
+        <pre
+          class="mini-term"
+        ><code><span class="st-ok">ok</span> store: integrity_check ok
+<span class="st-ok">ok</span> mcp: initialize + tools/list passed
+<span class="st-warn">warn</span> graph: index missing
+     fix: agenthead graph index</code></pre>
+      </div>
+      <h3>
+        <a href="{{ '/doctor.html' | relative_url }}">Doctor</a>
+        <span class="badge badge-muted">Not in v0.1.0</span>
+      </h3>
+      <p>
+        Checks Node, PATH, the store, client configs, an MCP handshake, the
+        graph and routing. <code>--fix</code> applies safe repairs only.
+      </p>
+    </article>
+    <article class="card bento-security">
+      <div class="card-visual card-visual-term" aria-hidden="true">
+        <pre
+          class="mini-term"
+        ><code><span class="prompt">$</span> agenthead security scan
+semgrep: completed; 1 findings
+gitleaks: completed; 0 findings
+<span class="st-warn">high</span> semgrep/…sql-concatenation app/db.py:3</code></pre>
+      </div>
+      <h3>
+        <a href="{{ '/security-module.html' | relative_url }}"
+          >Security module</a
+        >
+        <span class="badge badge-muted">Not in v0.1.0</span>
+      </h3>
+      <p>
+        Runs installed Semgrep, Gitleaks, OSV-Scanner and Syft offline, on
+        scoped copies. A fix goes through the conductor and a fresh rescan, and
+        needs your approval in a terminal.
+      </p>
+    </article>
   </div>
 </section>
-<section
-  class="section-layout"
-  id="benchmarks"
-  aria-labelledby="benchmarks-title"
->
+
+<section class="section" id="works-with" aria-labelledby="works-title">
   <div class="section-head">
-    <h2 id="benchmarks-title">Measured, with limits.</h2>
-    <p class="section-aside">
-      Context-layer benchmarks<br /><time datetime="2026-12-05"
-        >5 December 2026</time
-      >
+    <h2 id="works-title">Keep your tools.</h2>
+    <p class="section-lead">
+      Works with the agents you already use, through their own accounts. Setup
+      merges into each client's config, keeps a backup and undoes cleanly with
+      <code>--remove</code>.
     </p>
   </div>
-  <div class="section-body">
-    <h3 class="benchmark-lead">
-      Small savings, not yet statistically significant.
-    </h3>
-    <p>
-      Ten small coding tasks: five TypeScript, five Python. Same model and tools
-      on both sides, with hidden checks. Every attempt passed in the three
-      Claude cold-cache runs.
+  <div class="tabs integrations" data-tabs>
+    <div class="tab-list" role="tablist" aria-label="Integrations">
+      <button
+        class="tab"
+        type="button"
+        role="tab"
+        id="int-tab-claude"
+        aria-selected="true"
+        aria-controls="int-claude"
+      >
+        Claude Code
+      </button>
+      <button
+        class="tab"
+        type="button"
+        role="tab"
+        id="int-tab-codex"
+        aria-selected="false"
+        aria-controls="int-codex"
+        tabindex="-1"
+      >
+        Codex
+      </button>
+      <button
+        class="tab"
+        type="button"
+        role="tab"
+        id="int-tab-cursor"
+        aria-selected="false"
+        aria-controls="int-cursor"
+        tabindex="-1"
+      >
+        Cursor
+      </button>
+      <button
+        class="tab"
+        type="button"
+        role="tab"
+        id="int-tab-generic"
+        aria-selected="false"
+        aria-controls="int-generic"
+        tabindex="-1"
+      >
+        Any MCP client
+      </button>
+    </div>
+    <div class="tab-panels">
+      <div
+        class="tab-panel integration is-active"
+        role="tabpanel"
+        id="int-claude"
+        aria-labelledby="int-tab-claude"
+      >
+        <div class="integration-text">
+          <h3 class="tab-panel-title">Claude Code</h3>
+          <p>
+            Registers the <code>agenthead-mcp</code> server in
+            <code>.mcp.json</code> and adds a skill that tells Claude when to
+            use the tools. With <code>--hooks</code>, it also stores Bash output
+            as evidence and, when a task is set, keeps Claude from stopping once
+            while that task is unverified.
+          </p>
+          <p class="integration-links">
+            <a href="{{ '/integrations/claude-code.html' | relative_url }}"
+              >Claude Code guide</a
+            ><a
+              href="{{ '/integrations/claude-code-plugin.html' | relative_url }}"
+              >Or install the plugin</a
+            >
+          </p>
+        </div>
+        <div class="integration-code">
+          <div class="command-field">
+            <pre><code id="setup-claude">agenthead setup claude-code</code></pre>
+            <button
+              class="copy"
+              type="button"
+              data-copy-target="setup-claude"
+              aria-label="Copy the Claude Code setup command"
+            >
+              Copy
+            </button>
+          </div>
+          <div class="code-file">
+            <p class="code-file-name">.mcp.json</p>
+            <div class="highlight">
+              <pre class="highlight"><code><span class="p">{</span>
+  <span class="nt">"mcpServers"</span><span class="p">:</span> <span class="p">{</span>
+    <span class="nt">"agenthead"</span><span class="p">:</span> <span class="p">{</span>
+      <span class="nt">"command"</span><span class="p">:</span> <span class="s2">"agenthead-mcp"</span><span class="p">,</span>
+      <span class="nt">"args"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"."</span><span class="p">]</span>
+    <span class="p">}</span>
+  <span class="p">}</span>
+<span class="p">}</span></code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div
+        class="tab-panel integration"
+        role="tabpanel"
+        id="int-codex"
+        aria-labelledby="int-tab-codex"
+      >
+        <div class="integration-text">
+          <h3 class="tab-panel-title">Codex</h3>
+          <p>
+            Merges a project-scoped server into
+            <code>.codex/config.toml</code> and adds an AgentHead section to
+            <code>AGENTS.md</code>. Codex reads project configuration only for
+            trusted projects.
+          </p>
+          <p class="integration-links">
+            <a href="{{ '/integrations/codex.html' | relative_url }}"
+              >Codex CLI guide</a
+            >
+          </p>
+        </div>
+        <div class="integration-code">
+          <div class="command-field">
+            <pre><code id="setup-codex">agenthead setup codex</code></pre>
+            <button
+              class="copy"
+              type="button"
+              data-copy-target="setup-codex"
+              aria-label="Copy the Codex setup command"
+            >
+              Copy
+            </button>
+          </div>
+          <div class="code-file">
+            <p class="code-file-name">.codex/config.toml</p>
+            <div class="highlight">
+              <pre
+                class="highlight"
+              ><code><span class="nn">[mcp_servers.agenthead]</span>
+<span class="py">command</span> <span class="p">=</span> <span class="s2">"agenthead-mcp"</span>
+<span class="py">args</span> <span class="p">=</span> <span class="p">[</span><span class="s2">"/absolute/path/to/project"</span><span class="p">]</span></code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div
+        class="tab-panel integration"
+        role="tabpanel"
+        id="int-cursor"
+        aria-labelledby="int-tab-cursor"
+      >
+        <div class="integration-text">
+          <h3 class="tab-panel-title">Cursor</h3>
+          <p>
+            Writes <code>.cursor/mcp.json</code> with
+            <code>${workspaceFolder}</code> as the project, so the file stays
+            correct when committed or cloned, and adds a Cursor rule. Reload
+            Cursor and enable the server.
+          </p>
+          <p class="integration-links">
+            <a href="{{ '/integrations/cursor.html' | relative_url }}"
+              >Cursor guide</a
+            >
+          </p>
+        </div>
+        <div class="integration-code">
+          <div class="command-field">
+            <pre><code id="setup-cursor">agenthead setup cursor</code></pre>
+            <button
+              class="copy"
+              type="button"
+              data-copy-target="setup-cursor"
+              aria-label="Copy the Cursor setup command"
+            >
+              Copy
+            </button>
+          </div>
+          <div class="code-file">
+            <p class="code-file-name">.cursor/mcp.json</p>
+            <div class="highlight">
+              <pre class="highlight"><code><span class="p">{</span>
+  <span class="nt">"mcpServers"</span><span class="p">:</span> <span class="p">{</span>
+    <span class="nt">"agenthead"</span><span class="p">:</span> <span class="p">{</span>
+      <span class="nt">"command"</span><span class="p">:</span> <span class="s2">"agenthead-mcp"</span><span class="p">,</span>
+      <span class="nt">"args"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"${workspaceFolder}"</span><span class="p">]</span>
+    <span class="p">}</span>
+  <span class="p">}</span>
+<span class="p">}</span></code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div
+        class="tab-panel integration"
+        role="tabpanel"
+        id="int-generic"
+        aria-labelledby="int-tab-generic"
+      >
+        <div class="integration-text">
+          <h3 class="tab-panel-title">Any MCP client</h3>
+          <p>
+            Prints the MCP JSON for your client and writes no files. Configure a
+            stdio server: the <code>agenthead-mcp</code> executable with the
+            project directory as its one argument.
+          </p>
+          <p class="integration-links">
+            <a href="{{ '/integrations/generic.html' | relative_url }}"
+              >Generic MCP guide</a
+            >
+          </p>
+        </div>
+        <div class="integration-code">
+          <div class="command-field">
+            <pre><code id="setup-generic">agenthead setup generic</code></pre>
+            <button
+              class="copy"
+              type="button"
+              data-copy-target="setup-generic"
+              aria-label="Copy the generic setup command"
+            >
+              Copy
+            </button>
+          </div>
+          <div class="code-file">
+            <p class="code-file-name">Printed MCP configuration</p>
+            <div class="highlight">
+              <pre class="highlight"><code><span class="p">{</span>
+  <span class="nt">"mcpServers"</span><span class="p">:</span> <span class="p">{</span>
+    <span class="nt">"agenthead"</span><span class="p">:</span> <span class="p">{</span>
+      <span class="nt">"command"</span><span class="p">:</span> <span class="s2">"agenthead-mcp"</span><span class="p">,</span>
+      <span class="nt">"args"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"/absolute/path/to/project"</span><span class="p">]</span>
+    <span class="p">}</span>
+  <span class="p">}</span>
+<span class="p">}</span></code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="works-note">
+    The context layer makes no model calls and needs no API key. Conductor
+    invokes your installed agents; their normal account usage applies. Cursor
+    execution needs a configured routing target.
+  </p>
+</section>
+
+<section class="section" id="benchmarks" aria-labelledby="benchmarks-title">
+  <div class="section-head">
+    <h2 id="benchmarks-title">Measured, with limits.</h2>
+    <p class="section-lead">
+      Context-layer benchmarks from
+      <time datetime="2026-12-05">5 December 2026</time>: ten small coding
+      tasks, five TypeScript and five Python, with the same model and tools on
+      both sides and hidden checks.
     </p>
-    {% include interval-plot.html %}
-    <p class="table-note">
-      Loop runs enable stop-on-pass and the edit tool on both sides; they do not
-      isolate the effect of those flags. The earlier adaptive run’s −11.1%
-      largely came from prompt caching across repeats. These results do not
-      establish savings on large repositories. No routed-team versus
-      single-model result is claimed.
-    </p>
+  </div>
+  <h3 class="bench-lead">Small savings, not yet statistically significant.</h3>
+  {% include interval-plot.html %} {% include bench-notes.html %}
+  <p class="section-more">
     <a href="{{ '/benchmarks.html' | relative_url }}"
       >Full results, reproduction, and caveats</a
     >
-  </div>
-</section>
-<section class="section-layout" id="works-with" aria-labelledby="works-title">
-  <div class="section-head">
-    <h2 id="works-title">Keep your tools.</h2>
-    <p class="section-aside">
-      Works with the agents you already use, through their own accounts.
-    </p>
-  </div>
-  <div class="section-body">
-    <ul class="works-list">
-      <li>
-        <a href="{{ '/integrations/claude-code.html' | relative_url }}"
-          >Claude Code</a
-        ><code>agenthead setup claude-code</code>
-      </li>
-      <li>
-        <a href="{{ '/integrations/codex.html' | relative_url }}">Codex</a
-        ><code>agenthead setup codex</code>
-      </li>
-      <li>
-        <a href="{{ '/integrations/cursor.html' | relative_url }}">Cursor</a
-        ><code>agenthead setup cursor</code>
-      </li>
-      <li>
-        <a href="{{ '/integrations/generic.html' | relative_url }}"
-          >Any MCP client</a
-        ><code>agenthead-mcp /path/to/project</code>
-      </li>
-    </ul>
-    <p class="works-note">
-      The context layer makes no model calls and needs no API key. Conductor
-      invokes your installed agents; their normal account usage applies. Cursor
-      execution needs a configured routing target.
-    </p>
-  </div>
+  </p>
 </section>

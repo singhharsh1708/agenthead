@@ -1,0 +1,37 @@
+{% comment %} What the 2026-12-05 benchmark figures show and what they do not.
+Shared by the landing page and benchmarks.md; keep it in step with the
+Limitations section there. {% endcomment %}
+<div class="bench-notes">
+  <div class="bench-note">
+    <h3>What this shows</h3>
+    <ul>
+      <li>
+        Lower cost per success in all three Claude cold-cache runs (−4.0%,
+        −15.9% and −7.3%), with every attempt passing on both sides.
+      </li>
+      <li>Shorter wall time in those runs, from −22% to −37%.</li>
+      <li>
+        A lower estimated cost in the Codex run (−5.9%), from API-equivalent
+        prices rather than bills.
+      </li>
+    </ul>
+  </div>
+  <div class="bench-note">
+    <h3>What it does not show</h3>
+    <ul>
+      <li>
+        A statistically significant saving: every 95% interval crosses zero.
+      </li>
+      <li>Savings on large repositories: the ten tasks are small.</li>
+      <li>
+        What stop-on-pass and the edit tool contribute: the loop runs enable
+        them on both sides.
+      </li>
+      <li>
+        That the earlier adaptive run's −11.1% came from AgentHead: most of it
+        came from prompt caching across repeats.
+      </li>
+      <li>A routed team beating a single model: no such result is claimed.</li>
+    </ul>
+  </div>
+</div>
