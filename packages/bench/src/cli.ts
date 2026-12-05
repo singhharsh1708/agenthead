@@ -51,9 +51,11 @@ import {
   type AgentAdapter,
   type RunConfig,
 } from "./runner.js";
+import { renderValidation, validateTasks } from "./validate.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, loadTasks } from "./tasks.js";
 
 const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
+       agenthead-bench validate --tasks <dir> [--cache-dir <dir>] [--check-timeout <seconds>]
        agenthead-bench compare --team <report.json> --single <report.json> [--out comparison.json]
 
   --agent fake|claude|codex|team|single
@@ -90,6 +92,9 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
   --stop-on-pass                       End on a passing check (Codex: at turn boundaries)
   --edit-tool                          Offer edit_file (old_string/new_string)
   --prefix-cache                       Cache system prompt and tools explicitly
+  --run-command                        Offer argv-only run_command to Claude (opt-in)
+  --allow-unsandboxed-run-command      Accept repo commands without filesystem/network isolation
+  --cache-dir <dir>                    Parent directory for run-private repo caches
   --out <file>                         JSON report path (default report.json)
 
 Each task/repeat runs baseline and agenthead (core buildPack). The fake gets raw
@@ -161,6 +166,9 @@ export async function runCli(
     options: {
       help: { type: "boolean", short: "h" },
       tasks: { type: "string" },
+      "cache-dir": { type: "string" },
+      "run-command": { type: "boolean", default: false },
+      "allow-unsandboxed-run-command": { type: "boolean", default: false },
       routing: { type: "string" },
       team: { type: "string" },
       single: { type: "string" },
@@ -191,6 +199,37 @@ export async function runCli(
     process.stdout.write(help);
     return;
   }
+  if (positionals.length === 1 && positionals[0] === "validate") {
+    if (!values.tasks) throw new Error("validate requires --tasks <dir>");
+    const checkTimeoutMs =
+      values["check-timeout"] === undefined
+        ? undefined
+        : Number(values["check-timeout"]) * 1000;
+    if (
+      checkTimeoutMs !== undefined &&
+      (!Number.isFinite(checkTimeoutMs) || checkTimeoutMs <= 0)
+    )
+      throw new Error("Check timeout must be positive");
+    const stop = () => {
+      cleanupActive();
+      process.exit(130);
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+    try {
+      const results = await validateTasks(await loadTasks(values.tasks), {
+        cacheDir: values["cache-dir"],
+        checkTimeoutMs,
+      });
+      process.stdout.write(renderValidation(results));
+      if (results.some((result) => !result.valid))
+        throw new Error("Repo task validation failed");
+    } finally {
+      process.off("SIGINT", stop);
+      process.off("SIGTERM", stop);
+    }
+    return;
+  }
   if (positionals.length === 1 && positionals[0] === "compare") {
     if (!values.team || !values.single)
       throw new Error("compare requires --team and --single report files");
@@ -205,6 +244,10 @@ export async function runCli(
     throw new Error("Expected 'run'. See --help for options.");
   }
   const { agent } = values;
+  if (values["run-command"] && agent !== "claude")
+    throw new Error("--run-command applies only to --agent claude");
+  if (values["allow-unsandboxed-run-command"] && !values["run-command"])
+    throw new Error("--allow-unsandboxed-run-command requires --run-command");
   if (
     agent !== "fake" &&
     agent !== "claude" &&
@@ -360,6 +403,11 @@ export async function runCli(
     stopOnPass: values["stop-on-pass"],
     editTool: values["edit-tool"],
     prefixCache: values["prefix-cache"],
+    runCommand: values["run-command"],
+    ...(values["allow-unsandboxed-run-command"]
+      ? { allowUnsandboxedRunCommand: true }
+      : {}),
+    ...(values["cache-dir"] ? { cacheDir: values["cache-dir"] } : {}),
     contextBudget:
       values["context-budget"] === "adaptive"
         ? "adaptive"

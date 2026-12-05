@@ -127,7 +127,7 @@ const config: RunConfig = {
 };
 
 let root: string;
-let task: Task;
+let task: Task & { fixture: string; repo?: never };
 let canary: string;
 
 beforeAll(async () => {
@@ -159,7 +159,7 @@ afterAll(() => rm(root, { recursive: true, force: true }));
 async function run(
   turn: Turn,
   overrides: Partial<RunConfig> = {},
-  taskOverrides: Partial<Task> = {},
+  taskOverrides: Partial<typeof task> = {},
 ) {
   const { client, requests } = mockClient(turn);
   const adapter = new ClaudeAgentAdapter({
@@ -1474,4 +1474,94 @@ it("renders files whole, views without handles, and omissions once as a list of 
     '\n\n<file path="a.ts" mode="full">\nx\n</file>\n\nOmitted: ["b.log","c \\"quoted\\".md"]\n\n<file path="d.log" mode="view">\ny\n</file>',
   );
   expect(rendered).not.toContain("sha256");
+});
+
+it("offers run_command only when enabled, executes argv in both workspaces, and reports command calls", async () => {
+  const commands: Turn = (turn) =>
+    turn === 0
+      ? reply(
+          [
+            tool("run_command", {
+              argv: [
+                "node",
+                "-e",
+                "require('node:fs').copyFileSync('input.txt', 'answer.txt'); console.log('done')",
+              ],
+            }),
+          ],
+          "tool_use",
+        )
+      : reply([text("Finished.")], "end_turn");
+  const disabled = await run(commands);
+  expect(
+    disabled.requests.every(
+      (r) => !r.tools!.some((t) => "name" in t && t.name === "run_command"),
+    ),
+  ).toBe(true);
+  expect(results(disabled.requests[1])[0]).toMatchObject({
+    is_error: true,
+    content: expect.stringContaining("Unknown tool"),
+  });
+  expect(
+    disabled.attempts.every((a) => a.commandCalls === 0 && !a.passed),
+  ).toBe(true);
+
+  const enabled = await run(commands, { runCommand: true });
+  expect(
+    enabled.requests.every((r) =>
+      r.tools!.some((t) => "name" in t && t.name === "run_command"),
+    ),
+  ).toBe(true);
+  expect(
+    JSON.parse(results(enabled.requests[1])[0]!.content as string),
+  ).toMatchObject({ exitCode: 0, reason: "exited", output: "done\n" });
+  expect(enabled.attempts.every((a) => a.commandCalls === 1 && a.passed)).toBe(
+    true,
+  );
+  const report = buildReport(enabled.settings, enabled.attempts);
+  expect(report.tasks[0]!.agenthead.commandCalls).toBe(1);
+  expect(renderMarkdown(report)).toContain("agenthead Command calls");
+});
+
+it("enforces run_command deadlines, output caps, argument validation and read-only permissions", async () => {
+  const commands: Turn = (turn) =>
+    turn === 0
+      ? reply(
+          [
+            tool("run_command", {
+              argv: ["node", "-e", "setInterval(() => {}, 1000)"],
+              timeout: 0.1,
+            }),
+            tool("run_command", {
+              argv: ["node", "-e", "console.log('x'.repeat(150000))"],
+            }),
+            tool("run_command", { argv: "node -e ''" }),
+            tool("run_command", { argv: ["node"], timeout: 1801 }),
+          ],
+          "tool_use",
+        )
+      : reply([text("Done.")], "end_turn");
+  const { requests, attempts } = await run(commands, {
+    runCommand: true,
+    budget: 10,
+  });
+  const returned = results(requests[1]);
+  expect(returned.every((r) => r.is_error)).toBe(true);
+  expect(JSON.parse(returned[0]!.content as string).reason).toBe("timeout");
+  expect(JSON.parse(returned[1]!.content as string).reason).toBe(
+    "output_limit",
+  );
+  expect(returned[2]!.content).toContain("argv");
+  expect(returned[3]!.content).toContain("1800");
+  expect(attempts.every((a) => a.commandCalls === 4)).toBe(true);
+  const readonly = await run(commands, {
+    runCommand: true,
+    permissions: "read-only",
+  });
+  expect(
+    results(readonly.requests[1]).every(
+      (r) => r.is_error && String(r.content).includes("read-only"),
+    ),
+  ).toBe(true);
+  expect(readonly.attempts.every((a) => a.commandCalls === 0)).toBe(true);
 });

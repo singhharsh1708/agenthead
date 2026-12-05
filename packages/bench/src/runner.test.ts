@@ -35,7 +35,7 @@ const config: RunConfig = {
   checkTimeoutMs: 60_000,
   contextBudget: 4000,
 };
-let task: Task;
+let task: Task & { fixture: string; repo?: never };
 
 beforeAll(async () => {
   const fixture = await mkdtemp(join(tmpdir(), "bench-runner-test-"));
@@ -52,7 +52,7 @@ beforeAll(async () => {
     ],
   };
 });
-afterAll(() => rm(task.fixture, { recursive: true, force: true }));
+afterAll(() => rm(task.fixture!, { recursive: true, force: true }));
 
 it.each([0, 128])(
   "packs fixture context at budget %i with durable handles and counts core recoveries per attempt",
@@ -197,9 +197,11 @@ it("runs every repeat in its own workspace, meters failed work, and cleans up", 
   for (const directory of workspaces) {
     await expect(access(directory)).rejects.toMatchObject({ code: "ENOENT" });
   }
-  await expect(access(join(task.fixture, "answer.txt"))).rejects.toMatchObject({
-    code: "ENOENT",
-  });
+  await expect(access(join(task.fixture!, "answer.txt"))).rejects.toMatchObject(
+    {
+      code: "ENOENT",
+    },
+  );
 });
 
 it("honors the fake's write permission and refuses unaffordable simulated work", async () => {

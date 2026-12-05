@@ -23,6 +23,7 @@ it("gives a clear not configured error until a real coding agent is implemented"
     recordFileRead: vi.fn(),
     recordRequest: vi.fn(),
     runCheck: vi.fn(),
+    runCommand: vi.fn(),
     finish: vi.fn(),
   };
   await expect(

@@ -48,7 +48,7 @@ it("checks each bundled task from its own working directory", async () => {
   expect(tasks.map((task) => task.id)).toEqual([...solutions.keys()]);
   for (const task of tasks) {
     const workspace = join(scratch, task.id);
-    await cp(task.fixture, workspace, { recursive: true });
+    await cp(task.fixture!, workspace, { recursive: true });
     expect(await checkWorkspace(task, workspace)).toBe("failed");
     await writeFile(join(workspace, "answer.txt"), solutions.get(task.id)!);
     expect(await checkWorkspace(task, workspace)).toBe("passed");
@@ -63,13 +63,13 @@ it("keeps the incident-trace answer only in the worker log", async () => {
     await readFile(join(bundled, "incident-trace", "expected.txt"), "utf8")
   ).trimEnd();
   const holders: string[] = [];
-  for (const entry of await readdir(trace.fixture, {
+  for (const entry of await readdir(trace.fixture!, {
     recursive: true,
     withFileTypes: true,
   })) {
     const path = join(entry.parentPath, entry.name);
     if (entry.isFile() && (await readFile(path, "utf8")).includes(answer))
-      holders.push(relative(trace.fixture, path));
+      holders.push(relative(trace.fixture!, path));
   }
   expect(holders).toEqual([join("logs", "worker.log")]);
 });
@@ -196,11 +196,11 @@ describe("coding tasks", () => {
   it("fails each task as shipped, passes its reference solution and leaves no files", async () => {
     for (const task of await loadTasks(coding)) {
       const workspace = join(scratch, task.id);
-      await cp(task.fixture, workspace, { recursive: true });
+      await cp(task.fixture!, workspace, { recursive: true });
       const shipped = await files(workspace);
       expect(await checkWorkspace(task, workspace), task.id).toBe("failed");
       expect(await files(workspace), task.id).toEqual(shipped);
-      await cp(join(task.fixture, "..", "solution"), workspace, {
+      await cp(join(task.fixture!, "..", "solution"), workspace, {
         recursive: true,
       });
       expect(await checkWorkspace(task, workspace), task.id).toBe("passed");
@@ -214,7 +214,7 @@ describe("coding tasks", () => {
     );
     const workspace = join(scratch, "stolen");
     const ran = join(scratch, "planted-code-ran");
-    await cp(task!.fixture, workspace, { recursive: true });
+    await cp(task!.fixture!, workspace, { recursive: true });
     const merge = join(workspace, "settler", "merge.py");
     // Agent code that the check imports copies the running check beside itself.
     const source = await readFile(merge, "utf8");
@@ -243,7 +243,7 @@ describe("coding tasks", () => {
       for (const task of await loadTasks(coding)) {
         const project = join(scratch, `${task.id}-pack-${budget}`);
         const workspace = join(project, "workspace");
-        await cp(task.fixture, workspace, { recursive: true });
+        await cp(task.fixture!, workspace, { recursive: true });
         const store = new EvidenceStore(project);
         try {
           const { pack } = await prepareContext(
