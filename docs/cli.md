@@ -34,18 +34,33 @@ headers, task text and omission notes; pinned evidence can overflow it. CLI pack
 recheck matching file hashes and skip stale records. See
 [packing](packing.md).
 
+## Agent routing
+
+```sh
+cortex route "Implement CSV export" [--size tiny|small|medium|large] [--risk low|medium|high]
+cortex route "Review authentication security" --json
+```
+
+Explains agent, model and effort choices for planning, implementation and
+independent verification, with ordered fallbacks. Uses `.cortex/routing.json`
+project overrides and caller-configured availability. Requires no initialized
+store and never runs an agent or calls a model. See [agent routing](routing.md)
+for defaults, configuration and fallback safety.
+
 ## Conductor
 
 ```sh
-cortex run "<task>" --budget-tokens 100000 --max-rounds 2 --agents /path/to/local-agents.mjs
+cortex run "<task>" --budget-tokens 100000 --max-rounds 2
+cortex run "<task>" --agents /path/to/local-agents.mjs
 ```
 
 Plans, implements and requests an independent SHIP/BLOCK review. BLOCK permits
 up to two fix rounds with a fresh review after each change. Token budgets stop
 further dispatch. Changes and reported checks go in the verification ledger.
-The local module supplies adapters and, until #92 lands, routing; it can also be
-set with `CORTEX_AGENTS_MODULE`. See [Conductor run](conductor-run.md) for the
-integration contract, budget accounting and exit statuses.
+Uses installed native adapters and `.cortex/routing.json` overrides. A trusted
+local module can override adapters via `--agents` or `CORTEX_AGENTS_MODULE`.
+See [Conductor run](conductor-run.md) for the integration contract, budget
+accounting and exit statuses.
 
 ## Verification ledger
 
@@ -98,6 +113,17 @@ Positions use one-based lines and UTF-16 columns. Navigation updates the graph
 first and reports its source. The default is syntactic name matches; setting
 `CORTEX_LSP=on` enables installed language servers, which can run project code.
 See [graph](graph.md).
+
+## Agent discovery
+
+```sh
+cortex agents
+cortex agents --json
+```
+
+List Claude Code, Codex CLI and Cursor CLI with their installed and local login
+status. No model call or agent subprocess is made. See [conductor](conductor.md)
+for status meanings, adapter commands and the library interface.
 
 ## Agent setup
 

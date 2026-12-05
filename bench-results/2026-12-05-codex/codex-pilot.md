@@ -1,0 +1,23 @@
+| Scope | Group | Task | baseline Attempts | baseline Successes | baseline Success rate | baseline Estimated total cost (USD) | baseline Estimated cost per success (USD) | baseline Input tokens | baseline Output tokens | baseline Cached input tokens | baseline Cache-write input tokens | baseline Reasoning output tokens | baseline Turns | baseline Recoveries | baseline Noop attempts | baseline Wall time (s) | baseline Passed any | baseline Passed all | cortex Attempts | cortex Successes | cortex Success rate | cortex Estimated total cost (USD) | cortex Estimated cost per success (USD) | cortex Input tokens | cortex Output tokens | cortex Cached input tokens | cortex Cache-write input tokens | cortex Reasoning output tokens | cortex Turns | cortex Recoveries | cortex Noop attempts | cortex Wall time (s) | cortex Passed any | cortex Passed all |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Overall |  |  | 10 | 10 | 100% | 0.9385068 | 0.09385068 | 2346680 | 24603 | 2105728 | 0 | 2297 | 10 | 0 | 0 | 892.9 |  |  | 10 | 10 | 100% | 0.8040564 | 0.08040564 | 2002972 | 23769 | 1810304 | 0 | 2231 | 10 | 8 | 0 | 1179.4 |  |  |
+| Group | typescript |  | 5 | 5 | 100% | 0.5213148 | 0.10426296 | 1192820 | 13259 | 1051008 | 0 | 1533 | 5 | 0 | 0 | 478.2 |  |  | 5 | 5 | 100% | 0.3963336 | 0.07926672 | 992044 | 11878 | 898176 | 0 | 1372 | 5 | 8 | 0 | 752.8 |  |  |
+| Group | python |  | 5 | 5 | 100% | 0.417192 | 0.0834384 | 1153860 | 11344 | 1054720 | 0 | 764 | 5 | 0 | 0 | 414.7 |  |  | 5 | 5 | 100% | 0.4077228 | 0.08154456 | 1010928 | 11891 | 912128 | 0 | 859 | 5 | 0 | 0 | 426.7 |  |  |
+| Task | typescript | csv-quoted-fields | 1 | 1 | 100% | 0.09902 | 0.09902 | 234367 | 3643 | 213760 | 0 | 430 | 1 | 0 | 0 | 108.9 | yes | yes | 1 | 1 | 100% | 0.0892632 | 0.0892632 | 247912 | 2366 | 226432 | 0 | 333 | 1 | 0 | 0 | 77.2 | yes | yes |
+| Task | typescript | flag-rollout | 1 | 1 | 100% | 0.0959848 | 0.0959848 | 207830 | 2348 | 180608 | 0 | 387 | 1 | 0 | 0 | 101.5 | yes | yes | 1 | 1 | 100% | 0.0918636 | 0.0918636 | 209921 | 2150 | 183936 | 0 | 321 | 1 | 0 | 0 | 407.1 | yes | yes |
+| Task | typescript | invoice-tax | 1 | 1 | 100% | 0.0716176 | 0.0716176 | 235547 | 2053 | 221056 | 0 | 293 | 1 | 0 | 0 | 82.9 | yes | yes | 1 | 1 | 100% | 0.0585872 | 0.0585872 | 136744 | 2076 | 124032 | 0 | 218 | 1 | 0 | 0 | 74.2 | yes | yes |
+| Task | typescript | order-pagination | 1 | 1 | 100% | 0.119792 | 0.119792 | 301142 | 3066 | 270080 | 0 | 190 | 1 | 0 | 0 | 101.9 | yes | yes | 1 | 1 | 100% | 0.0967724 | 0.0967724 | 233517 | 3418 | 212864 | 0 | 348 | 1 | 8 | 0 | 116.5 | yes | yes |
+| Task | typescript | retry-backoff | 1 | 1 | 100% | 0.1349004 | 0.1349004 | 213934 | 2149 | 165504 | 0 | 233 | 1 | 0 | 0 | 83 | yes | yes | 1 | 1 | 100% | 0.0598472 | 0.0598472 | 163950 | 1868 | 150912 | 0 | 152 | 1 | 0 | 0 | 77.7 | yes | yes |
+| Task | python | inventory-reservations | 1 | 1 | 100% | 0.1150572 | 0.1150572 | 391454 | 3597 | 370432 | 0 | 251 | 1 | 0 | 0 | 120.5 | yes | yes | 1 | 1 | 100% | 0.0852964 | 0.0852964 | 194216 | 3929 | 180224 | 0 | 222 | 1 | 0 | 0 | 104.2 | yes | yes |
+| Task | python | markdown-toc | 1 | 1 | 100% | 0.0806388 | 0.0806388 | 148458 | 2595 | 127488 | 0 | 207 | 1 | 0 | 0 | 78.1 | yes | yes | 1 | 1 | 100% | 0.1198212 | 0.1198212 | 309984 | 2857 | 278272 | 0 | 280 | 1 | 0 | 0 | 114.8 | yes | yes |
+| Task | python | rate-limit-refill | 1 | 1 | 100% | 0.0934464 | 0.0934464 | 289703 | 1941 | 265984 | 0 | 160 | 1 | 0 | 0 | 85.6 | yes | yes | 1 | 1 | 100% | 0.0712296 | 0.0712296 | 245528 | 2450 | 233856 | 0 | 249 | 1 | 0 | 0 | 89.5 | yes | yes |
+| Task | python | settings-merge | 1 | 1 | 100% | 0.0867408 | 0.0867408 | 199577 | 2223 | 176128 | 0 | 104 | 1 | 0 | 0 | 77.3 | yes | yes | 1 | 1 | 100% | 0.0691368 | 0.0691368 | 131286 | 1596 | 110208 | 0 | 28 | 1 | 0 | 0 | 64.7 | yes | yes |
+| Task | python | slug-accents | 1 | 1 | 100% | 0.0413088 | 0.0413088 | 124668 | 988 | 114688 | 0 | 42 | 1 | 0 | 0 | 53.2 | yes | yes | 1 | 1 | 100% | 0.0622388 | 0.0622388 | 129914 | 1059 | 109568 | 0 | 80 | 1 | 0 | 0 | 53.4 | yes | yes |
+
+Codex costs are estimated API-equivalent USD from the configured pricing table. Subscription runs have no per-call bill. Unreported usage is unknown and excluded from the estimate; reasoning tokens are included in output tokens.
+
+Cost per success = total cost of all attempts / successful attempts, separately for each configuration.
+
+Cortex sent no pack (noop) in 0 of 10 attempts; those attempts got baseline's input.
+
+Tasks solved at least once: baseline 10 of 10; cortex 10 of 10.

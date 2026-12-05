@@ -10,10 +10,11 @@ import {
 import type {
   EvidenceKind,
   EvidenceRecord,
+  EvidenceSource,
   EvidenceStore,
   RecoveryHandle,
 } from "./evidence-store.js";
-import { classifyTask, policyFor } from "./router.js";
+import { classifyTask, policyFor, type OutputStyle } from "./router.js";
 
 /** Pack ranking, compression and noop settings, independent of task routing. */
 export interface PackPolicy {
@@ -74,6 +75,8 @@ export interface BuildPackOptions {
   graphSignals?: GraphSignals;
   /** Explicit change roots; otherwise change tasks use the task's graph anchors. */
   changedFiles?: readonly string[];
+  /** Lead with pinned failing tests and source files, including their exact recorded line ranges. */
+  includeEditContext?: boolean;
 }
 
 export interface OmittedPackItem {
@@ -84,7 +87,14 @@ export interface OmittedPackItem {
 }
 
 export type PackItem =
-  | { id: string; mode: "full"; text: string; tokens: number }
+  | {
+      id: string;
+      mode: "full";
+      text: string;
+      tokens: number;
+      /** Likely edit location from pinned source evidence, when includeEditContext is enabled. */
+      source?: Extract<EvidenceSource, { type: "file" }>;
+    }
   | {
       id: string;
       mode: "view";
@@ -98,6 +108,8 @@ export type PackItem =
 export type NoopReason = "small" | "named_files";
 
 export interface ContextPack {
+  /** The task router's requested response detail. */
+  outputStyle: OutputStyle;
   items: PackItem[];
   usedTokens: number;
   omitted: OmittedPackItem[];
@@ -276,13 +288,33 @@ function isPinned(candidate: Candidate, names: Set<string>): boolean {
   );
 }
 
-function full(candidate: Candidate): PackItem {
+function full(candidate: Candidate, includeEditContext = false): PackItem {
   return {
     id: candidate.record.id,
     mode: "full",
     text: candidate.text,
     tokens: candidate.tokens,
+    ...(includeEditContext &&
+    candidate.pinned &&
+    candidate.record.kind === "source" &&
+    candidate.record.source.type === "file"
+      ? { source: { ...candidate.record.source } }
+      : {}),
   };
+}
+
+/** Stable partition: failures, likely edit locations, then the remaining items. */
+function editContextFirst(entries: readonly Candidate[]): Candidate[] {
+  const priority = (entry: Candidate) =>
+    !entry.pinned
+      ? 2
+      : entry.record.kind === "test_result" &&
+          failedTest(entry.record, entry.text)
+        ? 0
+        : entry.record.kind === "source" && entry.record.source.type === "file"
+          ? 1
+          : 2;
+  return [...entries].sort((a, b) => priority(a) - priority(b));
 }
 
 /** Stopgap until syntax outlines (#79): a source window around task matches. */
@@ -406,12 +438,13 @@ export function buildPack({
   store,
   graphSignals,
   changedFiles,
+  includeEditContext = false,
 }: BuildPackOptions): ContextPack {
   const adaptive = requested === undefined;
   if (!adaptive && (!Number.isSafeInteger(requested) || requested < 0))
     throw new RangeError("Budget must be a nonnegative safe integer");
   const taskClass = classifyTask(task).class;
-  const { retention } = policyFor(taskClass);
+  const { retention, outputStyle } = policyFor(taskClass);
   const settings: PackPolicy = {
     minSavingsTokens: 16,
     minSavingsRatio: 0.1,
@@ -479,6 +512,7 @@ export function buildPack({
   const reason = noopReason(entries, total, names, settings);
   if (reason) {
     return {
+      outputStyle,
       items: [],
       usedTokens: 0,
       omitted: [],
@@ -489,10 +523,13 @@ export function buildPack({
       pinnedOverflow: 0,
     };
   }
-  // Everything fits: a pack of every candidate in full, in input order.
+  // Everything fits: preserve input order unless edit context was requested.
   if (total <= budget) {
     return {
-      items: entries.map(full),
+      outputStyle,
+      items: (includeEditContext ? editContextFirst(entries) : entries).map(
+        (entry) => full(entry, includeEditContext),
+      ),
       usedTokens: total,
       omitted: [],
       noop: false,
@@ -687,7 +724,15 @@ export function buildPack({
   const left = selected.filter((_, index) => index % 2 === 0);
   const right = selected.filter((_, index) => index % 2 === 1).reverse();
   return {
-    items: [...pinned.map(full), ...left, ...omitted, ...right],
+    outputStyle,
+    items: [
+      ...(includeEditContext ? editContextFirst(pinned) : pinned).map((entry) =>
+        full(entry, includeEditContext),
+      ),
+      ...left,
+      ...omitted,
+      ...right,
+    ],
     usedTokens,
     omitted,
     noop: false,

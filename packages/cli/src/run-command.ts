@@ -1,8 +1,11 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { loadRoutingConfig } from "@atelyohq/cortex-core";
 import {
   DEFAULT_BUDGET_TOKENS,
   DEFAULT_MAX_ROUNDS,
+  agentRegistry,
+  discoverAgents,
   runTask,
   type AgentAdapter,
   type RunDependencies,
@@ -45,7 +48,6 @@ async function loadAgents(path: string, cwd: string): Promise<RunDependencies> {
       (adapter: AgentAdapter) =>
         adapter &&
         typeof adapter.name === "string" &&
-        typeof adapter.available === "function" &&
         typeof adapter.run === "function",
     )
   ) {
@@ -59,7 +61,36 @@ async function loadAgents(path: string, cwd: string): Promise<RunDependencies> {
   ) {
     throw new CommandError("Agent module routeTask must be a function");
   }
-  return { adapters: module.adapters, routeTask: module.routeTask };
+  return {
+    adapters: module.adapters,
+    agents: module.agents,
+    routingConfig: module.routingConfig,
+    routeTask: module.routeTask,
+  };
+}
+
+async function nativeAgents(cwd: string): Promise<RunDependencies> {
+  const routingConfig = loadRoutingConfig(cwd);
+  const discovered = (await discoverAgents({ cwd })).map((agent) => ({
+    agent: agent.id === "claude" ? "claude-code" : agent.id,
+    status:
+      agent.status === "available" || agent.status === "auth-unknown"
+        ? ("available" as const)
+        : ("unavailable" as const),
+  }));
+  return {
+    adapters: agentRegistry.map((agent) => agent.create()),
+    routingConfig,
+    agents:
+      routingConfig.agents?.map((entry) => ({
+        ...entry,
+        status:
+          discovered.find((agent) => agent.agent === entry.agent)?.status ===
+          "available"
+            ? (entry.status ?? "available")
+            : "unavailable",
+      })) ?? discovered,
+  };
 }
 
 export async function conductorRun(
@@ -89,11 +120,9 @@ export async function conductorRun(
   if (maxRounds > 2)
     throw new UsageError("--max-rounds cannot exceed two fix rounds");
   const path = values.agents ?? process.env.CORTEX_AGENTS_MODULE;
-  if (!path)
-    throw new CommandError(
-      "No agent module configured (#91); use --agents <module> or CORTEX_AGENTS_MODULE",
-    );
-  const dependencies = await loadAgents(path, ctx.cwd);
+  const dependencies: RunDependencies = path
+    ? await loadAgents(path, ctx.cwd)
+    : await nativeAgents(ctx.cwd);
   const store = openStore(ctx);
   try {
     const summary = await runTask(

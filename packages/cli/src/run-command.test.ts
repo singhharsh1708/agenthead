@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -10,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EvidenceStore } from "@atelyohq/cortex-core";
+import { EvidenceStore, type RoutingConfig } from "@atelyohq/cortex-core";
 import type { RunSummary } from "@atelyohq/cortex-conductor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -31,6 +33,138 @@ beforeEach(() => {
   writeFileSync(join(project, "existing.txt"), "pre-existing dirty file\n");
   copyFileSync(fixture, join(tools, "agents.mjs"));
   new EvidenceStore(project).close();
+});
+
+describe("cortex run with native adapters and the real router", () => {
+  function native(config?: RoutingConfig, loggedIn = true) {
+    const nativeFixture = fileURLToPath(
+      new URL(
+        "../../conductor/test-fixtures/native-agent.mjs",
+        import.meta.url,
+      ),
+    );
+    const callsFile = join(tools, "native-calls.jsonl");
+    for (const name of ["claude", "codex", "cursor-agent"])
+      writeFileSync(join(tools, name), readFileSync(nativeFixture), {
+        mode: 0o755,
+      });
+    const home = join(tools, "home");
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    if (loggedIn)
+      writeFileSync(
+        join(home, ".codex/auth.json"),
+        '{"access_token":"fake-test-login"}',
+      );
+    if (config)
+      writeFileSync(
+        join(project, ".cortex/routing.json"),
+        JSON.stringify(config),
+      );
+    const result = spawnSync(
+      process.execPath,
+      [bin, "run", "Make result.txt ready", "--json"],
+      {
+        cwd: project,
+        encoding: "utf8",
+        env: {
+          PATH: `${tools}:${process.env.PATH}`,
+          HOME: home,
+          CORTEX_TEST_CALLS: callsFile,
+        },
+      },
+    );
+    expect(result.stderr).toBe("");
+    const summary = JSON.parse(result.stdout) as RunSummary;
+    expect(result.status).toBe(summary.status === "ship" ? 0 : 1);
+    const calls = existsSync(callsFile)
+      ? (readFileSync(callsFile, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line)) as {
+          name: string;
+          model: string;
+          role: string;
+          args: string[];
+          prompt: string;
+        }[])
+      : [];
+    return { summary, calls };
+  }
+
+  it("discovers native agents, maps claude to claude-code, and reads JSON/JSONL responses", () => {
+    const { summary, calls } = native();
+    expect(summary).toMatchObject({
+      status: "ship",
+      tokensUsed: 45,
+      estimatedUsage: false,
+      ledger: { verified: true },
+      plan: "Inspect result.txt, implement the task, and run the check.",
+    });
+    expect(
+      summary.attempts.map(({ role, agent, model }) => [role, agent, model]),
+    ).toEqual([
+      ["plan", "claude-code", "claude-sonnet-5-5"],
+      ["implement", "claude-code", "claude-sonnet-5-5"],
+      ["verify", "codex", "gpt-6.2-astra"],
+    ]);
+    expect(calls[0]!.args).toContain("plan");
+    expect(calls[1]!.args).toContain("acceptEdits");
+    expect(calls[2]!.args).toContain("read-only");
+    expect(calls[1]!.prompt).toContain(summary.plan);
+    expect(summary.findings).toBe("The result matches the task.");
+  });
+
+  it("tries another model on the same adapter and preserves the independent reserved verifier", () => {
+    const target = (model: string) => ({
+      agent: "codex",
+      model,
+      effort: "high" as const,
+    });
+    const { summary, calls } = native({
+      agents: [
+        {
+          agent: "codex",
+          models: ["author-primary", "author-backup", "review-model"],
+        },
+      ],
+      classes: {
+        feature: {
+          plan: [target("author-primary")],
+          implement: [target("author-primary"), target("author-backup")],
+          verify: [target("review-model")],
+        },
+      },
+    });
+    expect(summary.status, summary.reason).toBe("ship");
+    expect(calls.map(({ role, model }) => [role, model])).toEqual([
+      ["plan", "author-primary"],
+      ["implement", "author-primary"],
+      ["implement", "author-backup"],
+      ["verify", "review-model"],
+    ]);
+    expect(summary.attempts[1]).toMatchObject({
+      exitCode: 1,
+      changedFiles: ["result.txt"],
+    });
+  });
+
+  it("respects configured health before making a native call", () => {
+    const { summary, calls } = native({
+      agents: [{ agent: "codex", status: "rate_limited" }],
+    });
+    expect(summary.status).toBe("failed");
+    expect(calls).toEqual([]);
+    expect(existsSync(join(project, "result.txt"))).toBe(false);
+  });
+
+  it("does not let configured availability override a known missing native login", () => {
+    const { summary, calls } = native(
+      { agents: [{ agent: "codex", status: "available" }] },
+      false,
+    );
+    expect(summary.status).toBe("failed");
+    expect(calls).toEqual([]);
+  });
 });
 
 afterEach(() => {
@@ -71,10 +205,14 @@ function run(config: Record<string, unknown> = {}, args: string[] = []) {
   const calls = events.filter((event) => event.role) as Call[];
   // Every scenario checks independence, including fallback implementers.
   const implementers = new Set(
-    calls.filter((call) => call.role === "implement").map((call) => call.name),
+    calls
+      .filter((call) => call.role === "implement")
+      .map((call) => JSON.stringify([call.name, call.model])),
   );
   for (const call of calls.filter((call) => call.role === "verify"))
-    expect(implementers.has(call.name)).toBe(false);
+    expect(implementers.has(JSON.stringify([call.name, call.model]))).toBe(
+      false,
+    );
   return { summary, calls, events };
 }
 
@@ -108,8 +246,10 @@ describe("cortex run end to end with fake adapters", () => {
       expect(call).toMatchObject({
         cwd: project,
         model: `${call.name}-model`,
-        effort: "low",
-        timeoutMs: 600_000,
+        effort: call.role === "verify" ? "high" : "low",
+        permissions:
+          call.role === "implement" ? "workspace-write" : "read-only",
+        timeoutMs: 300_000,
         env: { CORTEX_TASK: summary.taskId },
       });
     const ledger = entries(summary.taskId);
@@ -207,15 +347,22 @@ describe("cortex run end to end with fake adapters", () => {
   it.each([
     { workerFailure: true },
     { workerThrow: true },
+    { workerTimeout: true },
+    { workerSignal: true },
     { unavailable: "worker" },
   ])("falls back on implementer failure or unavailability: %j", (config) => {
     const { summary, calls, events } = run(config);
-    expect(summary.status).toBe("ship");
+    expect(summary.status, summary.reason).toBe("ship");
     expect(calls.findLast((call) => call.role === "implement")?.name).toBe(
       "backup",
     );
     if ("unavailable" in config)
-      expect(events[0].route.available).not.toContain("worker");
+      expect(events[0].route).toMatchObject({
+        taskClass: "feature",
+        agents: expect.arrayContaining([
+          { agent: "worker", status: "unavailable" },
+        ]),
+      });
     else
       expect(
         entries(summary.taskId).some((entry) =>
@@ -232,7 +379,7 @@ describe("cortex run end to end with fake adapters", () => {
     "falls back to an independent verifier on invalid review: %j",
     (config) => {
       const { summary, calls } = run(config);
-      expect(summary.status).toBe("ship");
+      expect(summary.status, summary.reason).toBe("ship");
       expect(
         calls.filter((call) => call.role === "verify").map((call) => call.name),
       ).toEqual(["reviewer", "reviewer2"]);

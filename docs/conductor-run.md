@@ -1,12 +1,12 @@
 ---
 title: Conductor run
-nav_order: 22
+nav_order: 24
 ---
 
 # Conductor run
 
 `cortex run "<task>"` plans a task, dispatches the implementation, and asks a
-different agent to review the actual worktree and run checks. A `BLOCK` sends
+different agent or model to review the actual worktree and run checks. A `BLOCK` sends
 the findings back to the implementer. Each fix gets a fresh verification call.
 The default permits two fix rounds, for at most three implementation/review
 rounds. Every agent invocation starts without a resumed conversation.
@@ -15,51 +15,70 @@ Run from an initialized Git project's root:
 
 ```sh
 cortex init
-cortex run "Fix the parser's empty-input case" --agents /path/to/local-agents.mjs
+cortex run "Fix the parser's empty-input case"
 cortex run "Fix the parser's empty-input case" --budget-tokens 50000 --max-rounds 1 --json
 ```
 
-The second command can use `CORTEX_AGENTS_MODULE=/path/to/local-agents.mjs`.
-`--agents` takes precedence. Paths resolve relative to the project directory.
+To override the native adapters, use `--agents /path/to/local-agents.mjs` or
+`CORTEX_AGENTS_MODULE=/path/to/local-agents.mjs`. `--agents` takes precedence.
+Module paths resolve relative to the project directory.
 Work happens directly in that directory; use a separate worktree if desired.
 Agents execute with your user's access, under their own authentication.
 The conductor has no model API client and adds no npm dependencies.
 
 ## Agent and routing integration
 
-The shared adapter and routing implementations are being developed in #91/#92.
-Until they land, their files contain **type-only stubs**. There is no built-in
-agent or substitute routing policy. Supply a trusted local ES module exporting
-`adapters: AgentAdapter[]` and, while the routing stub remains, `routeTask`.
-After #92 lands, omitting that module export uses core's `routeTask`.
+The runner uses the native [agent adapters](conductor.md) and core's
+[agent routing](routing.md), including `.cortex/routing.json` overrides. Native
+agent discovery supplies availability without launching agents. Installed agents
+with unknown login status remain eligible; missing binaries or known missing
+logins are unavailable. Configured availability and model restrictions further
+limit that inventory. Routing's `claude-code` ID maps to the native adapter's
+`claude` name. Cursor and custom commands need configured routing targets.
+
+A trusted local ES module can export `adapters: AgentAdapter[]` to replace the
+native inventory. Adapters implement `name` and `run(options)` from
+[`adapters.ts`](https://github.com/singhharsh1708/cortex/blob/main/packages/conductor/src/adapters.ts);
+there is no adapter availability method. Optionally export `agents` with core's
+`AvailableAgent[]` health/model constraints, `routingConfig: RoutingConfig`, or
+`routeTask` with core's actual routing signature. Without explicit inventory,
+project-configured agents or the supplied adapter names are used.
 
 ```js
-// local-agents.mjs: connect the adapters and router supplied by your integration.
-export { adapters, routeTask } from "./my-agent-integration.mjs";
+// local-agents.mjs, after building the monorepo:
+import { CodexAgentAdapter } from "@atelyohq/cortex-conductor";
+export const adapters = [new CodexAgentAdapter()];
 ```
 
-Adapter types are exported by `@atelyohq/cortex-conductor` and defined in
-[`agents.ts`](https://github.com/singhharsh1708/cortex/blob/main/packages/conductor/src/agents.ts).
-The router takes `{ task, available: string[] }`, and returns
-`{ steps: RouteStep[], fallbacks: RouteStep[] }` as defined in
+The router takes `{ task, taskClass, agents }` and an optional `RoutingConfig`.
+It returns `RoutingDecision[]`: each decision has `role`, `agent`, `model`,
+`effort`, `reason` and its own ordered `fallbacks`. See
 [`routing.ts`](https://github.com/singhharsh1708/cortex/blob/main/packages/core/src/routing.ts).
-Supply routes for `plan`, `implement` and `verify`; fallback steps are scoped to
-their role. The routed model, effort and reason are retained. The router sees
-only agents whose availability probes succeeded. Failed probes count as unavailable.
+The conductor supplies the classified task and caller-provided availability;
+no substitute routing policy runs. Each routed agent/model pair is tried once
+per phase. Fixes prefer the successful implementer. Core reserves verifier
+choices independently of all implementation choices, including fallbacks.
 
-The conductor tries each routed agent once per phase, then its role's fallbacks.
-An unavailable agent, thrown error, nonzero exit, or invalid review triggers a
-fallback. Fixes prefer the successful implementer. Every attempted implementer,
-including one that failed after a partial edit, is excluded from verification.
-Agents that modified files during planning or review are also excluded from
-verification. Without an available independent verifier, implementation does
-not start. A verifier that becomes unavailable later leaves the task unfinished.
+Thrown errors, timeouts, null/nonzero exits and invalid reviews trigger fallback.
+Every attempted implementer, including one that failed after a partial edit,
+is excluded from verification by its agent/model identity. Planning or review
+identities that modified files are also excluded. A different model on the same
+agent can verify. Without an available independent verifier, implementation does
+not start. Exhausted verifier fallbacks leave the task unfinished.
 
-Programmatic callers can use `runTask(options, { adapters, routeTask, store })`.
-The optional store remains caller-owned. Otherwise the runner opens and closes
-an evidence store. `timeoutMs` defaults to 600,000 per call and is passed to the
-adapter, which must enforce it; the conductor cannot cancel an arbitrary adapter.
-Each request also receives `CORTEX_TASK` in its environment overrides.
+Programmatic callers use `runTask(options, { adapters, agents, routingConfig,
+routeTask, store })`, with all dependencies except `adapters` optional. Task
+options use the exported `RunTaskOptions`; `RunOptions` remains the native
+adapter request type. The optional store remains caller-owned. Otherwise the
+runner opens and closes an evidence store. `timeoutMs` uses the adapters'
+300,000 ms default and is passed to each call; adapters enforce it. Each request
+receives `CORTEX_TASK` in its environment overrides, and `permissions` is
+`read-only` for planning/review or `workspace-write` for implementation.
+
+Native Claude/Cursor JSON result text and Codex JSONL assistant messages are
+extracted from the adapters' scrubbed output tails before planning or review
+parsing. Generic commands can return plain text. Tails remain capped at 4 KiB:
+a truncated or missing review cannot authorize SHIP and triggers fallback.
 
 ## Review protocol and ledger
 
@@ -100,7 +119,7 @@ Planning, attempts, fallbacks and the stop reason are recorded as inferences.
 | --------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------- |
 | `--budget-tokens <n>` | `100000`               | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
 | `--max-rounds <n>`    | `2`                    | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
-| `--agents <module>`   | `CORTEX_AGENTS_MODULE` | Trusted local adapter module, with an optional router export.                                            |
+| `--agents <module>`   | `CORTEX_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
 | `--json`              | off                    | Print one JSON summary with attempts, usage and ledger status.                                           |
 
 Before dispatch, the conductor checks whether the estimated prompt fits the

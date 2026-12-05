@@ -1,6 +1,6 @@
 ---
 title: Benchmarks
-nav_order: 18
+nav_order: 20
 ---
 
 # Benchmarks
@@ -21,21 +21,31 @@ claim about future models.
 ## Method for the 2026-12-05 runs
 
 - Ten small coding tasks, five TypeScript and five Python, each with a hidden
-  offline check. The model sees only pass/fail through `run_check`.
-- Same system prompt, model (`claude-sonnet-5-5`), file tools, 30-turn limit and
-  prompt caching on both sides. The agent uses `list_files`, `read_file`,
-  `write_file` and `run_check`.
-- Baseline starts with the prompt and explores with file tools. Cortex also gets
-  a context pack and a benchmark-specific `recover` tool for compressed/omitted
-  paths. On a noop it receives exactly baseline's input and tools.
+  offline check. Claude sees only pass/fail through `run_check`; Codex gets no
+  check tool or check output.
+- Claude runs: same system prompt, model (`claude-sonnet-5-5`), file tools,
+  30-turn limit and prompt caching on both sides. The agent uses `list_files`,
+  `read_file`, `write_file` and `run_check`.
+- Codex runs: the Codex CLI (`gpt-6.1-sol`, medium effort) with its native
+  tools on both sides. Cortex gets the same context pack in the prompt, and
+  Codex reaches Cortex's MCP server, whose `recover` takes a path or handle.
+  Neither Codex run used stop-on-pass.
+  See the [harness documentation](https://github.com/singhharsh1708/cortex/blob/main/packages/bench/README.md).
+- Baseline starts with the prompt and explores with its tools. Cortex also gets
+  a context pack; in the Claude runs it also gets a benchmark-specific `recover`
+  tool for compressed or omitted paths. On a noop it receives baseline's input
+  (Codex still registers the MCP server).
 - Every attempt gets a fresh fixture workspace and evidence store. Fresh files
   do not imply a cold model prompt cache. Attempts include their check time.
-- All recorded runs had a $5 whole-run cap and $1 per-attempt cap. Usage-based
+- The Claude runs had a $5 whole-run cap and $1 per-attempt cap. Usage-based
   costs include cache reads and writes at the harness's recorded prices. No
   model call starts that could exceed the remaining budget.
+- The Codex runs ran on a subscription login with no USD cap. Their dollar
+  figures are API-equivalent estimates from an assumed price table, labelled
+  "estimated USD" in the tables below; they are not bills.
 
 The [harness documentation](https://github.com/singhharsh1708/cortex/blob/main/packages/bench/README.md)
-defines report fields, pricing, adapters and checks. API list prices in these
+defines report fields, pricing, adapters and checks. Claude API list prices in these
 reports were recorded on 2026-12-04; they are not a current price quotation.
 
 ## Cold-cache runs
@@ -88,12 +98,12 @@ loader discovers them at the site's build revision. It reads each report's
 `config.model`, `summary` and `tasks` directly. Additional model tables appear
 when runs exist; no results are implied for unmeasured models.
 
-Only one model has been measured so far:
+Two agents have been measured so far:
 
-| Model               | Evidence                                                              |
-| ------------------- | --------------------------------------------------------------------- |
-| `claude-sonnet-5-5` | Earlier pilot/adaptive reports and the three cold-cache reports above |
-| Codex               | Unmeasured; no benchmark report yet                                   |
+| Model               | Evidence                                                                                                                                                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude-sonnet-5-5` | Earlier pilot/adaptive reports and the three cold-cache reports above                                                                                                                                                  |
+| Codex `gpt-6.1-sol` | Codex CLI, medium effort, cold, 3 repeats: est. cost/success -5.9% (95% CI -19.6% to +11.6%), wall time -3.4%; see [Codex runs](https://github.com/singhharsh1708/cortex/blob/main/bench-results/README.md#codex-runs) |
 
 On github.com the live loader does not run, so see the cold tables above and the
 earlier-run snapshot below.
@@ -141,6 +151,9 @@ Three attempts per side; cost per success in USD.
 <script type="module" src="{{ '/assets/benchmarks.js' | relative_url }}"></script>
 
 ## Raw results and reproduction
+
+The two Codex reports and their exact commands are listed under
+[Codex runs](https://github.com/singhharsh1708/cortex/blob/main/bench-results/README.md#codex-runs).
 
 The JSON reports are the evidence; the companion Markdown files are the tables
 printed by the harness. The loader above uses GitHub's public tree API and raw
@@ -196,8 +209,8 @@ node bench-results/compare.mjs
   the adaptive run's three further limits comparison.
 - Adaptive input tokens **increased 5.5%**. Lower output tokens and shorter wall
   time accompany the saving; it did not come from sending less input.
-- The five 2026-12-05 runs measure only one model. Other models have different
-  prices and exploration behavior. Keep future per-model and per-method rows separate.
+- The Claude runs measure one model, and the Codex runs one more. Other models
+  have different prices and exploration behavior. Keep future per-model and per-method rows separate.
 - Hidden checks are not sandboxed ([issue #58](https://github.com/singhharsh1708/cortex/issues/58)).
   They run trusted task code from private copies with the user's access. See
   [security](security.md).

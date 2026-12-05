@@ -310,6 +310,7 @@ describe("cortex ingest", () => {
 
 interface PackJson {
   taskClass: string;
+  outputStyle: string;
   budget: number;
   usedTokens: number;
   savedTokens: number;
@@ -326,6 +327,12 @@ interface PackJson {
     text?: string;
     handle?: string;
     tokens: number;
+    source?: {
+      type: "file";
+      path: string;
+      start_line: number;
+      end_line: number;
+    };
   }[];
 }
 
@@ -464,7 +471,7 @@ describe("cortex pack", () => {
     const result = await cortex(["pack", "--task", task]);
     expect(result.code).toBe(0);
     expect(result.stdout).toMatch(
-      /^No pack: the matching files hold \d+ tokens, under the 6000-token threshold, so read them directly, or pass --budget to pack them anyway\.\nTask class bug_fix\.\n$/,
+      /^No pack: the matching files hold \d+ tokens, under the 6000-token threshold, so read them directly, or pass --budget to pack them anyway\.\nTask class bug_fix; output style concise\.\n$/,
     );
     const pack = await json<PackJson>(["pack", "--task", task]);
     expect(pack).toMatchObject({
@@ -630,6 +637,47 @@ describe("cortex pack", () => {
         .stdout,
     ) as PackJson;
     expect(pack.pinnedOverflow).toBeGreaterThan(0);
+  });
+
+  it("prints pinned failures and exact source ranges first with --edit-context", async () => {
+    write("cache.ts", "export const cache = 2;\n");
+    await cortex(["ingest", "cache.ts"]);
+    const failure = "FAIL cache: expected 3, received 2\n";
+    await cortex(["ingest", "-", "--kind", "test_result"], failure);
+    const args = [
+      "pack",
+      "--task",
+      "Fix cache.ts",
+      "--budget",
+      "1000",
+      "--edit-context",
+    ];
+    const pack = await json<PackJson>(args);
+    expect(pack).toMatchObject({
+      taskClass: "bug_fix",
+      outputStyle: "concise",
+      noop: false,
+    });
+    expect(pack.items[0]).toMatchObject({
+      kind: "test_result",
+      text: failure,
+      mode: "full",
+    });
+    expect(pack.items[1]).toMatchObject({
+      kind: "source",
+      mode: "full",
+      source: { type: "file", path: "cache.ts", start_line: 1, end_line: 1 },
+    });
+    const result = await cortex(args);
+    expect(result.code).toBe(0);
+    expect(result.stdout.indexOf(failure)).toBeLessThan(
+      result.stdout.indexOf("likely edit: cache.ts:1-1"),
+    );
+    expect(result.stdout.split(failure)).toHaveLength(2);
+    expect(result.stdout).toContain("output style concise");
+    const defaultPack = await json<PackJson>(args.slice(0, -1));
+    for (const item of defaultPack.items)
+      expect(item).not.toHaveProperty("source");
   });
 
   it.each([1, 2])(

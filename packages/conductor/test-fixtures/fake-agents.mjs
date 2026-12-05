@@ -21,32 +21,35 @@ export function routeTask(input) {
     role,
     agent,
     model: `${agent}-model`,
-    effort: "low",
+    effort: role === "verify" ? "high" : "low",
     reason: "fake route",
   });
-  return {
-    steps: [
-      step("plan", "worker"),
-      step("implement", "worker"),
-      step("verify", "worker"),
-      step("verify", "reviewer"),
-    ],
-    fallbacks: [
-      step("plan", "backup"),
-      step("implement", "backup"),
-      step("verify", "reviewer2"),
-    ],
-  };
+  return [
+    { ...step("plan", "worker"), fallbacks: [step("plan", "backup")] },
+    {
+      ...step("implement", "worker"),
+      fallbacks: [step("implement", "backup")],
+    },
+    {
+      ...step("verify", "worker"),
+      fallbacks: [step("verify", "reviewer"), step("verify", "reviewer2")],
+    },
+  ];
 }
+
+export const agents = ["worker", "backup", "reviewer", "reviewer2"].map(
+  (agent) => ({
+    agent,
+    status:
+      config.unavailable === agent || (config.noVerifier && agent !== "worker")
+        ? "unavailable"
+        : "available",
+  }),
+);
 
 export const adapters = ["worker", "backup", "reviewer", "reviewer2"].map(
   (name) => ({
     name,
-    async available() {
-      if (config.unavailable === name) return false;
-      if (config.noVerifier && name !== "worker") return false;
-      return true;
-    },
     async run(request) {
       const role = request.prompt.startsWith("Plan ")
         ? "plan"
@@ -56,7 +59,13 @@ export const adapters = ["worker", "backup", "reviewer", "reviewer2"].map(
       record({ name, role, ...request });
       const result = {
         exitCode: 0,
-        usage: { inputTokens: 50, outputTokens: 50 },
+        usage: {
+          inputTokens: 50,
+          outputTokens: 50,
+          cachedTokens: 0,
+          cacheWriteTokens: 0,
+        },
+        timedOut: false,
         changedFiles: [],
         stdoutTail:
           "Inspect result.txt, implement the task, and run the check.",
@@ -78,6 +87,8 @@ export const adapters = ["worker", "backup", "reviewer", "reviewer2"].map(
         if (config.implementTokens)
           result.usage.inputTokens = config.implementTokens;
         if (config.missingUsage) delete result.usage;
+        if (config.workerTimeout && name === "worker") result.timedOut = true;
+        if (config.workerSignal && name === "worker") result.exitCode = null;
         if (config.workerFailure && name === "worker") {
           result.exitCode = 1;
           result.stderrTail = "worker failed after editing";

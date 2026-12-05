@@ -1,19 +1,50 @@
+export {
+  ClaudeAgentAdapter,
+  CodexAgentAdapter,
+  CursorAgentAdapter,
+  CommandAgentAdapter,
+  DEFAULT_TIMEOUT_MS,
+  type AgentAdapter,
+  type AdapterOptions,
+  type CommandAdapterOptions,
+  type RunOptions,
+  type RunResult,
+} from "./adapters.js";
+export {
+  agentRegistry,
+  discoverAgents,
+  findBinary,
+  type AgentStatus,
+  type DiscoveryOptions,
+} from "./discovery.js";
+export {
+  renderPack,
+  sentPack,
+  renderTaskPrompt,
+  type AgentContext,
+} from "./agent-context.js";
+export {
+  activeAgents,
+  killActiveAgents,
+  killProcessGroup,
+  startAgentProcess,
+  executable,
+} from "./processes.js";
+export { copyCodexAuth, credentials, preserveAuth } from "./codex-auth.js";
+export {
+  object,
+  parseCodexUsage,
+  parseClaudeUsage,
+  type TokenUsage,
+} from "./usage.js";
+export { scrubOutputTail } from "./output.js";
 export const packageName = "@atelyohq/cortex-conductor";
 export {
   runTask,
   DEFAULT_BUDGET_TOKENS,
   DEFAULT_MAX_ROUNDS,
-  DEFAULT_TIMEOUT_MS,
+  type RunTaskOptions,
+  type RunDependencies,
+  type RunSummary,
+  type RunAttempt,
 } from "./run.js";
-export type {
-  RunOptions,
-  RunDependencies,
-  RunSummary,
-  RunAttempt,
-} from "./run.js";
-export type {
-  AgentName,
-  AgentAdapter,
-  AgentRunRequest,
-  AgentRunResult,
-} from "./agents.js";

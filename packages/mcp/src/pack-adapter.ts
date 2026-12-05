@@ -24,6 +24,8 @@ export function packContext(
     candidates: readonly EvidenceRecord[];
     /** Leave it out for an adaptive budget and the noop decision. */
     budget?: number;
+    /** Lead with pinned failures and source files with their recorded line ranges. */
+    includeEditContext?: boolean;
   },
   graphSignals?: GraphSignals,
 ): ContextPack {

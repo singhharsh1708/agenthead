@@ -1,22 +1,32 @@
 import { randomUUID } from "node:crypto";
 import {
   approximateTokenCounter,
+  classifyTask,
   EvidenceStore,
+  loadRoutingConfig,
+  routeTask as defaultRouteTask,
   SecretFilter,
+  type AvailableAgent,
+  type RoutingChoice,
+  type RoutingConfig,
+  type RoutingDecision,
+  type RoutingRole,
   type TaskStatus,
 } from "@atelyohq/cortex-core";
-import * as routing from "@atelyohq/cortex-core/routing";
-import type { RouteStep } from "@atelyohq/cortex-core/routing";
-import type { AgentAdapter, AgentRunResult } from "./agents.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  type AgentAdapter,
+  type RunResult,
+} from "./adapters.js";
 import { changes, snapshot } from "./changes.js";
 import { parseReview, type Review } from "./review.js";
+import { responseText } from "./response.js";
 
 export const DEFAULT_BUDGET_TOKENS = 100_000;
 /** Fix rounds, after the initial implementation. Never more than two. */
 export const DEFAULT_MAX_ROUNDS = 2;
-export const DEFAULT_TIMEOUT_MS = 600_000;
 
-export interface RunOptions {
+export interface RunTaskOptions {
   task: string;
   cwd: string;
   taskId?: string;
@@ -27,13 +37,16 @@ export interface RunOptions {
 
 export interface RunDependencies {
   adapters: readonly AgentAdapter[];
-  routeTask?: typeof routing.routeTask;
+  /** Routing IDs and caller-supplied health/model constraints; no adapter probes. */
+  agents?: readonly AvailableAgent[];
+  routingConfig?: RoutingConfig;
+  routeTask?: typeof defaultRouteTask;
   /** The caller retains ownership. Otherwise runTask opens and closes a store. */
   store?: EvidenceStore;
 }
 
 export interface RunAttempt {
-  role: RouteStep["role"];
+  role: RoutingRole;
   agent: string;
   model: string;
   round: number;
@@ -70,17 +83,16 @@ function whole(value: number, minimum: number, name: string): void {
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-async function available(adapter: AgentAdapter): Promise<boolean> {
-  try {
-    return await adapter.available();
-  } catch {
-    return false;
-  }
-}
+type RunStep = RoutingChoice & { role: RoutingRole };
+const identity = (step: RoutingChoice) =>
+  JSON.stringify([step.agent, step.model]);
+// Routing's public ID differs from the native adapter/discovery ID.
+const routingAgent = (name: string) =>
+  name === "claude" ? "claude-code" : name;
 
 /** Run agents sequentially. Each review is a new invocation with no session state. */
 export async function runTask(
-  options: RunOptions,
+  options: RunTaskOptions,
   dependencies: RunDependencies,
 ): Promise<RunSummary> {
   const { task, cwd } = options;
@@ -91,31 +103,49 @@ export async function runTask(
   whole(budgetTokens, 1, "budgetTokens");
   whole(maxRounds, 0, "maxRounds");
   whole(timeoutMs, 1, "timeoutMs");
+  if (timeoutMs >= 2 ** 31) throw new TypeError("timeoutMs must be below 2^31");
   if (maxRounds > 2)
     throw new TypeError("maxRounds cannot exceed two fix rounds");
-  const routeTask =
-    dependencies.routeTask ?? (routing as Partial<typeof routing>).routeTask;
-  if (typeof routeTask !== "function") {
-    throw new Error(
-      "routeTask is not installed yet (#92); supply routeTask through the agent module",
-    );
-  }
+  const routeTask = dependencies.routeTask ?? defaultRouteTask;
+  const config = dependencies.routingConfig ?? loadRoutingConfig(cwd);
   const adapters = new Map(
-    dependencies.adapters.map((adapter) => [adapter.name, adapter]),
+    dependencies.adapters.map((adapter) => [
+      routingAgent(adapter.name),
+      adapter,
+    ]),
   );
   if (adapters.size !== dependencies.adapters.length)
     throw new TypeError("Agent names must be unique");
-  const names = [...adapters.keys()];
-  const availability = await Promise.all([...adapters.values()].map(available));
-  const live = new Set(names.filter((_, index) => availability[index]));
-  const route = routeTask({ task, available: [...live] });
-  const candidates = (role: RouteStep["role"]): RouteStep[] => {
+  const inventory: readonly AvailableAgent[] =
+    dependencies.agents ??
+    config.agents ??
+    [...adapters.keys()].map((agent) => ({ agent }));
+  const agents = inventory.map((entry) => ({
+    ...entry,
+    status: adapters.has(entry.agent)
+      ? (entry.status ?? "available")
+      : ("unavailable" as const),
+  }));
+  const live = new Set(
+    agents
+      .filter((entry) => !entry.status || entry.status === "available")
+      .map((entry) => entry.agent),
+  );
+  let route: RoutingDecision[] = [];
+  const candidates = (role: RoutingRole): RunStep[] => {
     const seen = new Set<string>();
-    return [...route.steps, ...route.fallbacks].filter((step) => {
-      if (step.role !== role || seen.has(step.agent)) return false;
-      seen.add(step.agent);
-      return true;
-    });
+    return route
+      .filter((step) => step.role === role)
+      .flatMap((step) => [
+        step,
+        ...step.fallbacks.map((choice) => ({ ...choice, role })),
+      ])
+      .filter((step) => {
+        const key = identity(step);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
   };
   // Require a Git worktree before dispatching any potentially mutating agent.
   snapshot(cwd);
@@ -132,7 +162,7 @@ export async function runTask(
   let fixRounds = 0;
   let plan = "";
   let findings = "";
-  let implementer: RouteStep | undefined;
+  let implementer: RunStep | undefined;
 
   function finish(status: RunSummary["status"], reason: string): RunSummary {
     store.ledgerAdd({
@@ -157,20 +187,20 @@ export async function runTask(
     };
   }
 
-  function canVerify(exclude?: string): boolean {
+  function canVerify(exclude?: RunStep): boolean {
     return candidates("verify").some(
       (step) =>
         live.has(step.agent) &&
-        step.agent !== exclude &&
-        !implementers.has(step.agent) &&
-        !writers.has(step.agent),
+        (!exclude || identity(step) !== identity(exclude)) &&
+        !implementers.has(identity(step)) &&
+        !writers.has(identity(step)),
     );
   }
 
   async function dispatch(
-    step: RouteStep,
+    step: RunStep,
     prompt: string,
-  ): Promise<{ result: AgentRunResult; attempt: RunAttempt }> {
+  ): Promise<{ result: RunResult; attempt: RunAttempt }> {
     const inputEstimate = approximateTokenCounter.count(prompt);
     if (tokensUsed + inputEstimate >= budgetTokens)
       throw new BudgetStop("Token budget reached before the next agent run");
@@ -187,13 +217,15 @@ export async function runTask(
       changedFiles: [],
     };
     attempts.push(attempt);
-    let result: AgentRunResult | undefined;
+    let result: RunResult | undefined;
     try {
       result = await adapter.run({
         prompt,
         cwd,
         model: step.model,
         effort: step.effort,
+        permissions:
+          step.role === "implement" ? "workspace-write" : "read-only",
         timeoutMs,
         env: { CORTEX_TASK: taskId },
       });
@@ -213,6 +245,7 @@ export async function runTask(
           result.stdoutTail + result.stderrTail,
         );
       }
+      if (result.timedOut) throw new Error("Agent timed out");
       if (result.exitCode !== 0)
         throw new Error(
           `Agent exited ${result.exitCode}: ${result.stderrTail}`,
@@ -226,7 +259,7 @@ export async function runTask(
       const delta = changes(before, snapshot(cwd));
       attempt.changedFiles = delta.files.map(clean);
       if (delta.files.length) {
-        writers.add(step.agent);
+        writers.add(identity(step));
         delta.files.forEach((file) => changedFiles.add(clean(file)));
         store.ledgerAdd({
           kind: "change",
@@ -252,25 +285,25 @@ export async function runTask(
 
   /** A failed call never reuses its session; fallbacks retain the routed model. */
   async function execute(
-    role: RouteStep["role"],
+    role: RoutingRole,
     prompt: string,
-  ): Promise<{ step: RouteStep; result: AgentRunResult; review?: Review }> {
+  ): Promise<{ step: RunStep; result: RunResult; review?: Review }> {
     const choices = candidates(role);
     if (role === "implement" && implementer)
       choices.sort(
         (a, b) =>
-          Number(b.agent === implementer!.agent) -
-          Number(a.agent === implementer!.agent),
+          Number(identity(b) === identity(implementer!)) -
+          Number(identity(a) === identity(implementer!)),
       );
     const failures: string[] = [];
     for (const step of choices) {
       const adapter = adapters.get(step.agent);
       if (
         role === "verify" &&
-        (implementers.has(step.agent) || writers.has(step.agent))
+        (implementers.has(identity(step)) || writers.has(identity(step)))
       )
         continue;
-      if (!adapter || !(await available(adapter))) {
+      if (!adapter || !live.has(step.agent)) {
         live.delete(step.agent);
         failures.push(`${step.agent} unavailable`);
         store.ledgerAdd({
@@ -281,12 +314,11 @@ export async function runTask(
         });
         continue;
       }
-      live.add(step.agent);
-      if (role === "implement" && !canVerify(step.agent)) {
+      if (role === "implement" && !canVerify(step)) {
         failures.push(`${step.agent} has no independent verifier`);
         continue;
       }
-      if (role === "implement") implementers.add(step.agent);
+      if (role === "implement") implementers.add(identity(step));
       try {
         const { result, attempt } = await dispatch(step, prompt);
         if (role !== "implement" && attempt.changedFiles.length)
@@ -294,7 +326,7 @@ export async function runTask(
             `${role} agent modified files; an independent review is required`,
           );
         if (role === "verify") {
-          const review = parseReview(result.stdoutTail);
+          const review = parseReview(responseText(result.stdoutTail));
           for (const check of review.checks) {
             store.ledgerAdd({
               kind: "check",
@@ -350,7 +382,7 @@ export async function runTask(
         }
         if (tokensUsed > budgetTokens)
           throw new BudgetStop("Token budget exceeded by the last agent run");
-        if (role === "plan" && !result.stdoutTail.trim())
+        if (role === "plan" && !responseText(result.stdoutTail).trim())
           throw new Error("Planner returned an empty plan");
         return { step, result };
       } catch (error) {
@@ -373,23 +405,29 @@ export async function runTask(
   }
 
   try {
+    route = routeTask(
+      { task, taskClass: classifyTask(task).class, agents },
+      config,
+    );
     if (
       !candidates("implement").some(
-        (step) => live.has(step.agent) && canVerify(step.agent),
+        (step) => live.has(step.agent) && canVerify(step),
       )
     ) {
       return finish(
         "failed",
-        "No available implementer with a different verifier",
+        "No available implementer with a different agent/model verifier",
       );
     }
     plan = clean(
-      (
-        await execute(
-          "plan",
-          `Plan this task in the current project. Inspect files as needed; do not modify any files. Return a concise implementation plan and checks to run.\n\nTask:\n${task}`,
-        )
-      ).result.stdoutTail,
+      responseText(
+        (
+          await execute(
+            "plan",
+            `Plan this task in the current project. Inspect files as needed; do not modify any files. Return a concise implementation plan and checks to run.\n\nTask:\n${task}`,
+          )
+        ).result.stdoutTail,
+      ),
     );
     const basePrompt = `Task:\n${task}\n\nPlan:\n${plan}`;
     let work = await execute(
@@ -400,7 +438,7 @@ export async function runTask(
     for (;;) {
       const verified = await execute(
         "verify",
-        `Independently review the current worktree for the task. This is a fresh review: inspect the actual code and changes, and rerun relevant checks. Do not modify files. Include concrete findings. Report each command you actually ran on a separate line as CHECK: {"command":"npm test","exitCode":0,"output":"actual result"}. Include failures. Do not claim checks you did not run. End your response with exactly one final line: VERDICT: SHIP or VERDICT: BLOCK. SHIP requires passing checks.\n\n${basePrompt}\n\nImplementer: ${implementer.agent}\nChanged files: ${[...changedFiles].join(", ")}\nImplementation report:\n${clean(work.result.stdoutTail)}`,
+        `Independently review the current worktree for the task. This is a fresh review: inspect the actual code and changes, and rerun relevant checks. Do not modify files. Include concrete findings. Report each command you actually ran on a separate line as CHECK: {"command":"npm test","exitCode":0,"output":"actual result"}. Include failures. Do not claim checks you did not run. End your response with exactly one final line: VERDICT: SHIP or VERDICT: BLOCK. SHIP requires passing checks.\n\n${basePrompt}\n\nImplementer: ${implementer.agent}/${implementer.model}\nChanged files: ${[...changedFiles].join(", ")}\nImplementation report:\n${clean(responseText(work.result.stdoutTail))}`,
       );
       const review = verified.review!;
       findings = clean(review.findings);
