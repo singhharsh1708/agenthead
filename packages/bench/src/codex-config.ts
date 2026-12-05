@@ -3,15 +3,26 @@ export const CODEX_MAX_ATTEMPTS = 100;
 export const CODEX_DEFAULT_TIMEOUT_MS = 300_000;
 export const CODEX_MAX_TIMEOUT_MS = 600_000;
 
+// ReasoningEffort values in Codex CLI 0.166. Model support can be narrower.
+export const CODEX_EFFORTS = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultra",
+  "persistent",
+] as const;
+
 export function validateCodexConfig(config: {
   effort?: string;
   attemptTimeoutMs?: number;
   maxAttempts?: number;
 }): void {
-  if (!config.effort || !/^[a-z][a-z0-9_-]*$/.test(config.effort))
-    throw new Error(
-      "Codex requires a non-empty reasoning effort (for example medium)",
-    );
+  if (!CODEX_EFFORTS.some((effort) => effort === config.effort))
+    throw new Error(`Codex effort must be one of: ${CODEX_EFFORTS.join(", ")}`);
   const timeout = config.attemptTimeoutMs ?? CODEX_DEFAULT_TIMEOUT_MS;
   if (
     !Number.isFinite(timeout) ||

@@ -19,6 +19,7 @@ import {
 } from "./claude.js";
 import { CodexAgentAdapter } from "./codex.js";
 import { fakeAgent } from "./fake.js";
+import { killActiveAgents } from "./processes.js";
 import { examplePricing, parsePricingTable, type Rates } from "./pricing.js";
 import {
   buildReport,
@@ -51,8 +52,10 @@ const help = `Usage: cortex-bench run [--tasks <dir>] [options]
                                        codex estimates; Claude prices are built in)
   --max-attempts <count>               Codex total attempt cap (default and hard maximum 100)
   --attempt-timeout <seconds>          Codex wall-time per attempt (default 300, maximum 600)
-  --budget <usd>                       Per-attempt USD limit (Codex: estimate acceptance only; default 1)
-  --budget-usd <usd>                   Hard spend cap (required for claude, unsupported for codex)
+  --budget <usd>                       Per-attempt USD limit (default 1; Codex: unlimited,
+                                       or an explicit estimate acceptance threshold)
+  --budget-usd <usd>                   Run cap (required for claude; Codex: estimated,
+                                       checked between attempts, may overshoot)
   --permissions read-only|workspace-write   Agent access (default workspace-write)
   --check-timeout <seconds>            Kill a check after this long (default 60; task.json
                                        can set its own checkTimeout)
@@ -141,7 +144,7 @@ export async function runCli(
       "max-attempts": { type: "string" },
       "attempt-timeout": { type: "string" },
       pricing: { type: "string" },
-      budget: { type: "string", default: "1" },
+      budget: { type: "string" },
       "budget-usd": { type: "string" },
       permissions: { type: "string", default: "workspace-write" },
       "check-timeout": { type: "string" },
@@ -182,10 +185,6 @@ export async function runCli(
     if (values.pricing === undefined)
       throw new Error(
         "--pricing is required with --agent codex for API-equivalent estimates",
-      );
-    if (values["budget-usd"] !== undefined)
-      throw new Error(
-        "Codex cannot enforce --budget-usd; use --max-attempts and --attempt-timeout",
       );
     if (values["fake-recover"] || values["edit-tool"] || values["prefix-cache"])
       throw new Error(
@@ -255,7 +254,14 @@ export async function runCli(
             : { attemptTimeoutMs: Number(values["attempt-timeout"]) * 1000 }),
         }
       : {}),
-    budget: values.budget.trim() ? Number(values.budget) : NaN,
+    budget:
+      values.budget === undefined
+        ? agent === "codex"
+          ? Infinity
+          : 1
+        : values.budget.trim()
+          ? Number(values.budget)
+          : NaN,
     ...(runBudget === undefined
       ? {}
       : { runBudget: runBudget.trim() ? Number(runBudget) : NaN }),
@@ -289,9 +295,11 @@ export async function runCli(
         ? new CodexAgentAdapter()
         : fakeAgent;
   let stopReason: string | undefined;
+  let interrupted = false;
   const observed: AgentAdapter = {
     name: adapter.name,
     async run(task, context) {
+      if (interrupted) throw new StopRunError("Codex run interrupted");
       try {
         return await adapter.run(task, context);
       } catch (error) {
@@ -306,8 +314,15 @@ export async function runCli(
   };
   // Ctrl-C or a kill must not leave temp workspaces or check processes behind.
   const signals = ["SIGINT", "SIGTERM"] as const;
+  let running: ReturnType<typeof runTasks> | undefined;
   const handlers = signals.map((signal) => {
-    const handler = () => {
+    const handler = async () => {
+      if (agent === "codex") {
+        interrupted = true;
+        killActiveAgents();
+        // Let the adapter preserve refreshed credentials before removing home.
+        await running?.catch(() => undefined);
+      }
       cleanupActive();
       process.exit(128 + constants.signals[signal]);
     };
@@ -316,7 +331,9 @@ export async function runCli(
   });
   let report;
   try {
-    const attempts = await runTasks(tasks, observed, config);
+    running = runTasks(tasks, observed, config);
+    const attempts = await running;
+    if (interrupted) return;
     const plannedAttempts =
       tasks.length * config.repeats * configurations.length;
     const stopped: Stopped | undefined =

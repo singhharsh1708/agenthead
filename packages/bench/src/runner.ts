@@ -38,11 +38,12 @@ export interface RunConfig {
   readonly attemptTimeoutMs?: number;
   /** Codex total attempt cap, including both configurations; at most 100. */
   readonly maxAttempts?: number;
-  /** USD cap for API adapters; post-run estimated acceptance threshold for Codex. */
+  /** USD cap for API adapters; estimated acceptance threshold for Codex (Infinity = unlimited). */
   readonly budget: number;
   /**
    * Hard USD cap for the whole run. No attempt starts once it is spent, and
-   * adapters stop before a model call that could exceed what is left.
+   * API adapters stop before a model call that could exceed what is left.
+   * Codex uses reported estimates between attempts and can overshoot within one.
    */
   readonly runBudget?: number;
   readonly permissions: "read-only" | "workspace-write";
@@ -217,10 +218,9 @@ async function runAttempt(
   let store: EvidenceStore | undefined;
   try {
     await cp(task.fixture, workspace, { recursive: true, dereference: true });
-    // Native Cortex MCP serves the workspace store, including the original pack's
-    // archives. The runner reads its recovery log after the process has stopped.
-    const mcpStore = config.agent === "codex" && configuration === "cortex";
-    store = new EvidenceStore(mcpStore ? workspace : directory);
+    // Keep evidence outside the agent workspace for both configurations. Codex
+    // MCP serves this directory; its sources are relative to it (workspace/...).
+    store = new EvidenceStore(directory);
     const evidenceStore = store;
     const prepared = await prepareContext(
       store,
@@ -228,7 +228,6 @@ async function runAttempt(
       task,
       configuration,
       config.contextBudget,
-      mcpStore ? "" : "workspace/",
     );
     let fileRecoveries = 0;
     const requests: RequestUsage[] = [];
@@ -379,7 +378,11 @@ export async function runTasks(
   if (!Number.isSafeInteger(config.repeats) || config.repeats < 1) {
     throw new Error("Repeats must be a positive integer");
   }
-  if (!Number.isFinite(config.budget) || config.budget < 0) {
+  if (
+    (!Number.isFinite(config.budget) &&
+      !(config.agent === "codex" && config.budget === Infinity)) ||
+    config.budget < 0
+  ) {
     throw new Error("Budget must be a finite non-negative USD amount");
   }
   if (

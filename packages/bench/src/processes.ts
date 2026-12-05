@@ -1,12 +1,15 @@
 import type { ChildProcess } from "node:child_process";
 
-export function killProcessGroup(child: ChildProcess): void {
+export function killProcessGroup(
+  child: ChildProcess,
+  signal: NodeJS.Signals = "SIGKILL",
+): void {
   try {
     if (process.platform === "win32" || child.pid === undefined) {
-      child.kill("SIGKILL");
+      child.kill(signal);
     } else {
       // The child leads its own process group, so this reaches its children too.
-      process.kill(-child.pid, "SIGKILL");
+      process.kill(-child.pid, signal);
     }
   } catch {
     // Already gone.

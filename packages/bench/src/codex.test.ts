@@ -7,6 +7,7 @@ import {
   readFile,
   readdir,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -147,12 +148,14 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     );
     const contexts: string[] = [];
     const workspaces: string[] = [];
+    const workspaceFiles: string[][] = [];
     const native = adapter();
     const observed: AgentAdapter = {
       name: "codex",
       async run(t, c) {
         contexts.push(renderTaskPrompt(t.prompt, c));
         workspaces.push(c.workspace);
+        workspaceFiles.push(await readdir(c.workspace));
         expect(c.config).toMatchObject({
           model: "test-model",
           effort: "medium",
@@ -163,10 +166,13 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
         const result = await native.run(t, c);
         expect(await readdir(c.workspace)).not.toContain("check-leak.txt");
         if (c.configuration === "cortex") {
-          // MCP's workspace store really holds the pack's original evidence.
-          const store = new EvidenceStore(c.workspace);
+          // MCP's external store holds the pack's original evidence.
+          const store = new EvidenceStore(dirname(c.workspace));
           try {
             expect(store.get("input.txt")?.content).toBe("hello\n");
+            expect(store.get("input.txt")?.source).toMatchObject({
+              path: "workspace/input.txt",
+            });
           } finally {
             store.close();
           }
@@ -176,6 +182,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     };
     const attempts = await runTasks([task], observed, config);
     const [baseline, cortex] = await recordings();
+    expect(workspaceFiles).toEqual([["input.txt"], ["input.txt"]]);
     expect(baseline!.args.slice(0, -1)).toEqual([
       "exec",
       "--json",
@@ -201,15 +208,16 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       `mcp_servers.cortex.command=${JSON.stringify(env.CORTEX_BENCH_MCP_BIN)}`,
     );
     expect(cortex!.args).toContain(
-      `mcp_servers.cortex.args=${JSON.stringify([workspaces[1]])}`,
+      `mcp_servers.cortex.args=${JSON.stringify([dirname(workspaces[1]!)])}`,
     );
-    expect(baseline!.args.at(-1)).toBe(task.prompt);
-    expect(cortex!.args.at(-1)).toBe(contexts[1]);
+    expect(baseline!.stdin).toBe(task.prompt);
+    expect(cortex!.stdin).toBe(contexts[1]);
     expect(contexts[1]).toMatch(
       /^Copy input.txt into answer.txt.\n\nCortex selected/,
     );
     for (const call of [baseline!, cortex!]) {
-      expect(call.stdin).toBe("");
+      expect(call.args.at(-1)).toBe("-");
+      expect(call.args).not.toContain(call.stdin);
       expect(call.files).toEqual(["auth.json"]);
       expect(call.auth).toBe('{"fake":"offline-login"}');
       expect(call.key).toBeUndefined();
@@ -259,7 +267,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       repeats: 2,
     });
     const calls = await recordings();
-    const prompts = calls.map((c) => c.args.at(-1)!);
+    const prompts = calls.map((c) => c.stdin);
     expect(new Set(prompts).size).toBe(4);
     for (const prompt of prompts)
       expect(prompt.replace(/^Attempt nonce: [^\n]+\n\n/, "")).toBe(
@@ -271,6 +279,192 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
         c.args.some((a) => a.startsWith("mcp_servers.cortex.command=")),
       ),
     ).toHaveLength(2);
+  });
+
+  it.each([
+    ["over 128 KiB", "p".repeat(140 * 1024)],
+    ["starting with a dash", "--help is task text, not a Codex flag"],
+  ])("sends a prompt %s through stdin and closes it", async (_name, prompt) => {
+    await fake(
+      record.replace("RECORD", join(root, "record")) + solve + completed(),
+    );
+    const attempts = await runTasks([{ ...task, prompt }], adapter(), {
+      ...config,
+      contextBudget: "adaptive",
+    });
+    expect(attempts.every((attempt) => attempt.passed)).toBe(true);
+    for (const call of await recordings()) {
+      expect(call.args.at(-1)).toBe("-");
+      expect(call.args).not.toContain(prompt);
+      expect(call.stdin).toBe(prompt);
+    }
+  });
+
+  it("accepts a Cortex-only pack larger than Linux's single-argument limit", async () => {
+    await writeFile(
+      join(task.fixture, "notes.txt"),
+      "reference notes\n".repeat(10_000),
+    );
+    await fake(
+      record.replace("RECORD", join(root, "record")) + solve + completed(),
+    );
+    const attempts = await runTasks([task], adapter(), {
+      ...config,
+      contextBudget: 100_000,
+    });
+    expect(attempts.every((attempt) => attempt.passed)).toBe(true);
+    const [baseline, cortex] = await recordings();
+    expect(baseline!.stdin).toBe(task.prompt);
+    expect(Buffer.byteLength(cortex!.stdin)).toBeGreaterThan(128 * 1024);
+    expect(
+      cortex!.args.every((arg) => Buffer.byteLength(arg) < 128 * 1024),
+    ).toBe(true);
+  });
+
+  it("atomically preserves rotated auth with the source mode and reuses it on the next attempt", async () => {
+    const source = join(env.CODEX_HOME!, "auth.json");
+    await writeFile(source, '{"tokens":{"refresh_token":"original"}}');
+    await chmod(source, 0o640);
+    const before = await stat(source);
+    await fake(
+      record.replace("RECORD", join(root, "record")) +
+        `
+      const file = process.env.CODEX_HOME + '/auth.json';
+      const auth = JSON.parse(fs.readFileSync(file, 'utf8'));
+      auth.tokens.refresh_token += '-rotated';
+      fs.writeFileSync(file, JSON.stringify(auth));
+    ` +
+        solve +
+        completed(),
+    );
+    const attempts = await runTasks([task], adapter(), config);
+    expect(attempts.every((attempt) => attempt.passed)).toBe(true);
+    const calls = await recordings();
+    expect(JSON.parse(calls[0]!.auth).tokens.refresh_token).toBe("original");
+    expect(JSON.parse(calls[1]!.auth).tokens.refresh_token).toBe(
+      "original-rotated",
+    );
+    expect(
+      JSON.parse(await readFile(source, "utf8")).tokens.refresh_token,
+    ).toBe("original-rotated-rotated");
+    const after = await stat(source);
+    expect(after.mode & 0o777).toBe(0o640);
+    expect(after.ino).not.toBe(before.ino);
+    expect(await readdir(env.CODEX_HOME!)).toEqual([
+      "auth.json",
+      "config.toml",
+    ]);
+  });
+
+  it.each(["unchanged", "invalid", "missing"])(
+    "leaves source auth intact when the attempt copy is %s",
+    async (state) => {
+      const source = join(env.CODEX_HOME!, "auth.json");
+      const original = await readFile(source, "utf8");
+      const before = await stat(source);
+      await fake(
+        (state === "invalid"
+          ? `fs.writeFileSync(process.env.CODEX_HOME + '/auth.json', '{incomplete');`
+          : state === "missing"
+            ? `fs.unlinkSync(process.env.CODEX_HOME + '/auth.json');`
+            : "") +
+          solve +
+          completed(),
+      );
+      await runTasks([task], adapter(), config);
+      expect(await readFile(source, "utf8")).toBe(original);
+      const after = await stat(source);
+      expect(after.ino).toBe(before.ino);
+      expect(after.mtimeMs).toBe(before.mtimeMs);
+    },
+  );
+
+  it("preserves valid refreshed auth even when the attempt fails", async () => {
+    await fake(
+      `fs.writeFileSync(process.env.CODEX_HOME + '/auth.json', '{"tokens":{"refresh_token":"new-token"}}');` +
+        completed() +
+        "process.exit(7);",
+    );
+    const attempts = await runTasks([task], adapter(), config);
+    expect(
+      attempts.every(
+        (attempt) => !attempt.passed && attempt.inputTokens === 1000,
+      ),
+    ).toBe(true);
+    expect(
+      await readFile(join(env.CODEX_HOME!, "auth.json"), "utf8"),
+    ).toContain("new-token");
+  });
+
+  it("stops before spawning for a missing file-backed login", async () => {
+    await rm(join(env.CODEX_HOME!, "auth.json"));
+    await fake(record.replace("RECORD", join(root, "record")) + completed());
+    const attempts = await runTasks([task], adapter(), config);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({
+      reason: "agent_error",
+      error: expect.stringContaining("codex login"),
+      turns: 0,
+    });
+    await expect(access(join(root, "record"))).rejects.toThrow();
+  });
+
+  it.each([
+    "refresh token has been used",
+    "HTTP 401",
+    "please log in",
+    "please sign in",
+  ])(
+    "stops the first attempt on an auth error in stderr or events: %s",
+    async (message) => {
+      for (const channel of ["stderr", "events"]) {
+        await fake(
+          completed() +
+            (channel === "stderr"
+              ? `process.stderr.write(${JSON.stringify(message)}); process.exitCode = 1;`
+              : emit({ type: "turn.failed", error: { message } })),
+        );
+        const attempts = await runTasks([task], adapter(), config);
+        expect(attempts).toHaveLength(1);
+        expect(attempts[0]).toMatchObject({
+          passed: false,
+          reason: "agent_error",
+          inputTokens: 1000,
+          error: expect.stringContaining("codex login"),
+        });
+      }
+    },
+  );
+
+  it("retains a capped, scrubbed stderr tail and detects auth errors outside that tail", async () => {
+    const loginToken = "short-login-token";
+    await writeFile(
+      join(env.CODEX_HOME!, "auth.json"),
+      JSON.stringify({ tokens: { access_token: loginToken } }),
+    );
+    await fake(`
+      process.stderr.write('please sign in\\n' + 'noise\\n'.repeat(2000));
+      process.stderr.write(${JSON.stringify(`diagnostic: ${loginToken}\nOPENAI_API_KEY=${env.OPENAI_API_KEY}\nrefresh_token=new-short-token\nAuthorization: Bearer hidden-key\n{"api_key":"another-secret"}\nsk-test-abcdefghijklmnopqrstuv\neyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.fakeSignature\nlast diagnostic\n`)});
+      process.exitCode = 1;
+    `);
+    const attempts = await runTasks([task], adapter(), config);
+    expect(attempts).toHaveLength(1);
+    const error = attempts[0]!.error!;
+    expect(error).toContain("codex login");
+    expect(error).toContain("last diagnostic");
+    for (const secret of [
+      loginToken,
+      env.OPENAI_API_KEY!,
+      "new-short-token",
+      "hidden-key",
+      "another-secret",
+      "sk-test-abcdefghijklmnopqrstuv",
+      "eyJhbGciOiJIUzI1NiJ9",
+    ])
+      expect(error).not.toContain(secret);
+    const tail = error.split("bytes, scrubbed):\n")[1]!;
+    expect(Buffer.byteLength(tail)).toBeLessThanOrEqual(4096);
+    expect(tail).toContain("REDACTED");
   });
 
   it("tolerates malformed JSONL, unknown events, partial chunks and a final line without newline", async () => {
@@ -329,13 +523,15 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     }
   });
 
-  it("counts recoveries performed through the MCP workspace store", async () => {
+  it("counts recoveries performed through the external MCP store", async () => {
     const core = new URL("../../core/dist/index.js", import.meta.url).href;
     await fake(`(async () => {
       ${solve}
       if (process.argv.some((arg) => arg.startsWith('mcp_servers.cortex.command='))) {
         const { EvidenceStore } = await import(${JSON.stringify(core)});
-        const store = new EvidenceStore(process.cwd());
+        const args = process.argv.find((arg) => arg.startsWith('mcp_servers.cortex.args='));
+        const [project] = JSON.parse(args.slice(args.indexOf('=') + 1));
+        const store = new EvidenceStore(project);
         store.recover(store.getOriginal('input.txt').handle);
         store.close();
       }
@@ -433,6 +629,39 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow();
   }, 10_000);
 
+  it("allows two seconds after SIGTERM before SIGKILL and preserves auth written during shutdown", async () => {
+    const state = join(root, "shutdown.json");
+    const term = join(root, "term");
+    await fake(
+      completed() +
+        `
+      const {spawn} = require('node:child_process');
+      const descendant = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], {stdio:'inherit'});
+      fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify([process.pid, descendant.pid]));
+      process.on('SIGTERM', () => {
+        fs.writeFileSync(${JSON.stringify(term)}, String(Date.now()));
+        fs.writeFileSync(process.env.CODEX_HOME + '/auth.json', '{"tokens":{"refresh_token":"rotated-on-timeout"}}');
+      });
+      setInterval(() => {}, 1000);
+    `,
+    );
+    const attempts = await runTasks([task], adapter(), {
+      ...config,
+      attemptTimeoutMs: 500,
+      runBudget: 0.000001,
+    });
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ reason: "timeout", inputTokens: 1000 });
+    expect(
+      Date.now() - Number(await readFile(term, "utf8")),
+    ).toBeGreaterThanOrEqual(1800);
+    for (const pid of JSON.parse(await readFile(state, "utf8")) as number[])
+      expect(() => process.kill(pid, 0)).toThrow();
+    expect(
+      await readFile(join(env.CODEX_HOME!, "auth.json"), "utf8"),
+    ).toContain("rotated-on-timeout");
+  });
+
   it("runs isolated checks at turn boundaries and stops on pass", async () => {
     await fake(solve + completed() + `setInterval(()=>{},1000);`);
     const attempts = await runTasks([task], adapter(), {
@@ -463,11 +692,50 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     { attemptTimeoutMs: Infinity },
     { attemptTimeoutMs: 600001 },
     { effort: "" },
+    { effort: "typo" },
+    { effort: "MEDIUM" },
+    { effort: "medium-high" },
   ])("rejects unsafe limits before spawning: %j", async (patch) => {
     await expect(
       runTasks([task], adapter(), { ...config, ...patch }),
     ).rejects.toThrow();
     await expect(access(binary)).rejects.toThrow();
+  });
+
+  it.each([
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+    "persistent",
+  ])("accepts Codex 0.166 effort %s", async (effort) => {
+    await fake(solve + completed());
+    const attempts = await runTasks([task], adapter(), { ...config, effort });
+    expect(attempts.every((attempt) => attempt.passed)).toBe(true);
+  });
+
+  it("honors an explicit acceptance threshold and stops new attempts at the estimated run cap", async () => {
+    await fake(solve + completed());
+    const rejected = await runTasks([task], adapter(), {
+      ...config,
+      budget: 0,
+    });
+    expect(
+      rejected.every((attempt) => !attempt.passed && attempt.cost > 0),
+    ).toBe(true);
+    const capped = await runTasks([task], adapter(), {
+      ...config,
+      budget: Infinity,
+      runBudget: 0.000001,
+    });
+    expect(capped).toHaveLength(1);
+    expect(capped[0]!.passed).toBe(true);
+    const zero = await runTasks([task], adapter(), { ...config, runBudget: 0 });
+    expect(zero).toHaveLength(0);
   });
 
   it("rejects project Codex configuration so baseline cannot inherit MCP servers", async () => {
@@ -486,7 +754,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
 });
 
 it("dry-runs the actual CLI against the fake binary and produces an estimated side-by-side report", async () => {
-  await fake(solve + completed());
+  await fake(solve + completed({ ...eventUsage, input_tokens: 1_000_000 }));
   const pricing = join(root, "pricing.json");
   const out = join(root, "report.json");
   await writeFile(pricing, JSON.stringify({ "test-model": rates }));
@@ -517,21 +785,57 @@ it("dry-runs the actual CLI against the fake binary and produces an estimated si
   const report: Report = JSON.parse(await readFile(out, "utf8"));
   expect(report.costBasis).toBe("estimated");
   expect(report.config).toMatchObject({
+    budget: null,
     effort: "high",
     attemptTimeoutMs: 3000,
     maxAttempts: 2,
   });
   expect(report.attempts).toHaveLength(2);
   expect(report.attempts.every((a) => a.passed)).toBe(true);
+  expect(report.attempts.every((a) => a.cost > 1)).toBe(true);
   expect(stdout).toContain("baseline Estimated total cost (USD)");
   expect(stdout).toContain("cortex Estimated total cost (USD)");
   expect(stdout).toContain("Subscription runs have no per-call bill");
 });
 
+it("accepts --budget-usd as a Codex estimate cap between attempts", async () => {
+  await fake(solve + completed());
+  const pricing = join(root, "pricing.json");
+  const out = join(root, "capped.json");
+  await writeFile(pricing, JSON.stringify({ "test-model": rates }));
+  const { stderr } = await exec(
+    process.execPath,
+    [
+      cli,
+      "run",
+      "--tasks",
+      dirname(task.directory!),
+      "--agent",
+      "codex",
+      "--model",
+      "test-model",
+      "--effort",
+      "medium",
+      "--pricing",
+      pricing,
+      "--budget-usd",
+      "0.000001",
+      "--out",
+      out,
+    ],
+    { env },
+  );
+  const report: Report = JSON.parse(await readFile(out, "utf8"));
+  expect(report.attempts).toHaveLength(1);
+  expect(report.attempts[0]!.passed).toBe(true);
+  expect(report.stopped).toMatchObject({ plannedAttempts: 2 });
+  expect(stderr).toContain("stopped after 1 of 2 attempts");
+});
+
 it("kills an active Codex process and cleans the attempt on CLI SIGTERM", async () => {
   const marker = join(root, "ready");
   await fake(
-    `fs.writeFileSync(${JSON.stringify(marker)}, JSON.stringify({pid: process.pid, cwd: process.cwd()})); setInterval(()=>{},1000);`,
+    `fs.writeFileSync(process.env.CODEX_HOME + '/auth.json', '{"tokens":{"refresh_token":"rotated-on-interrupt"}}'); fs.writeFileSync(${JSON.stringify(marker)}, JSON.stringify({pid: process.pid, cwd: process.cwd()})); setInterval(()=>{},1000);`,
   );
   const pricing = join(root, "pricing.json");
   await writeFile(pricing, JSON.stringify({ "test-model": rates }));
@@ -567,6 +871,9 @@ it("kills an active Codex process and cleans the attempt on CLI SIGTERM", async 
     child.kill("SIGTERM");
     expect(await closed).toBe(143);
     expect(() => process.kill(state!.pid, 0)).toThrow();
+    expect(
+      await readFile(join(env.CODEX_HOME!, "auth.json"), "utf8"),
+    ).toContain("rotated-on-interrupt");
     await expect(access(state!.cwd)).rejects.toThrow();
   } finally {
     child.kill("SIGKILL");
@@ -577,19 +884,6 @@ it.each([
   [[], "--model is required"],
   [["--model", "test-model"], "--effort is required"],
   [["--model", "test-model", "--effort", "medium"], "--pricing is required"],
-  [
-    [
-      "--model",
-      "test-model",
-      "--effort",
-      "medium",
-      "--pricing",
-      "missing.json",
-      "--budget-usd",
-      "1",
-    ],
-    "Codex cannot enforce --budget-usd",
-  ],
   [
     [
       "--model",

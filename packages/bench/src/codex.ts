@@ -1,8 +1,19 @@
 import { spawn } from "node:child_process";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { SecretFilter } from "@atelyohq/cortex-core";
 import { renderTaskPrompt } from "./agent-context.js";
 import {
   CODEX_DEFAULT_TIMEOUT_MS,
@@ -64,6 +75,54 @@ function executable(value: string): string {
   return /[/\\]/.test(value) ? resolve(value) : value;
 }
 
+const loginMessage =
+  "Codex authentication failed; run 'codex login' with file-backed credentials before benchmarking";
+const authError = /refresh token|401|log in|sign in/i;
+const stderrLimit = 4096;
+
+/** Collect literal credentials as well as using core's pattern-based scrubber. */
+function credentials(value: unknown): string[] {
+  const fields = object(value);
+  if (!fields) return [];
+  return Object.entries(fields).flatMap(([key, value]) =>
+    typeof value === "string" && /token|key|secret|password/i.test(key)
+      ? [value].filter(Boolean)
+      : credentials(value),
+  );
+}
+
+/** A rotated refresh token must survive removal of the isolated CODEX_HOME. */
+async function preserveAuth(
+  source: string,
+  copy: string,
+  original: Buffer,
+  mode: number,
+): Promise<string[]> {
+  const updated = await readFile(copy).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (!updated || updated.equals(original)) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(updated.toString("utf8"));
+  } catch {
+    // Never replace working credentials with a partial or malformed write.
+    return [];
+  }
+  const staging = await mkdtemp(join(dirname(source), ".codex-auth-"));
+  try {
+    const file = join(staging, "auth.json");
+    await writeFile(file, updated, { mode });
+    // writeFile's mode is affected by umask; preserve the source's exact mode.
+    await chmod(file, mode);
+    await rename(file, source);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+  return credentials(parsed);
+}
+
 /**
  * Runs a fresh Codex CLI session. No user config, skills, sessions or MCP
  * registrations are copied: only the file-backed login is reused.
@@ -81,10 +140,6 @@ export class CodexAgentAdapter implements AgentAdapter {
     context: AttemptContext,
   ): Promise<Usage> {
     validateCodexConfig(context.config);
-    if (context.config.runBudget !== undefined)
-      throw new StopRunError(
-        "Codex cannot enforce a hard USD budget; use maxAttempts and attemptTimeoutMs",
-      );
     if (context.config.editTool || context.config.prefixCache)
       throw new StopRunError(
         "editTool and prefixCache apply only to the Claude loop",
@@ -106,17 +161,22 @@ export class CodexAgentAdapter implements AgentAdapter {
       this.#env.CODEX_HOME || join(homedir(), ".codex"),
       "auth.json",
     );
+    const copy = join(home, "auth.json");
+    let auth: Buffer;
+    let mode: number;
+    let secrets: string[];
     try {
-      const auth = await readFile(source);
-      await writeFile(join(home, "auth.json"), auth, {
+      auth = await readFile(source);
+      mode = (await stat(source)).mode & 0o777;
+      secrets = credentials(JSON.parse(auth.toString("utf8")));
+      await writeFile(copy, auth, {
         mode: 0o600,
         flag: "wx",
       });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-        throw new StopRunError(
-          "Cannot copy Codex login into the isolated attempt; run codex login first",
-        );
+    } catch {
+      throw new StopRunError(
+        `Cannot copy file-backed Codex auth.json into the isolated attempt. ${loginMessage}`,
+      );
     }
     const env: NodeJS.ProcessEnv = { ...this.#env, CODEX_HOME: home };
     // Use the existing Codex login, never accidentally switch to API-key billing.
@@ -150,21 +210,38 @@ export class CodexAgentAdapter implements AgentAdapter {
         "-c",
         `mcp_servers.cortex.command=${JSON.stringify(command)}`,
         "-c",
-        `mcp_servers.cortex.args=${JSON.stringify([context.workspace])}`,
+        `mcp_servers.cortex.args=${JSON.stringify([dirname(context.workspace)])}`,
       );
     }
-    args.push(renderTaskPrompt(task.prompt, context));
+    args.push("-");
     const child = spawn(
       executable(this.#env.CORTEX_BENCH_CODEX_BIN || "codex"),
       args,
       {
         cwd: context.workspace,
         env,
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: ["pipe", "pipe", "pipe"],
         detached: true,
       },
     );
     activeAgents.add(child);
+    let stdinError: Error | undefined;
+    // Early exits can close the pipe before a large prompt has finished writing.
+    child.stdin!.on("error", (error: Error) => (stdinError = error));
+    child.stdin!.end(renderTaskPrompt(task.prompt, context), "utf8");
+    let stderr = Buffer.alloc(0);
+    let truncated = false;
+    let authenticationFailed = false;
+    let authSuffix = "";
+    child.stderr!.setEncoding("utf8");
+    child.stderr!.on("data", (chunk: string) => {
+      const text = authSuffix + chunk;
+      authenticationFailed ||= authError.test(text);
+      authSuffix = text.slice(-16);
+      const bytes = Buffer.concat([stderr, Buffer.from(chunk)]);
+      truncated ||= bytes.length > stderrLimit;
+      stderr = bytes.subarray(-stderrLimit);
+    });
     const closed = new Promise<{ code: number | null; error?: Error }>(
       (done) => {
         child.once("error", (error) => done({ code: null, error }));
@@ -172,10 +249,17 @@ export class CodexAgentAdapter implements AgentAdapter {
       },
     );
     let timedOut = false;
+    let termination: Promise<void> | undefined;
     const timeout = context.config.attemptTimeoutMs ?? CODEX_DEFAULT_TIMEOUT_MS;
     const timer = setTimeout(() => {
       timedOut = true;
-      killProcessGroup(child);
+      killProcessGroup(child, "SIGTERM");
+      termination = new Promise((done) => {
+        setTimeout(() => {
+          killProcessGroup(child);
+          done();
+        }, 2000);
+      });
     }, timeout);
     const usage: CompleteUsage = {
       inputTokens: 0,
@@ -216,6 +300,11 @@ export class CodexAgentAdapter implements AgentAdapter {
           continue;
         }
         if (!event) continue;
+        const providerError = event.error ?? event.message;
+        if (providerError !== undefined)
+          authenticationFailed ||= authError.test(
+            JSON.stringify(providerError),
+          );
         if (event.type === "turn.started") {
           if (!pending) turn++;
           pending = true;
@@ -238,7 +327,7 @@ export class CodexAgentAdapter implements AgentAdapter {
             (await context.runCheck()) === "passed"
           ) {
             stoppedOnPass = true;
-            killProcessGroup(child);
+            if (!timedOut) killProcessGroup(child);
             break;
           }
         } else if (event.type === "turn.failed" || event.type === "error") {
@@ -251,10 +340,6 @@ export class CodexAgentAdapter implements AgentAdapter {
         }
       }
       const result = await closed;
-      if (timedOut)
-        throw new AgentTimeoutError(
-          `Codex attempt exceeded ${timeout} ms wall-time limit`,
-        );
       if (result.error)
         throw new StopRunError(
           "Cannot start the Codex binary; check CORTEX_BENCH_CODEX_BIN",
@@ -263,6 +348,8 @@ export class CodexAgentAdapter implements AgentAdapter {
         throw new Error(
           `Codex exited unsuccessfully (code ${result.code ?? "signal"})`,
         );
+      if (!stoppedOnPass && stdinError)
+        throw new Error("Cannot write the Codex prompt to stdin");
       if (!completed)
         throw new Error("Codex exited without turn.completed usage");
       if (pending)
@@ -272,14 +359,60 @@ export class CodexAgentAdapter implements AgentAdapter {
     } finally {
       clearTimeout(timer);
       lines.close();
-      killProcessGroup(child);
+      // A timeout gets its full grace period, even if Codex exits before another
+      // process in the group. Other cleanup paths retain immediate termination.
+      if (termination) await termination;
+      else killProcessGroup(child);
       await closed;
       activeAgents.delete(child);
+      try {
+        secrets.push(...(await preserveAuth(source, copy, auth, mode)));
+      } catch {
+        failure = new StopRunError(
+          `Cannot preserve refreshed Codex auth.json. ${loginMessage}`,
+        );
+      }
     }
+    if (timedOut && !(failure instanceof StopRunError))
+      failure = new AgentTimeoutError(
+        `Codex attempt exceeded ${timeout} ms wall-time limit`,
+      );
     if (pending || !completed) unknownRequest();
     // Preserve every reported turn even on timeout, bad usage or a failed exit.
     const result = await context.finish(usage);
-    if (failure) throw failure;
+    if (failure) {
+      if (authenticationFailed && !(failure instanceof StopRunError))
+        failure = new StopRunError(loginMessage);
+      const filter = new SecretFilter({
+        patterns: [
+          {
+            type: "credential",
+            pattern:
+              /\b(?:bearer\s+|authorization["']?\s*[:=]\s*["']?(?:bearer\s+)?|(?:[\w-]*(?:token|api[_-]?key|secret|password))["']?\s*[:=]\s*["']?)[^\s"',;}]+/i,
+          },
+        ],
+      });
+      const known = [...secrets, ...credentials(this.#env)].sort(
+        (a, b) => b.length - a.length,
+      );
+      let tail = stderr.toString("utf8");
+      // A cut line could start halfway through a credential, beyond its label.
+      if (truncated) {
+        const newline = tail.indexOf("\n");
+        tail = newline < 0 ? "" : tail.slice(newline + 1);
+      }
+      tail = filter.redact(
+        known.reduce(
+          (text, secret) => text.replaceAll(secret, "[REDACTED]"),
+          tail,
+        ),
+      );
+      tail = tail.slice(-stderrLimit);
+      while (Buffer.byteLength(tail) > stderrLimit) tail = tail.slice(1);
+      if (failure instanceof Error && tail.trim())
+        failure.message += `\nCodex stderr (last ${stderrLimit} bytes, scrubbed):\n${tail.trim()}`;
+      throw failure;
+    }
     return result;
   }
 }

@@ -109,43 +109,53 @@ before entering the attempt workspace. Bare names are resolved through `PATH`.
 
 ### Configuration and fairness
 
-Each attempt starts this command in its fresh workspace, with stdin closed:
+Each attempt starts this command in its fresh workspace, writes the complete
+prompt to stdin, then closes stdin. This avoids argument-size limits and keeps
+leading dashes in task text from being parsed as options (Codex 0.166):
 
 ```text
-codex exec --json --ephemeral --skip-git-repo-check -s workspace-write -m YOUR_MODEL -c model_reasoning_effort=medium PROMPT
+codex exec --json --ephemeral --skip-git-repo-check -s workspace-write -m YOUR_MODEL -c model_reasoning_effort=medium -
 ```
 
 Both configurations use exactly the same model, effort, sandbox mode, task
 prompt, cold-cache setting, timeout and stop-on-pass policy. `--permissions
 read-only` selects Codex's read-only sandbox on both sides instead. The
-fairness test compares the actual captured argument arrays. Baseline has no
-MCP registrations. Cortex adds only these configuration overrides before the
-final prompt argument:
+fairness test compares the actual captured argument arrays, stdin and initial
+workspace contents. Baseline has no MCP registrations. Cortex adds only these
+configuration overrides before the
+final `-` argument:
 
 ```text
 -c mcp_servers.cortex.command="/path/to/cortex-mcp"
--c mcp_servers.cortex.args=["/path/to/attempt/workspace"]
+-c mcp_servers.cortex.args=["/path/to/attempt"]
 ```
 
 Cortex appends the same pack rendering as Claude: full files, compressed views
 and an omitted-path list, without long recovery handles. A noop adds no pack.
-Cortex still registers MCP for a noop. The workspace's `.cortex` store contains
-the evidence and archives used to build that pack, so MCP can search that
-original evidence and recover its handles; the runner counts those recoveries.
+Cortex still registers MCP for a noop. The attempt's `.cortex` store lives
+outside the agent workspace on both sides and contains the evidence and
+archives used to build that pack. MCP serves the attempt directory, with file
+sources prefixed by `workspace/`, so it can search that original evidence and
+recover its handles; the runner counts those recoveries.
 MCP's `recover` accepts the file path as its evidence `id`, or a handle from
 `pack`. Codex can also read the workspace using its native tools; native shell
 reads are not counted as Cortex recoveries.
 
 The adapter creates a separate `CODEX_HOME` for every attempt and copies only
 `auth.json` from your configured `CODEX_HOME` (default `~/.codex`). This requires
-a file-backed login; if your login uses an OS credential store, configure a
-file-backed Codex login first. Personal configuration, skills, sessions and
-MCP registrations are not copied. API-key environment variables are removed so
+a file-backed login; missing or invalid `auth.json` stops the run before Codex
+starts and asks you to run `codex login` with file-backed credentials. Auth
+errors in stderr or JSONL events also stop the run and request `codex login`.
+Personal configuration, skills, sessions and MCP registrations are not copied.
+API-key environment variables are removed so
 an existing login is used. Fixtures containing `.codex` are rejected, keeping
 project configuration from introducing MCP servers into baseline. The
-isolated login copy is deleted with the attempt; your original login is left
-in place. Host-managed Codex policies still apply: use a machine whose policies
-allow the selected sandbox and the Cortex MCP server.
+isolated login copy is deleted with the attempt. Before cleanup, any changed,
+valid JSON credentials are written back atomically to the original file,
+preserving its permissions, including after failure, timeout or CLI SIGINT /
+SIGTERM. This preserves rotated refresh tokens for subsequent attempts and
+your next Codex session. Host-managed Codex policies still apply: use a machine
+whose policies allow the selected sandbox and the Cortex MCP server.
 
 `--cold-cache` prepends a fresh attempt nonce with the same shared helper as
 Claude; `--no-cold-cache` explicitly allows task cache reuse. Codex may cache
@@ -163,9 +173,12 @@ all repeats, and cannot exceed 100. A run planning more attempts than its cap
 is rejected before any executable starts, preserving complete comparison
 pairs. Reduce tasks/repeats to fit. `--attempt-timeout` defaults to **300
 seconds**, must be positive, and cannot exceed 600 seconds. At the deadline
-the harness kills Codex's entire process group, including subprocesses and MCP,
-records `reason: "timeout"`, and retains usage already reported. SIGINT and
-SIGTERM also kill active agent groups and remove temporary directories. Checks
+the harness sends SIGTERM to Codex's process group, waits two seconds for
+shutdown, then sends SIGKILL to that group. This reaches subprocesses and MCP
+servers that remain in the group; processes that create a separate session or
+process group can escape it. On Windows, signals target the direct child.
+The attempt records `reason: "timeout"` and retains usage already reported.
+SIGINT and SIGTERM also kill active agent groups and remove temporary directories. Checks
 have their own existing `--check-timeout` limit. These limits apply equally to
 both configurations; Codex's internal model calls are not individually driven
 by the harness.
@@ -181,7 +194,10 @@ non-object JSON and malformed JSONL lines are ignored; missing or inconsistent
 completed-turn usage fails the attempt rather than counting a free success.
 Usage already measured survives malformed usage, failed exits and timeouts.
 An incomplete turn has `usageReported: false`; its actual usage is unknown.
-Raw Codex output and provider error text are not included in reports.
+Raw Codex stdout and provider event error text are not included in reports.
+Failed attempts retain up to 4 KiB of stderr diagnostics, with known login
+credentials, API keys and token patterns redacted. A truncated first line is
+discarded to avoid exposing partial credentials.
 
 ### Estimated API-equivalent cost
 
@@ -206,12 +222,18 @@ no per-call bill**. These figures compare API-equivalent token costs and are
 not subscription invoices. Unreported usage is excluded and may make an
 interrupted attempt's estimate incomplete.
 
-Codex cannot reserve or limit the cost of its internal model calls, so
-`--budget-usd` is rejected for this adapter. Use the attempt and wall-time
-limits to bound a run. `--budget` remains a post-run acceptance threshold on
-the estimate, not a spending cap. The library accepts the same settings as
-`RunConfig.effort`, `maxAttempts` and `attemptTimeoutMs`, and rejects a Codex
-`runBudget`. `CodexAgentAdapter` implements the existing `AgentAdapter` interface.
+Codex cannot reserve or limit the cost of its internal model calls.
+`--budget-usd` stops new attempts once reported API-equivalent estimates reach
+the cap; an individual attempt can overshoot it. The attempt and wall-time
+limits also bound a run. `--budget` defaults to unlimited for Codex so the price
+table does not decide success. An explicit `--budget` sets a post-run acceptance
+threshold on the estimate. The library represents an unlimited threshold as
+`RunConfig.budget: Infinity`, serialized as `config.budget: null` in JSON.
+The other library settings are `RunConfig.effort`, `maxAttempts`,
+`attemptTimeoutMs` and `runBudget`. Effort is validated against Codex 0.166's
+values: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` and
+`persistent`; model support can be narrower. `CodexAgentAdapter` implements
+the existing `AgentAdapter` interface.
 
 ## Coding tasks
 
@@ -239,7 +261,7 @@ Every task/repeat runs twice with fresh fixture copies and independent core `Evi
 - `baseline` sends the prompt and raw fixture text, without packing. The Claude and Codex agents send the prompt alone and explore instead (see their running sections).
 - `cortex` sends the prompt and the result of core `buildPack`, always passing the attempt's store. Compressed and omitted items carry durable recovery handles. When the pack is a noop, it sends baseline's input instead.
 
-Both configurations snapshot UTF-8 fixture files without NUL bytes in stable path order, using core's secret filtering and path exclusions. `.git`, `.cortex`, `node_modules`, and binary files are skipped. Expected answers and check scripts outside the fixture are not input context. For fake and Claude, the store lives outside the agent's workspace. Codex Cortex serves its workspace store through MCP. All stores are removed with the attempt.
+Both configurations snapshot UTF-8 fixture files without NUL bytes in stable path order, using core's secret filtering and path exclusions. `.git`, `.cortex`, `node_modules`, and binary files are skipped. Expected answers and check scripts outside the fixture are not input context. For all agents, the store lives outside the agent's workspace. Codex Cortex serves that external store through MCP. All stores are removed with the attempt.
 
 `--context-budget` sets the Cortex evidence-text budget. The default, `adaptive`, gives `buildPack` no budget, so core sizes it from the candidates (one token in twenty, from 1,000 to 4,000) and decides when a pack would not pay: candidates that are all files under 6,000 tokens, or a task that names every file the pack would keep in full, get no pack (see the [core README](../core/README.md)). A number, zero included, packs to that budget every time, with no noop, as before this option existed. The budget is separate from the USD `--budget`. Core can exceed the context budget for pinned evidence; the prompt, file labels, the omitted list and other metadata are outside core's evidence budget. Tiny fixtures are noops under `adaptive` and may fit entirely under a number, so both configurations can have identical usage. The bundled `incident-trace` task exercises packing. The fake estimates tokens from the complete prepared input, including metadata, with a fixed cached prefix and output. It copies `input.txt` to `answer.txt`, unless the prompt quotes text in backticks: then it writes the first line containing that text from the files the prompt names ("the worker log" names `logs/worker.log`), reading only its prepared input. `--fake-recover` (or `RunConfig.fakeRecover: true`) lets it first recover each such file that Cortex shows as a view or omits, adding the recovered text's estimated tokens to usage. It recovers nothing else, so copy tasks and named files that fit whole cost no recoveries. Baseline attempts have no packed handles to recover.
 
