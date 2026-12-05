@@ -320,19 +320,18 @@ there are no install-time grammar downloads or native builds. A small internal
 TypeScript interface describes the CommonJS runtime API because the distribution's
 upstream types are not consistently shipped.
 
-The installed distribution's `cgmanifest.json` records runtime `0.25.1` at commit
-`fc15f621334a262039ffaded5937e2844f88da61`. Its `package.json` records the grammar
-dependency ranges below; those ranges do not identify exact grammar revisions
-used to build the WASM files. The distribution and these dependencies use MIT
-licences:
+The installed distribution declares MIT and supplies a Microsoft MIT notice.
+Its `cgmanifest.json` identifies the Tree-sitter runtime as `0.25.1` at commit
+`fc15f621334a262039ffaded5937e2844f88da61`. Grammar dependencies in its
+`package.json` are source ranges (`^0.23.2` for TypeScript/TSX and `^0.25.0`
+for JavaScript and Python), not exact source revisions.
 
-| Component           | Version in installed metadata | Licence                                                                                                 |
-| ------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Distribution        | `0.3.1` (`package.json`)      | [MIT](https://github.com/microsoft/vscode-tree-sitter-wasm/blob/v0.3.1/LICENSE)                         |
-| Tree-sitter runtime | `0.25.1` (`cgmanifest.json`)  | [MIT](https://github.com/tree-sitter/tree-sitter/blob/fc15f621334a262039ffaded5937e2844f88da61/LICENSE) |
-| TypeScript and TSX  | `^0.23.2` (`package.json`)    | [MIT](https://github.com/tree-sitter/tree-sitter-typescript/blob/v0.23.2/LICENSE)                       |
-| JavaScript and JSX  | `^0.25.0` (`package.json`)    | [MIT](https://github.com/tree-sitter/tree-sitter-javascript/blob/v0.25.0/LICENSE)                       |
-| Python              | `^0.25.0` (`package.json`)    | [MIT](https://github.com/tree-sitter/tree-sitter-python/blob/v0.25.0/LICENSE)                           |
+The [package notices](THIRD_PARTY_NOTICES.md) record the distribution's licence
+evidence, every shipped WASM artifact's SHA-256, which four grammars Cortex loads,
+and the retain decision for the unused grammar payload. They also reproduce
+all supplied runtime dependency legal texts and SQLite's public-domain statement.
+The [root audit](../../THIRD_PARTY_NOTICES.md) covers the other workspaces,
+fixtures and reference solutions.
 
 ## Verification
 

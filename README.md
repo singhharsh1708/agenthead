@@ -35,6 +35,12 @@ credentials and text that looks like model reasoning. The reasoning check is an
 accident guard, not a defence, and it has known false positives; see the
 [field policy](packages/core/README.md#field-policy).
 
+## Attribution
+
+The [source and dependency audit](THIRD_PARTY_NOTICES.md) records pinned versions,
+licences, uses and decisions for dependencies, grammar binaries and fixtures.
+Each package ships its own `THIRD_PARTY_NOTICES.md` with the applicable legal texts.
+
 ## Build and test
 
 Requires Node 22 (see `.nvmrc`).
