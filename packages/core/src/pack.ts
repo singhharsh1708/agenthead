@@ -706,7 +706,9 @@ export function buildPack({
           // Optional graph views fail back to compression or a reserved excerpt.
         }
       }
-      if (outline) {
+      // Outlines are for secondary files. A reserved target keeps the lines the
+      // task matches, so it uses the excerpt even when an outline exists.
+      if (outline && !reserved.includes(entry)) {
         const outlineTokens = counter.count(outline, kind);
         if (outlineTokens < tokens && outlineTokens <= available) {
           view = outline;

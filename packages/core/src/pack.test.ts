@@ -404,7 +404,8 @@ describe("target-first selection", () => {
       n === 40 ? "def release_reservation():" : `    value_${n} = ${n}`,
     ).join("\n");
     const pack = buildPack({
-      task: "Fix releasing reservations",
+      // The task does not match this file, so it is secondary, not a reserved target.
+      task: "Tidy logging",
       candidates: [source("inventory.py", text)],
       budget: 250,
       tokenCounter: chars,
@@ -425,6 +426,36 @@ describe("target-first selection", () => {
     });
     expect(pack.usedTokens).toBeLessThanOrEqual(250);
     expect(pack.pinnedOverflow).toBe(0);
+  });
+
+  it("keeps the excerpt for a reserved target even when an outline exists", () => {
+    const text = Array.from({ length: 80 }, (_, n) =>
+      n === 40 ? "def release_reservation():" : `    value_${n} = ${n}`,
+    ).join("\n");
+    for (const outline of [
+      "[Tree-sitter outline]\n41: def release_reservation(): …",
+      "x".repeat(400),
+    ]) {
+      const pack = buildPack({
+        task: "Fix releasing reservations",
+        candidates: [source("inventory.py", text)],
+        budget: 250,
+        tokenCounter: chars,
+        graphSignals: {
+          resolveTaskFiles: () => [],
+          distance: () => undefined,
+          impacted: () => [],
+          outline: () => outline,
+        },
+      });
+      expect(pack.items[0]).toMatchObject({
+        mode: "view",
+        text: expect.stringMatching(/^\[Source excerpt: lines/),
+      });
+      expect(pack.items[0]).toMatchObject({
+        text: expect.stringContaining("def release_reservation():"),
+      });
+    }
   });
 
   it.each(["", "\n", "\n\n"])(
@@ -503,7 +534,8 @@ describe("target-first selection", () => {
       expect(view.length).toBeGreaterThan(24);
       expect(view.length).toBeLessThan(120);
       const pack = buildPack({
-        task: "Fix cache",
+        // A secondary file: the task does not match it.
+        task: "Tidy logging",
         candidates: [candidate],
         budget: 200,
         tokenCounter: chars,

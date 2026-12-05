@@ -158,7 +158,8 @@ it("packs recoverable outlines and fallback excerpts and validates outline hashe
       budget: 100,
       graphSignals: signals,
     };
-    const pack = buildPack(options);
+    // A secondary file (one the task does not match) gets the outline.
+    const pack = buildPack({ ...options, task: "Tidy logging" });
     expect(pack.items[0]).toMatchObject({
       mode: "view",
       text: expect.stringContaining(
