@@ -436,6 +436,28 @@ export class SecretFilter {
   private readonly labels: Set<string>;
   private readonly disabled: Set<string>;
 
+  /** Add scanner-identified secrets in memory; the shared archive/ledger policy sees them too. */
+  addPatterns(patterns: readonly SecretPattern[]): void {
+    for (const { type, pattern } of patterns) {
+      if (!/^[a-z][a-z0-9-]*$/.test(type))
+        throw new TypeError("Secret pattern type must be a lowercase label");
+      const normalized = new RegExp(
+        pattern.source,
+        pattern.flags.replace(/[gy]/g, "") + "g",
+      );
+      if (
+        !this.patterns.some(
+          (p) =>
+            p.type === type &&
+            p.pattern.source === normalized.source &&
+            p.pattern.flags === normalized.flags,
+        )
+      )
+        this.patterns.push({ type, pattern: normalized });
+      this.labels.add(type);
+    }
+  }
+
   constructor(options: SecretFilterOptions = {}) {
     const disabled = new Set(options.disabledTypes);
     this.disabled = disabled;

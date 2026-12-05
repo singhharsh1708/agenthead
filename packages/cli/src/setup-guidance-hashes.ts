@@ -2,11 +2,12 @@
 // Historical skills include predecessor paths and merges; existing hashes are never dropped.
 // Regenerate from a full checkout: node scripts/generate-setup-guidance-hashes.mjs
 export const currentSkillHash =
-  "ef769c22eba0d3a648c488c2212a970ee801687a475142e8166299a595099acd";
+  "320376c05a5ea2b2bf47b99854e19a1d3b34b41c420a0e512701369a0da5628c";
 
 export const previousGuidanceHashes = {
   skill: [
     "0a24ecd49da850cd74dfbb2ffec5a492379a465ac73866026949f2081d796dde",
+    "320376c05a5ea2b2bf47b99854e19a1d3b34b41c420a0e512701369a0da5628c",
     "475604071b236fee43c6712a949695fc4bb1e4550abf457597ab81dbed47b00f",
     "8e85d0347d4c387f084d44d5666821306cf1faca7ec41aa3f93cdf2d7fd9f716",
     "9cceb9a22a9dfb41397b9e7782b23c5741a4dbad7b382fc8c32cb454ad463eeb",
@@ -24,10 +25,12 @@ export const previousGuidanceHashes = {
     "8bbbdd4c877669b2cd29de0ff9129c75f57bea8d099bd431374fa6fd768499de",
     "8bf11f71ef9c8f36c35b19dc55fbf56a9aedb9e04b4f15046a6aaad583513eb6",
     "d7588a13f97bc041e30c8d8ac1bfc969d394675b396e866fafd0813760df0b49",
+    "e4082725337ac4cb20759c784b7ab22167e775296a6083867d14192acee74aec",
     "ef705e0523a3a1fe21611e041027108c7410dbe11a181ca0f735816a9ea9ec7b",
   ],
   cursorRule: [
     "02219418e259163b480b813cc27d44a351ac8db3dfddf953253941ede56416bf",
+    "363511c6183c7f43c9958ac047ef0eff46047875e347247b13513c40ffda4859",
     "532f6378cc18eba2e3bd4b549102b8cf055a7a723102420571e64b9a73abe592",
     "5f00658b6afc7858f22ba41a53fc921af162e365e010eaf2025d816618143f22",
     "65e02550b2f93f77f4a0c3a0c723db77fabf7e99b1b650638d4e461e168ff286",

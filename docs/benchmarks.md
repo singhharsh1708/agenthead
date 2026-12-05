@@ -226,6 +226,36 @@ have no implicit model fallback. The CLI uses the existing Codex login, with
 fresh ephemeral processes and isolated login-only homes for every role;
 no model SDK or new npm dependency is needed.
 
+For routed tasks whose hidden check directly invokes Python (`python`, `python3`
+or a versioned Python executable, including an absolute venv path), the harness
+preflights `import pytest` with `-I -B` before calling an agent for that attempt.
+It uses the hidden check's sanitized environment and PATH. A missing interpreter
+or pytest stops the run with setup guidance before that task's model calls.
+The bundled hidden Python checks use plain assertions and need no pytest
+themselves; routed agents also need pytest for their own verification.
+
+Prepare the toolchain before starting a run; the harness installs nothing:
+
+```sh
+python3 -m venv /tmp/agenthead-bench-venv
+/tmp/agenthead-bench-venv/bin/python3 -m pip install pytest
+export PATH="/tmp/agenthead-bench-venv/bin:$PATH"
+# Alternatively, select it for bare Python check commands:
+export AGENTHEAD_BENCH_PYTHON=/tmp/agenthead-bench-venv/bin/python3
+```
+
+An explicit interpreter path in the task's check argv takes precedence over
+`AGENTHEAD_BENCH_PYTHON`. The harness pins hidden scoring to the selected
+interpreter, preserving the check's remaining arguments. Temporary `python` and
+`python3` launchers on PATH expose that same interpreter and its pytest to every
+routed role, including disposable verification copies, in both context
+configurations. Launchers live outside the workspace and are removed with the
+attempt. Keep shared venvs outside the task set and fixture: hidden-check
+environment filtering removes PATH entries pointing into those locations.
+Checks invoked through custom shell scripts or other wrappers must arrange
+their own matching toolchain. TypeScript and other non-Python checks keep their
+existing environment.
+
 Prepare one model-keyed USD-per-million-token price table covering both model
 IDs, recording its source and date. From a built checkout with Codex logged
 in and `agenthead-mcp` available, the commands below **contact real agents and

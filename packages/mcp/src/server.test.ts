@@ -180,6 +180,7 @@ describe("agenthead-mcp over stdio", () => {
         "security_findings",
         "security_scan",
         "security_scope",
+        "security_show",
         "stats",
         "task_add",
         "task_list",

@@ -118,6 +118,11 @@ describe("agenthead run with native adapters and the real router", () => {
     expect(calls[2]!.args).toContain("workspace-write");
     expect(calls[1]!.prompt).toContain(summary.plan);
     expect(summary.findings).toBe("The result matches the task.");
+    expect(summary.attempts.at(-1)).toMatchObject({
+      reviewerVerdict: "SHIP",
+      verdict: "SHIP",
+    });
+    expect(summary.attempts.at(-1)!.downgradeReason).toBeUndefined();
   });
 
   it.each(["claude-code", "codex", "cursor"])(

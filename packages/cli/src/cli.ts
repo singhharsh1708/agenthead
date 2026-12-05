@@ -11,15 +11,24 @@ import { route } from "./route-command.js";
 import { conductorRun } from "./run-command.js";
 import { security } from "./security-command.js";
 import { parallel } from "./parallel-command.js";
+import { doctor } from "./doctor-command.js";
+import { version } from "./version.js";
 
 export const help = `Usage: agenthead <command> [options]
 
   security scope init | show              Initialize or view defensive security scope
-  security scan                           Run installed offline security scanners (--tools a,b)
+  security scan                           Run installed static security scanners (--tools a,b)
   security findings                       List recorded findings (--severity high)
   security sbom                           Store a Syft CycloneDX SBOM as evidence
+  security show <finding-id-or-fingerprint> Show a finding and its evidence recovery handle
+  security ingest <report.sarif>           Archive and ingest a scoped SARIF report
+  security suppress <finding-id>           Propose suppression (--reason required)
+  security audit                           List append-only security audit events
+  security approve <request-id>            Review a pending request on a TTY
+  security deny <request-id>               Revoke a pending request on a TTY
   security fix <finding-id>                Verify a defensive patch; --approve <operation-id>
   agents                                  List installed coding agents and local login status
+  doctor [--fix]                          Check installation, clients, MCP, graph and routing
   init                                    Create .agenthead/ in the current directory
   ingest <file | ->                       Store a file, or piped output, as evidence.
                                           Secrets are redacted first. Piped input is a
@@ -101,6 +110,7 @@ export const help = `Usage: agenthead <command> [options]
                                           a customized AgentHead server with --remove
   setup cursor [--remove]                 Merge .cursor/mcp.json and add an AgentHead rule
   setup generic                           Print MCP JSON for any client; writes no files
+  setup auto [--dry-run] [--remove]        Configure installed clients, initialize, index and run doctor
   hook post-tool | stop [--task <id>]     Claude Code hooks, reading the event on stdin:
                                           post-tool stores Bash output as evidence; stop, when
                                           a task is set (--task or AGENTHEAD_TASK), keeps Claude
@@ -110,13 +120,16 @@ export const help = `Usage: agenthead <command> [options]
 Recoveries count core recovery calls from all clients, including failed attempts.
 
 Every command accepts --json for machine-readable output. Errors exit non-zero
-(2 for a usage error, 1 otherwise) and print to stderr.
+(2 for usage, 3 for security approval required/denied, 1 otherwise) and print to stderr.
+Doctor exits 0 for all ok, 1 for failures, 2 for warnings only. Setup accepts --dry-run.
+Use agenthead --version to print the installed CLI version.
 AgentHead runs locally and needs no API key. Only the real-agent benchmark needs one.
 `;
 
 const commands = {
   agents,
   security,
+  doctor,
   init,
   ingest,
   pack,
@@ -143,6 +156,10 @@ function describe(error: unknown): string {
 /** Run the CLI and return the exit code. */
 export async function run(argv: string[], ctx: Context): Promise<number> {
   const [name, ...args] = argv;
+  if (name === "--version" && args.length === 0) {
+    ctx.stdout.write(version + "\n");
+    return 0;
+  }
   if (name === "--help" || name === "-h" || name === "help") {
     ctx.stdout.write(help);
     return 0;
@@ -168,7 +185,11 @@ export async function run(argv: string[], ctx: Context): Promise<number> {
         : `agenthead: ${message}\n` +
             (usage ? "Run `agenthead --help` for usage.\n" : ""),
     );
-    return usage ? 2 : 1;
+    return error instanceof Error && error.name === "ApprovalRequired"
+      ? 3
+      : usage
+        ? 2
+        : 1;
   }
 }
 

@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -7,8 +8,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
 import {
@@ -120,6 +123,76 @@ describe("EvidenceStore", () => {
       probe.close();
     }
   });
+
+  it("inspects safely while another process inserts and checkpoints WAL data", async () => {
+    const sqlite = createRequire(import.meta.url).resolve("better-sqlite3");
+    const child = spawn(
+      process.execPath,
+      [
+        "-e",
+        `const Database = require(${JSON.stringify(sqlite)});
+        const db = new Database(process.argv[1], { timeout: 50 });
+        db.pragma('wal_autocheckpoint = 0');
+        const insert = db.prepare('INSERT INTO recovery_log(handle, timestamp) VALUES (?, ?)');
+        const prune = db.prepare('DELETE FROM recovery_log WHERE id <= ?');
+        let rows = 0;
+        let batches = 0;
+        const write = db.transaction(() => {
+          for (let i = 0; i < 32; i++) insert.run('x'.repeat(4096), String(++rows));
+          prune.run(rows - 256);
+        });
+        function step() {
+          write();
+          db.pragma(++batches % 2 ? 'wal_checkpoint(PASSIVE)' : 'wal_checkpoint(TRUNCATE)');
+          process.send(batches);
+          setImmediate(step);
+        }
+        for (let i = 0; i < 8; i++) write();
+        step();`,
+        join(project, ".agenthead", "agenthead.db"),
+      ],
+      { stdio: ["ignore", "ignore", "pipe", "ipc"] },
+    );
+    let stderr = "";
+    let batches = 0;
+    child.stderr!.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+    child.on("message", (count: number) => (batches = count));
+    const closed = new Promise<void>((resolve) =>
+      child.once("close", () => resolve()),
+    );
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error("Writer startup timed out")),
+          3000,
+        );
+        child.once("message", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+        child.once("error", (error) => {
+          clearTimeout(timer);
+          reject(error);
+        });
+        child.once("exit", (code) => {
+          clearTimeout(timer);
+          reject(new Error(`Writer exited (${code}): ${stderr}`));
+        });
+      });
+      const before = batches;
+      // The child keeps writing even during each synchronous integrity_check.
+      for (let i = 0; i < 100; i++) {
+        expect(EvidenceStore.inspect(project).integrity).toEqual(["ok"]);
+        await setImmediate();
+      }
+      expect(batches).toBeGreaterThan(before);
+      expect(child.exitCode, stderr).toBeNull();
+      expect(stderr).toBe("");
+    } finally {
+      child.kill("SIGKILL");
+      await closed;
+    }
+  }, 15_000);
 
   it("preserves supplied metadata and supports FTS5 phrases and operators", () => {
     const match = store.put({

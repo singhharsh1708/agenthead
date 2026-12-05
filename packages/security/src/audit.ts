@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { SecretFilter, type EvidenceStore } from "@agenthead/core";
-import { digest, record } from "./findings.js";
-import type { ScopeGuard } from "./scope.js";
+import { digest } from "./findings.js";
+import { scopeHash, type ScopeGuard } from "./scope.js";
 
 export const auditTask = "security";
 export interface AuditEvent {
@@ -13,6 +13,8 @@ export function audit(
   action: string,
   data: Record<string, unknown> = {},
 ): void {
+  data = { ...data, at: new Date().toISOString() };
+  store.securityAuditAppend({ ...data, action });
   store.ledgerAdd({
     task_id: auditTask,
     kind: "fact",
@@ -22,29 +24,21 @@ export function audit(
   });
 }
 export function events(store: EvidenceStore): AuditEvent[] {
-  return store
-    .ledgerEntries(auditTask)
-    .filter(
-      (entry) =>
-        entry.kind === "fact" && entry.produced_by === "@agenthead/security",
-    )
-    .flatMap((entry) => {
-      try {
-        const value = record(JSON.parse(entry.text ?? "{}"));
-        return typeof value.action === "string" ? [value as AuditEvent] : [];
-      } catch {
-        return [];
-      }
-    });
+  return store.securityAuditEntries().map((value) => value as AuditEvent);
 }
 export interface ApprovalRequest {
   id: string;
   operation: string;
   context: unknown;
   binding: string;
+  createdAt: number;
+  expiresAt: number;
+  scopeHash: string;
 }
 export interface ApprovalOptions {
   approve?: string;
+  /** Must reflect the actual human-facing input terminal. Never set by MCP. */
+  isTTY?: boolean;
   /** Only a human-facing TTY callback belongs here; MCP never supplies one. */
   prompt?: (request: ApprovalRequest) => Promise<boolean>;
   onRequest?: (request: ApprovalRequest) => void;
@@ -53,7 +47,7 @@ export class ApprovalRequired extends Error {
   override name = "ApprovalRequired";
   constructor(readonly request: ApprovalRequest) {
     super(
-      `Human approval required for ${request.operation}. Operation ${request.id}; review its ledger request, then repeat with --approve ${request.id}`,
+      `Human approval required for ${request.operation}. Operation ${request.id}; review its exact request, then repeat with --approve ${request.id} (unknown, stale, mismatched, expired or consumed IDs are refused)`,
     );
   }
 }
@@ -65,10 +59,21 @@ export async function requireApproval(
   context: unknown,
   options: ApprovalOptions = {},
 ): Promise<ApprovalRequest> {
+  if (scopeHash(guard.root) !== guard.scopeHash)
+    throw new ApprovalRequired({
+      id: "stale-scope",
+      operation,
+      context: null,
+      binding: "",
+      createdAt: 0,
+      expiresAt: 0,
+      scopeHash: guard.scopeHash,
+    });
   const binding = digest(
     JSON.stringify({
       root: guard.boundary.root,
       scope: guard.scope,
+      scopeHash: guard.scopeHash,
       operation,
       context,
     }),
@@ -86,6 +91,12 @@ export async function requireApproval(
     if (
       !old ||
       old.binding !== binding ||
+      typeof old.expiresAt !== "number" ||
+      Date.now() >= old.expiresAt ||
+      history.some(
+        (event) =>
+          event.action === "approval_revoked" && event.id === options.approve,
+      ) ||
       history.some(
         (event) =>
           event.action === "approval_granted" && event.id === options.approve,
@@ -96,21 +107,38 @@ export async function requireApproval(
         operation,
         reason: "unknown, stale, mismatched or consumed operation",
       });
-      throw new Error(
-        "Approval refused: unknown, stale, mismatched or consumed operation ID",
-      );
+      throw new ApprovalRequired({
+        id: options.approve,
+        operation,
+        context: safeContext,
+        binding,
+        createdAt: 0,
+        expiresAt: 0,
+        scopeHash: guard.scopeHash,
+      });
     }
-    request = { id: options.approve, operation, context: safeContext, binding };
+    request = {
+      id: options.approve,
+      operation,
+      context: safeContext,
+      binding,
+      createdAt: Number(old.createdAt),
+      expiresAt: Number(old.expiresAt),
+      scopeHash: guard.scopeHash,
+    };
   } else {
     request = {
       id: `security-${randomUUID()}`,
       operation,
       context: safeContext,
       binding,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 15 * 60_000,
+      scopeHash: guard.scopeHash,
     };
     audit(store, "approval_requested", { ...request });
     options.onRequest?.(request);
-    if (!options.prompt || !(await options.prompt(request))) {
+    if (!options.isTTY || !options.prompt || !(await options.prompt(request))) {
       audit(store, "approval_denied", {
         id: request.id,
         operation,
@@ -121,10 +149,17 @@ export async function requireApproval(
       throw new ApprovalRequired(request);
     }
   }
+  if (
+    Date.now() >= request.expiresAt ||
+    scopeHash(guard.root) !== guard.scopeHash
+  )
+    throw new ApprovalRequired(request);
+  // Unique database index makes concurrent/reentrant consumption fail closed.
   audit(store, "approval_granted", {
     id: request.id,
     operation,
     binding,
+    expiresAt: request.expiresAt,
     provenance: options.approve ? "explicit operation-id flag" : "human TTY",
   });
   return request;

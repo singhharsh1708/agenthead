@@ -23,6 +23,9 @@ export interface Finding {
   cwe: string[];
   cve: string[];
   fingerprint: string;
+  identity?: string;
+  evidenceId?: string;
+  state?: "open" | "fixed" | "suppressed";
 }
 export const digest = (value: string | Uint8Array): string =>
   createHash("sha256").update(value).digest("hex");
@@ -56,7 +59,7 @@ function ids(value: unknown, pattern: RegExp): string[] {
     ),
   ];
 }
-function finding(input: Omit<Finding, "id" | "fingerprint">): Finding {
+export function finding(input: Omit<Finding, "id" | "fingerprint">): Finding {
   const filter = new SecretFilter();
   const clean = {
     ...input,
@@ -65,7 +68,15 @@ function finding(input: Omit<Finding, "id" | "fingerprint">): Finding {
     tool: filter.redact(input.tool),
     file: input.file === null ? null : filter.redact(input.file),
   };
-  const fingerprint = digest(JSON.stringify(clean));
+  const fingerprint = digest(
+    JSON.stringify({
+      tool: clean.tool,
+      rule: clean.rule,
+      file: clean.file,
+      identity: clean.identity ?? clean.message,
+      cve: clean.cve,
+    }),
+  );
   return { ...clean, fingerprint, id: `sec-${fingerprint.slice(0, 24)}` };
 }
 function needArray(value: unknown, name: string): unknown[] {
@@ -126,7 +137,18 @@ export function parseSarif(text: string, toolOverride?: string): Finding[] {
                 record(rule.defaultConfiguration).level ??
                 "warning",
             );
+      const partial = record(result.partialFingerprints);
+      const snippet = str(record(region.snippet).text)
+        .replace(/\s+/g, " ")
+        .trim();
       return finding({
+        identity: digest(
+          JSON.stringify(
+            Object.keys(partial).length
+              ? Object.entries(partial).sort(([a], [b]) => a.localeCompare(b))
+              : snippet || record(result.message).text || "",
+          ),
+        ),
         tool: toolOverride ?? str(driver.name, "sarif"),
         rule: str(result.ruleId, str(rule.id, "unknown")),
         severity: level,
@@ -173,6 +195,13 @@ export function parseOsv(text: string): Finding[] {
         (value) => {
           const vuln = record(value);
           return finding({
+            identity: digest(
+              JSON.stringify([
+                record(pkg.package).name,
+                record(pkg.package).version,
+                vuln.id,
+              ]),
+            ),
             tool: "osv-scanner",
             rule: str(vuln.id, "unknown"),
             severity: severity(

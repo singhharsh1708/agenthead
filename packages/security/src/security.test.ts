@@ -60,6 +60,7 @@ function source(path: string, content = "fixture\n") {
 function configure(update: (scope: ReturnType<typeof defaultScope>) => void) {
   const scope = defaultScope();
   update(scope);
+  mkdirSync(dirname(join(root, scopeFile)), { recursive: true });
   writeFileSync(join(root, scopeFile), JSON.stringify(scope));
 }
 const fakeBinary = async (tool: string) => `/trusted/${tool}`;
@@ -157,10 +158,12 @@ describe("authorization scope", () => {
   it("requires exact declared network targets", () => {
     configure((scope) => {
       scope.allowNetwork = true;
-      scope.networkTargets = ["https://example.com"];
+      scope.networkTargets = ["http://127.0.0.1:3000"];
+      scope.expires = "2099-01-01";
+      scope.authorised_by = "test owner";
     });
     const guard = new ScopeGuard(root);
-    expect(() => guard.network(["https://example.com"])).not.toThrow();
+    expect(() => guard.network(["http://127.0.0.1:3000"])).not.toThrow();
     expect(() => guard.network(["https://third-party.invalid"])).toThrow(
       /Network refused/,
     );
@@ -264,7 +267,7 @@ it("ingests generic SARIF as evidence, preserving the originating tool and enfor
     "report.sarif",
     fixture("generic.sarif").replace("src/app.ts", "../outside.ts"),
   );
-  expect(() => service.ingestSarif("report.sarif")).toThrow();
+  expect(service.ingestSarif("report.sarif")).toEqual([]);
 });
 
 it("observes actual native agent argv and exit code through the existing adapter", async () => {
@@ -392,7 +395,7 @@ describe("audit and approval", () => {
         guard,
         "network",
         {},
-        { prompt: async () => false },
+        { isTTY: true, prompt: async () => false },
       ),
     ).rejects.toBeInstanceOf(ApprovalRequired);
     await expect(
@@ -535,6 +538,7 @@ describe("security remediation with fake agents and scanner", () => {
     ).rejects.toBeInstanceOf(ApprovalRequired);
     await expect(
       fixFinding(service, finding.id, dependencies, {
+        isTTY: true,
         prompt: approval,
         onRequest: (request) => {
           if (request.operation === "apply security patch")
@@ -548,6 +552,9 @@ describe("security remediation with fake agents and scanner", () => {
       approve: patchApproval,
     });
     expect(result.status).toBe("applied");
+    expect(
+      store.taskStatus(`sec-${finding.fingerprint.slice(0, 8)}`).verified,
+    ).toBe(true);
     expect(readFileSync(join(root, "app.py"), "utf8")).toContain(
       "parameterized",
     );
@@ -559,6 +566,7 @@ describe("security remediation with fake agents and scanner", () => {
     const { service, finding } = await fixService(true);
     await expect(
       fixFinding(service, finding.id, fakeAgents(), {
+        isTTY: true,
         prompt: async () => true,
       }),
     ).rejects.toThrow(/Project tests failed/);
@@ -569,6 +577,7 @@ describe("security remediation with fake agents and scanner", () => {
     let id = "";
     await expect(
       fixFinding(service, finding.id, fakeAgents(), {
+        isTTY: true,
         prompt: async (request) => request.operation.startsWith("execute"),
         onRequest: (request) => {
           id = request.id;
@@ -607,6 +616,7 @@ it("can apply a secret-removal patch without persisting the removed credential",
   )[0]!;
   secretService.recordFinding(secretService.guard(), finding, "fixture");
   const result = await fixFinding(secretService, finding.id, fakeAgents(), {
+    isTTY: true,
     prompt: async () => true,
   });
   expect(result.status).toBe("applied");
@@ -616,4 +626,121 @@ it("can apply a secret-removal patch without persisting the removed credential",
   expect(readFileSync(join(root, "app.py"), "utf8")).not.toContain(
     "AKIAFAKEFAKEFAKEFAKE",
   );
+});
+
+it("keeps a verifier's SHIP unverified when the host rescan still finds the original fingerprint", async () => {
+  const { service, finding } = await fixService();
+  const raw = fixture("semgrep.sarif").replace(
+    "packages/bench/tasks/security/sql-injection/app.py",
+    "app.py",
+  );
+  const security = new Security(root, store, {
+    ...service.dependencies,
+    runner: async (request) =>
+      request.binary === "/trusted/semgrep"
+        ? { stdout: raw, stderr: "", exitCode: 1 }
+        : runProcess(request),
+  });
+  await expect(
+    fixFinding(security, finding.id, fakeAgents(), {
+      isTTY: true,
+      prompt: async () => true,
+    }),
+  ).rejects.toThrow(/Originating scanner/);
+  expect(
+    store.taskStatus(`sec-${finding.fingerprint.slice(0, 8)}`).verified,
+  ).toBe(false);
+  expect(events(store).some((e) => e.action === "remediation_verified")).toBe(
+    false,
+  );
+  expect(readFileSync(join(root, "app.py"), "utf8")).toContain("unsafe SQL");
+});
+it("blocks new findings of equal or higher severity in touched files", async () => {
+  const { service, finding } = await fixService();
+  const original = fixture("semgrep.sarif").replace(
+    "packages/bench/tasks/security/sql-injection/app.py",
+    "app.py",
+  );
+  const regression = original.replaceAll(
+    "agenthead.python.sql-concatenation",
+    "new-regression",
+  );
+  const security = new Security(root, store, {
+    ...service.dependencies,
+    runner: async (request) => {
+      if (request.binary !== "/trusted/semgrep") return runProcess(request);
+      return {
+        stdout: readFileSync(join(request.cwd, "app.py"), "utf8").includes(
+          "parameterized",
+        )
+          ? regression
+          : original,
+        stderr: "",
+        exitCode: 1,
+      };
+    },
+  });
+  await expect(
+    fixFinding(security, finding.id, fakeAgents(), {
+      isTTY: true,
+      prompt: async () => true,
+    }),
+  ).rejects.toThrow(/regression/);
+  expect(
+    store.taskStatus(`sec-${finding.fingerprint.slice(0, 8)}`).verified,
+  ).toBe(false);
+  expect(readFileSync(join(root, "app.py"), "utf8")).toContain("unsafe SQL");
+});
+
+it("keeps an unfamiliar secret out of conductor diffs when gitleaks fully redacts its report", async () => {
+  const { service } = await fixService();
+  const secret = "unusual-short-value";
+  source("app.py", `api_key = "${secret}"\n`);
+  const secretService = new Security(root, store, {
+    ...service.dependencies,
+    runner: async (request) => {
+      if (request.binary !== "/trusted/gitleaks") return runProcess(request);
+      const unsafe = readFileSync(join(request.cwd, "app.py"), "utf8").includes(
+        secret,
+      );
+      writeFileSync(
+        request.argv[request.argv.indexOf("--report-path") + 1]!,
+        JSON.stringify(
+          unsafe
+            ? [
+                {
+                  RuleID: "custom-secret",
+                  Description: "Detected credential",
+                  Secret: "REDACTED",
+                  Match: "REDACTED",
+                  File: "app.py",
+                  StartLine: 1,
+                  EndLine: 1,
+                },
+              ]
+            : [],
+        ),
+      );
+      return { stdout: "", stderr: "", exitCode: unsafe ? 1 : 0 };
+    },
+  });
+  const finding = (await secretService.scan({ tools: ["gitleaks"] }))
+    .findings[0]!;
+  const result = await fixFinding(secretService, finding.id, fakeAgents(), {
+    isTTY: true,
+    prompt: async () => true,
+  });
+  expect(result.status).toBe("applied");
+  const { readdirSync } = await import("node:fs");
+  const files = (directory: string): string[] =>
+    readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory()
+        ? files(join(directory, entry.name))
+        : [join(directory, entry.name)],
+    );
+  for (const file of files(join(root, ".agenthead")))
+    expect(readFileSync(file).includes(Buffer.from(secret)), file).toBe(false);
+  expect(
+    JSON.stringify([result, secretService.findings(), events(store)]),
+  ).not.toContain(secret);
 });

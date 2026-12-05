@@ -6,11 +6,15 @@ import process from "node:process";
 import console from "node:console";
 
 // Fake native CLIs for the real adapter/router integration tests; never a model call.
+const args = process.argv.slice(2);
+const name = basename(process.argv[1]);
+if (name === "claude" && args[0] === "auth" && args[1] === "status") {
+  console.log(JSON.stringify({ loggedIn: true }));
+  process.exit(0);
+}
 let prompt = "";
 process.stdin.setEncoding("utf8");
 for await (const chunk of process.stdin) prompt += chunk;
-const args = process.argv.slice(2);
-const name = basename(process.argv[1]);
 const model =
   args[args.findIndex((arg) => arg === "-m" || arg === "--model") + 1];
 const role = prompt.startsWith("Plan ")

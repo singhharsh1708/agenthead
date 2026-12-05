@@ -5,6 +5,11 @@ nav_order: 2
 
 # Install
 
+Hand [AGENT_SETUP.md](https://github.com/singhharsh1708/agenthead/blob/main/AGENT_SETUP.md)
+to a coding agent for an imperative install checklist. After installation, run
+`agenthead setup auto --dry-run`, then `agenthead setup auto` and
+`agenthead doctor --json`; see [Doctor](doctor.md) for diagnostics and safe fixes.
+
 > **Not on npm yet.** Install the v0.1.0 release tarballs, or build from source.
 
 Use Node 22 (the repository's `.nvmrc`) or newer and npm. The packages are
@@ -106,7 +111,8 @@ on `PATH`; MCP clients started elsewhere generally need it configured explicitly
 
 `agenthead-mcp` requires an existing project directory as its single argument, or
 `AGENTHEAD_PROJECT` in its environment. It speaks MCP over stdio; it is not an
-interactive terminal command and has no `--help` mode.
+interactive terminal command and has no `--help` mode. `agenthead-mcp --version`
+prints its package version without starting the server.
 
 In the project you want AgentHead to serve:
 

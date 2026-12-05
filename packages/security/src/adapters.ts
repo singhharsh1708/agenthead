@@ -9,6 +9,7 @@ import {
   record,
   type Finding,
 } from "./findings.js";
+import { isRegistryRuleset, type ToolConfig } from "./tools.js";
 import type { ScannerTool } from "./scope.js";
 import type { scanWorkspace } from "./runner.js";
 
@@ -34,7 +35,10 @@ const rules = `rules:
 `;
 export interface ScannerAdapter {
   tool: ScannerTool;
-  argv(workspace: ReturnType<typeof scanWorkspace>): string[];
+  argv(
+    workspace: ReturnType<typeof scanWorkspace>,
+    config?: ToolConfig,
+  ): string[];
   output(
     workspace: ReturnType<typeof scanWorkspace>,
     stdout: string,
@@ -47,7 +51,7 @@ export const adapters: Record<ScannerTool, ScannerAdapter> = {
   semgrep: {
     tool: "semgrep",
     successCodes: [0, 1],
-    argv: (w) => {
+    argv: (w, settings) => {
       const config = join(w.directory, "rules.yaml");
       writeFileSync(config, rules);
       return [
@@ -56,8 +60,13 @@ export const adapters: Record<ScannerTool, ScannerAdapter> = {
         "--sarif",
         "--metrics=off",
         "--disable-version-check",
-        "--config",
-        config,
+        ...(settings?.semgrep.configs.length
+          ? settings.semgrep.configs
+          : [config]
+        ).flatMap((c) => [
+          "--config",
+          isRegistryRuleset(c) ? c : c === config ? c : join(w.cwd, c),
+        ]),
         "--no-git-ignore",
         ".",
       ];
@@ -80,7 +89,7 @@ export const adapters: Record<ScannerTool, ScannerAdapter> = {
     ],
     output: (w, _stdout, maxBytes) => {
       const path = join(w.directory, "gitleaks.json");
-      if (lstatSync(path).size > maxBytes)
+      if (!lstatSync(path).isFile() || lstatSync(path).size > maxBytes)
         throw new Error("Scanner report output cap exceeded");
       return readFileSync(path, "utf8");
     },
@@ -89,10 +98,10 @@ export const adapters: Record<ScannerTool, ScannerAdapter> = {
   "osv-scanner": {
     tool: "osv-scanner",
     successCodes: [0, 1],
-    argv: () => [
+    argv: (_w, settings) => [
       "scan",
       "source",
-      "--offline",
+      ...(settings?.["osv-scanner"].offline === false ? [] : ["--offline"]),
       "--format=json",
       "--recursive",
       ".",
@@ -121,7 +130,7 @@ export const adapters: Record<ScannerTool, ScannerAdapter> = {
 };
 /** Gitleaks may identify formats unknown to the core built-ins. Teach the existing
  * filter the exact detected values before storing diagnostics or raw evidence. */
-export function outputFilter(tool: string, output: string): SecretFilter {
+export function outputPatterns(tool: string, output: string) {
   const patterns: { type: string; pattern: RegExp }[] = [];
   if (tool === "gitleaks") {
     const rows: unknown = JSON.parse(output);
@@ -143,5 +152,9 @@ export function outputFilter(tool: string, output: string): SecretFilter {
             });
         }
   }
-  return new SecretFilter({ patterns });
+  return patterns;
+}
+
+export function outputFilter(tool: string, output: string): SecretFilter {
+  return new SecretFilter({ patterns: outputPatterns(tool, output) });
 }

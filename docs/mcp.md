@@ -115,11 +115,12 @@ Reported checks cannot verify a task or back claims; only `executed` checks can.
 
 ## Defensive security tools
 
-| Tool                | Input                                | Result                                                               |
-| ------------------- | ------------------------------------ | -------------------------------------------------------------------- |
-| `security_scope`    | No parameters.                       | Validated read-only scope view; does not grant permissions.          |
-| `security_findings` | Optional `severity`.                 | Recorded findings inside current scope.                              |
-| `security_scan`     | Optional `tools` and `paths` arrays. | Offline scan results, skips and evidence IDs; appends audit entries. |
+| Tool                | Input                                      | Result                                                               |
+| ------------------- | ------------------------------------------ | -------------------------------------------------------------------- |
+| `security_scope`    | No parameters.                             | Validated read-only scope view; does not grant permissions.          |
+| `security_findings` | Optional `severity`.                       | Recorded findings inside current scope.                              |
+| `security_show`     | Required `id` (finding ID or fingerprint). | Scoped finding with its filtered evidence recovery handle, or null.  |
+| `security_scan`     | Optional `tools` and `paths` arrays.       | Offline scan results, skips and evidence IDs; appends audit entries. |
 
 Scans use the same scope, boundary, redaction and output limits as the CLI.
 MCP cannot approve sensitive execution or apply patches. Results are untrusted

@@ -57,10 +57,10 @@ export class GraphStore {
     for (const suffix of ["-journal", "-wal", "-shm"])
       this.boundary.resolveStorage(database + suffix);
     if (!options.readonly) mkdirSync(dirname(path), { recursive: true });
-    this.db = new Database(path, {
-      readonly: options.readonly ?? false,
-      fileMustExist: options.readonly ?? false,
-    });
+    this.db = new Database(
+      path,
+      options.readonly ? { readonly: true, fileMustExist: true } : {},
+    );
     try {
       if (options.readonly) {
         const version = this.db.pragma("user_version", { simple: true });
@@ -196,6 +196,33 @@ export class GraphStore {
     return this.db
       .prepare<[], FileRow>("SELECT * FROM graph_files ORDER BY path")
       .all();
+  }
+
+  /** Compare source hashes and parser versions without updating the index. */
+  freshness(): { files: number; stale: string[]; filesWithErrors: string[] } {
+    const integrity = this.db.pragma("integrity_check", { simple: true });
+    if (integrity !== "ok") throw new Error("Graph integrity_check failed");
+    const previous = new Map(this.fileRows().map((row) => [row.path, row]));
+    const files = this.boundary
+      .listSourceFiles()
+      .filter((file) => languageFor(file));
+    const stale = new Set(previous.keys());
+    for (const file of files) {
+      const row = previous.get(file);
+      const hash = createHash("sha256")
+        .update(this.boundary.readSource(file))
+        .digest("hex");
+      if (row?.hash === hash && row.parser_version === parserVersion)
+        stale.delete(file);
+      else stale.add(file);
+    }
+    return {
+      files: files.length,
+      stale: [...stale].sort(),
+      filesWithErrors: [...previous.values()]
+        .filter((row) => row.has_errors)
+        .map((row) => row.path),
+    };
   }
 
   private insert(kind: Kind, entries: Entry[]): void {

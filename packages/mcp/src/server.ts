@@ -237,6 +237,16 @@ export function createServer(
     ),
   );
   server.registerTool(
+    "security_show",
+    {
+      description:
+        "Read one scoped security finding and its filtered evidence recovery handle.",
+      inputSchema: z.strictObject({ id: z.string().min(1).max(128) }),
+      annotations: { readOnlyHint: true },
+    },
+    guard(({ id }) => text(untrusted("security-show", security.show(id)))),
+  );
+  server.registerTool(
     "security_scan",
     {
       description:
@@ -248,7 +258,7 @@ export function createServer(
       annotations: { destructiveHint: false },
     },
     guard(async (input) =>
-      text(untrusted("security-scan", await security.scan(input))),
+      text(untrusted("security-scan", await security.scan(input, {}, true))),
     ),
   );
 

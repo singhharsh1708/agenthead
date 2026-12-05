@@ -44,18 +44,18 @@ it("wires security scope, scans, findings and SBOM through the CLI and shared le
   expect((await command(["scope", "show"])).stdout).toBe(initialized.stdout);
   vi.stubEnv("PATH", "");
   const scanned = await command(["scan", "--tools", "semgrep,gitleaks"]);
-  expect(scanned.code).toBe(0);
+  expect(scanned.code).toBe(2);
   expect(
     JSON.parse(scanned.stdout).tools.map(
       (tool: { status: string }) => tool.status,
     ),
-  ).toEqual(["skipped", "skipped"]);
+  ).toEqual(["error", "error"]);
   expect(
     JSON.parse((await command(["findings", "--severity", "high"])).stdout),
   ).toEqual([]);
   expect(JSON.parse((await command(["sbom"])).stdout).tools[0]).toMatchObject({
     tool: "syft",
-    status: "skipped",
+    status: "error",
   });
   const store = new EvidenceStore(root);
   try {
@@ -72,7 +72,7 @@ it("refuses invalid scope, tools, severity and unknown finding IDs", async () =>
   expect((await command(["scan", "--tools", "curl"])).stderr).toContain(
     "allow-list",
   );
-  writeFileSync(join(root, ".agenthead/security-scope.json"), '{"version":2}');
+  writeFileSync(join(root, ".agenthead/security/scope.json"), '{"version":2}');
   expect((await command(["scope", "show"])).code).toBe(1);
 });
 
@@ -108,10 +108,17 @@ it("does not import an executable agent module before human approval", async () 
     )[0]!;
     service.recordFinding(service.guard(), finding, "fixture");
     const result = await command(["fix", finding.id, "--agents", "agents.mjs"]);
-    expect(result.code).toBe(1);
+    expect(result.code).toBe(3);
     expect(result.stderr).toContain("Human approval required");
     expect(existsSync(join(root, "module-executed"))).toBe(false);
   } finally {
     store.close();
   }
+});
+
+it("refuses free-form scanner arguments and non-interactive approval review", async () => {
+  await command(["scope", "init"]);
+  expect((await command(["scan", "--args", "--config auto"])).code).toBe(2);
+  expect((await command(["scan", "--argv", "--verify"])).code).toBe(2);
+  expect((await command(["approve", "security-unknown"])).code).toBe(3);
 });

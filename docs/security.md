@@ -51,7 +51,9 @@ in an isolated environment without other credentials. See
 [benchmark limitations](benchmarks.md).
 
 The optional [defensive security module](security-module.md) adds scoped offline
-scanner adapters and approved remediation through the existing conductor. Its
+scanner adapters and approved remediation through the existing conductor. Online
+scanner database/rule lookups require a single-use, expiring approval. Network
+scan targets are restricted to loopback; dynamic scanning is unavailable. Its
 isolated copies are input isolation, not an OS sandbox.
 
 ## Report a vulnerability

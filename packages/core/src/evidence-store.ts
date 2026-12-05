@@ -21,7 +21,7 @@ import {
   WorkspaceBoundary,
   type WorkspaceBoundaryOptions,
 } from "./workspace-boundary.js";
-import { migrate } from "./migrations.js";
+import { migrate, schemaVersion } from "./migrations.js";
 import { ProjectMemory } from "./project-memory.js";
 import {
   VerificationLedger,
@@ -116,6 +116,37 @@ export interface EvidenceStoreOptions extends WorkspaceBoundaryOptions {
 }
 
 export class EvidenceStore {
+  /** Inspect an existing database without creating it or applying migrations. */
+  static inspect(project: string): {
+    schemaVersion: number;
+    expectedSchemaVersion: number;
+    integrity: string[];
+  } {
+    const boundary = new WorkspaceBoundary(project);
+    const file = ".agenthead/agenthead.db";
+    for (const suffix of ["-journal", "-wal", "-shm"])
+      boundary.resolveStorage(file + suffix);
+    const db = new Database(boundary.resolveStorage(file), {
+      readonly: true,
+      fileMustExist: true,
+    });
+    try {
+      const version = db.pragma("user_version", { simple: true }) as number;
+      const integrity = db.pragma("integrity_check") as {
+        integrity_check: string;
+      }[];
+      // A valid SQLite file with no evidence schema is not an AgentHead store.
+      db.prepare("SELECT id FROM evidence LIMIT 0").all();
+      return {
+        schemaVersion: version,
+        expectedSchemaVersion: schemaVersion,
+        integrity: integrity.map((row) => row.integrity_check),
+      };
+    } finally {
+      db.close();
+    }
+  }
+
   private readonly boundary: WorkspaceBoundary;
   private readonly filter: SecretFilter;
   private readonly archive: BlobArchive;
@@ -585,6 +616,58 @@ export class EvidenceStore {
         }
       }
     }
+  }
+
+  /** Extend the in-memory policy shared by evidence, blobs, memory and ledger. */
+  addSecretPatterns(
+    patterns: readonly import("./secret-filter.js").SecretPattern[],
+  ): void {
+    this.filter.addPatterns(patterns);
+  }
+
+  redact(text: string): string {
+    return this.filter.redact(text);
+  }
+
+  /** Security records share the evidence database and its append-boundary audit. */
+  securityAuditAppend(event: Record<string, unknown>): void {
+    const payload = this.filter.redact(JSON.stringify(event));
+    this.db
+      .prepare("INSERT INTO security_audit (at, payload_json) VALUES (?, ?)")
+      .run(new Date().toISOString(), payload);
+  }
+
+  securityAuditEntries(): Record<string, unknown>[] {
+    return this.db
+      .prepare<[], { payload_json: string }>(
+        "SELECT payload_json FROM security_audit ORDER BY id",
+      )
+      .all()
+      .map(
+        (row) =>
+          JSON.parse(this.filter.redact(row.payload_json)) as Record<
+            string,
+            unknown
+          >,
+      );
+  }
+
+  securityFindingAppend(
+    scanId: string,
+    fingerprint: string,
+    finding: object,
+    evidenceId: string,
+  ): void {
+    this.db
+      .prepare(
+        "INSERT INTO security_findings (scan_id, fingerprint, record_json, evidence_id) VALUES (?, ?, ?, ?)",
+      )
+      .run(
+        this.filter.redact(scanId),
+        fingerprint,
+        this.filter.redact(JSON.stringify(finding)),
+        evidenceId,
+      );
   }
 
   /** Append an entry to a task's verification ledger. Everything stored is secret-filtered. */

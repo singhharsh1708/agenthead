@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import process from "node:process";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolveProjectRoot } from "@agenthead/core";
@@ -18,6 +18,14 @@ function projectRoot(): string {
     throw new Error(`Project root is not a directory: ${given}`);
   }
   return resolveProjectRoot(given);
+}
+
+if (process.argv.length === 3 && process.argv[2] === "--version") {
+  const { version } = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  ) as { version: string };
+  process.stdout.write(version + "\n");
+  process.exit(0);
 }
 
 try {

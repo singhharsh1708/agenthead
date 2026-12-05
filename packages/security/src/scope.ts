@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { WorkspaceBoundary } from "@agenthead/core";
 
-export const scopeFile = ".agenthead/security-scope.json";
+export const scopeFile = ".agenthead/security/scope.json";
+const legacyScopeFile = ".agenthead/security-scope.json";
 export const scannerTools = [
   "semgrep",
   "gitleaks",
@@ -13,6 +15,11 @@ export type ScannerTool = (typeof scannerTools)[number];
 export interface SecurityScope {
   version: 1;
   allowedPaths: string[];
+  exclude: string[];
+  samples: string[];
+  expires?: string;
+  authorised_by?: string;
+  authorisation_note?: string;
   allowNetwork: boolean;
   networkTargets: string[];
   tools: string[];
@@ -31,6 +38,8 @@ export function defaultScope(): SecurityScope {
   return {
     version: 1,
     allowedPaths: ["."],
+    exclude: [],
+    samples: [],
     allowNetwork: false,
     networkTargets: [],
     tools: [
@@ -46,8 +55,8 @@ export function defaultScope(): SecurityScope {
     ],
     sandbox: {
       mode: "isolated-copy",
-      timeoutMs: 120_000,
-      maxOutputBytes: 4 * 1024 * 1024,
+      timeoutMs: 600_000,
+      maxOutputBytes: 64 * 1024 * 1024,
       execution: "approval",
       testCommand: ["npm", "test"],
     },
@@ -87,43 +96,73 @@ export function validateScope(value: unknown, root: string): SecurityScope {
   const v = object(value, [
     "version",
     "allowedPaths",
+    "paths",
+    "exclude",
+    "samples",
+    "expires",
+    "authorised_by",
+    "authorisation_note",
+    "network_targets",
     "allowNetwork",
     "networkTargets",
     "tools",
     "sandbox",
   ]);
-  if (v.version !== 1 || typeof v.allowNetwork !== "boolean")
+  if (
+    (v.paths !== undefined && v.allowedPaths !== undefined) ||
+    (v.network_targets !== undefined && v.networkTargets !== undefined)
+  )
+    throw new ScopeError("Conflicting scope aliases");
+  if (
+    v.version !== 1 ||
+    (v.allowNetwork !== undefined && typeof v.allowNetwork !== "boolean")
+  )
     throw new ScopeError("Scope requires version 1 and a boolean allowNetwork");
-  const allowedPaths = strings(v.allowedPaths, "allowedPaths", true);
+  const allowedPaths = strings(
+    v.paths ?? v.allowedPaths ?? ["."],
+    "paths",
+  ).filter((path) => {
+    try {
+      if (path !== ".") boundary.resolveSource(path);
+      return !path.split(/[\\/]/).includes("..");
+    } catch {
+      return false;
+    }
+  });
+  const exclude = strings(v.exclude ?? [], "exclude");
+  const samples = strings(v.samples ?? [], "samples");
+  if (samples.length)
+    throw new ScopeError("Samples are unavailable in phase 1");
+  if (
+    v.expires !== undefined &&
+    (typeof v.expires !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}(?:T.*Z)?$/.test(v.expires) ||
+      !Number.isFinite(Date.parse(v.expires)))
+  )
+    throw new ScopeError("Scope expires must be an ISO date");
   for (const path of allowedPaths) {
     if (path !== ".") boundary.resolveSource(path);
   }
-  const networkTargets = strings(v.networkTargets, "networkTargets");
-  for (const target of networkTargets) {
-    let url: URL;
-    try {
-      url = new URL(target);
-    } catch {
-      throw new ScopeError("networkTargets must contain exact HTTPS origins");
-    }
-    if (
-      url.protocol !== "https:" ||
-      url.origin !== target ||
-      url.username ||
-      url.password
-    )
-      throw new ScopeError(
-        "networkTargets must contain exact HTTPS origins (no paths or wildcards)",
-      );
-  }
+  const networkTargets = strings(
+    v.network_targets ?? v.networkTargets ?? [],
+    "network_targets",
+  );
+  for (const target of networkTargets) assertLoopback(target);
+  if (
+    networkTargets.length &&
+    (typeof v.authorised_by !== "string" ||
+      !v.authorised_by.trim() ||
+      !v.expires)
+  )
+    throw new ScopeError("Network targets require authorised_by and expires");
   if (v.allowNetwork && !networkTargets.length)
     throw new ScopeError("allowNetwork requires explicit networkTargets");
-  const tools = strings(v.tools, "tools");
+  const tools = strings(v.tools ?? defaultScope().tools, "tools");
   if (tools.some((tool) => !/^[a-zA-Z0-9_-]+$/.test(tool)))
     throw new ScopeError(
       "tools must be binary names, without paths or arguments",
     );
-  const s = object(v.sandbox, [
+  const s = object(v.sandbox ?? defaultScope().sandbox, [
     "mode",
     "timeoutMs",
     "maxOutputBytes",
@@ -139,7 +178,7 @@ export function validateScope(value: unknown, root: string): SecurityScope {
     );
   for (const [key, maximum] of [
     ["timeoutMs", 600_000],
-    ["maxOutputBytes", 16 * 1024 * 1024],
+    ["maxOutputBytes", 64 * 1024 * 1024],
   ] as const) {
     if (
       !Number.isSafeInteger(s[key]) ||
@@ -156,8 +195,16 @@ export function validateScope(value: unknown, root: string): SecurityScope {
     );
   return {
     version: 1,
-    allowedPaths,
-    allowNetwork: v.allowNetwork,
+    allowedPaths:
+      v.expires && Date.parse(String(v.expires)) <= Date.now()
+        ? []
+        : allowedPaths,
+    exclude,
+    samples,
+    expires: v.expires as string | undefined,
+    authorised_by: v.authorised_by as string | undefined,
+    authorisation_note: v.authorisation_note as string | undefined,
+    allowNetwork: Boolean(v.allowNetwork ?? networkTargets.length),
     networkTargets,
     tools,
     sandbox: {
@@ -174,8 +221,23 @@ export function loadScope(root: string): SecurityScope {
   try {
     return validateScope(JSON.parse(readFileSync(path, "utf8")), root);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT")
-      return defaultScope();
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      try {
+        return validateScope(
+          JSON.parse(
+            readFileSync(
+              new WorkspaceBoundary(root).resolveStorage(legacyScopeFile),
+              "utf8",
+            ),
+          ),
+          root,
+        );
+      } catch (legacyError) {
+        if ((legacyError as NodeJS.ErrnoException).code === "ENOENT")
+          return defaultScope();
+        throw legacyError;
+      }
+    }
     throw error;
   }
 }
@@ -194,6 +256,7 @@ export function initScope(root: string): SecurityScope {
 }
 export class ScopeGuard {
   readonly boundary: WorkspaceBoundary;
+  readonly scopeHash: string;
   constructor(
     readonly root: string,
     readonly scope = loadScope(root),
@@ -201,9 +264,17 @@ export class ScopeGuard {
     this.boundary = new WorkspaceBoundary(root, {
       excludedPaths: [/(?:^|\/)(?:\.git|node_modules)(?:\/|$)/],
     });
-    validateScope(scope, root);
+    this.scope = validateScope(scope, root);
+    this.scopeHash = scopeHash(root);
   }
   path(path: string): string {
+    if (!this.scope.allowedPaths.length || path.split(/[\\/]/).includes(".."))
+      throw new ScopeError("Path outside security scope or expired scope");
+    const rel = relative(this.boundary.root, resolve(this.boundary.root, path))
+      .split(sep)
+      .join("/");
+    if (this.scope.exclude.some((pattern) => matches(pattern, rel)))
+      throw new ScopeError("Path excluded from security scope");
     if (
       path === "." ||
       resolve(this.boundary.root, path) === this.boundary.root
@@ -214,27 +285,50 @@ export class ScopeGuard {
     const target = this.boundary.resolveSource(path);
     if (target.relativePath.split(sep).includes(".git"))
       throw new ScopeError("Git metadata is outside security scope");
-    const roots = this.scope.allowedPaths.map((allowed) =>
-      allowed === "."
-        ? this.boundary.root
-        : this.boundary.resolveSource(allowed).absolutePath,
-    );
-    if (!roots.some((allowed) => within(allowed, target.absolutePath)))
+    const roots = this.scope.allowedPaths
+      .filter((allowed) => !/[?*]/.test(allowed))
+      .map((allowed) =>
+        allowed === "."
+          ? this.boundary.root
+          : this.boundary.resolveSource(allowed).absolutePath,
+      );
+    if (
+      !roots.some((allowed) => within(allowed, target.absolutePath)) &&
+      !this.scope.allowedPaths.some(
+        (allowed) =>
+          /[?*]/.test(allowed) && matches(allowed, target.relativePath),
+      )
+    )
       throw new ScopeError(`Path outside security scope: ${path}`);
     return target.relativePath.split(sep).join("/");
+  }
+  targets(paths: readonly string[]): string[] {
+    return paths.flatMap((path) =>
+      /[?*]/.test(path)
+        ? this.boundary.listSourceFiles().filter((file) => {
+            try {
+              return matches(path, file) && !!this.path(file);
+            } catch {
+              return false;
+            }
+          })
+        : [this.path(path)],
+    );
   }
   tool(tool: string): void {
     if (!this.scope.tools.includes(tool))
       throw new ScopeError(`Tool outside security allow-list: ${tool}`);
   }
   network(targets: readonly string[]): void {
+    for (const target of targets) assertLoopback(target);
     if (
       !targets.length ||
+      !this.scope.allowedPaths.length ||
       !this.scope.allowNetwork ||
       targets.some((target) => !this.scope.networkTargets.includes(target))
     )
       throw new ScopeError(
-        "Network refused: enable allowNetwork and list every exact target origin in security-scope.json",
+        "Network refused: only explicitly authorised loopback targets are permitted",
       );
   }
   execution(): void {
@@ -243,4 +337,58 @@ export class ScopeGuard {
         "Sample, test and remediation execution denied by sandbox policy",
       );
   }
+}
+
+/** Hard-coded target restriction; DNS names other than localhost are never resolved. */
+export function assertLoopback(target: string): void {
+  let url: URL;
+  try {
+    url = new URL(target);
+  } catch {
+    throw new ScopeError("Network refused: invalid target");
+  }
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    !(
+      url.hostname === "localhost" ||
+      url.hostname === "[::1]" ||
+      /^127\.\d+\.\d+\.\d+$/.test(url.hostname)
+    )
+  )
+    throw new ScopeError(
+      "Network refused: non-loopback targets are unavailable in phase 1",
+    );
+}
+function matches(pattern: string, path: string): boolean {
+  const escaped = pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*/g, "\0")
+    .replace(/\*/g, "[^/]*")
+    .replace(/\0/g, ".*")
+    .replace(/\?/g, "[^/]");
+  return (
+    new RegExp(`^(?:${escaped})(?:/.*)?$`).test(path) ||
+    (pattern.endsWith("/**") && path === pattern.slice(0, -3))
+  );
+}
+/** Hash exact file bytes: whitespace-only edits also invalidate approvals. */
+export function scopeHash(root: string): string {
+  const boundary = new WorkspaceBoundary(root);
+  const hash = createHash("sha256");
+  for (const name of [
+    scopeFile,
+    legacyScopeFile,
+    ".agenthead/security/tools.json",
+  ]) {
+    hash.update(name + "\0");
+    try {
+      hash.update(readFileSync(boundary.resolveStorage(name)));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      hash.update("absent");
+    }
+  }
+  return hash.digest("hex");
 }

@@ -96,7 +96,7 @@ export async function installed(
 }
 /** Copy only boundary-approved, regular source files; never give a scanner a workspace directory. */
 export function scanWorkspace(guard: ScopeGuard, targets: readonly string[]) {
-  for (const target of targets) guard.path(target);
+  targets = guard.targets(targets);
   const directory = mkdtempSync(join(tmpdir(), "agenthead-security-"));
   const cwd = join(directory, "source");
   mkdirSync(cwd);
@@ -185,6 +185,7 @@ export async function invoke(
   guard.tool(tool);
   audit(store, "tool_invoked", {
     tool,
+    scopeHash: guard.scopeHash,
     argv: [request.binary, ...request.argv],
     cwd: request.cwd,
   });

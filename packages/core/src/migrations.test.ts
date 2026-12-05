@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { opaqueId } from "./evidence-id.js";
 import { migrate } from "./migrations.js";
 
-const latest = 6;
+const latest = 7;
 
 describe("evidence database migrations", () => {
   let directory: string;
@@ -88,6 +88,7 @@ describe("evidence database migrations", () => {
       DROP TABLE memory_links; DROP TABLE memory_tasks; DROP TABLE memory_decisions;
       DROP TABLE ledger_claim_checks; DROP TABLE ledger;
     `);
+    db.exec("DROP TABLE security_findings; DROP TABLE security_audit");
     db.pragma("user_version = 2");
     db.prepare(
       "INSERT INTO recovery_log (handle, compressor, task_id, timestamp) VALUES (?, ?, ?, ?)",
@@ -107,6 +108,7 @@ describe("evidence database migrations", () => {
     db.exec(
       "DROP TABLE memory_links; DROP TABLE memory_tasks; DROP TABLE memory_decisions",
     );
+    db.exec("DROP TABLE security_findings; DROP TABLE security_audit");
     db.pragma("user_version = 3");
     db.exec(`
       INSERT INTO evidence (

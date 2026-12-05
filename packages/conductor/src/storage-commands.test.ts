@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFile,
   mkdir,
@@ -121,7 +121,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
             AGENTHEAD_LSP: "off",
             CLAUDE_PROJECT_DIR: options.cwd,
           };
-          const call = (args: string[], input = "") => {
+          const call = (args: string[], input = "", acceptedCodes = [0]) => {
             const grouped = [
               "ledger",
               "security",
@@ -133,13 +133,22 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
               "hook",
             ].includes(args[0]!);
             cliCalls.add(args.slice(0, grouped ? 2 : 1).join(" "));
-            return execFileSync(process.execPath, [cli, ...args, "--json"], {
-              cwd: options.cwd,
-              env: args[0] === "security" ? { ...env, PATH: "" } : env,
-              input,
-              encoding: "utf8",
-              stdio: ["pipe", "pipe", "pipe"],
-            });
+            const result = spawnSync(
+              process.execPath,
+              [cli, ...args, "--json"],
+              {
+                cwd: options.cwd,
+                env: args[0] === "security" ? { ...env, PATH: "" } : env,
+                input,
+                encoding: "utf8",
+                stdio: ["pipe", "pipe", "pipe"],
+              },
+            );
+            expect(result.error).toBeUndefined();
+            expect(acceptedCodes, result.stderr || result.stdout).toContain(
+              result.status,
+            );
+            return result.stdout;
           };
           // Parallel needs a clean base; its plan and fake adapters live outside it.
           expect(JSON.parse(call(["parallel", parallelPlan])).status).toBe(
@@ -170,7 +179,17 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
           call(["security", "scope", "show"]);
           call(["security", "scan"]);
           call(["security", "findings"]);
-          call(["security", "sbom"]);
+          call(["security", "sbom"], "", [2]);
+          call(["security", "show", "missing-finding"], "", [2]);
+          call(["security", "ingest", "missing.sarif"], "", [1]);
+          call(
+            ["security", "suppress", "missing-finding", "--reason", "fixture"],
+            "",
+            [1],
+          );
+          call(["security", "audit"]);
+          call(["security", "approve", "security-missing"], "", [3]);
+          call(["security", "deny", "security-missing"], "", [2]);
           expect(() => call(["security", "fix", "missing-finding"])).toThrow();
           call([
             "ledger",
@@ -294,6 +313,18 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
             });
           for (const target of ["claude-code", "codex", "cursor", "generic"])
             call(["setup", target]);
+          expect(
+            JSON.parse(call(["setup", "auto", "--dry-run"], "", [0, 2])).dryRun,
+          ).toBe(true);
+          // The outer harness need not install either binary on PATH. Doctor
+          // must still return a complete report, including actionable failures.
+          const diagnosed = JSON.parse(call(["doctor"], "", [0, 1, 2]));
+          expect(diagnosed.schemaVersion).toBe(1);
+          expect(
+            diagnosed.checks.find(
+              (check: { id: string }) => check.id === "store",
+            ).status,
+          ).toBe("ok");
           call(
             ["hook", "post-tool"],
             JSON.stringify({
@@ -361,6 +392,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
             });
             await tool("stats");
             await tool("security_scope");
+            await tool("security_show", { id: "unknown" });
             await tool("security_findings");
             await tool("security_scan");
             await tool("ledger_record", {

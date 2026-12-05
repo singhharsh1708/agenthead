@@ -187,6 +187,40 @@ const migrations: Migration[] = [
       DROP TABLE ledger_links_backup;
     `,
   },
+  {
+    version: 7,
+    sql: `
+      CREATE TABLE security_audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at TEXT NOT NULL,
+        payload_json TEXT NOT NULL CHECK (json_valid(payload_json))
+      ) STRICT;
+      CREATE TABLE security_findings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        scan_id TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        record_json TEXT NOT NULL CHECK (json_valid(record_json)),
+        evidence_id TEXT NOT NULL REFERENCES evidence(id)
+      ) STRICT;
+      CREATE INDEX security_findings_fp ON security_findings(fingerprint);
+      CREATE UNIQUE INDEX security_approval_once ON security_audit(json_extract(payload_json, '$.id'))
+        WHERE json_extract(payload_json, '$.action') = 'approval_granted';
+      CREATE TRIGGER security_audit_no_update BEFORE UPDATE ON security_audit
+        BEGIN SELECT RAISE(ABORT, 'security_audit is append-only'); END;
+      CREATE TRIGGER security_audit_no_delete BEFORE DELETE ON security_audit
+        BEGIN SELECT RAISE(ABORT, 'security_audit is append-only'); END;
+      CREATE TRIGGER security_findings_no_update BEFORE UPDATE ON security_findings
+        BEGIN SELECT RAISE(ABORT, 'security_findings is append-only'); END;
+      CREATE TRIGGER security_findings_no_delete BEFORE DELETE ON security_findings
+        BEGIN SELECT RAISE(ABORT, 'security_findings is append-only'); END;
+      CREATE TRIGGER security_audit_no_replace BEFORE INSERT ON security_audit
+        WHEN EXISTS (SELECT 1 FROM security_audit WHERE id = NEW.id)
+        BEGIN SELECT RAISE(ABORT, 'security_audit is append-only'); END;
+      CREATE TRIGGER security_findings_no_replace BEFORE INSERT ON security_findings
+        WHEN EXISTS (SELECT 1 FROM security_findings WHERE id = NEW.id)
+        BEGIN SELECT RAISE(ABORT, 'security_findings is append-only'); END;
+    `,
+  },
 ];
 
 /**
@@ -224,13 +258,15 @@ function unmaskLinks(db: Database.Database): void {
   }
 }
 
+export const schemaVersion = migrations[migrations.length - 1]!.version;
+
 export function migrate(db: Database.Database): void {
   // Lock before reading the version so simultaneous opens can't apply it twice.
   db.transaction(() => {
     const currentVersion = db.pragma("user_version", {
       simple: true,
     }) as number;
-    const latestVersion = migrations[migrations.length - 1]!.version;
+    const latestVersion = schemaVersion;
     if (currentVersion < 0 || currentVersion > latestVersion) {
       throw new Error(
         `Unsupported evidence database version ${currentVersion}`,

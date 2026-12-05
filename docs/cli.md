@@ -11,6 +11,16 @@ Run commands in the project root. Every command accepts `--json`. Errors go to
 stderr and exit 2 for usage errors or 1 otherwise. `--help` or `-h` prints the
 shared help, including after a command name.
 
+`agenthead --version` and `agenthead-mcp --version` print package versions.
+`agenthead doctor [--fix] [--json]` checks the install and reports a fix command
+for every check. It exits 0 for all ok, 1 for failures, 2 for warnings only.
+`--fix` applies safe repairs and reports before and after; see
+[Doctor](doctor.md) for check ordering and the stable version 1 JSON schema.
+
+```sh
+agenthead doctor [--fix] [--json]
+```
+
 ## Evidence
 
 | Command                                              | Behavior                                                     |
@@ -128,10 +138,11 @@ for status meanings, adapter commands and the library interface.
 ## Agent setup
 
 ```text
-agenthead setup claude-code [--hooks] [--remove]
-agenthead setup codex [--remove] [--force]
-agenthead setup cursor [--remove]
-agenthead setup generic
+agenthead setup claude-code [--hooks] [--remove] [--dry-run]
+agenthead setup codex [--remove] [--force] [--dry-run]
+agenthead setup cursor [--remove] [--dry-run]
+agenthead setup generic [--dry-run]
+agenthead setup auto [--dry-run] [--remove]
 ```
 
 Setup registers the MCP server and agent instructions for
@@ -141,6 +152,13 @@ configuration and back it up; `--remove` undoes setup. For Codex, `--force`
 replaces a server pointing at a different checkout or removes a customized
 server with `--remove`. [Generic setup](integrations/generic.md) prints MCP JSON
 without writing files.
+
+`agenthead setup auto` detects installed clients, runs their setup, initializes
+and indexes the project, then runs doctor with safe repairs. `--dry-run` prints
+the planned files and commands without writes or MCP processes. `--remove`
+removes owned config for all supported clients and runs doctor without repairs.
+All individual setup targets also support `--dry-run`. Backups retain their
+original contents across repeated setup, repair and removal.
 
 ## Claude Code hooks
 
@@ -171,13 +189,21 @@ command adapter, failure reports and recovery.
 agenthead security scope init
 agenthead security scope show --json
 agenthead security scan --tools semgrep,gitleaks,osv-scanner --json
-agenthead security findings --severity high --json
+agenthead security findings --open --severity high --json
+agenthead security show <finding-id-or-fingerprint> --json
+agenthead security ingest report.sarif --json
+agenthead security suppress <finding-id> --reason "Reviewed false positive"
+agenthead security audit --json
+agenthead security approve <request-id>
+agenthead security deny <request-id>
 agenthead security sbom --json
 agenthead security fix <finding-id> --approve <prior-operation-id>
 ```
 
-Scans are offline and scoped to permitted local files. Missing tools are skipped;
-scanner errors exit 1. Remediation uses the existing conductor, scanner rechecks
+Scans default offline and are scoped to permitted local files. Default discovery
+skips missing tools; explicitly requested missing tools exit 2. Scanner errors
+exit 1; required, denied, expired or reused approvals exit 3. Online scanner
+lookups require bound, single-use approval. Remediation uses the existing conductor, scanner rechecks
 and project tests, then requests separate approval to apply the stored patch.
 Non-interactive execution defaults to deny. See [security module](security-module.md)
 for the scope schema, tool installation, approvals and containment limits.

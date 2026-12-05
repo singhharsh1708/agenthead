@@ -183,6 +183,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
                 : options.permissions,
             env: {
               ...options.env,
+              ...context.agentEnv,
               AGENTHEAD_BENCH_STORE: dirname(context.workspace),
               AGENTHEAD_BENCH_CONTEXT: context.configuration,
             },

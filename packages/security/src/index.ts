@@ -37,3 +37,6 @@ export { fixFinding } from "./fix.js";
 export type { FixOptions, FixResult } from "./fix.js";
 export { installed, runProcess } from "./runner.js";
 export type { ProcessRequest, ProcessResult, ProcessRunner } from "./runner.js";
+
+export { loadTools, toolsFile } from "./tools.js";
+export { scopeHash } from "./scope.js";
