@@ -1,6 +1,6 @@
 {
   "name": "@agenthead/conductor",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -17,7 +17,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@agenthead/core": "0.0.0",
+    "@agenthead/core": "0.1.0",
     "@types/node": "^22.20.7"
   },
   "license": "Apache-2.0",
