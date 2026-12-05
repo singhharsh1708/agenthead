@@ -20,6 +20,8 @@ it("gives a clear not configured error until a real coding agent is implemented"
     },
     remainingRunBudget: Infinity,
     recover: vi.fn(),
+    recordFileRead: vi.fn(),
+    recordRequest: vi.fn(),
     runCheck: vi.fn(),
     finish: vi.fn(),
   };
