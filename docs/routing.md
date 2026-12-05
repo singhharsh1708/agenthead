@@ -17,6 +17,8 @@ agenthead route "Fix a typo in the help text" --size tiny
 agenthead route "Change authorization checks" --risk high --json
 ```
 
+{% include routing-figure.html wide=true %}
+
 Run in the project root; `agenthead init` is not required. Text output explains the
 classification, each choice and its ordered fallbacks. JSON contains `taskClass`,
 `confidence`, `classificationReasons`, `size`, `risk`, `source` and `plan`. Each

@@ -1,5 +1,6 @@
 ---
 title: FAQ
+description: Answers about API keys, empty packs, MCP startup, recovery, what verified means, rejected memory notes, the 11% figure and language servers.
 nav_order: 23
 ---
 
@@ -72,3 +73,8 @@ Keep them off there. They run with your permissions and may execute code from th
 project. Default graph navigation uses syntax alone. See
 [graph](graph.md) and
 [security](security.md).
+
+## Can my company get a custom setup?
+
+Yes. See [contact and custom setups](contact.md) for team deployments, custom
+routing, benchmarks on your repositories and support.

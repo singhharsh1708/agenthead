@@ -75,9 +75,9 @@ rendered internal files and fragment anchors. Its tiny fixture tests run with
 ## Documentation
 
 Pages live in `docs/`, with a title and `nav_order` in YAML front matter. The
-local layouts, includes and assets are configured in `docs/_config.yml`. Keep
-every page reachable from the root README through the documentation links. Use
-relative `.md` links between pages so they work on
+default layout is set in `docs/_config.yml`; `_layouts/`, `_includes/` and
+`assets/` are the whole theme, with no remote theme. Keep every page reachable from the root README through the
+documentation links. Use relative `.md` links between pages so they work on
 github.com and GitHub Pages via
 `jekyll-relative-links`. Reserve `relative_url` for raw HTML asset URLs;
 repository files outside `docs/` need GitHub links. Ruby and Jekyll are only

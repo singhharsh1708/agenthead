@@ -93,6 +93,10 @@ npm test
 Also: `npm run lint`, `npm run typecheck`, `npm run format:check`. The
 benchmark harness is documented in [packages/bench](packages/bench/README.md).
 
+## Companies
+
+Want AgentHead set up for your team, with custom routing, benchmarks on your repositories or support? [Open a company request](https://github.com/singhharsh1708/agenthead/issues/new?template=company.yml) or read the [contact page](https://singhharsh1708.github.io/agenthead/contact.html).
+
 ## License
 
 Apache-2.0. Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
