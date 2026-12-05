@@ -6,7 +6,8 @@ help, bug reports and benchmark reports, see [SUPPORT.md](SUPPORT.md) and the
 
 - Work on one issue per branch, branched from `main`.
 - Open a pull request that links the issue.
-- Add or update tests for behavior changes. For documentation and community files, check formatting and links.
+- Add or update tests for behavior changes. For documentation and community
+  files, check formatting and links.
 - Format changed files before committing; `npm run format` formats the whole repository.
 
 Run all CI gates from the repository root before requesting review:

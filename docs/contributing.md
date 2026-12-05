@@ -12,7 +12,8 @@ is the source of these rules.
 
 ## Development
 
-Use Node 22 or 24. From the monorepo root:
+Use Node 22, 24 or 26 (engines: `^22.0.0 || ^24.0.0 || ^26.0.0`).
+From the monorepo root:
 
 ```sh
 npm ci
@@ -25,8 +26,9 @@ npm run build
 ```
 
 The npm workspaces are `core` (evidence, packing, ledger and memory), `cli`,
-`mcp`, `graph`, `conductor` (native agent adapters), and `bench`. Tests use fake agents or mocked API clients and do
-not require a model key. Python 3 is needed for the bundled Python task checks.
+`mcp`, `graph`, `conductor` (native agent adapters), and `bench`. Tests use fake
+agents or mocked API clients and do not require a model key. Python 3 is needed
+for the bundled Python task checks.
 For a local harness dry run with no API calls:
 
 ```sh
@@ -37,15 +39,15 @@ npm run bench -- run --tasks packages/bench/tasks/dry-run --agent fake --fake-re
 
 Run `npm ci` first. CI preserves the following checks:
 
-| Job                                    | Local equivalent                                                                                                                                                                                                                                                                                   |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fast checks (Ubuntu, Node 22)          | `npm run check:notices`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm audit --omit=dev --audit-level=high`                                                                                                                                                                    |
-| Test (Linux/macOS/Windows, Node 22/24) | `npm run build`, `npm test -- --maxWorkers=4`, `npm run test:pack`                                                                                                                                                                                                                                 |
-| Docs site                              | `npm run build`, `npx vitest run packages/cli/src/docs.test.ts packages/bench/src/routed-docs.test.ts --maxWorkers=4`, then the Jekyll commands below                                                                                                                                              |
-| Workflow lint                          | `actionlint` from the repository root (install with rhysd/actionlint's official download script)                                                                                                                                                                                                   |
-| Dependency review (PRs)                | GitHub compares PR dependencies and rejects high/critical vulnerabilities; use `npm audit --omit=dev --audit-level=high` locally for the runtime audit                                                                                                                                             |
-| Offline bench smoke (Ubuntu)           | `npm run bench -- run --agent fake --tasks packages/bench/tasks/dry-run --out report.json`, then `node -e 'require("node:assert/strict").ok(require("./report.json").tasks.length > 0)'`                                                                                                           |
-| CodeQL (push to main, PRs, weekly)     | With the CodeQL CLI and JavaScript queries installed: `codeql database create /tmp/agenthead-codeql --language=javascript-typescript --source-root=.` then `codeql database analyze /tmp/agenthead-codeql javascript-code-scanning.qls --format=sarif-latest --output=/tmp/agenthead-codeql.sarif` |
+| Job                                       | Local equivalent                                                                                                                                                                                                                                                                                   |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fast checks (Ubuntu, Node 22)             | `npm run check:notices`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm audit --omit=dev --audit-level=high`                                                                                                                                                                    |
+| Test (Linux/macOS/Windows, Node 22/24/26) | `npm run build`, `npm test -- --maxWorkers=4`, `npm run test:pack`                                                                                                                                                                                                                                 |
+| Docs site                                 | `npm run build`, `npx vitest run packages/cli/src/docs.test.ts packages/bench/src/routed-docs.test.ts --maxWorkers=4`, then the Jekyll commands below                                                                                                                                              |
+| Workflow lint                             | `actionlint` v1.7.12 from the repository root (download the pinned release used in `.github/workflows/ci.yml`)                                                                                                                                                                                     |
+| Dependency review (PRs)                   | GitHub compares PR dependencies and rejects high/critical vulnerabilities; use `npm audit --omit=dev --audit-level=high` locally for the runtime audit                                                                                                                                             |
+| Offline bench smoke (Ubuntu)              | `npm run bench -- run --agent fake --tasks packages/bench/tasks/dry-run --out report.json`, then `node -e 'require("node:assert/strict").ok(require("./report.json").tasks.length > 0)'`                                                                                                           |
+| CodeQL (push to main, PRs, weekly)        | With the CodeQL CLI and JavaScript queries installed: `codeql database create /tmp/agenthead-codeql --language=javascript-typescript --source-root=.` then `codeql database analyze /tmp/agenthead-codeql javascript-code-scanning.qls --format=sarif-latest --output=/tmp/agenthead-codeql.sarif` |
 
 The test job checks tarball installs, SQLite, graph WASM and MCP stdio offline.
 It also runs the packed CLI's `doctor --json` in a fresh temporary Git repo,
@@ -73,8 +75,9 @@ rendered internal files and fragment anchors. Its tiny fixture tests run with
 ## Documentation
 
 Pages live in `docs/`, with a title and `nav_order` in YAML front matter. The
-local layouts, includes and assets are configured in `docs/_config.yml`. Keep every page reachable from the root README through the
-documentation links. Use relative `.md` links between pages so they work on
+local layouts, includes and assets are configured in `docs/_config.yml`. Keep
+every page reachable from the root README through the documentation links. Use
+relative `.md` links between pages so they work on
 github.com and GitHub Pages via
 `jekyll-relative-links`. Reserve `relative_url` for raw HTML asset URLs;
 repository files outside `docs/` need GitHub links. Ruby and Jekyll are only

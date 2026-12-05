@@ -354,7 +354,7 @@ export class CursorAgentAdapter extends NativeAdapter {
 }
 
 export interface CommandAdapterOptions extends Omit<AdapterOptions, "binary"> {
-  /** Executable and argument template. Never interpreted by a shell. */
+  /** Executable and argument template. Windows batch arguments are escaped for cmd.exe. */
   command: readonly [string, ...string[]];
   name?: string;
 }

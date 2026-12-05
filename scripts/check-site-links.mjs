@@ -64,8 +64,9 @@ export function checkSiteLinks(directory) {
       if (key !== "href" && key !== "src") continue;
       try {
         const url = new URL(value, `${origin}${baseurl}${source}`);
-        if (url.origin !== origin || !url.pathname.startsWith(baseurl))
-          continue;
+        if (url.origin !== origin) continue;
+        if (!url.pathname.startsWith(baseurl))
+          throw new Error(`same-origin path is outside baseurl ${baseurl}`);
         checked++;
         const path = decodeURIComponent(url.pathname.slice(baseurl.length));
         let target = resolve(root, path);
@@ -92,6 +93,7 @@ export function checkSiteLinks(directory) {
     }
   }
   if (errors.length) throw new Error(errors.join("\n"));
+  if (checked === 0) throw new Error("No internal links were checked");
   return { pages: pages.length, checked };
 }
 

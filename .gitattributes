@@ -1,2 +1,3 @@
 # Keep source, shell launchers and byte-sensitive test fixtures stable on Windows.
 * text=auto eol=lf
+*.csv -text

@@ -12,8 +12,8 @@ to a coding agent for an imperative install checklist. After installation, run
 
 > **Not on npm yet.** Install the v0.1.0 release tarballs, or build from source.
 
-Use Node 22 (the repository's `.nvmrc`) or Node 24, with npm. The supported
-engine range is `^22.0.0 || ^24.0.0`, matching the CI matrix. The packages are
+Use Node 22 (the repository's `.nvmrc`), 24 or 26, with npm. The supported
+engine range is `^22.0.0 || ^24.0.0 || ^26.0.0`, matching the CI matrix. The packages are
 `@agenthead/core`, `@agenthead/graph`, `@agenthead/conductor`, `@agenthead/cli`
 and `@agenthead/mcp`. They are not on npm yet (`private: true`), so install them
 from the tarballs attached to the
@@ -30,7 +30,7 @@ optional real-model benchmark needs `ANTHROPIC_API_KEY`.
 ## Platform coverage
 
 CI runs build, tests and packed installs on Linux, macOS and Windows with Node
-22 and 24, including native SQLite, graph WASM and MCP stdio. Windows results
+22, 24 and 26, including native SQLite, graph WASM and MCP stdio. Windows results
 are advisory until proven green; track validation in
 [issue #70](https://github.com/singhharsh1708/agenthead/issues/70).
 

@@ -41,7 +41,20 @@ it.each([
   ],
   ['<a href="/agenthead/guide/#missing">Broken</a>', "missing anchor #missing"],
   ['<a href="/agenthead/%2e%2e%2foutside">Escape</a>', "escapes site"],
+  ['<a href="/install/">Missing baseurl</a>', "outside baseurl /agenthead/"],
+  [
+    '<a href="https://singhharsh1708.github.io/install.html">Missing baseurl</a>',
+    "outside baseurl /agenthead/",
+  ],
 ])("fails broken rendered links: %s", (html, error) => {
   writeFileSync(join(root, "index.html"), html);
   expect(() => checkSiteLinks(root)).toThrow(error);
+});
+
+it.each([
+  "<h1>No links</h1>",
+  '<a href="https://example.com/">External only</a>',
+])("fails when zero internal links were checked: %s", (html) => {
+  writeFileSync(join(root, "index.html"), html);
+  expect(() => checkSiteLinks(root)).toThrow("No internal links were checked");
 });
