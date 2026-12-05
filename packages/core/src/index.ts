@@ -76,6 +76,26 @@ export type { WorkspaceBoundaryOptions } from "./workspace-boundary.js";
 export { SecretFilter } from "./secret-filter.js";
 export type { SecretFilterOptions, SecretPattern } from "./secret-filter.js";
 export { classifyTask, policyFor } from "./router.js";
+export {
+  DEFAULT_ROUTING_AGENTS,
+  DEFAULT_ROUTING_PROFILES,
+  loadRoutingConfig,
+  routeTask,
+  validateRoutingConfig,
+} from "./routing.js";
+export type {
+  AvailableAgent,
+  ChangeRisk,
+  ChangeSize,
+  RoutingChoice,
+  RoutingConfig,
+  RoutingDecision,
+  RoutingEffort,
+  RoutingInput,
+  RoutingProfile,
+  RoutingRole,
+  RoutingTarget,
+} from "./routing.js";
 export type {
   OutputStyle,
   PolicyOverrides,
