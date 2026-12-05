@@ -21,7 +21,7 @@ import {
   WorkspaceBoundary,
   type WorkspaceBoundaryOptions,
 } from "./workspace-boundary.js";
-import { migrate } from "./migrations.js";
+import { migrate, schemaVersion } from "./migrations.js";
 import { ProjectMemory } from "./project-memory.js";
 import {
   VerificationLedger,
@@ -116,6 +116,37 @@ export interface EvidenceStoreOptions extends WorkspaceBoundaryOptions {
 }
 
 export class EvidenceStore {
+  /** Inspect an existing database without creating it or applying migrations. */
+  static inspect(project: string): {
+    schemaVersion: number;
+    expectedSchemaVersion: number;
+    integrity: string[];
+  } {
+    const boundary = new WorkspaceBoundary(project);
+    const file = ".agenthead/agenthead.db";
+    for (const suffix of ["-journal", "-wal", "-shm"])
+      boundary.resolveStorage(file + suffix);
+    const db = new Database(boundary.resolveStorage(file), {
+      readonly: true,
+      fileMustExist: true,
+    });
+    try {
+      const version = db.pragma("user_version", { simple: true }) as number;
+      const integrity = db.pragma("integrity_check") as {
+        integrity_check: string;
+      }[];
+      // A valid SQLite file with no evidence schema is not an AgentHead store.
+      db.prepare("SELECT id FROM evidence LIMIT 0").all();
+      return {
+        schemaVersion: version,
+        expectedSchemaVersion: schemaVersion,
+        integrity: integrity.map((row) => row.integrity_check),
+      };
+    } finally {
+      db.close();
+    }
+  }
+
   private readonly boundary: WorkspaceBoundary;
   private readonly filter: SecretFilter;
   private readonly archive: BlobArchive;

@@ -9,6 +9,11 @@ nav_order: 3
 serves one project. Use an absolute project path in client configuration so
 changing the client's working directory cannot select another store.
 
+For automatic setup, run `agenthead setup auto --dry-run`, then
+`agenthead setup auto`. It detects installed clients, keeps backups, initializes
+and indexes the project, then prints [doctor](doctor.md) results. Run
+`agenthead doctor --fix` to repeat safe repairs.
+
 ## Claude Code
 
 From the project root:

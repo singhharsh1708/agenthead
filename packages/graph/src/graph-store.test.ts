@@ -184,6 +184,18 @@ describe("project code graph", () => {
     db.close();
   });
 
+  it("reads later commits through an existing read-only connection and rejects writes", async () => {
+    const writer = open();
+    await writer.index();
+    const reader = open({ readonly: true });
+    expect(reader.definitions("added")).toEqual([]);
+    writeFileSync(join(project, "added.ts"), "export const added = 1;\n");
+    await writer.index();
+    expect(reader.definitions("added")).toHaveLength(1);
+    writeFileSync(join(project, "added.ts"), "export const added = 2;\n");
+    await expect(reader.index()).rejects.toThrow(/readonly/);
+  });
+
   it("parses only changed content even if its size and mtime are unchanged", async () => {
     const store = open();
     await store.index();

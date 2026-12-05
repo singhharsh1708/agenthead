@@ -224,13 +224,15 @@ function unmaskLinks(db: Database.Database): void {
   }
 }
 
+export const schemaVersion = migrations[migrations.length - 1]!.version;
+
 export function migrate(db: Database.Database): void {
   // Lock before reading the version so simultaneous opens can't apply it twice.
   db.transaction(() => {
     const currentVersion = db.pragma("user_version", {
       simple: true,
     }) as number;
-    const latestVersion = migrations[migrations.length - 1]!.version;
+    const latestVersion = schemaVersion;
     if (currentVersion < 0 || currentVersion > latestVersion) {
       throw new Error(
         `Unsupported evidence database version ${currentVersion}`,

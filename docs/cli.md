@@ -11,6 +11,16 @@ Run commands in the project root. Every command accepts `--json`. Errors go to
 stderr and exit 2 for usage errors or 1 otherwise. `--help` or `-h` prints the
 shared help, including after a command name.
 
+`agenthead --version` and `agenthead-mcp --version` print package versions.
+`agenthead doctor [--fix] [--json]` checks the install and reports a fix command
+for every check. It exits 0 for all ok, 1 for failures, 2 for warnings only.
+`--fix` applies safe repairs and reports before and after; see
+[Doctor](doctor.md) for check ordering and the stable version 1 JSON schema.
+
+```sh
+agenthead doctor [--fix] [--json]
+```
+
 ## Evidence
 
 | Command                                              | Behavior                                                     |
@@ -128,10 +138,11 @@ for status meanings, adapter commands and the library interface.
 ## Agent setup
 
 ```text
-agenthead setup claude-code [--hooks] [--remove]
-agenthead setup codex [--remove] [--force]
-agenthead setup cursor [--remove]
-agenthead setup generic
+agenthead setup claude-code [--hooks] [--remove] [--dry-run]
+agenthead setup codex [--remove] [--force] [--dry-run]
+agenthead setup cursor [--remove] [--dry-run]
+agenthead setup generic [--dry-run]
+agenthead setup auto [--dry-run] [--remove]
 ```
 
 Setup registers the MCP server and agent instructions for
@@ -141,6 +152,13 @@ configuration and back it up; `--remove` undoes setup. For Codex, `--force`
 replaces a server pointing at a different checkout or removes a customized
 server with `--remove`. [Generic setup](integrations/generic.md) prints MCP JSON
 without writing files.
+
+`agenthead setup auto` detects installed clients, runs their setup, initializes
+and indexes the project, then runs doctor with safe repairs. `--dry-run` prints
+the planned files and commands without writes or MCP processes. `--remove`
+removes owned config for all supported clients and runs doctor without repairs.
+All individual setup targets also support `--dry-run`. Backups retain their
+original contents across repeated setup, repair and removal.
 
 ## Claude Code hooks
 

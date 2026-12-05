@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { promisify } from "node:util";
 import {
   ClaudeAgentAdapter,
   CodexAgentAdapter,
@@ -41,7 +43,7 @@ export interface AgentStatus {
   name: string;
   binary: string | null;
   installed: boolean;
-  /** Local evidence only; null when auth may live in an OS credential store. */
+  /** Local credentials or CLI auth status; null when login cannot be determined. */
   loggedIn: boolean | null;
   status: "available" | "not-installed" | "login-required" | "auth-unknown";
 }
@@ -104,7 +106,36 @@ async function usesCodexOsStore(home: string): Promise<boolean> {
   }
 }
 
-/** No status command, subprocess or model request is needed for discovery. */
+const exec = promisify(execFile);
+
+async function claudeLoggedIn(
+  binary: string,
+  env: Readonly<NodeJS.ProcessEnv>,
+  cwd: string,
+): Promise<boolean | null> {
+  try {
+    const { stdout } = await exec(binary, ["auth", "status", "--json"], {
+      env,
+      cwd,
+      timeout: 2000,
+      killSignal: "SIGKILL",
+      maxBuffer: 64 * 1024,
+      encoding: "utf8",
+    });
+    const status: unknown = JSON.parse(stdout);
+    return status !== null &&
+      typeof status === "object" &&
+      "loggedIn" in status &&
+      typeof status.loggedIn === "boolean"
+      ? status.loggedIn
+      : null;
+  } catch {
+    // Older CLIs, inaccessible keychains and timeouts leave auth undetermined.
+    return null;
+  }
+}
+
+/** Discover local credentials, probing Claude's OS-backed auth when needed. */
 export async function discoverAgents({
   env = process.env,
   cwd = process.cwd(),
@@ -146,7 +177,7 @@ export async function discoverAgents({
               ".credentials.json",
             ),
           )) ||
-          null;
+          (await claudeLoggedIn(binary, env, cwd));
       } else {
         loggedIn =
           !!env.CURSOR_API_KEY?.trim() ||

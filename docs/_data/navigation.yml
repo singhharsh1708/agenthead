@@ -24,6 +24,7 @@
 - title: Reference
   pages:
     - cli.md
+    - doctor.md
     - mcp.md
     - benchmarks.md
     - faq.md

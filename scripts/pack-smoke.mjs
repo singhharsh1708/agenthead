@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   cpSync,
@@ -340,7 +340,16 @@ store.close();
   ]);
 
   const bin = (name) => join(project, "node_modules/.bin", name);
+  env.PATH = [join(project, "node_modules/.bin"), env.PATH].join(delimiter);
   const agenthead = (...args) => run(bin("agenthead"), args);
+  assert.equal(
+    agenthead("--version").trim(),
+    byName.get("@agenthead/cli").manifest.version,
+  );
+  assert.equal(
+    run(bin("agenthead-mcp"), ["--version"]).trim(),
+    byName.get("@agenthead/mcp").manifest.version,
+  );
   const agents = agenthead("agents");
   for (const id of ["claude", "codex", "cursor"]) {
     assert.match(agents, new RegExp(`^${id}: `, "m"));
@@ -388,8 +397,24 @@ store.close();
     ),
   );
   await handshake(bin("agenthead-mcp"));
+  for (const target of ["claude-code", "codex", "cursor"])
+    agenthead("setup", target);
+  const diagnosed = spawnSync(bin("agenthead"), ["doctor", "--json"], {
+    cwd: project,
+    env,
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  assert.ok(
+    [0, 2].includes(diagnosed.status),
+    diagnosed.stderr || diagnosed.stdout,
+  );
+  const health = JSON.parse(diagnosed.stdout);
+  assert.equal(health.schemaVersion, 1);
+  assert.equal(health.summary.fail, 0);
+  assert.equal(health.checks.find((check) => check.id === "mcp").status, "ok");
   process.stdout.write(
-    "Packed install passed: types, exports, agents, route, init, ingest, pack, recover, graph and MCP initialize (offline, no API key).\n",
+    "Packed install passed: types, exports, versions, agents, route, init, ingest, pack, recover, graph, MCP initialize and doctor tools/list (offline, no API key).\n",
   );
 } finally {
   rmSync(temp, { recursive: true, force: true });

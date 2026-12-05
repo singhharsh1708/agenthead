@@ -89,6 +89,7 @@ export {
   DEFAULT_ROUTING_PROFILES,
   loadRoutingConfig,
   routeTask,
+  routingCandidates,
   validateRoutingConfig,
 } from "./routing.js";
 export type {
