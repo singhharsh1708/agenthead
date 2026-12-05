@@ -198,6 +198,33 @@ export class GraphStore {
       .all();
   }
 
+  /** Compare source hashes and parser versions without updating the index. */
+  freshness(): { files: number; stale: string[]; filesWithErrors: string[] } {
+    const integrity = this.db.pragma("integrity_check", { simple: true });
+    if (integrity !== "ok") throw new Error("Graph integrity_check failed");
+    const previous = new Map(this.fileRows().map((row) => [row.path, row]));
+    const files = this.boundary
+      .listSourceFiles()
+      .filter((file) => languageFor(file));
+    const stale = new Set(previous.keys());
+    for (const file of files) {
+      const row = previous.get(file);
+      const hash = createHash("sha256")
+        .update(this.boundary.readSource(file))
+        .digest("hex");
+      if (row?.hash === hash && row.parser_version === parserVersion)
+        stale.delete(file);
+      else stale.add(file);
+    }
+    return {
+      files: files.length,
+      stale: [...stale].sort(),
+      filesWithErrors: [...previous.values()]
+        .filter((row) => row.has_errors)
+        .map((row) => row.path),
+    };
+  }
+
   private insert(kind: Kind, entries: Entry[]): void {
     const insert = this.db.prepare(
       "INSERT INTO graph_entries(file, kind, name, target, data) VALUES (?, ?, ?, ?, ?)",

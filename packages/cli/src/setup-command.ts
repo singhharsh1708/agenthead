@@ -302,20 +302,24 @@ const describeAction: Record<Action, string> = {
   kept: "left as it is",
 };
 
-export async function setup(args: string[], ctx: Context): Promise<void> {
+export async function setup(
+  args: string[],
+  ctx: Context,
+): Promise<void | number> {
   const { values, positionals } = parse(args, {
     hooks: { type: "boolean" },
     remove: { type: "boolean" },
     force: { type: "boolean" },
+    "dry-run": { type: "boolean" },
   });
   const [target, ...extra] = positionals;
   if (
     !target ||
-    !["claude-code", "codex", "cursor", "generic"].includes(target) ||
+    !["auto", "claude-code", "codex", "cursor", "generic"].includes(target) ||
     extra.length > 0
   ) {
     throw new UsageError(
-      "agenthead setup takes one target: claude-code, codex, cursor or generic",
+      "agenthead setup takes one target: auto, claude-code, codex, cursor or generic",
     );
   }
   if (values.hooks && target !== "claude-code") {
@@ -323,6 +327,14 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
   }
   if (values.force && target !== "codex") {
     throw new UsageError("--force is only supported for setup codex");
+  }
+  if (target === "auto") {
+    const { setupAuto } = await import("./setup-auto-command.js");
+    return setupAuto(ctx, {
+      dryRun: values["dry-run"] === true,
+      remove: values.remove === true,
+      json: values.json === true,
+    });
   }
   const remove = values.remove === true;
   // Every path is checked before anything is written: none may leave the
@@ -480,10 +492,11 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
     // user's original bytes survive. Every backup path was preflighted above.
     if (backup) {
       if (!lstatSync(backupPath, { throwIfNoEntry: false })) {
-        writeAtomic(backupPath, before!, path);
+        if (!values["dry-run"]) writeAtomic(backupPath, before!, path);
       } else keptBackups.add(result);
       result.backup = result.file + ".bak";
     }
+    if (values["dry-run"]) continue;
     if (after === undefined) {
       rmSync(path);
       pruneEmpty(boundary.root, result.file);
@@ -514,5 +527,10 @@ export async function setup(args: string[], ctx: Context): Promise<void> {
           : "Next: open this project in Cursor and enable the agenthead server in MCP settings.",
     );
   }
-  emit(ctx, values.json, { files: results }, lines.join("\n"));
+  emit(
+    ctx,
+    values.json,
+    { files: results, ...(values["dry-run"] ? { dryRun: true } : {}) },
+    (values["dry-run"] ? "Dry run; planned changes:\n" : "") + lines.join("\n"),
+  );
 }

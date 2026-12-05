@@ -11,6 +11,22 @@ interface Table {
 const file = ".codex/config.toml";
 const target = ["mcp_servers", "agenthead"];
 
+/** Use the same conservative parser as setup, without planning any writes. */
+export function codexServer(text: string): Record<string, unknown> | undefined {
+  const parsed = tables(text.match(/[^\n]*\n|[^\n]+$/g) ?? []);
+  const entry = parsed.get(JSON.stringify(target));
+  if (!entry) return undefined;
+  const server: Record<string, unknown> = Object.fromEntries(
+    [...entry.values].map(([key, value]) => [key, value.value]),
+  );
+  const env = parsed.get(JSON.stringify([...target, "env"]));
+  if (env)
+    server.env = Object.fromEntries(
+      [...env.values].map(([key, value]) => [key, value.value]),
+    );
+  return server;
+}
+
 function refuse(line?: number): never {
   // Never include source text: a config may hold credentials.
   throw new CommandError(

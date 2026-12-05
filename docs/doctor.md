@@ -1,0 +1,98 @@
+---
+title: Installation doctor
+nav_order: 26
+---
+
+# Installation doctor
+
+Run `agenthead setup auto` in the project to configure installed clients,
+initialize the store, index code and run doctor. Preview with
+`agenthead setup auto --dry-run`; it plans files and backups without writing or
+starting MCP. `agenthead setup auto --remove` removes owned client configuration
+(including for uninstalled clients), preserves backups, then diagnoses without
+reinstalling it. Individual setup targets also accept `--dry-run`.
+
+```sh
+agenthead doctor
+agenthead doctor --json
+agenthead doctor --fix --json
+```
+
+Doctor checks in order: Node >=22; CLI/MCP PATH and matching versions (including
+the running CLI); project resolution; store schema and SQLite `integrity_check`;
+Git; workspace boundary and secret filtering; installation, local login evidence
+and parsed MCP configuration for Claude Code, Codex and Cursor; MCP `initialize`
+and `tools/list`; graph freshness; routing for plan, implement, verify and an
+independent verifier. Each text check has `ok`, `warn` or `fail` and a concrete
+`fix` command. Run fixes from the reported project root.
+
+Exit codes are **0** for all checks ok, **1** for any failure and **2** for only
+warnings. Missing optional clients, missing/unknown login evidence, no Git repo,
+graph staleness and unavailable routing produce warnings. Missing store/binaries,
+invalid config, safety failures and failed MCP probes produce failures. An
+installed client with missing AgentHead config fails. For an ok check, `fix`
+is a repeatable verification or maintenance command.
+
+Store inspection opens the database read-only without migrations. MCP probing
+requires a healthy, current store and passing safety/binary checks; otherwise it
+reports a blocked failure. The probe starts the MCP process for that project,
+drains stderr without disclosing it, disables language servers, limits stdout to
+1 MiB, and kills the process group after completion or a 5-second timeout per
+launch. Configured launches are checked too. Doctor accepts direct
+`agenthead-mcp` commands with one project argument and an optional string `env`
+map; custom wrappers or unsupported TOML need manual review. Codex uses setup's
+conservative TOML parser. Client approval, project trust, GUI-only installations,
+OS keychains and model entitlements cannot be proved by local inspection.
+Routing uses the conductor's availability rules and configured models; no agent
+or model is invoked and no real login is attempted.
+
+`--fix` initializes a missing store or upgrades a supported old schema, writes
+missing config for installed clients through setup, and indexes the graph. It
+preserves setup's first backups and never forces over custom/invalid config,
+installs software, logs in, or initializes Git. Repairs require passing workspace
+and secret checks. It reruns all checks and exits according to the final result;
+failed repair attempts remain in `fixes`. Repeating safe fixes is idempotent.
+
+For PATH/version failures, the suggested local install expects the matching five
+release tarballs in `./artifacts`; substitute their download directory. Include
+the project's absolute `node_modules/.bin` in both terminal and client PATH.
+For unreadable stores, `agenthead stats --json` obtains the underlying error;
+preserve the store and seek recovery help. Editor commands for malformed config
+require correcting the reported file, then rerunning setup/doctor.
+
+## JSON schema (version 1)
+
+`--json` emits one JSON object on stdout. Diagnostic failures are checks, not
+exceptions on stderr. Invalid command syntax follows the usual CLI error format.
+The stable fields are:
+
+| Field           | Type                                  | Meaning                                                    |
+| --------------- | ------------------------------------- | ---------------------------------------------------------- |
+| `schemaVersion` | `1`                                   | Report format version.                                     |
+| `projectRoot`   | string or null                        | Canonical resolved project, or null on resolution failure. |
+| `checks`        | check[]                               | Ordered final results.                                     |
+| `summary`       | `{ok:number,warn:number,fail:number}` | Final counts.                                              |
+| `exitCode`      | `0`, `1`, `2`                         | Final CLI exit code.                                       |
+| `before`        | snapshot or null                      | Original result with `--fix`; otherwise null.              |
+| `fixes`         | fix[]                                 | Ordered attempted safe repairs; otherwise empty.           |
+
+A **check** always has `id:string`, `status:"ok"|"warn"|"fail"`,
+`message:string`, `fix:string`, `fixable:boolean`, `details:object`.
+`fixable` identifies an automatic repair candidate; safety prerequisites may
+prevent applying it. Details are supplemental and may gain fields; never parse
+human messages. A **snapshot** has `projectRoot`, `checks`, `summary`, `exitCode`.
+A **fix** has `id:string`, `status:"applied"|"failed"`, `message:string`.
+`applied` means the repair command completed; check the final results for success.
+
+Stable check IDs, in order:
+
+```text
+node, binaries, project, store, git, workspace, secrets,
+client.claude.installed, client.claude.login, client.claude.config,
+client.codex.installed, client.codex.login, client.codex.config,
+client.cursor.installed, client.cursor.login, client.cursor.config,
+mcp, graph, routing.plan, routing.implement, routing.verify, routing.independent
+```
+
+See [agent instructions](https://github.com/singhharsh1708/agenthead/blob/main/AGENT_SETUP.md)
+for handing setup to a coding agent, and [CLI reference](cli.md) for other commands.

@@ -34,6 +34,11 @@ Requires Node 22. AgentHead is not on npm yet. Install the
 [v0.1.0 release tarballs](https://github.com/singhharsh1708/agenthead/releases/tag/v0.1.0) or build from source; see
 [Install](docs/install.md). Then, in your project:
 
+Run `agenthead setup auto --dry-run`, then `agenthead setup auto` to configure
+installed clients and verify the install. Use `agenthead doctor --fix` to repair
+safe issues. See [Doctor](docs/doctor.md), or hand [AGENT_SETUP.md](AGENT_SETUP.md)
+to your coding agent.
+
 | Agent              | Setup                         | Guide                                             |
 | ------------------ | ----------------------------- | ------------------------------------------------- |
 | Claude Code        | `agenthead setup claude-code` | [Claude Code](docs/integrations/claude-code.md)   |
@@ -67,7 +72,7 @@ suggestive, not yet proven. The tasks are small; Claude Sonnet 5.5 and Codex
 
 - [What AgentHead is](docs/index.md) · [Install](docs/install.md) ·
   [Quick start](docs/quick-start.md) · [FAQ](docs/faq.md)
-- Reference: [CLI](docs/cli.md) · [MCP tools](docs/mcp.md)
+- Reference: [CLI](docs/cli.md) · [MCP tools](docs/mcp.md) · [Doctor](docs/doctor.md)
 - How it works: [Packing](docs/packing.md) · [Recovery](docs/recovery.md) ·
   [Verification ledger](docs/ledger.md) · [Project memory](docs/memory.md) ·
   [Code graph](docs/graph.md)

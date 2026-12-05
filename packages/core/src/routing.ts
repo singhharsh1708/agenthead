@@ -346,6 +346,32 @@ function candidates(
   return result;
 }
 
+/** List eligible configured models per role, before reserving an independent verifier. */
+export function routingCandidates(
+  input: RoutingInput,
+  config: RoutingConfig = {},
+): Record<RoutingRole, RoutingChoice[]> {
+  validateRoutingConfig(config);
+  validateAgents(input.agents, "agents");
+  const { profile } = profileFor(input);
+  return Object.fromEntries(
+    roles.map((role) => [
+      role,
+      candidates(
+        role,
+        role === "verify" ? "strongest" : profile,
+        input,
+        config,
+      ).map(({ agent, model, effort, reason }) => ({
+        agent,
+        model,
+        effort,
+        reason,
+      })),
+    ]),
+  ) as Record<RoutingRole, RoutingChoice[]>;
+}
+
 /**
  * Return plan, implement and verify in execution order, without making model calls.
  * Reserve the best independent verification tier before assigning author fallbacks:

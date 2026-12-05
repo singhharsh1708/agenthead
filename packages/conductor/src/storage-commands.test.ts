@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFile,
   mkdir,
@@ -119,7 +119,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
             AGENTHEAD_LSP: "off",
             CLAUDE_PROJECT_DIR: options.cwd,
           };
-          const call = (args: string[], input = "") => {
+          const call = (args: string[], input = "", acceptedCodes = [0]) => {
             const grouped = [
               "ledger",
               "decision",
@@ -130,13 +130,22 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
               "hook",
             ].includes(args[0]!);
             cliCalls.add(args.slice(0, grouped ? 2 : 1).join(" "));
-            return execFileSync(process.execPath, [cli, ...args, "--json"], {
-              cwd: options.cwd,
-              env,
-              input,
-              encoding: "utf8",
-              stdio: ["pipe", "pipe", "pipe"],
-            });
+            const result = spawnSync(
+              process.execPath,
+              [cli, ...args, "--json"],
+              {
+                cwd: options.cwd,
+                env,
+                input,
+                encoding: "utf8",
+                stdio: ["pipe", "pipe", "pipe"],
+              },
+            );
+            expect(result.error).toBeUndefined();
+            expect(acceptedCodes, result.stderr || result.stdout).toContain(
+              result.status,
+            );
+            return result.stdout;
           };
           // Parallel needs a clean base; its plan and fake adapters live outside it.
           expect(JSON.parse(call(["parallel", parallelPlan])).status).toBe(
@@ -285,6 +294,18 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
             });
           for (const target of ["claude-code", "codex", "cursor", "generic"])
             call(["setup", target]);
+          expect(
+            JSON.parse(call(["setup", "auto", "--dry-run"], "", [0, 2])).dryRun,
+          ).toBe(true);
+          // The outer harness need not install either binary on PATH. Doctor
+          // must still return a complete report, including actionable failures.
+          const diagnosed = JSON.parse(call(["doctor"], "", [0, 1, 2]));
+          expect(diagnosed.schemaVersion).toBe(1);
+          expect(
+            diagnosed.checks.find(
+              (check: { id: string }) => check.id === "store",
+            ).status,
+          ).toBe("ok");
           call(
             ["hook", "post-tool"],
             JSON.stringify({
