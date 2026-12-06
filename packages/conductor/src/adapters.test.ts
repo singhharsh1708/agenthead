@@ -586,6 +586,46 @@ describe("native adapters (fake binaries only)", () => {
     expect((await recordings()).args).toEqual(args);
   });
 
+  it.each([undefined, "workspace-write", "read-only"] as const)(
+    "enforces read-only plan argv even with permissions %s and Bash requested",
+    async (permissions) => {
+      await fake(record);
+      for (const Adapter of [ClaudeAgentAdapter, CodexAgentAdapter]) {
+        const result = await new Adapter({ binary, env }).run({
+          prompt: "Plan the task",
+          role: "plan",
+          cwd,
+          permissions,
+          allowBash: true,
+        });
+        expect(result.exitCode).toBe(0);
+        expect(result.stderrTail).toBe("");
+        expect((await recordings()).args).toEqual(
+          Adapter === ClaudeAgentAdapter
+            ? [
+                "-p",
+                "--permission-mode",
+                "plan",
+                "--no-session-persistence",
+                "--disallowedTools",
+                "Edit,Write,Bash",
+                "--output-format",
+                "json",
+              ]
+            : [
+                "exec",
+                "--json",
+                "--ephemeral",
+                "--skip-git-repo-check",
+                "-s",
+                "read-only",
+                "-",
+              ],
+        );
+      }
+    },
+  );
+
   // Win32 filenames cannot contain control characters, including a newline.
   describe.each([" ", "\n"])(
     "Git status with separator %j in filenames",

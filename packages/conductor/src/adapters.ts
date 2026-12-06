@@ -287,7 +287,10 @@ class NativeAdapter implements AgentAdapter {
   }
 
   args(options: RunOptions): string[] {
-    const permissions = options.permissions ?? "workspace-write";
+    const permissions =
+      options.role === "plan"
+        ? "read-only"
+        : (options.permissions ?? "workspace-write");
     if (this.kind === "codex")
       return [
         "exec",
@@ -309,6 +312,11 @@ class NativeAdapter implements AgentAdapter {
             "--permission-mode",
             permissions === "workspace-write" ? "acceptEdits" : "plan",
             "--no-session-persistence",
+            // Plan mode can still write plan files. Deny mutation tools too;
+            // Bash is denied entirely because arbitrary commands can write.
+            ...(options.role === "plan"
+              ? ["--disallowedTools", "Edit,Write,Bash"]
+              : []),
             ...(options.allowBash && permissions === "workspace-write"
               ? claudeVerifySettingsArgs
               : []),
@@ -346,6 +354,7 @@ class NativeAdapter implements AgentAdapter {
     let timedOut = false;
     const wantsSandboxedBash =
       this.kind === "claude" &&
+      options.role !== "plan" &&
       options.allowBash &&
       options.permissions !== "read-only";
     const sandboxConfirmed =
