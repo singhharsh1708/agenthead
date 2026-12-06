@@ -255,7 +255,11 @@ try {
       assert.ok(files.has(target.default.replace(/^\.\//, "")));
     }
     for (const bin of Object.values(manifest.bin ?? {})) {
-      assert.ok(files.get(bin.replace(/^\.\//, ""))?.mode & 0o111);
+      const entry = files.get(bin.replace(/^\.\//, ""));
+      assert.ok(entry, bin);
+      // Windows has no executable bit to record when packing; npm sets bin
+      // modes at install time, so check the mode only where packing keeps it.
+      if (process.platform !== "win32") assert.ok(entry.mode & 0o111, bin);
     }
     assert.ok(
       [...files.keys()].every(
