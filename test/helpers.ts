@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { skipLocally, symlinkUnavailable } from "./capabilities.js";
 
 /** Canonicalize Windows 8.3 aliases as well as symlinks before comparing paths. */
 export const canonicalPath = (path: string) =>
@@ -57,7 +58,16 @@ export function symlinkSync(
   path: string,
   type?: Parameters<typeof fsSymlinkSync>[2],
 ): void {
-  fsSymlinkSync(target, path, type ?? linkType(target, path));
+  try {
+    fsSymlinkSync(target, path, type ?? linkType(target, path));
+  } catch (error) {
+    if (
+      process.platform === "win32" &&
+      (error as NodeJS.ErrnoException).code === "EPERM"
+    )
+      skipLocally(symlinkUnavailable);
+    throw error;
+  }
 }
 export async function symlink(
   target: string,

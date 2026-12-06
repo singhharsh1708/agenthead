@@ -1,3 +1,4 @@
+import { requirePython3 } from "../../../test/capabilities.js";
 import { hangingTree } from "../../../test/helpers.js";
 import { realpathSync } from "node:fs";
 import {
@@ -199,6 +200,7 @@ describe("coding tasks", () => {
 
   // Every check runs real code: TypeScript through the repository's compiler, Python 3.
   it("fails each task as shipped, passes its reference solution and leaves no files", async () => {
+    requirePython3();
     for (const task of await loadTasks(coding)) {
       const workspace = join(scratch, task.id);
       await cp(task.fixture!, workspace, { recursive: true });
@@ -214,6 +216,7 @@ describe("coding tasks", () => {
   }, 120_000);
 
   it("keeps a check's script out of the workspace when agent code copies it there", async () => {
+    requirePython3();
     const [task] = (await loadTasks(coding)).filter(
       (candidate) => candidate.id === "settings-merge",
     );

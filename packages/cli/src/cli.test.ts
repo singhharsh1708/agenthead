@@ -1,4 +1,8 @@
-import { executablePath, writeNodeLauncher } from "../../../test/helpers.js";
+import {
+  executablePath,
+  symlinkSync,
+  writeNodeLauncher,
+} from "../../../test/helpers.js";
 import { spawn } from "node:child_process";
 import fs, {
   appendFileSync,
@@ -8,7 +12,6 @@ import fs, {
   mkdtempSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
