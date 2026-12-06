@@ -1,3 +1,4 @@
+import { skipWithoutSymlinks } from "../../../test/capabilities.js";
 import { executablePath, writeNodeLauncher } from "../../../test/helpers.js";
 import { symlinkSync } from "../../../test/helpers.js";
 import { spawnSync } from "node:child_process";
@@ -1164,7 +1165,7 @@ describe("agenthead-mcp over stdio", () => {
     });
   });
 
-  describe("project boundary", () => {
+  describe.skipIf(skipWithoutSymlinks)("project boundary", () => {
     use(shared);
     beforeAll(() => {
       writeFileSync(join(shared.root, "outside.txt"), "secret outside\n");

@@ -1,11 +1,10 @@
-import { slashPath } from "../../../test/helpers.js";
+import { slashPath, symlinkSync } from "../../../test/helpers.js";
 import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";

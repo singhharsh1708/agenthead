@@ -1,3 +1,4 @@
+import { requirePython3 } from "../../../test/capabilities.js";
 import { execTestCommand } from "../../../test/helpers.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -14,6 +15,7 @@ afterEach(async () => {
 });
 
 it("preserves a real venv's packages in agent launchers and isolated scoring", async () => {
+  requirePython3();
   scratch = await mkdtemp(join(tmpdir(), "bench-python-toolchain-"));
   const venv = join(scratch, "venv with a ' quote");
   execFileSync("python3", ["-m", "venv", "--without-pip", venv]);
@@ -67,6 +69,7 @@ it("preserves a real venv's packages in agent launchers and isolated scoring", a
 }, 15_000);
 
 it("does not require pytest for a Python check that uses only the standard library", async () => {
+  requirePython3();
   scratch = await mkdtemp(join(tmpdir(), "bench-python-stdlib-"));
   const venv = join(scratch, "venv");
   execFileSync("python3", ["-m", "venv", "--without-pip", venv]);

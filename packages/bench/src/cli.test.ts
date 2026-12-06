@@ -1,3 +1,4 @@
+import { requirePython3 } from "../../../test/capabilities.js";
 import { killProcessGroup } from "./processes.js";
 import { hangingTree, signalArgs, waitForExit } from "../../../test/helpers.js";
 import { execFile, spawn } from "node:child_process";
@@ -554,6 +555,7 @@ describe("agenthead-bench run --agent claude, with a mocked client", () => {
   }
 
   it("completes a side-by-side run and reports both configurations", async () => {
+    requirePython3();
     const { report, requests, output } = await runWith(
       ["--budget-usd", "2", "--repeats", "2", "--tasks", set],
       (turn) =>
@@ -654,6 +656,7 @@ describe("agenthead-bench run --agent claude, with a mocked client", () => {
   });
 
   it("applies all loop flags to both configurations and logs every request", async () => {
+    requirePython3();
     const original = await readFile(
       join(set, "inventory-reservations/fixture/stockroom/inventory.py"),
       "utf8",
