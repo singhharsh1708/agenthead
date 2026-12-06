@@ -1,3 +1,4 @@
+import { execTestCommand } from "../../../test/helpers.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,14 +9,18 @@ import { checkWorkspace, type Task } from "./tasks.js";
 
 let scratch: string | undefined;
 afterEach(async () => {
-  if (scratch) await rm(scratch, { recursive: true, force: true });
+  if (scratch)
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10 });
 });
 
 it("preserves a real venv's packages in agent launchers and isolated scoring", async () => {
   scratch = await mkdtemp(join(tmpdir(), "bench-python-toolchain-"));
   const venv = join(scratch, "venv with a ' quote");
   execFileSync("python3", ["-m", "venv", "--without-pip", venv]);
-  const python = join(venv, "bin/python3");
+  const python = join(
+    venv,
+    process.platform === "win32" ? "Scripts/python.exe" : "bin/python3",
+  );
   const sitePackages = execFileSync(
     python,
     [
@@ -52,7 +57,7 @@ it("preserves a real venv's packages in agent launchers and isolated scoring", a
   );
   for (const command of ["python", "python3"])
     expect(
-      execFileSync(command, ["-I", "-B", "-m", "pytest", "--version"], {
+      execTestCommand(command, ["-I", "-B", "-m", "pytest", "--version"], {
         cwd: workspace,
         env: { ...process.env, ...prepared.agentEnv },
         encoding: "utf8",
@@ -65,7 +70,10 @@ it("does not require pytest for a Python check that uses only the standard libra
   scratch = await mkdtemp(join(tmpdir(), "bench-python-stdlib-"));
   const venv = join(scratch, "venv");
   execFileSync("python3", ["-m", "venv", "--without-pip", venv]);
-  const python = join(venv, "bin/python3");
+  const python = join(
+    venv,
+    process.platform === "win32" ? "Scripts/python.exe" : "bin/python3",
+  );
   const workspace = join(scratch, "workspace");
   await mkdir(workspace);
   await writeFile(

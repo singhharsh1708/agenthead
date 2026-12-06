@@ -10,6 +10,8 @@ import {
   readlinkSync,
   realpathSync,
   renameSync,
+  symlinkSync,
+  statSync,
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,7 +35,7 @@ function safeLink(path: string, source: string, target: string): boolean {
   const destination = resolve(dirname(path), readlinkSync(path));
   if (contains(source, destination)) return false;
   try {
-    const resolved = realpathSync(path);
+    const resolved = realpathSync.native(path);
     if (contains(target, resolved)) return true;
     if (contains(source, resolved)) return false;
     const stat = lstatSync(resolved);
@@ -63,12 +65,13 @@ export function verificationWorkspace(cwd: string): {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
-  const source = realpathSync(git("rev-parse", "--show-toplevel"));
-  const directory = realpathSync(
+  const source = realpathSync.native(git("rev-parse", "--show-toplevel"));
+  const directory = realpathSync.native(
     mkdtempSync(join(tmpdir(), "agenthead-verify-")),
   );
   const target = join(directory, "project");
-  const dispose = () => rmSync(directory, { recursive: true, force: true });
+  const dispose = () =>
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
   const notes: string[] = [];
   const clone = (from: string, to: string) => {
     git("clone", "--no-hardlinks", "--no-checkout", "--", from, to);
@@ -88,7 +91,7 @@ export function verificationWorkspace(cwd: string): {
   try {
     // No shared Git files, even when the source is itself a linked worktree.
     clone(source, target);
-    const links: string[] = [];
+    const links: { from: string; to: string }[] = [];
     const repositories: string[] = [];
     cpSync(source, target, {
       recursive: true,
@@ -102,14 +105,28 @@ export function verificationWorkspace(cwd: string): {
           if (dirname(path) !== source) repositories.push(dirname(path));
           return false;
         }
-        if (lstatSync(path).isSymbolicLink()) links.push(destination);
+        if (lstatSync(path).isSymbolicLink()) {
+          links.push({ from: path, to: destination });
+          return false;
+        }
         return true;
       },
     });
     // Keep escaping links only to existing read-only regular files outside the
     // project. Drop writable targets, directories and unresolved external links.
     // Decide before removing any link so chain handling is order-independent.
-    const unsafe = links.filter((path) => !safeLink(path, source, target));
+    for (const { from, to } of links) {
+      let type: "dir" | "file" = "file";
+      try {
+        if (statSync(from).isDirectory()) type = "dir";
+      } catch {
+        /* dangling */
+      }
+      symlinkSync(readlinkSync(from), to, type);
+    }
+    const unsafe = links
+      .map(({ to }) => to)
+      .filter((path) => !safeLink(path, source, target));
     for (const path of unsafe) rmSync(path);
     // Submodule .git files point back into the source's modules directory.
     // Replace all nested Git metadata with independent, remote-free clones too.
@@ -130,7 +147,7 @@ export function verificationWorkspace(cwd: string): {
       }
     }
     return {
-      cwd: join(target, relative(source, realpathSync(cwd))),
+      cwd: join(target, relative(source, realpathSync.native(cwd))),
       notes,
       dispose,
     };

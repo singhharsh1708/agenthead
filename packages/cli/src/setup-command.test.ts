@@ -1,3 +1,4 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import { spawn } from "node:child_process";
 import {
   chmodSync,
@@ -9,7 +10,6 @@ import {
   readdirSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(project, { recursive: true, force: true });
+  rmSync(project, { recursive: true, force: true, maxRetries: 10 });
 });
 
 /** Run the CLI in-process against the temp project, with `input` as stdin. */
@@ -447,16 +447,17 @@ describe("agenthead setup claude-code", () => {
         rmSync(path(link));
       }
     } finally {
-      rmSync(outside, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 
   it("keeps a file's permissions, and gives its backup the same", async () => {
     place(settingsFile, '{"env": {"API_TOKEN": "private"}}');
     chmodSync(path(settingsFile), 0o600);
+    const mode = statSync(path(settingsFile)).mode & 0o777;
     await agenthead(["setup", "claude-code", "--hooks"]);
-    expect(statSync(path(settingsFile)).mode & 0o777).toBe(0o600);
-    expect(statSync(path(settingsFile + ".bak")).mode & 0o777).toBe(0o600);
+    expect(statSync(path(settingsFile)).mode & 0o777).toBe(mode);
+    expect(statSync(path(settingsFile + ".bak")).mode & 0o777).toBe(mode);
   });
 
   it("requires one supported target", async () => {

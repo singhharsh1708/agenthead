@@ -423,9 +423,11 @@ export async function runParallel(
       }
     }
     if (directory)
-      await rm(directory, { recursive: true, force: true }).catch((error) =>
-        cleanupErrors.push(message(error)),
-      );
+      await rm(directory, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+      }).catch((error) => cleanupErrors.push(message(error)));
     await git(cwd, "worktree", "prune", "--expire", "now").catch((error) =>
       cleanupErrors.push(`Prune worktrees: ${message(error)}`),
     );

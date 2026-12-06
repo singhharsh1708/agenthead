@@ -127,7 +127,7 @@ async function writeJsonReport(path: string, json: string): Promise<void> {
     await writeFile(file, json);
     await rename(file, path);
   } finally {
-    await rm(staging, { recursive: true, force: true });
+    await rm(staging, { recursive: true, force: true, maxRetries: 10 });
   }
 }
 

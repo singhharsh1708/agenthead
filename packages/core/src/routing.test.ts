@@ -1,9 +1,9 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -480,7 +480,9 @@ const projects: string[] = [];
 afterEach(() =>
   projects
     .splice(0)
-    .forEach((path) => rmSync(path, { recursive: true, force: true })),
+    .forEach((path) =>
+      rmSync(path, { recursive: true, force: true, maxRetries: 10 }),
+    ),
 );
 function project(): string {
   const path = mkdtempSync(join(tmpdir(), "agenthead-routing-"));

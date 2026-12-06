@@ -1,3 +1,4 @@
+import { agentLaunch } from "@agenthead/conductor";
 import { execFile } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, delimiter, isAbsolute, join } from "node:path";
@@ -13,7 +14,8 @@ export async function pythonToolchain(
   bin: string,
 ): Promise<{ task: Task; agentEnv?: NodeJS.ProcessEnv }> {
   const command = task.check[0] ?? "";
-  if (!/^python(?:\d+(?:\.\d+)*)?$/.test(basename(command))) return { task };
+  if (!/^python(?:\d+(?:\.\d+)*)?(?:\.exe|\.cmd)?$/i.test(basename(command)))
+    return { task };
 
   // Explicit check interpreters win; a bare command can opt into a venv.
   const selected =
@@ -28,7 +30,7 @@ export async function pythonToolchain(
   try {
     // Use scoring's sanitized environment and isolation flags. Do not run or
     // expose the hidden check itself, or include its output in agent prompts.
-    const { stdout } = await exec(
+    const launch = agentLaunch(
       selected,
       [
         "-I",
@@ -36,8 +38,16 @@ export async function pythonToolchain(
         "-c",
         `${needsPytest ? "import pytest; " : ""}import sys; print(sys.executable)`,
       ],
-      { cwd: workspace, env, timeout: 10_000, maxBuffer: 4096 },
+      env,
+      workspace,
     );
+    const { stdout } = await exec(launch.command, launch.args, {
+      ...launch.options,
+      cwd: workspace,
+      env,
+      timeout: 10_000,
+      maxBuffer: 4096,
+    });
     python = stdout.trim();
     if (!isAbsolute(python))
       throw new Error("Expected an absolute interpreter");
@@ -52,9 +62,15 @@ export async function pythonToolchain(
   // directory can lose the venv's pyvenv.cfg and its installed packages.
   const quoted = `'${python.replaceAll("'", "'\\''")}'`;
   for (const name of ["python", "python3"])
-    await writeFile(join(bin, name), `#!/bin/sh\nexec ${quoted} "$@"\n`, {
-      mode: 0o755,
-    });
+    await writeFile(
+      join(bin, process.platform === "win32" ? `${name}.cmd` : name),
+      process.platform === "win32"
+        ? `@"${python}" %*\r\n`
+        : `#!/bin/sh\nexec ${quoted} "$@"\n`,
+      {
+        mode: 0o755,
+      },
+    );
   return {
     task: { ...task, check: [python, ...task.check.slice(1)] },
     // Keep native agent/MCP executables available; the launchers pin Python

@@ -67,3 +67,5 @@ export {
   storageChanges,
 } from "./changes.js";
 export type { Snapshot } from "./changes.js";
+
+export { agentLaunch } from "./windows-launch.js";

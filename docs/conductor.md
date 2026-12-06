@@ -119,8 +119,10 @@ unchanged.
 Results include `exitCode`, `usage`, `changedFiles`, `stdoutTail`, `stderrTail`
 and `timedOut`. A nonzero exit remains nonzero. A signal or launch failure has a
 null exit code; diagnostics describe launch failures. Timeout defaults to five minutes. The whole process group receives
-SIGTERM, followed by SIGKILL after a two-second grace period. On Windows only
-the direct child is signalled. Detached descendants can escape the group.
+SIGTERM, followed by SIGKILL after a two-second grace period on macOS and Linux.
+Windows uses `taskkill /T /F` to stop the child and its descendants immediately;
+Windows does not support graceful POSIX signal delivery or POSIX process-group
+signalling. Detached descendants can escape a POSIX process group.
 
 Usage is absent if no valid counters were reported. Codex's `turn.completed`
 JSONL records are summed, including usage before failure or timeout. Claude's

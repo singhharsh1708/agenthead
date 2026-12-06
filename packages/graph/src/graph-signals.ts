@@ -107,8 +107,9 @@ export function createGraphSignals(
     },
     resolveTaskFiles(task) {
       const names = new Set(
-        (task.match(/[\p{L}\p{N}_$@./\\-]+/gu) ?? []).map((name) =>
-          name.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\.$/, ""),
+        (task.match(/(?:[A-Za-z]:)?[\p{L}\p{N}_$@./\\-]+/gu) ?? []).map(
+          (name) =>
+            name.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\.$/, ""),
         ),
       );
       const files = new Set<string>();

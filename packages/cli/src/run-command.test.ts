@@ -1,3 +1,4 @@
+import { executablePath, writeNodeLauncher } from "../../../test/helpers.js";
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -10,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EvidenceStore, type RoutingConfig } from "@agenthead/core";
 import type { RunSummary } from "@agenthead/conductor";
@@ -24,7 +25,9 @@ let project: string;
 let tools: string;
 
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-run-project-")));
+  project = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "agenthead-run-project-")),
+  );
   tools = mkdtempSync(join(tmpdir(), "agenthead-run-agents-"));
   expect(spawnSync("git", ["init", "--quiet"], { cwd: project }).status).toBe(
     0,
@@ -50,9 +53,12 @@ describe("agenthead run with native adapters and the real router", () => {
     );
     const callsFile = join(tools, "native-calls.jsonl");
     for (const name of ["claude", "codex", "cursor-agent"])
-      writeFileSync(join(tools, name), readFileSync(nativeFixture), {
-        mode: 0o755,
-      });
+      writeNodeLauncher(
+        executablePath(join(tools, name)),
+        nativeFixture,
+        [name],
+        true,
+      );
     const home = join(tools, "home");
     mkdirSync(join(home, ".codex"), { recursive: true });
     if (loggedIn)
@@ -72,7 +78,7 @@ describe("agenthead run with native adapters and the real router", () => {
         cwd: project,
         encoding: "utf8",
         env: {
-          PATH: `${tools}:${process.env.PATH}`,
+          PATH: [tools, process.env.PATH].join(delimiter),
           HOME: home,
           AGENTHEAD_TEST_CALLS: callsFile,
           ...overrides,
@@ -258,8 +264,8 @@ describe("agenthead run with native adapters and the real router", () => {
 });
 
 afterEach(() => {
-  rmSync(project, { recursive: true, force: true });
-  rmSync(tools, { recursive: true, force: true });
+  rmSync(project, { recursive: true, force: true, maxRetries: 10 });
+  rmSync(tools, { recursive: true, force: true, maxRetries: 10 });
 });
 
 interface Call {

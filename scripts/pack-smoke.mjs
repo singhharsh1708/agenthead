@@ -20,7 +20,9 @@ import { clearTimeout, setTimeout } from "node:timers";
 import { fileURLToPath, URL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-pack-")));
+const temp = realpathSync.native(
+  mkdtempSync(join(tmpdir(), "agenthead-pack-")),
+);
 const project = join(temp, "consumer with spaces");
 const tarballs = join(temp, "tarballs");
 const stage = join(temp, "stage");
@@ -232,7 +234,11 @@ try {
       assert.equal(version, byName.get(name)?.manifest.version, name);
     }
     // Keep tsbuildinfo while removing output: prepack must rebuild missing dist.
-    rmSync(join(root, location, "dist"), { recursive: true, force: true });
+    rmSync(join(root, location, "dist"), {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+    });
     const [packed] = JSON.parse(
       run(
         "npm",
@@ -349,7 +355,9 @@ try {
     if (!location) continue;
     assert.ok(entry.resolved.startsWith("file:"), location);
     assert.ok(!lstatSync(join(project, location)).isSymbolicLink(), location);
-    assert.ok(realpathSync(join(project, location)).startsWith(project + sep));
+    assert.ok(
+      realpathSync.native(join(project, location)).startsWith(project + sep),
+    );
   }
   assert.ok(!installed["node_modules/@agenthead/bench"]);
   assert.ok(!installed["node_modules/@anthropic-ai/sdk"]);
@@ -536,7 +544,7 @@ graph.close();
   assert.ok([0, 1, 2].includes(smoke.status), smoke.stderr || smoke.stdout);
   const report = JSON.parse(smoke.stdout);
   assert.equal(report.schemaVersion, 1);
-  assert.equal(report.projectRoot, realpathSync(doctorRepo));
+  assert.equal(report.projectRoot, realpathSync.native(doctorRepo));
   assert.ok(Array.isArray(report.checks) && report.checks.length > 0);
   assert.ok(
     report.checks.every(

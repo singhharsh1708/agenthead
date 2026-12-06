@@ -1,3 +1,4 @@
+import { symlink } from "../../../test/helpers.js";
 import {
   access,
   mkdir,
@@ -5,7 +6,6 @@ import {
   readFile,
   readdir,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -52,7 +52,9 @@ beforeAll(async () => {
     ],
   };
 });
-afterAll(() => rm(task.fixture!, { recursive: true, force: true }));
+afterAll(() =>
+  rm(task.fixture!, { recursive: true, force: true, maxRetries: 10 }),
+);
 
 it.each([0, 128])(
   "packs fixture context at budget %i with durable handles and counts core recoveries per attempt",
@@ -149,7 +151,7 @@ it.each([0, 128])(
       expect(agenthead!.passed).toBe(true);
       expect(agenthead!.recoveries).toBe(0);
     } finally {
-      await rm(fixture, { recursive: true, force: true });
+      await rm(fixture, { recursive: true, force: true, maxRetries: 10 });
     }
   },
 );
@@ -281,7 +283,7 @@ it("runs the check once when the adapter returns the finish helper's result", as
     // One run for each of the two configurations.
     expect(await readFile(runs, "utf8")).toBe("xx");
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 10 });
   }
 });
 
@@ -325,7 +327,7 @@ it("materializes linked fixture files so writes stay inside an attempt", async (
       "unchanged",
     );
   } finally {
-    await rm(fixture, { recursive: true, force: true });
+    await rm(fixture, { recursive: true, force: true, maxRetries: 10 });
   }
 });
 
@@ -677,7 +679,7 @@ describe("task file integrity", () => {
       ).rejects.toThrow(TaskFilesChangedError);
       expect(calls).toBe(1);
     } finally {
-      await rm(set, { recursive: true, force: true });
+      await rm(set, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 
@@ -703,7 +705,7 @@ describe("task file integrity", () => {
         runTasks(await loadTasks(set), fakeAgent, config),
       ).rejects.toThrow(/Task files under .* changed during the run/);
     } finally {
-      await rm(set, { recursive: true, force: true });
+      await rm(set, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 });

@@ -9,9 +9,21 @@ import {
   statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, delimiter, extname, isAbsolute, join, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  delimiter,
+  extname,
+  isAbsolute,
+  join,
+  sep,
+} from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { WorkspaceBoundary } from "@agenthead/core";
+import {
+  agentLaunch,
+  binaryCandidates,
+  type WorkspaceBoundary,
+} from "@agenthead/core";
 import type { GraphStore } from "./graph-store.js";
 import {
   LspClient,
@@ -142,14 +154,32 @@ function findOnPath(name: string, root: string): string | undefined {
   const inside = (path: string) =>
     path.toLowerCase() === folded ||
     path.toLowerCase().startsWith(folded.endsWith(sep) ? folded : folded + sep);
-  for (const entry of (process.env.PATH ?? "").split(delimiter)) {
+  for (const candidate of binaryCandidates(
+    name,
+    {
+      ...process.env,
+      PATH: (process.env.PATH ?? "")
+        .split(delimiter)
+        .filter(isAbsolute)
+        .join(delimiter),
+    },
+    process.cwd(),
+  )) {
+    const entry = dirname(candidate);
     if (!isAbsolute(entry)) continue;
     try {
-      const directory = realpathSync(entry);
-      const path = realpathSync(join(directory, name));
+      const directory = realpathSync.native(entry);
+      const path = realpathSync.native(candidate);
       if (inside(directory) || inside(path) || !statSync(path).isFile())
         continue;
       accessSync(path, constants.X_OK);
+      const launch = agentLaunch(path, [], process.env, root);
+      if (
+        launch.command === process.execPath &&
+        launch.args[0] &&
+        inside(realpathSync.native(launch.args[0]))
+      )
+        continue;
       return path;
     } catch {
       // Not in this entry.
@@ -320,7 +350,7 @@ export class LspBridge {
       }),
     );
     if (this.temporary)
-      rmSync(this.temporary, { recursive: true, force: true });
+      rmSync(this.temporary, { recursive: true, force: true, maxRetries: 10 });
   }
 
   private async query(

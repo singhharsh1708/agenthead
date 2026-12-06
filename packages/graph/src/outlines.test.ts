@@ -15,7 +15,7 @@ function project() {
 }
 afterEach(() => {
   for (const path of projects.splice(0))
-    rmSync(path, { recursive: true, force: true });
+    rmSync(path, { recursive: true, force: true, maxRetries: 10 });
 });
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 

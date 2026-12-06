@@ -460,12 +460,12 @@ export async function setup(
       plan(settingsFile, editJson(settingsFile, addHooks, removeHooks));
     }
   } else if (target === "codex") {
-    plan(join(".codex", "config.toml"), (before) =>
+    plan(".codex/config.toml", (before) =>
       codexConfig(before, boundary.root, remove, values.force === true),
     );
     plan("AGENTS.md", (before) => editAgents(before, remove));
   } else {
-    const file = join(".cursor", "mcp.json");
+    const file = ".cursor/mcp.json";
     // Cursor resolves this to the project containing .cursor/mcp.json, so a
     // committed config also serves the right store in a clone or worktree.
     const cursorServer = {
@@ -481,7 +481,7 @@ export async function setup(
       ),
     );
     plan(
-      join(".cursor", "rules", "agenthead.mdc"),
+      ".cursor/rules/agenthead.mdc",
       editOwned(cursorRule, previousGuidanceHashes.cursorRule),
     );
   }

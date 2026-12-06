@@ -556,6 +556,6 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
       reopened.close();
     }
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 10 });
   }
 }, 30_000);

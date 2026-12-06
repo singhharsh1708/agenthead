@@ -117,3 +117,8 @@ export type {
 } from "./router.js";
 
 export * from "./pricing.js";
+
+export { agentLaunch, quoteBatchArgument } from "./windows-launch.js";
+export { binaryCandidates } from "./binary-candidates.js";
+
+export { killProcessGroup } from "./process-tree.js";

@@ -1,10 +1,5 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-} from "node:fs";
+import { symlinkSync } from "../../../test/helpers.js";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -14,12 +9,14 @@ describe("project root discovery", () => {
   let root: string;
   let sub: string;
   beforeEach(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-root-")));
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), "agenthead-root-")));
     sub = join(root, "packages", "app");
     mkdirSync(sub, { recursive: true });
     mkdirSync(join(root, ".agenthead"));
   });
-  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  afterEach(() =>
+    rmSync(root, { recursive: true, force: true, maxRetries: 10 }),
+  );
 
   it("walks from an omitted root, '.' or './'", () => {
     expect(resolveProjectRoot(undefined, sub)).toBe(root);

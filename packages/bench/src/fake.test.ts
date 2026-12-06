@@ -74,7 +74,7 @@ beforeAll(async () => {
 afterAll(() =>
   Promise.all(
     directories.map((directory) =>
-      rm(directory, { recursive: true, force: true }),
+      rm(directory, { recursive: true, force: true, maxRetries: 10 }),
     ),
   ),
 );

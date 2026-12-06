@@ -1,3 +1,4 @@
+import { agentLaunch } from "@agenthead/conductor";
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdtemp, realpath, rm } from "node:fs/promises";
@@ -171,7 +172,7 @@ export async function detectCommandSandbox(): Promise<
     } catch {
       /* Unavailable; never silently fall back after selecting a sandbox. */
     } finally {
-      await rm(workspace, { recursive: true, force: true });
+      await rm(workspace, { recursive: true, force: true, maxRetries: 10 });
     }
   }
   return undefined;
@@ -227,7 +228,9 @@ export async function runWorkspaceCommand(
     };
   }
   return new Promise((resolve, reject) => {
-    const child = spawn(command[0]!, command.slice(1), {
+    const launch = agentLaunch(command[0]!, command.slice(1), env, workspace);
+    const child = spawn(launch.command, launch.args, {
+      ...launch.options,
       cwd: workspace,
       env,
       shell: false,

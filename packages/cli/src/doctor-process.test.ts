@@ -13,7 +13,7 @@ import { probeProcess } from "./doctor-process.js";
 
 let root: string;
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-probe-")));
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "agenthead-probe-")));
   writeFileSync(
     join(root, "server.cjs"),
     `
@@ -41,7 +41,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   );
 });
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 10 });
 });
 const launch = (mode: string) => ({
   command: process.execPath,

@@ -1,3 +1,10 @@
+import { killProcessGroup } from "./processes.js";
+import {
+  executablePath,
+  writeNodeExecutable,
+  readStdin,
+  signalArgs,
+} from "../../../test/helpers.js";
 import { execFile, spawn } from "node:child_process";
 import {
   access,
@@ -11,7 +18,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { EvidenceStore } from "@agenthead/core";
@@ -48,7 +55,7 @@ let config: RunConfig;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "bench-codex-"));
-  binary = join(root, "fake codex");
+  binary = executablePath(join(root, "fake codex"));
   const fixture = join(root, "set", "copy", "fixture");
   await mkdir(fixture, { recursive: true });
   await writeFile(join(fixture, "input.txt"), "hello\n");
@@ -82,7 +89,7 @@ beforeEach(async () => {
     '[mcp_servers.personal]\ncommand="never-run"\n',
   );
   env = {
-    PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+    PATH: [dirname(process.execPath), process.env.PATH].join(delimiter),
     CODEX_HOME: login,
     AGENTHEAD_BENCH_CODEX_BIN: binary,
     AGENTHEAD_BENCH_MCP_BIN: join(root, "agenthead mcp"),
@@ -105,20 +112,19 @@ beforeEach(async () => {
   };
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true, maxRetries: 10 });
 });
 
 async function fake(body: string) {
   // Real Codex consumes the prompt before completing. An immediate fake exit
   // races the parent's stdin write and can report EPIPE even for a short prompt.
-  await writeFile(
+  writeNodeExecutable(
     binary,
-    `#!${process.execPath}\nconst fs = require('node:fs');\nconst prompt = fs.readFileSync(0, 'utf8');\n${body}`,
+    `const fs = require('node:fs');\n(async () => { ${readStdin}\nconst prompt = stdin;\n${body}\n})().catch(error => { console.error(error); process.exitCode = 1; });`,
   );
-  await chmod(binary, 0o755);
 }
 const solve = `fs.copyFileSync('input.txt', 'answer.txt');\n`;
-const record = `fs.appendFileSync(${JSON.stringify("RECORD")}, JSON.stringify({args: process.argv.slice(2), cwd: process.cwd(), stdin: prompt, home: process.env.CODEX_HOME, files: fs.readdirSync(process.env.CODEX_HOME), auth: fs.readFileSync(process.env.CODEX_HOME + '/auth.json', 'utf8'), key: process.env.OPENAI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY}) + '\\n');\n`;
+const record = `fs.appendFileSync(RECORD, JSON.stringify({args: process.argv.slice(2), cwd: process.cwd(), stdin: prompt, home: process.env.CODEX_HOME, files: fs.readdirSync(process.env.CODEX_HOME), auth: fs.readFileSync(process.env.CODEX_HOME + '/auth.json', 'utf8'), key: process.env.OPENAI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY}) + '\\n');\n`;
 async function recordings() {
   return (await readFile(join(root, "record"), "utf8"))
     .trim()
@@ -144,7 +150,7 @@ function adapter(): CodexAgentAdapter {
 describe("Codex CLI adapter (only a mocked executable)", () => {
   it("uses identical model, effort, sandbox, prompt and limits apart from AgentHead MCP flags and pack", async () => {
     await fake(
-      record.replace("RECORD", join(root, "record")) +
+      record.replace("RECORD", () => JSON.stringify(join(root, "record"))) +
         solve +
         emit({ type: "turn.started" }) +
         completed() +
@@ -264,7 +270,9 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
 
   it("shares baseline prompt for an AgentHead noop and gives every cold attempt its own nonce", async () => {
     await fake(
-      record.replace("RECORD", join(root, "record")) + solve + completed(),
+      record.replace("RECORD", () => JSON.stringify(join(root, "record"))) +
+        solve +
+        completed(),
     );
     const attempts = await runTasks([task], adapter(), {
       ...config,
@@ -292,7 +300,9 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     ["starting with a dash", "--help is task text, not a Codex flag"],
   ])("sends a prompt %s through stdin and closes it", async (_name, prompt) => {
     await fake(
-      record.replace("RECORD", join(root, "record")) + solve + completed(),
+      record.replace("RECORD", () => JSON.stringify(join(root, "record"))) +
+        solve +
+        completed(),
     );
     const attempts = await runTasks([{ ...task, prompt }], adapter(), {
       ...config,
@@ -312,7 +322,9 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       "reference notes\n".repeat(10_000),
     );
     await fake(
-      record.replace("RECORD", join(root, "record")) + solve + completed(),
+      record.replace("RECORD", () => JSON.stringify(join(root, "record"))) +
+        solve +
+        completed(),
     );
     const attempts = await runTasks([task], adapter(), {
       ...config,
@@ -345,7 +357,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     await chmod(source, 0o640);
     const before = await stat(source);
     await fake(
-      record.replace("RECORD", join(root, "record")) +
+      record.replace("RECORD", () => JSON.stringify(join(root, "record"))) +
         `
       const file = process.env.CODEX_HOME + '/auth.json';
       const auth = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -366,7 +378,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       JSON.parse(await readFile(source, "utf8")).tokens.refresh_token,
     ).toBe("original-rotated-rotated");
     const after = await stat(source);
-    expect(after.mode & 0o777).toBe(0o640);
+    expect(after.mode & 0o777).toBe(before.mode & 0o777);
     expect(after.ino).not.toBe(before.ino);
     expect(await readdir(env.CODEX_HOME!)).toEqual([
       "auth.json",
@@ -416,7 +428,10 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
 
   it("stops before spawning for a missing file-backed login", async () => {
     await rm(join(env.CODEX_HOME!, "auth.json"));
-    await fake(record.replace("RECORD", join(root, "record")) + completed());
+    await fake(
+      record.replace("RECORD", () => JSON.stringify(join(root, "record"))) +
+        completed(),
+    );
     const attempts = await runTasks([task], adapter(), config);
     expect(attempts).toHaveLength(1);
     expect(attempts[0]).toMatchObject({
@@ -688,14 +703,21 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     });
     expect(attempts).toHaveLength(1);
     expect(attempts[0]).toMatchObject({ reason: "timeout", inputTokens: 1000 });
-    expect(
-      Date.now() - Number(await readFile(term, "utf8")),
-    ).toBeGreaterThanOrEqual(1800);
+    if (process.platform !== "win32") {
+      expect(
+        Date.now() - Number(await readFile(term, "utf8")),
+      ).toBeGreaterThanOrEqual(1800);
+    } else {
+      // Windows termination is immediate; there is no graceful SIGTERM delivery.
+      await expect(access(term)).rejects.toThrow();
+    }
     for (const pid of JSON.parse(await readFile(state, "utf8")) as number[])
       expect(() => process.kill(pid, 0)).toThrow();
     expect(
       await readFile(join(env.CODEX_HOME!, "auth.json"), "utf8"),
-    ).toContain("rotated-on-timeout");
+    ).toContain(
+      process.platform === "win32" ? "offline-login" : "rotated-on-timeout",
+    );
   }, 15_000);
 
   it("runs isolated checks at turn boundaries and stops on pass", async () => {
@@ -703,10 +725,11 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     const attempts = await runTasks([task], adapter(), {
       ...config,
       stopOnPass: true,
-      attemptTimeoutMs: 2000,
+      // This tests early success, not the deadline; leave time for isolated copies on CI.
+      attemptTimeoutMs: 10_000,
     });
     expect(attempts.every((a) => a.passed && a.turns === 1)).toBe(true);
-  });
+  }, 15_000);
 
   it("does not stop on a failing check", async () => {
     await fake(
@@ -801,7 +824,10 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
   });
 
   it("supports read-only sandbox settings equally on both sides", async () => {
-    await fake(record.replace("RECORD", join(root, "record")) + completed());
+    await fake(
+      record.replace("RECORD", () => JSON.stringify(join(root, "record"))) +
+        completed(),
+    );
     await runTasks([task], adapter(), { ...config, permissions: "read-only" });
     for (const call of await recordings())
       expect(call.args[call.args.indexOf("-s") + 1]).toBe("read-only");
@@ -896,8 +922,7 @@ it("kills an active Codex process and cleans the attempt on CLI SIGTERM", async 
   await writeFile(pricing, JSON.stringify({ "test-model": rates }));
   const child = spawn(
     process.execPath,
-    [
-      cli,
+    signalArgs(cli, [
       "run",
       "--tasks",
       dirname(task.directory!),
@@ -909,8 +934,14 @@ it("kills an active Codex process and cleans the attempt on CLI SIGTERM", async 
       "low",
       "--pricing",
       pricing,
-    ],
-    { env, stdio: "ignore" },
+    ]),
+    {
+      env,
+      stdio:
+        process.platform === "win32"
+          ? ["ignore", "ignore", "ignore", "ipc"]
+          : "ignore",
+    },
   );
   const closed = new Promise((done) => child.once("close", done));
   try {
@@ -923,7 +954,8 @@ it("kills an active Codex process and cleans the attempt on CLI SIGTERM", async 
       );
     }
     expect(state).toBeDefined();
-    child.kill("SIGTERM");
+    if (process.platform === "win32") child.send("SIGTERM");
+    else child.kill("SIGTERM");
     expect(await closed).toBe(143);
     expect(() => process.kill(state!.pid, 0)).toThrow();
     expect(
@@ -931,7 +963,8 @@ it("kills an active Codex process and cleans the attempt on CLI SIGTERM", async 
     ).toContain("rotated-on-interrupt");
     await expect(access(state!.cwd)).rejects.toThrow();
   } finally {
-    child.kill("SIGKILL");
+    killProcessGroup(child);
+    await closed;
   }
 });
 

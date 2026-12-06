@@ -1,10 +1,10 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +36,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   store.close();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 10 });
 });
 const write = (path: string, content: string) => {
   mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -86,7 +86,11 @@ it("snapshots the complete offline argv of every shipped scanner", () => {
     const argv = Object.fromEntries(
       Object.entries(adapters).map(([name, adapter]) => [
         name,
-        adapter.argv(w).map((a) => a.replaceAll(w.directory, "<workspace>")),
+        adapter
+          .argv(w)
+          .map((a) =>
+            a.replaceAll(w.directory, "<workspace>").replaceAll("\\", "/"),
+          ),
       ]),
     );
     expect(argv).toMatchInlineSnapshot(`

@@ -2,21 +2,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
 import { agentLaunch } from "./windows-launch.js";
 
-export function killProcessGroup(
-  child: ChildProcess,
-  signal: NodeJS.Signals = "SIGKILL",
-): void {
-  try {
-    if (process.platform === "win32" || child.pid === undefined) {
-      child.kill(signal);
-    } else {
-      // The child leads its own process group, so this reaches its children too.
-      process.kill(-child.pid, signal);
-    }
-  } catch {
-    // Already gone.
-  }
-}
+export { killProcessGroup } from "@agenthead/core";
+import { killProcessGroup } from "@agenthead/core";
 
 /** Native agents in flight, also stopped by the CLI signal handler. */
 export const activeAgents = new Set<ChildProcess>();
