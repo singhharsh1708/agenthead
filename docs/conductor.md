@@ -7,7 +7,7 @@ nav_order: 16
 
 Install `@agenthead/conductor` from npm, or use the [release tarball and source alternatives](install.md).
 It runs installed coding agents through their own CLIs using the user's existing account;
-AgentHead supplies no API key. Running an adapter submits work to that agent and
+AgentHead supplies no API key. The optional [Devin API adapter](integrations/devin.md) uses a user-supplied key. Running an adapter submits work to that agent and
 consumes its account's allowance. Discovery itself is offline.
 
 ## Discover agents
@@ -19,12 +19,13 @@ agenthead agents --json
 
 No `.agenthead` store is required. Discovery looks for executable files on `PATH`
 and reads small local auth/config files. It never launches an agent, runs a
-prompt or calls a model. The output includes all three registered agents:
+prompt or calls a model. The output includes the native agents and the experimental Devin API adapter:
 
 | ID       | Required executable | Login evidence                                                                  |
 | -------- | ------------------- | ------------------------------------------------------------------------------- |
 | `claude` | `claude`            | `.claude/.credentials.json` or an existing auth environment variable            |
 | `codex`  | `codex`             | `.codex/auth.json` with credential fields or `CODEX_API_KEY`                    |
+| `devin`  | none (remote API)   | `DEVIN_API_KEY`                                                                 |
 | `cursor` | `cursor-agent`      | `.cursor/cli-config.json`, `.config/cursor/cli-config.json` or `CURSOR_API_KEY` |
 
 Paths are relative to the user's home. `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
@@ -188,3 +189,42 @@ npm test -- packages/conductor packages/cli/src/agents-command.test.ts packages/
 The benchmark imports conductor's process registry, detached process runner,
 Codex auth isolation, usage normalization and context rendering. Its pricing,
 checks, prompts, limits and stop-on-pass policy remain in bench.
+
+## Devin API adapter (experimental)
+
+The registry also includes `devin`, which requires `DEVIN_API_KEY` and no local
+binary. Discovery returns `auth-missing` without the key and `available` with
+local key evidence; it makes no Devin API request and never returns the key.
+Execution requires explicit `--experimental-devin` or constructor
+`experimental: true`. It supports plan and implement only. Devin is never
+eligible for verification, including when a custom route is supplied.
+
+This adapter sends prompts to Devin's remote session API using the user's key.
+Implementation retrieves a structured patch, checks it and applies it locally;
+remote edits alone cannot satisfy the conductor's captured-change requirement.
+See [Devin integration](integrations/devin.md) for setup, the API contract and
+remote repository limits.
+
+## Quota-aware fallback
+
+When an adapter fails with a recognized rate-limit or quota diagnostic, the
+conductor cools down the agent across all models in the failing role for five minutes,
+then immediately tries the next routed preference. Claude limit/reset and credit
+balance errors, Codex `usage_limit_reached`/429 errors, and Cursor usage-limit or
+`RESOURCE_EXHAUSTED` errors are recognized from provider/CLI error lines in stderr
+or the adapter's own error text. Agent-written stdout and final messages are not
+quota evidence. Exit codes alone, including 429 and 402, do not establish a quota failure.
+Timeouts are handled by the existing timeout policy.
+
+Use `agenthead run "<task>" --quota-cooldown 10` or programmatic
+`quotaCooldownMinutes: 10` to change the positive whole-minute duration. Cooldowns
+live in the current run's state and expire by wall-clock time; they do not modify
+routing configuration or persist health into another run. The runner does not
+sleep waiting for recovery. Exhausted eligible fallbacks stop the run.
+
+Run JSON includes `cooldowns` entries with agent, role, reason and ISO `until`.
+The failed attempt and ledger inference record `quotaFailure` and `cooldownUntil`;
+text summaries print the cooldown events. Failed or partially successful authors
+remain excluded from verification even after their cooldown expires. A cooldown affects new calls in the same role only; it does not remove a
+structurally independent verifier or prevent fallback to another verifier.
+When fallbacks fail, the summary retains the original errors.

@@ -11,6 +11,7 @@ import {
   DEFAULT_MAX_ROUNDS,
   agentRegistry,
   discoverAgents,
+  DevinAgentAdapter,
   runTask,
   type AgentAdapter,
   type RunDependencies,
@@ -78,17 +79,25 @@ export async function loadAgents(
   };
 }
 
-export async function nativeAgents(cwd: string): Promise<RunDependencies> {
+export async function nativeAgents(
+  cwd: string,
+  experimentalDevin = false,
+): Promise<RunDependencies> {
   const routingConfig = loadRoutingConfig(cwd);
   const discovered = (await discoverAgents({ cwd })).map((agent) => ({
     agent: agent.id === "claude" ? "claude-code" : agent.id,
     status:
-      agent.status === "available" || agent.status === "auth-unknown"
+      (agent.id !== "devin" || experimentalDevin) &&
+      (agent.status === "available" || agent.status === "auth-unknown")
         ? ("available" as const)
         : ("unavailable" as const),
   }));
   return {
-    adapters: agentRegistry.map((agent) => agent.create()),
+    adapters: agentRegistry.map((agent) =>
+      agent.id === "devin"
+        ? new DevinAgentAdapter({ experimental: experimentalDevin })
+        : agent.create(),
+    ),
     routingConfig,
     agents:
       routingConfig.agents?.map((entry) => ({
@@ -108,6 +117,8 @@ export async function conductorRun(
   ctx: Context,
 ): Promise<number> {
   const { values, positionals } = parse(args, {
+    "experimental-devin": { type: "boolean" },
+    "quota-cooldown": { type: "string" },
     "budget-tokens": { type: "string" },
     "max-rounds": { type: "string" },
     agents: { type: "string" },
@@ -136,7 +147,7 @@ export async function conductorRun(
   const path = values.agents ?? process.env.AGENTHEAD_AGENTS_MODULE;
   const dependencies: RunDependencies = path
     ? await loadAgents(path, ctx.cwd)
-    : await nativeAgents(ctx.cwd);
+    : await nativeAgents(ctx.cwd, values["experimental-devin"]);
   const roleTimeoutsMs: Partial<Record<RoutingRole, number>> = {};
   for (const role of ["plan", "implement", "verify"] as const) {
     const flag = `${role}-timeout` as const;
@@ -151,10 +162,25 @@ export async function conductorRun(
     dependencies.pricing = parsePricingTable(
       JSON.parse(readFileSync(resolve(ctx.cwd, values.pricing), "utf8")),
     );
+  const quotaCooldownMinutes = integer(
+    values["quota-cooldown"],
+    5,
+    "--quota-cooldown",
+    1,
+  );
+  if (quotaCooldownMinutes * 60_000 >= 2 ** 31)
+    throw new UsageError("--quota-cooldown is too large");
   const store = openStore(ctx);
   try {
     const summary = await runTask(
-      { task, cwd: ctx.cwd, budgetTokens, maxRounds, roleTimeoutsMs },
+      {
+        task,
+        cwd: ctx.cwd,
+        budgetTokens,
+        maxRounds,
+        roleTimeoutsMs,
+        quotaCooldownMinutes,
+      },
       { ...dependencies, store },
     );
     emit(
@@ -168,6 +194,10 @@ export async function conductorRun(
         ...(summary.cost === undefined
           ? []
           : [`Estimated cost (USD): ${summary.cost}`]),
+        ...summary.cooldowns.map(
+          (cooldown) =>
+            `Cooldown: ${cooldown.agent} (${cooldown.reason}) until ${cooldown.until}`,
+        ),
         `Changed files: ${summary.changedFiles.join(", ") || "none"}`,
         `Agents: ${summary.attempts.map((a) => `${a.role}=${a.agent}/${a.model}`).join(", ") || "none"}`,
         `Ledger: ${summary.ledger.verified ? "verified" : "unverified"}; inspect with agenthead ledger show --task ${summary.taskId}`,

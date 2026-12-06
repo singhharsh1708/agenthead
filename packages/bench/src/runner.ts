@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   EvidenceStore,
+  classifyTask,
+  type TaskClass,
   type ContextPack,
   type RecoveryHandle,
 } from "@agenthead/core";
@@ -170,6 +172,8 @@ export type AttemptResult = CompleteUsage & {
 export type FailureReason = "timeout" | "agent_error" | "budget";
 
 export interface Attempt extends AttemptResult {
+  /** Prompt classification retained for learning routing policies. */
+  taskClass?: TaskClass;
   /** Task/check/fixture content hash for comparing routed runs. */
   taskFingerprint?: string;
   configuration: Configuration;
@@ -495,6 +499,7 @@ async function runAttempt(
         attempt: {
           ...(taskFingerprint ? { taskFingerprint } : {}),
           taskId: id,
+          taskClass: classifyTask(task.prompt).class,
           group,
           repeat,
           configuration,
@@ -526,6 +531,7 @@ async function runAttempt(
       attempt: {
         ...(taskFingerprint ? { taskFingerprint } : {}),
         taskId: id,
+        taskClass: classifyTask(task.prompt).class,
         group,
         repeat,
         configuration,

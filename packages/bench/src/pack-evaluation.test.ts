@@ -122,6 +122,6 @@ it.each([
     );
     expect(hits).toBeGreaterThanOrEqual(minimum);
   },
-  // Each case indexes ten fixture repositories; this is not a latency assertion.
+  // Each case copies and indexes ten fixture repositories; allow shared-runner contention.
   30_000,
 );

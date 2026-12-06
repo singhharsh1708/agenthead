@@ -7,6 +7,7 @@
     - integrations/claude-code-plugin.md
     - integrations/codex.md
     - integrations/cursor.md
+    - integrations/devin.md
     - integrations/generic.md
 - title: Guides
   pages:
