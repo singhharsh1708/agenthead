@@ -30,6 +30,10 @@
   Estimated team cost per success was 36.4% lower with baseline context and 39.5%
   lower with AgentHead packs, with longer wall time. The pack effects of -6.8%
   for teams and -2.0% for single runs have intervals crossing zero.
+- Publish the Claude team-vs-single run on the same ten tasks (team: Haiku 5.5
+  plans, Sonnet 5.5 implements, Opus 5.5 verifies; single: Opus 5.5 throughout).
+  Estimated team cost per success was 48.4% lower with baseline context and 44.6%
+  lower with AgentHead packs, and the team passed 20 of 20 attempts against 18 of 20. The pack effects of -5.3% and -11.9% have intervals crossing zero.
 
 ## 0.1.0 (2026-12-05)
 

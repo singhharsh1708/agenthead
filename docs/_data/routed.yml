@@ -1,15 +1,17 @@
 # Routed team against one model, 2026-12-06: ten small coding tasks, one
-# repeat, Codex only, costs estimated from the price table in each report's
-# config.pricing (API-equivalent, not invoices). Raw reports:
-# bench-results/2026-12-06-routed/team.json, single.json and comparison.json.
-# The team runs bench-results/routing/team.json and the single model
-# bench-results/routing/single.json. Each row is the change of side a against
-# side b in USD per success (cost_a, cost_b); wall is the team's wall-time
-# change against the single model. Intervals follow
-# bench-results/2026-12-06-routed/team-vs-single.mjs: 20,000 task-paired
-# bootstrap resamples in tasks[] order. docs.test.ts checks the arithmetic
-# here and recomputes every value and interval from those reports.
-- group: team
+# repeat, two separate runs (Codex and Claude), costs estimated from the price
+# table in each report's config.pricing (API-equivalent, not invoices). Raw
+# reports: bench-results/2026-12-06-routed/{team,single,comparison}.json (Codex)
+# and bench-results/2026-12-06-routed-claude/ (Claude). The Codex team and single
+# routing are bench-results/routing/team.json and single.json, the Claude ones
+# claude-team.json and claude-single.json. Each row is the change of side a
+# against side b in USD per success (cost_a, cost_b); wall is the team's
+# wall-time change against the single model. Intervals follow
+# team-vs-single.mjs in each report directory: 20,000 task-paired bootstrap
+# resamples in tasks[] order. docs.test.ts checks the arithmetic here and
+# recomputes every value and interval from those reports.
+- vendor: Codex
+  group: team
   name: Baseline context
   context: baseline
   estimate: -36.4
@@ -23,7 +25,8 @@
   cost_b: 0.997
   wall: "+59%"
   source: 2026-12-06-routed/comparison.json
-- group: team
+- vendor: Codex
+  group: team
   name: With AgentHead packs
   context: agenthead
   estimate: -39.5
@@ -37,7 +40,38 @@
   cost_b: 0.978
   wall: "+36%"
   source: 2026-12-06-routed/comparison.json
-- group: packs
+- vendor: Claude
+  group: team
+  name: Baseline context
+  context: baseline
+  estimate: -48.4
+  low: -59.5
+  high: -37.7
+  change: "-48.4%"
+  interval: "-59.5% to -37.7%"
+  label_a: Team
+  cost_a: 0.528
+  label_b: Single
+  cost_b: 1.023
+  wall: "-14%"
+  source: 2026-12-06-routed-claude/comparison.json
+- vendor: Claude
+  group: team
+  name: With AgentHead packs
+  context: agenthead
+  estimate: -44.6
+  low: -52.7
+  high: -31.7
+  change: "-44.6%"
+  interval: "-52.7% to -31.7%"
+  label_a: Team
+  cost_a: 0.500
+  label_b: Single
+  cost_b: 0.902
+  wall: "-29%"
+  source: 2026-12-06-routed-claude/comparison.json
+- vendor: Codex
+  group: packs
   name: Team
   side: team
   estimate: -6.8
@@ -50,7 +84,8 @@
   label_b: Baseline
   cost_b: 0.634
   source: 2026-12-06-routed/team.json
-- group: packs
+- vendor: Codex
+  group: packs
   name: Single model
   side: single
   estimate: -2.0
@@ -63,3 +98,31 @@
   label_b: Baseline
   cost_b: 0.997
   source: 2026-12-06-routed/single.json
+- vendor: Claude
+  group: packs
+  name: Team
+  side: team
+  estimate: -5.3
+  low: -21.9
+  high: 10.9
+  change: "-5.3%"
+  interval: "-21.9% to +10.9%"
+  label_a: AgentHead
+  cost_a: 0.500
+  label_b: Baseline
+  cost_b: 0.528
+  source: 2026-12-06-routed-claude/team.json
+- vendor: Claude
+  group: packs
+  name: Single model
+  side: single
+  estimate: -11.9
+  low: -33.4
+  high: 10.0
+  change: "-11.9%"
+  interval: "-33.4% to +10.0%"
+  label_a: AgentHead
+  cost_a: 0.902
+  label_b: Baseline
+  cost_b: 1.023
+  source: 2026-12-06-routed-claude/single.json

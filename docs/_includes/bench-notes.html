@@ -6,15 +6,16 @@ there. {% endcomment %}
     <h3>What this shows</h3>
     <ul>
       <li>
-        A routed Codex team had a lower estimated cost per success than one
-        model doing every role: −36.4% with baseline context and −39.5% with
-        AgentHead packs. Both intervals exclude zero, and all 40 attempts
-        passed.
+        A routed team had a lower estimated cost per success than one model
+        doing every role, in two runs: Codex −36.4% with baseline context and
+        −39.5% with AgentHead packs, Claude −48.4% and −44.6%. All four
+        intervals exclude zero. All 40 Codex attempts passed; in the Claude run
+        the team passed 20 of 20 and the single model 18 of 20.
       </li>
       <li>
         AgentHead packs lowered the point estimate in every run: −4.0%, −15.9%
-        and −7.3% in the Claude cold-cache runs, −5.9% for Codex, and −6.8% and
-        −2.0% in the routed runs.
+        and −7.3% in the Claude cold-cache runs, −5.9% for Codex, and −6.8%,
+        −2.0%, −5.3% and −11.9% in the four routed runs.
       </li>
       <li>
         Shorter wall time with packs in the Claude cold-cache runs, from −22% to
@@ -35,11 +36,12 @@ there. {% endcomment %}
       </li>
       <li>
         Which part of the team setup saves the money: it plans and implements
-        with the cheaper <code>gpt-6.1-sol</code>, and these runs do not
-        separate that from routing itself.
+        with cheaper models (<code>gpt-6.1-sol</code>, or Haiku 5.5 and Sonnet
+        5.5), and these runs do not separate that from routing itself.
       </li>
       <li>
-        A faster team: it took 36–59% longer in wall time than the single model.
+        A consistently faster team: the Codex team took 36–59% longer in wall
+        time than the single model, while the Claude team took 14–29% less.
       </li>
       <li>
         What stop-on-pass and the edit tool contribute: the Claude loop runs

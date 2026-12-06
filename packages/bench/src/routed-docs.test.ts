@@ -125,3 +125,44 @@ it("discovers routed comparisons on the docs site without treating routing files
     expect(html).toContain(text);
   expect(html).not.toContain("<script>");
 });
+
+it("renders both committed routed comparisons, Codex and Claude, with their own routes", async () => {
+  const directories = ["2026-12-06-routed", "2026-12-06-routed-claude"];
+  const paths = directories.flatMap((directory) =>
+    ["team", "single", "comparison"].map(
+      (name) => `bench-results/${directory}/${name}.json`,
+    ),
+  );
+  const runs = await benchmarks.loadReports(
+    "singhharsh1708/agenthead",
+    "main",
+    async (url) => ({
+      ok: true,
+      status: 200,
+      json: async () =>
+        url.includes("api.github.com")
+          ? {
+              truncated: false,
+              tree: paths.map((path) => ({ path, type: "blob" })),
+            }
+          : JSON.parse(
+              await readFile(new URL(url.split("/main/")[1]!, root), "utf8"),
+            ),
+    }),
+  );
+  // Each directory holds the team and single reports and their comparison.
+  expect(runs.filter((run) => run.report.kind)).toHaveLength(2);
+  const html = benchmarks.renderReports(runs);
+  expect(html.match(/Routed team vs single model/g)).toHaveLength(2);
+  for (const text of [
+    "plan=claude-code/claude-haiku-5-5/low",
+    "implement=claude-code/claude-sonnet-5-5/high",
+    "verify=claude-code/claude-opus-5-5/high",
+    "plan=claude-code/claude-opus-5-5/high",
+    "verify=codex/gpt-6.2-astra/high",
+    "bench-results/2026-12-06-routed-claude/comparison.json",
+    "bench-results/2026-12-06-routed/comparison.json",
+    "8/10",
+  ])
+    expect(html).toContain(text);
+});

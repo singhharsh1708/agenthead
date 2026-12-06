@@ -59,7 +59,7 @@ navigation, local links, report loading with committed fixtures and future model
 discovery. It also checks the figures' data: costs, wall times and changes
 against each report's `summary`, and every routing rule through `routeTask`. The routed
 team figure's costs, changes, wall times and intervals are recomputed from
-`bench-results/2026-12-06-routed/`. It does not replace the actual GitHub Pages build. After publishing, the GitHub deployment result is the final build check.
+`bench-results/2026-12-06-routed/` (Codex) and `bench-results/2026-12-06-routed-claude/` (Claude). It does not replace the actual GitHub Pages build. After publishing, the GitHub deployment result is the final build check.
 
 For a local Jekyll installation with its dependencies available, run
 `bundle exec jekyll build --source docs --destination /tmp/agenthead-site`

@@ -1,6 +1,6 @@
 # Benchmark results
 
-Raw reports from seven real-model runs (five Claude, two Codex) of `agenthead-bench` on 2026-12-05, and one routed team vs single run on 2026-12-06. The
+Raw reports from seven real-model runs (five Claude, two Codex) of `agenthead-bench` on 2026-12-05, and two routed team vs single runs on 2026-12-06 (Codex and Claude). The
 JSON files are the evidence. The Markdown files are the same data as the tables
 `agenthead-bench` prints. The summary is in the
 [root README](../README.md#benchmarks); the full tables, including per task, are
@@ -81,7 +81,7 @@ npm run bench -- run --agent codex --model gpt-6.1-sol --effort medium --pricing
 npm run bench -- run --agent codex --model gpt-6.1-sol --effort medium --pricing bench-results/prices/codex-gpt-6.1-sol.json --repeats 3 --max-attempts 80 --attempt-timeout 600 --out codex-3x.json > codex-3x.md
 ```
 
-## Routed team vs single run
+## Routed team vs single run (Codex)
 
 Run on **2026-12-06** with the Codex CLI as the agent, ten bundled coding tasks
 (`packages/bench/tasks/coding`), 1 repeat, cold task content, both context
@@ -131,6 +131,73 @@ venv path under a home directory became `<bench-venv>` and per-user
 `/private/var/folders` temporary directories became `<tmp>/`. Scratch paths
 that agents chose themselves under `/private/tmp` are left as generated. The
 repository's `SecretFilter` found nothing to redact in either file.
+
+## Routed team vs single run (Claude)
+
+Run on **2026-12-06** with Claude Code as the agent for every role, on the same
+ten tasks, 1 repeat, cold task content and both context configurations as the
+Codex run above. Each report has 20 attempts. The commit the run was built from
+is not recorded with the shards, so none is claimed here.
+
+| File                                                                                                           | Contents                                                                                                       |
+| -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| [`team.json`](2026-12-06-routed-claude/team.json), [`.md`](2026-12-06-routed-claude/team.md)                   | `--agent team`: plan `claude-haiku-5-5` low, implement `claude-sonnet-5-5` high, verify `claude-opus-5-5` high |
+| [`single.json`](2026-12-06-routed-claude/single.json), [`.md`](2026-12-06-routed-claude/single.md)             | `--agent single`: `claude-opus-5-5` high for every role, verified by a separate fresh call                     |
+| [`comparison.json`](2026-12-06-routed-claude/comparison.json), [`.md`](2026-12-06-routed-claude/comparison.md) | `agenthead-bench compare` of the two reports, side by side per task                                            |
+| [`team-vs-single.mjs`](2026-12-06-routed-claude/team-vs-single.mjs)                                            | Recomputes the team vs single figures below from the two reports                                               |
+
+Routing is [`routing/claude-team.json`](routing/claude-team.json) and
+[`routing/claude-single.json`](routing/claude-single.json). Costs are
+API-equivalent estimates from the per-model rates in
+[`prices/claude-5-5.json`](prices/claude-5-5.json), saved in each report's
+`config.pricing`: Anthropic's public list prices from the
+[pricing page](https://platform.claude.com/docs/en/about-claude/pricing), checked
+on 2026-12-06 (per million tokens: Haiku 5.5 $0.10 input / $0.125 cache write /
+$0.01 cache read / $0.50 output; Sonnet 5.5 $2 / $2.50 / $0.10 / $10; Opus 5.5
+$4 / $5 / $0.20 / $20). The table is the up-to-100,000-token tier for Haiku 5.5;
+the page charges more for prompts over 100,000 tokens and the reports do not
+apply that tier. `costBasis` is `"estimated"`. Estimated run totals: team $10.27,
+single $17.20.
+
+| Context   | Team $/success | Single $/success | Team vs single | 95% task-paired CI | Team wall time |
+| --------- | -------------- | ---------------- | -------------- | ------------------ | -------------- |
+| baseline  | 0.5276         | 1.0233           | -48.4%         | -59.5% to -37.7%   | -13.6%         |
+| AgentHead | 0.4998         | 0.9017           | -44.6%         | -52.7% to -31.7%   | -29.0%         |
+
+Successes: team 10/10 and 10/10 (baseline and AgentHead context); single 8/10 and
+10/10. The two single failures were baseline-context attempts on
+`inventory-reservations` and `rate-limit-refill`, recorded as `agent_error`
+(`Conductor failed: No plan agent succeeded: claude-code: plan agent modified
+files; an independent review is required`): the conductor rejected the Opus plan
+agent for editing files, so no hidden check was run. Cost per success includes
+those attempts ($0.51 of the single baseline's $8.19), and they ended early, which
+shortens the single baseline's wall time. Over the eight tasks where both sides
+passed in baseline context, the team is -44.5% against single, so the headline
+saving does not rest on them. Mean wall time per attempt: team 2.58 min
+(baseline) and 2.25 min (AgentHead), single 2.99 and 3.16 min.
+
+Within each report, AgentHead against baseline (`node bench-results/compare.mjs
+bench-results/2026-12-06-routed-claude/team.json
+bench-results/2026-12-06-routed-claude/single.json`): team -5.3%
+(-21.9% to +10.9%), single -11.9% (-33.4% to +10.0%). Both cross zero. The
+conductor recorded no verifier downgrades in any attempt. Fix rounds were 1 and 1
+for the team (baseline and AgentHead context) and 0 and 2 for single.
+
+The intervals use the same method as the Codex run: team as the treated side, in
+the team report's `tasks[]` order, 20,000 resamples, seed 1. With ten tasks and
+one repeat they say little about other task sets, and the team's cheaper planning
+and implementation models are not separated from routing itself.
+
+The reports come from ten shard runs of two tasks each (`team-s0..4`,
+`single-s0..4`) with identical settings, none stopped early. They were merged the
+same way as the Codex reports (concatenate `attempts[]` in shard order, rebuild
+`summary`, `groups` and `tasks` with `buildReport`; `maxAttempts` (8) is the
+per-shard cap), and `comparison.json` comes from `buildRoutedComparison`. Reports
+were scrubbed of local paths before committing: per-user `/var/folders` temporary
+directories became `<tmp>/`. Scratch paths that agents chose themselves under
+`/private/tmp` are left as generated, with the session directory already shown
+as `[REDACTED:high-entropy]` by the bench's own secret filter. The repository's
+`SecretFilter` found nothing further to redact in either file.
 
 ## Reproduce
 

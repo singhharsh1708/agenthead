@@ -22,25 +22,48 @@ claim about future models.
 
 ## Routed team against one model
 
-On 2026-12-06, a Codex-only routed team had a lower estimated cost per success
-than one model doing every role: -36.4% with baseline context and -39.5% with
-AgentHead packs, and **both 95% intervals exclude zero**. Within each side,
-AgentHead packs changed cost per success by -6.8% for the team and -2.0% for
-the single model; **both of those intervals cross zero**. All 40 attempts
-passed, with no verifier downgrades. The team took longer: +59% wall time with
-baseline context and +36% with packs.
+On 2026-12-06 a routed team had a lower estimated cost per success than one
+model doing every role, in two separate runs, and **all four 95% intervals
+exclude zero**.
+
+- **Codex:** -36.4% with baseline context and -39.5% with AgentHead packs. All
+  40 attempts passed, with no verifier downgrades. The team took longer: +59%
+  wall time with baseline context and +36% with packs.
+- **Claude:** -48.4% with baseline context and -44.6% with AgentHead packs. All
+  20 team attempts passed; the single model passed 18 of 20, because in two
+  baseline-context attempts the conductor rejected the plan agent for modifying
+  files. Those failures count in the single model's cost per success; over the
+  eight tasks where both sides passed in that context the saving is -44.5%. The
+  team took less wall time: -14% with baseline context and -29% with packs (the
+  two failed single attempts ended early, which shortens the single side's
+  wall time).
+
+Within each side, AgentHead packs changed cost per success by -6.8% for the
+Codex team and -2.0% for the Codex single model, and by -5.3% for the Claude
+team (-21.9% to +10.9%) and -11.9% for the Claude single model (-33.4% to
++10.0%). **All four of those intervals cross zero.**
 
 {% include routed-plot.html %}
 
-The team plans with `gpt-6.1-sol` at low effort, implements with it at high
-effort and verifies with `gpt-6.2-astra`; the single model, `gpt-6.2-astra`,
-does every role and reviews its own work in a fresh call. These runs do not
-separate routing from the cheaper planning and implementation model. They cover
-ten small tasks with one repeat, and their costs are API-equivalent estimates
-from the price table saved in each report, not bills. The team also needed more
-fix rounds than the single model: 6 and 5 against 4 and 4. The raw reports are under `bench-results/2026-12-06-routed/`;
-the [method section](#routed-team-vs-single-model-method) describes the
-harness.
+The Codex team plans with `gpt-6.1-sol` at low effort, implements with it at
+high effort and verifies with `gpt-6.2-astra`; the single model,
+`gpt-6.2-astra`, does every role and reviews its own work in a fresh call. The
+Claude team plans with `claude-haiku-5-5` at low effort, implements with
+`claude-sonnet-5-5` and verifies with `claude-opus-5-5`, both at high effort; the
+single model, `claude-opus-5-5` at high effort, does every role and reviews its
+own work in a fresh call. These runs do not separate routing from the cheaper
+planning and implementation models. They cover ten small tasks with one repeat
+each, and their costs are API-equivalent estimates from the price table saved
+in each report, not bills. The Claude prices are Anthropic's public list prices
+([pricing page](https://platform.claude.com/docs/en/about-claude/pricing)),
+which charge Haiku 5.5 more for prompts over 100,000 tokens; the reports do not
+apply that tier. Codex and Claude are separate runs with different models,
+prices and outcomes, so their numbers are shown side by side, not pooled. The
+Codex team also needed more fix rounds than the single model: 6 and 5 against 4 and 4. The Claude team needed 1 and 1 against 0 and 2. Each pair is baseline then AgentHead context.
+The raw reports are under `bench-results/2026-12-06-routed/` (Codex) and
+`bench-results/2026-12-06-routed-claude/` (Claude); each folder has a
+`team-vs-single.mjs` that recomputes its figures offline. The
+[method section](#routed-team-vs-single-model-method) describes the harness.
 
 ## Method for the 2026-12-05 runs
 
@@ -230,10 +253,11 @@ node bench-results/compare.mjs
 ## Routed team vs single model: method
 
 The benchmark harness also supports conductor's routed team against a single
-strong model. The 2026-12-06 run above found the team cheaper per success
-than the single model (-36.4% with baseline context, -39.5% with AgentHead
-packs; both 95% intervals exclude zero) on ten small tasks with one repeat,
-using estimated costs, while taking longer. **No large-repository result is
+strong model. The 2026-12-06 runs above found the team cheaper per success
+than the single model (Codex -36.4% with baseline context and -39.5% with
+AgentHead packs; Claude -48.4% and -44.6%; all four 95% intervals exclude zero)
+on ten small tasks with one repeat, using estimated costs. The Codex team took
+longer; the Claude team took less wall time. **No large-repository result is
 claimed.** The method uses `packages/bench`'s existing runner, coding
 tasks, isolated hidden checks, cold-cache prompts, pricing and reports.
 
@@ -246,7 +270,7 @@ separate fresh call**, with no resumed implementation conversation. Both
 verifiers run in disposable repository copies; their edits are discarded.
 Normal conductor runs still require an independent verifier.
 
-The Codex-only example assignments are
+The Codex example assignments are
 [team.json](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/routing/team.json)
 (plan `gpt-6.1-sol` low, implement `gpt-6.1-sol` high, verify `gpt-6.2-astra`
 high) and
@@ -254,7 +278,13 @@ high) and
 (`gpt-6.2-astra` high for every role). Routing JSON contains `plan`, `implement`
 and `verify` targets with `agent`, `model` and `effort`. These fixed assignments
 have no implicit model fallback. Routing also accepts `agent: "claude-code"`
-with Claude models and efforts, for example:
+with Claude models and efforts. The Claude run above used
+[claude-team.json](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/routing/claude-team.json)
+and
+[claude-single.json](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/routing/claude-single.json)
+with the prices in
+[claude-5-5.json](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/prices/claude-5-5.json).
+The team file is:
 
 ```json
 {
@@ -487,10 +517,13 @@ For the manifest, exact patch-hash command, cache lifecycle and limits, see the
   time accompany the saving; it did not come from sending less input.
 - The Claude runs measure one model, and the Codex runs one more. Other models
   have different prices and exploration behavior. Keep future per-model and per-method rows separate.
-- The routed comparison has ten small tasks, one repeat and estimated Codex
-  costs. The team plans and implements with a cheaper model than the single
-  side, so it does not separate routing from model price, and the team took
-  longer in wall time.
+- The routed comparisons have ten small tasks, one repeat and estimated costs,
+  from one Codex run and one Claude run. The team plans and implements with
+  cheaper models than the single side, so they do not separate routing from
+  model price. The Codex team took longer in wall time; the Claude team did not.
+  In the Claude run the single model's baseline-context cost includes two
+  attempts the conductor rejected for a plan agent that modified files, and
+  Haiku 5.5's higher price for prompts over 100,000 tokens is not applied.
 - Hidden checks are not sandboxed ([issue #58](https://github.com/singhharsh1708/agenthead/issues/58)).
   They run trusted task code from private copies with the user's access. See
   [security](security.md).
