@@ -4,7 +4,7 @@ Offline audit: 2026-12-05, AgentHead revision `5518959e6339d078322254ad9c9ab0a52
 
 ## AgentHead and fixture terms
 
-AgentHead workspace packages are first-party code at version `0.2.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
+AgentHead workspace packages are first-party code at version `0.3.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
 
 The fixture repositories are synthetic AgentHead test material, recorded in this repository's history, rather than downloads of similarly named npm or Python projects. Fixture code, sample data, documentation, logs, changelogs, expected outputs, checks and reference fixes are covered by Apache-2.0 unless an embedded manifest explicitly declares MIT. Those MIT declarations are retained below. Names, example URLs and tool-output formats do not add dependencies.
 

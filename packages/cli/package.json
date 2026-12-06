@@ -1,6 +1,6 @@
 {
   "name": "@agenthead/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -21,11 +21,11 @@
     "README.md"
   ],
   "dependencies": {
-    "@agenthead/conductor": "0.2.0",
-    "@agenthead/core": "0.2.0",
-    "@agenthead/graph": "0.2.0",
+    "@agenthead/conductor": "0.3.0",
+    "@agenthead/core": "0.3.0",
+    "@agenthead/graph": "0.3.0",
     "@types/node": "^22.20.7",
-    "@agenthead/security": "0.2.0"
+    "@agenthead/security": "0.3.0"
   },
   "license": "Apache-2.0",
   "engines": {

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { probeProcess } from "./doctor-process.js";
+import { version } from "./version.js";
 
 let root: string;
 beforeEach(() => {
@@ -33,7 +34,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (mode === 'bad') { console.log('not json'); return; }
   if (!request.id) return;
   const result = request.method === 'initialize'
-    ? { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'agenthead', version: mode === 'old' ? '0.0.0' : '0.2.0' } }
+    ? { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'agenthead', version: mode === 'old' ? '0.0.0' : '${version}' } }
     : { tools: mode === 'empty' ? [] : [{ name: 'pack' }, { name: 'search' }] };
   console.log(JSON.stringify({ jsonrpc: '2.0', id: request.id, ...(mode === 'error' ? {error: {code: -32603, message: 'private diagnostic credential'}} : {result}) }));
 });

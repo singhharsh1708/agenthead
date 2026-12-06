@@ -1,6 +1,6 @@
 {
   "name": "@agenthead/mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -17,11 +17,11 @@
     "README.md"
   ],
   "dependencies": {
-    "@agenthead/core": "0.2.0",
-    "@agenthead/graph": "0.2.0",
+    "@agenthead/core": "0.3.0",
+    "@agenthead/graph": "0.3.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "4.6.7",
-    "@agenthead/security": "0.2.0"
+    "@agenthead/security": "0.3.0"
   },
   "bin": {
     "agenthead-mcp": "dist/bin.js"
