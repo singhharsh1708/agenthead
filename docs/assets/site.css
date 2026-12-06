@@ -1769,14 +1769,6 @@ html.menu-locked {
   font-weight: 700;
 }
 
-.terminal-demo {
-  grid-column: 1 / -1;
-}
-
-.terminal-demo figcaption {
-  max-width: 52rem;
-}
-
 /* Playground: one task through context, route, run and verify. A frame of
    the page colour holds a title row, four equal tabs and a filled panel. The
    tabs are [data-tabs]; panels share a grid cell, so the frame keeps the
