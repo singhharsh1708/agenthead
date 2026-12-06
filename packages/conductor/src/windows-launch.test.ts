@@ -131,7 +131,7 @@ it.skipIf(process.platform !== "win32").each([".cmd", ".bat"])(
     const script = join(root, "echo args.cjs");
     await writeFile(
       script,
-      `(async () => { ${readStdin} console.log(JSON.stringify(process.argv.slice(2))); })().catch(error => { console.error(error); process.exitCode = 1; });`,
+      `(async () => { ${readStdin} if (stdin !== 'stdin prompt') throw new Error('stdin prompt was not relayed'); console.log(JSON.stringify(process.argv.slice(2))); })().catch(error => { console.error(error); process.exitCode = 1; });`,
     );
     await writeFile(
       join(root, `agent${extension}`),
