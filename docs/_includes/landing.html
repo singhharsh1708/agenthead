@@ -40,18 +40,126 @@
         >GitHub{% include stars.html %}</a
       >
     </div>
-    <div class="install">
-      <p class="install-label">Install from npm. Needs Node 22, 24 or 26.</p>
-      <div class="command-field">
-        <pre><code id="source-command">npm install --global @agenthead/cli @agenthead/mcp</code></pre>
+    <div class="install tabs" data-tabs>
+      <p class="install-label">Install. Needs Node 22, 24 or 26.</p>
+      <div class="tab-list" role="tablist" aria-label="Operating system">
         <button
-          class="copy"
+          class="tab"
           type="button"
-          data-copy-target="source-command"
-          aria-label="Copy the install command"
+          role="tab"
+          id="inst-tab-mac"
+          aria-selected="true"
+          aria-controls="inst-mac"
         >
-          Copy
+          macOS
         </button>
+        <button
+          class="tab"
+          type="button"
+          role="tab"
+          id="inst-tab-linux"
+          aria-selected="false"
+          aria-controls="inst-linux"
+          tabindex="-1"
+        >
+          Linux
+        </button>
+        <button
+          class="tab"
+          type="button"
+          role="tab"
+          id="inst-tab-windows"
+          aria-selected="false"
+          aria-controls="inst-windows"
+          tabindex="-1"
+        >
+          Windows
+        </button>
+      </div>
+      <div class="tab-panels">
+        <div
+          class="tab-panel is-active"
+          role="tabpanel"
+          id="inst-mac"
+          aria-labelledby="inst-tab-mac"
+          tabindex="0"
+        >
+          <p class="tab-panel-title">macOS</p>
+          <div class="command-field">
+            <pre><code id="cmd-mac-brew">brew install singhharsh1708/agenthead/agenthead</code></pre>
+            <button
+              class="copy"
+              type="button"
+              data-copy-target="cmd-mac-brew"
+              aria-label="Copy the Homebrew install command"
+            >
+              Copy
+            </button>
+          </div>
+          <p class="install-note">
+            Homebrew installs the npm packages and pulls in Node. With npm
+            instead:
+          </p>
+          <div class="command-field">
+            <pre><code id="cmd-mac-npm">npm install --global @agenthead/cli @agenthead/mcp</code></pre>
+            <button
+              class="copy"
+              type="button"
+              data-copy-target="cmd-mac-npm"
+              aria-label="Copy the npm install command for macOS"
+            >
+              Copy
+            </button>
+          </div>
+        </div>
+        <div
+          class="tab-panel"
+          role="tabpanel"
+          id="inst-linux"
+          aria-labelledby="inst-tab-linux"
+          tabindex="0"
+        >
+          <p class="tab-panel-title">Linux</p>
+          <div class="command-field">
+            <pre><code id="cmd-linux-npm">npm install --global @agenthead/cli @agenthead/mcp</code></pre>
+            <button
+              class="copy"
+              type="button"
+              data-copy-target="cmd-linux-npm"
+              aria-label="Copy the npm install command for Linux"
+            >
+              Copy
+            </button>
+          </div>
+        </div>
+        <div
+          class="tab-panel"
+          role="tabpanel"
+          id="inst-windows"
+          aria-labelledby="inst-tab-windows"
+          tabindex="0"
+        >
+          <p class="tab-panel-title">Windows</p>
+          <div class="command-field">
+            <pre><code id="cmd-windows-npm">npm install --global @agenthead/cli @agenthead/mcp</code></pre>
+            <button
+              class="copy"
+              type="button"
+              data-copy-target="cmd-windows-npm"
+              aria-label="Copy the npm install command for Windows"
+            >
+              Copy
+            </button>
+          </div>
+          <p class="install-note">
+            Run it in PowerShell, then open a new terminal so npm's global
+            binary directory is on <code>PATH</code>. Windows results are
+            advisory; see
+            <a href="{{ '/install.html#platform-coverage' | relative_url }}"
+              >platform coverage</a
+            >.
+          </p>
+        </div>
       </div>
       <p class="install-note">
         The CLI includes core, graph, conductor and security. You can also
@@ -63,13 +171,6 @@
           >build from source</a
         >.
       </p>
-      <details class="install-alt">
-        <summary>Install with Homebrew</summary>
-        <pre><code>brew install singhharsh1708/agenthead/agenthead</code></pre>
-        <p class="install-note">
-          Installs the npm packages and needs Node, which Homebrew pulls in.
-        </p>
-      </details>
     </div>
     <ul class="hero-agents" aria-label="Works with">
       <li>
