@@ -3,35 +3,35 @@
 product:
   - title: Context packs
     url: /packing.html
-    text: Fit stored evidence to a token budget; recover what is left out.
+    text: Budgeted, recoverable evidence
   - title: Routing
     url: /routing.html
-    text: Pick an agent, model and effort for plan, implement and verify.
-  - title: Conductor run
+    text: Select agents and effort
+  - title: Conductor
     url: /conductor-run.html
-    text: Implement, then a review by a different agent or model.
+    text: Plan, implement, review
   - title: Parallel workers
     url: /conductor-parallel.html
-    text: Run a split you planned in separate Git worktrees.
+    text: Separate Git worktrees
   - title: Security module
     url: /security-module.html
-    text: Offline scanners on scoped copies, with approved fixes.
+    text: Scoped defensive scans
   - title: Doctor
     url: /doctor.html
-    text: Check the install and apply safe repairs.
+    text: Installation diagnostics
 docs:
   - title: Quick start
     url: /quick-start.html
-    text: Connect your first agent.
+    text: Connect your first agent
   - title: Install
     url: /install.html
-    text: Release tarballs or a build from source.
+    text: Release tarballs or a build from source
   - title: CLI reference
     url: /cli.html
-    text: Every agenthead command and its options.
+    text: Every agenthead command and its options
   - title: MCP tools
     url: /mcp.html
-    text: The stdio server's tools and their inputs.
+    text: The stdio server's tools and their inputs
 integrations:
   - title: Claude Code
     url: /integrations/claude-code.html
