@@ -32,27 +32,53 @@ account.
 
 ## Quick start
 
-Requires Node 22, 24 or 26. Install from npm:
+Requires Node 22, 24 or 26. From your project, run:
+
+```sh
+npx -p @agenthead/cli -p @agenthead/mcp agenthead start
+```
+
+This installs both packages into npm's cache, detects installed coding agents,
+previews every client file, backup and local storage file, then asks
+`Apply these changes? (y/N)` before writing. Approval configures the clients,
+initializes `.agenthead/`, indexes code and runs [doctor](docs/doctor.md).
+Use `--dry-run` to preview only. Non-interactive runs require `--yes`.
+The launcher saves the MCP executable's absolute cache path so clients can start
+it after npx exits; rerun start if you clear that cache.
+
+`npx @agenthead/cli start` also resolves the CLI bin, but requires
+`agenthead-mcp` already on PATH; the two-package command above supplies it.
+For permanent binaries on PATH, install globally and run the same launcher:
 
 ```sh
 npm install --global @agenthead/cli @agenthead/mcp
+agenthead start
 ```
 
 The CLI pulls in core, graph, conductor and security automatically. Release 0.2.0
-uses exact internal version pins. Alternatively, install with Homebrew:
+uses exact internal version pins. Homebrew is another permanent installation:
 
 ```sh
 brew install singhharsh1708/agenthead/agenthead
+agenthead start
 ```
 
-Homebrew installs the npm packages and needs Node, which it pulls in. See
-[Install](docs/install.md) for project-local, release tarball and source alternatives.
-Then, in your project:
+See [Install](docs/install.md) for project-local, release tarball and source
+alternatives, or hand [AGENT_SETUP.md](AGENT_SETUP.md) to your coding agent.
+`agenthead doctor --fix` repeats safe repairs.
 
-Run `agenthead setup auto --dry-run`, then `agenthead setup auto` to configure
-installed clients and verify the install. Use `agenthead doctor --fix` to repair
-safe issues. See [Doctor](docs/doctor.md), or hand [AGENT_SETUP.md](AGENT_SETUP.md)
-to your coding agent.
+Undo from the project root (removing `.agenthead` deletes local evidence,
+project memory and indexes). Setup removal preserves unrelated settings and
+keeps original `.bak` files for manual restoration:
+
+```sh
+npx -p @agenthead/cli -p @agenthead/mcp agenthead setup auto --remove
+rm -rf .agenthead
+# If installed globally with npm:
+npm uninstall --global @agenthead/cli @agenthead/mcp
+# If installed with Homebrew instead:
+brew uninstall agenthead
+```
 
 | Agent              | Setup                         | Guide                                             |
 | ------------------ | ----------------------------- | ------------------------------------------------- |

@@ -5,14 +5,51 @@ nav_order: 3
 
 # Quick start
 
-[Install both binaries](install.md) first. One MCP server
-serves one project. Use an absolute project path in client configuration so
-changing the client's working directory cannot select another store.
+Requires Node 22, 24 or 26. In your project root:
 
-For automatic setup, run `agenthead setup auto --dry-run`, then
-`agenthead setup auto`. It detects installed clients, keeps backups, initializes
-and indexes the project, then prints [doctor](doctor.md) results. Run
-`agenthead doctor --fix` to repeat safe repairs.
+```sh
+npx -p @agenthead/cli -p @agenthead/mcp agenthead start
+```
+
+This supplies both the CLI and MCP server in npm's cache. It detects installed
+Claude Code, Codex and Cursor clients, previews every configuration file,
+instruction file, backup, database and possible SQLite sidecar, and asks
+`Apply these changes? (y/N)`. Only approval (or an explicit `--yes`) allows
+writes. It runs automatic setup, initializes and indexes the project, then
+prints [doctor](doctor.md) results and next steps. Non-TTY runs require `--yes`;
+`--dry-run` previews without prompting or writing.
+
+`npx @agenthead/cli start` resolves the CLI bin too, but does not install MCP;
+use it only when `agenthead-mcp` is already on PATH. The two-package form above
+supplies MCP and start saves its absolute executable path in new client configs,
+so they work after npx exits. Rerun start if npm's cache is removed. For lasting
+`agenthead` and `agenthead-mcp` commands on PATH, [install both binaries](install.md)
+globally with npm or Homebrew and run `agenthead start`. The per-client commands
+below assume those permanent binaries are installed.
+
+One MCP server serves one project. Run setup from that project root. Run
+`agenthead doctor --fix` to repeat safe repairs, or use
+`agenthead setup auto --dry-run` and `agenthead setup auto` for manual setup.
+
+## Undo
+
+From the project root, remove owned client entries before deleting the local
+store or uninstalling binaries. Unrelated client settings survive; original
+`.bak` files remain available for manual restoration. Deleting `.agenthead`
+removes this project's evidence, memory and code index.
+
+```sh
+npx -p @agenthead/cli -p @agenthead/mcp agenthead setup auto --remove
+rm -rf .agenthead
+# If installed globally with npm:
+npm uninstall --global @agenthead/cli @agenthead/mcp
+# If installed with Homebrew instead:
+brew uninstall agenthead
+```
+
+For a permanent installation, `agenthead setup auto --remove` is equivalent.
+Repeat the project cleanup in each checkout you configured. npm's cached npx
+packages do not constitute a global installation.
 
 ## Claude Code
 

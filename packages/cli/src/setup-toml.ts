@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { CommandError } from "./context.js";
 import type { Decision } from "./setup-command.js";
+import { isSetupMcpCommand } from "./mcp-command.js";
 
 type Value = string | number | boolean | Value[];
 interface Table {
@@ -221,9 +222,13 @@ export function codexConfig(
   root: string,
   remove: boolean,
   force = false,
+  mcpCommand?: string,
 ): Decision | undefined {
   if (remove && before === undefined) return undefined;
-  const created = `[mcp_servers.agenthead]\ncommand = "agenthead-mcp"\nargs = [${JSON.stringify(root)}]\n`;
+  const block = (command: string) =>
+    `[mcp_servers.agenthead]\ncommand = ${JSON.stringify(command)}\nargs = [${JSON.stringify(root)}]\n`;
+  const launchCommand = mcpCommand ?? "agenthead-mcp";
+  let created = block(launchCommand);
   const lines = before?.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const parsed = tables(lines);
   const existing = parsed.get(JSON.stringify(target));
@@ -243,6 +248,7 @@ export function codexConfig(
         };
   }
   const command = existing.values.get("command")?.value;
+  if (remove && isSetupMcpCommand(command)) created = block(command);
   const args = existing.values.get("args")?.value;
   const mentions = (v: Value | undefined) =>
     typeof v === "string" && v.includes("agenthead-mcp");
@@ -270,7 +276,13 @@ export function codexConfig(
         `${file} already has a agenthead server that does not run agenthead-mcp; nothing was changed`,
       );
     }
-    if (!matchesRoot && force) {
+    const repin =
+      mcpCommand !== undefined &&
+      isSetupMcpCommand(command) &&
+      command !== mcpCommand &&
+      existing.values.size === 2 &&
+      children.length === 0;
+    if ((!matchesRoot && force) || (matchesRoot && repin)) {
       // Replace the launch command and args together (including wrappers such
       // as npx), retaining other settings, child tables and unrelated bytes.
       const dropped = new Set(
@@ -282,7 +294,7 @@ export function codexConfig(
           index === existing.line
             ? [
                 line.endsWith("\n") ? line : line + newline,
-                `command = "agenthead-mcp"${newline}args = [${JSON.stringify(root)}]${newline}`,
+                `command = ${JSON.stringify(launchCommand)}${newline}args = [${JSON.stringify(root)}]${newline}`,
               ]
             : dropped.has(index)
               ? []
@@ -297,7 +309,7 @@ export function codexConfig(
     !(force && runsAgentHead) &&
     (children.length > 0 ||
       existing.values.size !== 2 ||
-      command !== "agenthead-mcp" ||
+      !isSetupMcpCommand(command) ||
       !matchesRoot)
   ) {
     return {

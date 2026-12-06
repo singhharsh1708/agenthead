@@ -19,6 +19,7 @@ import { skill } from "./claude-code-skill.js";
 import { codexConfig } from "./setup-toml.js";
 import { cursorRule, editAgents } from "./setup-instructions.js";
 import { previousGuidanceHashes } from "./setup-guidance-hashes.js";
+import { isSetupMcpCommand } from "./mcp-command.js";
 import {
   CommandError,
   UsageError,
@@ -147,10 +148,24 @@ function addServer(
   config: JsonObject,
   file = mcpFile,
   entry = server,
+  pinCommand = false,
 ): boolean {
   const servers = objectField(config, "mcpServers", file);
   if (Object.hasOwn(servers, serverName)) {
-    if (isAgentHeadServer(servers[serverName])) return false;
+    const existing = servers[serverName];
+    if (isAgentHeadServer(existing)) {
+      if (
+        pinCommand &&
+        isObject(existing) &&
+        isSetupMcpCommand(existing.command) &&
+        existing.command !== entry.command &&
+        isDeepStrictEqual({ ...existing, command: entry.command }, entry)
+      ) {
+        servers[serverName] = structuredClone(entry);
+        return true;
+      }
+      return false;
+    }
     throw new CommandError(
       `${file} already has a "${serverName}" server that does not run agenthead-mcp; ` +
         "rename or remove it, then run again. Nothing was changed",
@@ -172,7 +187,12 @@ function removeServer(
   const servers = config["mcpServers"];
   if (!isObject(servers) || !Object.hasOwn(servers, serverName)) return false;
   // Only the exact entry setup writes: anything else may be someone's own.
-  if (!isDeepStrictEqual(servers[serverName], entry)) {
+  const existing = servers[serverName];
+  if (
+    !isObject(existing) ||
+    !isSetupMcpCommand(existing.command) ||
+    !isDeepStrictEqual({ ...existing, command: entry.command }, entry)
+  ) {
     notes.push(`its "${serverName}" server is not the one setup writes`);
     return false;
   }
@@ -340,6 +360,10 @@ export async function setup(
   // Every path is checked before anything is written: none may leave the
   // project or pass through a symbolic link, the backups included.
   const boundary = new WorkspaceBoundary(ctx.cwd);
+  const launch = {
+    command: ctx.mcpCommand ?? server.command,
+    args: server.args,
+  };
   const projectServer = { command: "agenthead-mcp", args: [boundary.root] };
   if (target === "generic") {
     // A pasteable configuration only: no files or backups, even with --remove.
@@ -451,8 +475,9 @@ export async function setup(
       mcpFile,
       editJson(
         mcpFile,
-        (config) => addServer(config),
-        (config, notes) => removeServer(config, notes),
+        (config) =>
+          addServer(config, mcpFile, launch, ctx.mcpCommand !== undefined),
+        (config, notes) => removeServer(config, notes, mcpFile, launch),
       ),
     );
     plan(skillFile, editOwned(skill, previousGuidanceHashes.skill));
@@ -461,7 +486,13 @@ export async function setup(
     }
   } else if (target === "codex") {
     plan(".codex/config.toml", (before) =>
-      codexConfig(before, boundary.root, remove, values.force === true),
+      codexConfig(
+        before,
+        boundary.root,
+        remove,
+        values.force === true,
+        ctx.mcpCommand,
+      ),
     );
     plan("AGENTS.md", (before) => editAgents(before, remove));
   } else {
@@ -469,14 +500,15 @@ export async function setup(
     // Cursor resolves this to the project containing .cursor/mcp.json, so a
     // committed config also serves the right store in a clone or worktree.
     const cursorServer = {
-      command: "agenthead-mcp",
+      command: launch.command,
       args: ["${workspaceFolder}"],
     };
     plan(
       file,
       editJson(
         file,
-        (config) => addServer(config, file, cursorServer),
+        (config) =>
+          addServer(config, file, cursorServer, ctx.mcpCommand !== undefined),
         (config, notes) => removeServer(config, notes, file, cursorServer),
       ),
     );

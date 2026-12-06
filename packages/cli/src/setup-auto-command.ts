@@ -8,9 +8,21 @@ import {
   type ClientId,
 } from "./doctor-probes.js";
 import { diagnose, renderDoctor } from "./doctor-command.js";
-import { setup } from "./setup-command.js";
+import { setup, type FileResult } from "./setup-command.js";
+import type { DoctorReport } from "./doctor-command.js";
 
-function planCommands(root: string): string[] {
+export interface AutoSetupReport {
+  schemaVersion: 1;
+  projectRoot: string;
+  dryRun: boolean;
+  remove: boolean;
+  clients: { target: string; files: FileResult[]; error: string | null }[];
+  plannedCommands: string[];
+  doctor: DoctorReport | null;
+  exitCode: number;
+}
+
+function planCommands(root: string, inspectStorage = true): string[] {
   const commands: string[] = [];
   // Match doctor's repair prerequisites without starting MCP or writing storage.
   try {
@@ -19,6 +31,10 @@ function planCommands(root: string): string[] {
   } catch {
     return ["agenthead doctor"];
   }
+  // SQLite read-only connections can still create WAL/SHM files. Start must
+  // not even open them before approval; conservatively preview both repairs.
+  if (!inspectStorage)
+    return ["agenthead init", "agenthead graph index", "agenthead doctor"];
   try {
     if (!doctorProbes.storeExists(root)) commands.push("agenthead init");
     else {
@@ -46,11 +62,18 @@ function planCommands(root: string): string[] {
 
 export async function setupAuto(
   ctx: Context,
-  options: { dryRun: boolean; remove: boolean; json: boolean },
+  options: {
+    dryRun: boolean;
+    remove: boolean;
+    json: boolean;
+    inspectStorage?: boolean;
+  },
 ): Promise<number> {
   const root = resolveProjectRoot(undefined, ctx.cwd);
   const project = { ...ctx, cwd: root };
-  const plannedCommands = options.remove ? [] : planCommands(root);
+  const plannedCommands = options.remove
+    ? []
+    : planCommands(root, options.inspectStorage);
   const agents = await discoverAgents({ cwd: root });
   // Removal also cleans owned config for clients that have since been uninstalled.
   const targets = (Object.keys(clientTargets) as ClientId[]).filter(
@@ -58,8 +81,7 @@ export async function setupAuto(
       options.remove ||
       agents.some((agent) => agent.id === id && agent.installed),
   );
-  const results: { target: string; files: unknown[]; error: string | null }[] =
-    [];
+  const results: AutoSetupReport["clients"] = [];
   for (const id of targets) {
     let output = "";
     try {
@@ -81,7 +103,7 @@ export async function setupAuto(
       );
       results.push({
         target: clientTargets[id],
-        files: (JSON.parse(output) as { files: unknown[] }).files,
+        files: (JSON.parse(output) as { files: FileResult[] }).files,
         error: null,
       });
     } catch (error) {

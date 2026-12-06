@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   cpSync,
   lstatSync,
   mkdirSync,
@@ -13,6 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import { basename, delimiter, dirname, join, posix, sep } from "node:path";
 import process from "node:process";
 import { createInterface } from "node:readline";
@@ -101,9 +103,9 @@ function resolveDependency(packages, location, name) {
   }
 }
 
-async function handshake(bin) {
-  const child = spawn(process.execPath, [bin, project], {
-    cwd: project,
+async function handshake(bin, target = project) {
+  const child = spawn(process.execPath, [bin, target], {
+    cwd: target,
     env,
     stdio: "pipe",
   });
@@ -201,6 +203,171 @@ async function handshake(bin) {
     child.kill("SIGKILL");
     await closed;
   }
+}
+
+// Exercise npm's actual npx resolver/installer in a clean directory. Seed an
+// isolated offline registry cache from packed fixtures, including all runtime
+// dependencies. No network, global install or workspace link can mask a gap.
+async function npxSmoke(packages) {
+  const directory = join(temp, "npx project with spaces");
+  mkdirSync(directory);
+  const fakeBin = join(temp, "npx fake agents");
+  mkdirSync(fakeBin);
+  const cursor = join(
+    fakeBin,
+    process.platform === "win32" ? "cursor-agent.cmd" : "cursor-agent",
+  );
+  writeFileSync(
+    cursor,
+    process.platform === "win32"
+      ? "@echo off\r\nexit /b 1\r\n"
+      : `#!${process.execPath}\nthrow new Error('must not run an agent');\n`,
+  );
+  if (process.platform !== "win32") chmodSync(cursor, 0o755);
+  writeFileSync(join(directory, "example.ts"), "export const smoke = 1;\n");
+  const launchEnv = {
+    ...env,
+    INIT_CWD: directory,
+    PATH: [fakeBin, dirname(process.execPath)].join(delimiter),
+    npm_config_script_shell:
+      process.platform === "win32"
+        ? join(process.env.SystemRoot, "System32", "cmd.exe")
+        : "/bin/sh",
+    npm_config_registry: "https://agenthead-pack.invalid/",
+    npm_config_ignore_scripts: "true", // fixtures include the built SQLite binding
+    npm_config_audit: "false",
+    npm_config_fund: "false",
+    npm_config_cache: join(temp, "npx-cache"),
+  };
+  // Use the running npm's own cache implementation and its HTTP cache metadata
+  // format, rather than depending on a separately installed cacache version.
+  const npmRequire = createRequire(realpathSync.native(npmCli));
+  const cacache = npmRequire("cacache");
+  const cache = join(launchEnv.npm_config_cache, "_cacache");
+  const fixtures = new Map();
+  for (const [location, entry] of Object.entries(packages)) {
+    const name = location.split("node_modules/").at(-1);
+    const workspace = byName.get(name);
+    const manifest = readJson(
+      join(root, workspace?.location ?? location, "package.json"),
+    );
+    const tarball = `${launchEnv.npm_config_registry}tarballs/${fixtures.size}-${manifest.version}.tgz`;
+    const versions = fixtures.get(name) ?? {};
+    versions[manifest.version] = {
+      ...manifest,
+      dist: { tarball, integrity: entry.integrity },
+    };
+    fixtures.set(name, versions);
+    // Pacote reads cached tarball content by integrity, independently of URL.
+    await cacache.put(
+      cache,
+      tarball,
+      readFileSync(entry.resolved.slice("file:".length)),
+      { integrity: entry.integrity },
+    );
+  }
+  for (const [name, versions] of fixtures) {
+    const url = launchEnv.npm_config_registry + name.replace("/", "%2f");
+    const latest = Object.keys(versions)
+      .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))
+      .at(-1);
+    const body = JSON.stringify({ name, "dist-tags": { latest }, versions });
+    for (const accept of [
+      "application/json",
+      "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*",
+    ]) {
+      await cacache.put(cache, `make-fetch-happen:request-cache:${url}`, body, {
+        metadata: {
+          time: Date.now(),
+          url,
+          reqHeaders: { accept },
+          resHeaders: {
+            "content-type": "application/json",
+            "cache-control": "public, max-age=31536000",
+          },
+          options: { compress: true },
+        },
+      });
+    }
+  }
+  const npxCli = join(dirname(realpathSync.native(npmCli)), "npx-cli.js");
+  const npx = (args) =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [npxCli, "--yes", ...args], {
+        cwd: directory,
+        env: launchEnv,
+        stdio: "pipe",
+        timeout: smokeTimeoutMs,
+      });
+      let stdout = "",
+        stderr = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
+      child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+      child.once("error", reject);
+      child.once("close", (code, signal) => {
+        if (signal || ![0, 2].includes(code))
+          reject(
+            new Error(
+              `npx ${args.join(" ")} failed (${code}, ${signal}): ${stderr}\n${stdout}`,
+            ),
+          );
+        else
+          resolve(
+            stdout
+              .trim()
+              .split("\n")
+              .map((line) => JSON.parse(line)),
+          );
+      });
+      child.stdin.end();
+    });
+  const [preview] = await npx([
+    "@agenthead/cli",
+    "start",
+    "--dry-run",
+    "--json",
+  ]);
+  assert.equal(preview.phase, "preview");
+  assert.equal(
+    preview.mcpCommand,
+    null,
+    "CLI alone must not accidentally find a global MCP",
+  );
+  assert.ok(
+    !lstatSync(join(directory, ".agenthead"), { throwIfNoEntry: false }),
+  );
+  const [plan, result] = await npx([
+    "-p",
+    "@agenthead/cli",
+    "-p",
+    "@agenthead/mcp",
+    "agenthead",
+    "start",
+    "--yes",
+    "--json",
+  ]);
+  assert.equal(plan.phase, "preview");
+  assert.ok(plan.mcpCommand.startsWith(launchEnv.npm_config_cache));
+  assert.equal(result.phase, "complete");
+  assert.equal(result.doctor.summary.fail, 0);
+  assert.equal(
+    result.doctor.checks.find((check) => check.id === "mcp").status,
+    "ok",
+  );
+  assert.ok(readFileSync(join(directory, ".agenthead/graph.db")).length > 0);
+  assert.equal(
+    readJson(join(directory, ".cursor/mcp.json")).mcpServers.agenthead.command,
+    plan.mcpCommand,
+  );
+  // npx has exited and its PATH is gone; the cached MCP still launches.
+  const cachedMcp = join(
+    dirname(dirname(plan.mcpCommand)),
+    "@agenthead/mcp/dist/bin.js",
+  );
+  await handshake(cachedMcp, directory);
+  process.stdout.write(
+    "npx smoke: CLI bin inference and two-package CLI + MCP installation passed.\n",
+  );
 }
 
 try {
@@ -379,6 +546,7 @@ try {
       readFileSync(join(root, location, "THIRD_PARTY_NOTICES.md"), "utf8"),
     );
   }
+  await npxSmoke(packages);
   // Commands must still work after removing every tarball and staging directory.
   rmSync(tarballs, { recursive: true });
   rmSync(stage, { recursive: true });
