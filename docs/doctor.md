@@ -5,8 +5,6 @@ nav_order: 26
 
 # Installation doctor
 
-> **On main, not in v0.1.0 yet.** `setup auto`, `doctor` and `security` ship in the next release; build from source to use them now.
-
 Run `agenthead setup auto` in the project to configure installed clients,
 initialize the store, index code and run doctor. Preview with
 `agenthead setup auto --dry-run`; it plans files and backups without writing or
@@ -66,7 +64,7 @@ and secret checks. It reruns all checks and exits according to the final result;
 failed repair attempts remain in `fixes`. Repeating safe fixes is idempotent.
 
 For PATH/version failures, the suggested global install uses the running CLI's
-version and expects the matching five release tarballs at
+version and expects the matching six release tarballs at
 `/absolute/path/to/artifacts`; substitute their download directory, following
 [Install](install.md). Include npm's global binary directory in both terminal
 and client PATH. Ask the user before installing software or logging in, piping

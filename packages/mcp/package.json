@@ -1,7 +1,6 @@
 {
   "name": "@agenthead/mcp",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,17 +13,18 @@
   "files": [
     "dist",
     "THIRD_PARTY_NOTICES.md",
-    "LICENSE"
+    "LICENSE",
+    "README.md"
   ],
   "dependencies": {
-    "@agenthead/core": "0.1.0",
-    "@agenthead/graph": "0.1.0",
+    "@agenthead/core": "0.2.0",
+    "@agenthead/graph": "0.2.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "4.6.7",
-    "@agenthead/security": "0.1.0"
+    "@agenthead/security": "0.2.0"
   },
   "bin": {
-    "agenthead-mcp": "./dist/bin.js"
+    "agenthead-mcp": "dist/bin.js"
   },
   "license": "Apache-2.0",
   "engines": {
@@ -32,5 +32,25 @@
   },
   "scripts": {
     "prepack": "tsc -b --force && node ../../scripts/prepare-package.mjs"
-  }
+  },
+  "description": "AgentHead MCP server for local context, evidence recovery, code navigation and security.",
+  "keywords": [
+    "agenthead",
+    "mcp",
+    "model-context-protocol",
+    "context",
+    "code-navigation",
+    "security"
+  ],
+  "author": "Harsh Singh",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/singhharsh1708/agenthead.git",
+    "directory": "packages/mcp"
+  },
+  "homepage": "https://singhharsh1708.github.io/agenthead/",
+  "bugs": "https://github.com/singhharsh1708/agenthead/issues"
 }

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.2.0 (2026-12-06)
+
+- Prepare the first public npm release of `@agenthead/core`, `graph`, `conductor`,
+  `security`, `cli` and `mcp`, with exact internal version pins. The root and bench
+  packages remain private.
+- Add `agenthead doctor` with ordered checks, JSON diagnostics and safe fixes,
+  `agenthead setup auto` with dry-run and removal support, and `AGENT_SETUP.md`.
+  Doctor reads existing stores without migration and detects Claude keychain login.
+- Add `@agenthead/security`: scoped local scanner adapters, SARIF ingest, findings,
+  SBOMs, append-only audit records, expiring single-use approvals and a verified
+  remediation flow, exposed through CLI commands and MCP tools.
+- Add repository-checkout benchmark tasks pinned to commits and patch hashes,
+  `agenthead-bench validate`, and a sandboxed argv-only `run_command` tool. Keep
+  hidden tests and fixes separate until scoring.
+- Fix verifier CHECK reporting to include only commands relied on for the verdict;
+  record reviewer verdicts, downgrade reasons and redacted findings. Preflight
+  Python checks and report checks that passed while the verifier blocked.
+- Raise routed benchmark attempt timeouts to a 30-minute default and a one-hour
+  maximum, passing the remaining run budget to each agent call.
+- Expand CI to Linux, macOS and Windows with Node 22, 24 and 26, plus docs builds,
+  link checks, dependency review, CodeQL, security auditing and offline smoke tests.
+  Windows checks remain advisory.
+- Redesign and polish the documentation site with branding, search, navigation,
+  data figures and reduced-motion support. Add company setup requests, contact
+  email and sponsor links.
+  Add dark mode, a redesigned landing page, docs layout and sitemap (#145).
+- Publish team-vs-single results on ten small tasks: all 40 attempts passed.
+  Estimated team cost per success was 36.4% lower with baseline context and 39.5%
+  lower with AgentHead packs, with longer wall time. The pack effects of -6.8%
+  for teams and -2.0% for single runs have intervals crossing zero.
+
 ## 0.1.0 (2026-12-05)
 
 First tagged version. The project was called Cortex before this release.

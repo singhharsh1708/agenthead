@@ -32,9 +32,22 @@ account.
 
 ## Quick start
 
-Requires Node 22. AgentHead is not on npm yet. Install the
-[v0.1.0 release tarballs](https://github.com/singhharsh1708/agenthead/releases/tag/v0.1.0) or build from source; see
-[Install](docs/install.md). Then, in your project:
+Requires Node 22, 24 or 26. Install from npm:
+
+```sh
+npm install --global @agenthead/cli @agenthead/mcp
+```
+
+The CLI pulls in core, graph, conductor and security automatically. Release 0.2.0
+uses exact internal version pins. Alternatively, install with Homebrew:
+
+```sh
+brew install singhharsh1708/agenthead/agenthead
+```
+
+Homebrew installs the npm packages and needs Node, which it pulls in. See
+[Install](docs/install.md) for project-local, release tarball and source alternatives.
+Then, in your project:
 
 Run `agenthead setup auto --dry-run`, then `agenthead setup auto` to configure
 installed clients and verify the install. Use `agenthead doctor --fix` to repair
