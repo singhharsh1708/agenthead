@@ -88,7 +88,7 @@ it("discovers routed comparisons on the docs site without treating routing files
         ok: true,
         status: 200,
         json: async () =>
-          url.includes("api.github.com")
+          new URL(url).hostname === "api.github.com"
             ? {
                 truncated: false,
                 tree: [
@@ -140,7 +140,7 @@ it("renders both committed routed comparisons, Codex and Claude, with their own 
       ok: true,
       status: 200,
       json: async () =>
-        url.includes("api.github.com")
+        new URL(url).hostname === "api.github.com"
           ? {
               truncated: false,
               tree: paths.map((path) => ({ path, type: "blob" })),
