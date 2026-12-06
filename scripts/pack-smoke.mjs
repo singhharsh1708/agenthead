@@ -267,7 +267,7 @@ async function npxSmoke(packages) {
     );
   }
   for (const [name, versions] of fixtures) {
-    const url = launchEnv.npm_config_registry + name.replace("/", "%2f");
+    const url = launchEnv.npm_config_registry + name.replaceAll("/", "%2f");
     const latest = Object.keys(versions)
       .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))
       .at(-1);

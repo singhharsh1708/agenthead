@@ -173,6 +173,8 @@ it("lists every client file, backup, database and sidecar in a write-free previe
   const before = snapshot();
   const result = await cli(["start", "--dry-run"]);
   expect(result.code).toBe(0);
+  // Windows prints native separators; compare with forward slashes.
+  const stdout = result.stdout.replaceAll("\\", "/");
   for (const file of [
     ".mcp.json",
     ".mcp.json.bak",
@@ -185,12 +187,12 @@ it("lists every client file, backup, database and sidecar in a write-free previe
     ".cursor/mcp.json.bak",
     ".cursor/rules/agenthead.mdc",
   ])
-    expect(result.stdout).toContain(file);
+    expect(stdout).toContain(file);
   for (const name of ["agenthead", "graph"])
     for (const suffix of ["", "-wal", "-shm", "-journal"])
-      expect(result.stdout).toContain(`.agenthead/${name}.db${suffix}`);
+      expect(stdout).toContain(`.agenthead/${name}.db${suffix}`);
   for (const command of ["init", "graph index", "doctor"])
-    expect(result.stdout).toContain(`Planned: agenthead ${command}`);
+    expect(stdout).toContain(`Planned: agenthead ${command}`);
   expect(result.stderr).toBe("");
   expect(snapshot()).toEqual(before);
 });
