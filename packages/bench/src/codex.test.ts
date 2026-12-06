@@ -6,6 +6,7 @@ import {
   readStdin,
   signalArgs,
   slashPath,
+  waitForExit,
 } from "../../../test/helpers.js";
 import { execFile, spawn } from "node:child_process";
 import {
@@ -762,8 +763,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       // Windows termination is immediate; there is no graceful SIGTERM delivery.
       await expect(access(term)).rejects.toThrow();
     }
-    for (const pid of JSON.parse(await readFile(state, "utf8")) as number[])
-      expect(() => process.kill(pid, 0)).toThrow();
+    await waitForExit(JSON.parse(await readFile(state, "utf8")) as number[]);
     expect(
       await readFile(join(env.CODEX_HOME!, "auth.json"), "utf8"),
     ).toContain(
@@ -1008,7 +1008,7 @@ it("kills an active Codex process and cleans the attempt on CLI SIGTERM", async 
     if (process.platform === "win32") child.send("SIGTERM");
     else child.kill("SIGTERM");
     expect(await closed).toBe(143);
-    expect(() => process.kill(state!.pid, 0)).toThrow();
+    await waitForExit([state!.pid]);
     expect(
       await readFile(join(env.CODEX_HOME!, "auth.json"), "utf8"),
     ).toContain("rotated-on-interrupt");

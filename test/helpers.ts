@@ -104,3 +104,29 @@ export const hangingTree = (pidFile: string) => [
   "-e",
   `const {spawn} = require('node:child_process'); spawn(process.execPath, ['-e', ${JSON.stringify(`require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`)}], {stdio: 'inherit'}); setInterval(() => {}, 1000);`,
 ];
+
+/**
+ * Wait until each process has exited. Windows' taskkill returns once
+ * termination starts, so a process can still look alive right after it.
+ * EPERM means the PID now belongs to another user's process.
+ */
+export async function waitForExit(
+  pids: readonly number[],
+  timeoutMs = 5000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (const pid of pids) {
+    for (;;) {
+      try {
+        process.kill(pid, 0);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ESRCH" || code === "EPERM") break;
+        throw error;
+      }
+      if (Date.now() > deadline)
+        throw new Error(`Process ${pid} still running after ${timeoutMs} ms`);
+      await new Promise((done) => setTimeout(done, 50));
+    }
+  }
+}
