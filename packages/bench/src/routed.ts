@@ -156,6 +156,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
     const start = performance.now();
     const timeout = config.attemptTimeoutMs ?? ROUTED_DEFAULT_TIMEOUT_MS;
     let timedOut = false;
+    let callTimedOut = false;
     let fatal: StopRunError | undefined;
     const times: number[] = [];
     const thisSignal = this.signal;
@@ -176,7 +177,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
           const result = await adapter.run({
             ...options,
             signal: thisSignal,
-            timeoutMs: remaining,
+            timeoutMs: Math.min(options.timeoutMs ?? remaining, remaining),
             permissions:
               config.permissions === "read-only"
                 ? "read-only"
@@ -188,7 +189,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
               AGENTHEAD_BENCH_CONTEXT: context.configuration,
             },
           });
-          timedOut ||= result.timedOut;
+          callTimedOut ||= result.timedOut;
           return result;
         } catch (error) {
           if (error instanceof StopRunError) fatal = error;
@@ -204,7 +205,6 @@ export class RoutedAgentAdapter implements AgentAdapter {
         cwd: context.workspace,
         budgetTokens: config.budgetTokens ?? DEFAULT_BUDGET_TOKENS,
         maxRounds: config.maxRounds ?? DEFAULT_MAX_ROUNDS,
-        timeoutMs: timeout,
       },
       {
         adapters,
@@ -268,6 +268,8 @@ export class RoutedAgentAdapter implements AgentAdapter {
       if (fatal) throw fatal;
       if (timedOut)
         throw new AgentTimeoutError("Routed attempt wall-time limit reached");
+      if (summary.status === "failed" && callTimedOut)
+        throw new AgentTimeoutError(summary.reason);
       if (summary.status === "budget")
         throw new AgentBudgetError(summary.reason);
       throw new Error(`Conductor ${summary.status}: ${summary.reason}`);

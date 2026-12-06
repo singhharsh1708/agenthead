@@ -12,6 +12,20 @@ if (name === "claude" && args[0] === "auth" && args[1] === "status") {
   console.log(JSON.stringify({ loggedIn: true }));
   process.exit(0);
 }
+if (name === "claude" && args.slice(-2).join(" ") === "sandbox status") {
+  console.log(
+    JSON.stringify({
+      statusVersion: 3,
+      supported: true,
+      enabled: true,
+      unavailableReason: null,
+      strictMode: true,
+      filesystemPolicy: "strict",
+      autoAllowBashIfSandboxed: true,
+    }),
+  );
+  process.exit(0);
+}
 let prompt = "";
 process.stdin.setEncoding("utf8");
 for await (const chunk of process.stdin) prompt += chunk;

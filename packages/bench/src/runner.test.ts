@@ -707,3 +707,127 @@ describe("task file integrity", () => {
     }
   });
 });
+
+it("captures capped secret-filtered check tails and check wall time in JSON and Markdown", async () => {
+  const secret = "check-secret-from-environment";
+  const old = process.env.AGENTHEAD_CHECK_SECRET;
+  process.env.AGENTHEAD_CHECK_SECRET = secret;
+  try {
+    const noisy: Task = {
+      ...task,
+      check: [
+        "node",
+        "-e",
+        `
+      process.stdout.write('old beginning\\n' + '😀'.repeat(6000) + '\\n');
+      process.stderr.write('old stderr\\n' + 'x'.repeat(8000) + '\\n');
+      process.stdout.write('tail stdout ' + process.env.AGENTHEAD_CHECK_SECRET.slice(0, 10));
+      setTimeout(() => {
+        process.stdout.write(process.env.AGENTHEAD_CHECK_SECRET.slice(10) + '\\n');
+        process.stderr.write('tail stderr password=do-not-report-this\\n');
+        process.exitCode = 1;
+      }, 20);
+    `,
+      ],
+    };
+    const agent: Agent = {
+      name: "fake",
+      async run(_, context) {
+        expect(context.input).not.toContain("tail stdout");
+        return { inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
+      },
+    };
+    const attempts = await runTasks([noisy], agent, config);
+    for (const attempt of attempts) {
+      expect(attempt.check).toMatchObject({ outcome: "failed", exitCode: 1 });
+      expect(attempt.checkWallTimeMs).toBeGreaterThan(0);
+      expect(attempt.check?.wallTimeMs).toBe(attempt.checkWallTimeMs);
+      for (const tail of [
+        attempt.check!.stdoutTail,
+        attempt.check!.stderrTail,
+      ]) {
+        expect(Buffer.byteLength(tail)).toBeLessThanOrEqual(4096);
+        expect(tail).not.toMatch(
+          /old beginning|old stderr|�|check-secret-from-environment|do-not-report-this/,
+        );
+        expect(tail).toContain("[REDACTED");
+      }
+      expect(attempt.check!.stdoutTail).toContain("tail stdout");
+      expect(attempt.check!.stderrTail).toContain("tail stderr");
+    }
+    const report = buildReport(config, attempts);
+    expect(report.tasks[0]!.baseline.checkWallTimeMs).toBeGreaterThan(0);
+    expect(renderMarkdown(report)).toContain("Check wall time (s)");
+    for (const rendered of [serializeReport(report), renderMarkdown(report)]) {
+      expect(rendered).toContain("tail stdout");
+      expect(rendered).toContain("tail stderr");
+      expect(rendered).not.toContain(secret);
+    }
+  } finally {
+    if (old === undefined) delete process.env.AGENTHEAD_CHECK_SECRET;
+    else process.env.AGENTHEAD_CHECK_SECRET = old;
+  }
+});
+
+it("preserves partial check output and timing on timeout", async () => {
+  const hanging: Task = {
+    ...task,
+    check: [
+      "node",
+      "-e",
+      "console.log('before timeout'); setInterval(() => {}, 1000)",
+    ],
+  };
+  const attempts = await runTasks(
+    [hanging],
+    {
+      name: "fake",
+      async run() {
+        return { inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
+      },
+    },
+    { ...config, checkTimeoutMs: 500 },
+  );
+  for (const attempt of attempts) {
+    expect(attempt.reason).toBe("timeout");
+    expect(attempt.check?.outcome).toBe("timeout");
+    expect(attempt.check?.stdoutTail).toContain("before timeout");
+    expect(attempt.checkWallTimeMs).toBeGreaterThanOrEqual(450);
+  }
+});
+
+it.each(["preflight failed: prepare a venv", "provider unavailable"])(
+  "surfaces runner-owned stop reasons: %s",
+  async (message) => {
+    const stops: string[] = [];
+    const attempts = await runTasks(
+      [task],
+      {
+        name: "fake",
+        async run() {
+          throw new StopRunError(message);
+        },
+      },
+      { ...config, onStop: (reason) => stops.push(reason) },
+    );
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]?.error).toBe(message);
+    expect(stops).toEqual([message]);
+  },
+);
+
+it("reports budget as the reason only when the runner budget stops later attempts", async () => {
+  const stops: string[] = [];
+  const attempts = await runTasks(
+    [task],
+    {
+      name: "fake",
+      async run() {
+        return { inputTokens: 1_000_000, outputTokens: 0, cachedTokens: 0 };
+      },
+    },
+    { ...config, runBudget: 0.5, onStop: (reason) => stops.push(reason) },
+  );
+  expect(attempts).toHaveLength(1);
+  expect(stops).toEqual(["The run budget was spent."]);
+});

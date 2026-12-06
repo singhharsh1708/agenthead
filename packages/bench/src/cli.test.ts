@@ -16,6 +16,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { claudePricing, type MessagesClient } from "./claude.js";
 import { runCli } from "./cli.js";
+import * as runnerModule from "./runner.js";
 import { calculateCost } from "./pricing.js";
 import { roundCost, type Report } from "./report.js";
 
@@ -131,6 +132,10 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         // Every task but incident-trace is a noop for AgentHead.
         noopAttempts: configuration === "agenthead" ? 18 : 0,
         wallTimeMs: attempts.reduce((sum, a) => sum + a.wallTimeMs, 0),
+        checkWallTimeMs: attempts.reduce(
+          (sum, a) => sum + (a.checkWallTimeMs ?? 0),
+          0,
+        ),
         tasks: 7,
         tasksSolved: 3,
       });
@@ -752,3 +757,42 @@ describe("agenthead-bench run --agent claude, with a mocked client", () => {
     );
   });
 });
+
+it.each([
+  undefined,
+  "Python preflight: prepare a venv on PATH or set AGENTHEAD_BENCH_PYTHON",
+  "The run budget was spent.",
+])(
+  "prints the real stop reason without inventing a budget stop: %s",
+  async (reason) => {
+    const directory = await mkdtemp(join(tmpdir(), "bench-stop-reason-"));
+    const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const runner = vi
+      .spyOn(runnerModule, "runTasks")
+      .mockImplementation(async (_tasks, _agent, config) => {
+        if (reason) config.onStop?.(reason);
+        return [];
+      });
+    try {
+      const file = join(directory, "report.json");
+      await runCli(["run", "--agent", "fake", "--tasks", tasks, "--out", file]);
+      const report: Report = JSON.parse(await readFile(file, "utf8"));
+      const expected =
+        reason ?? "The run stopped before all attempts completed.";
+      expect(report.stopped?.reason).toBe(expected);
+      const text = output.mock.calls.map(([arg]) => String(arg)).join("");
+      expect(text).toContain(expected);
+      expect(stderr.mock.calls.map(([arg]) => String(arg)).join("")).toContain(
+        expected,
+      );
+      if (reason !== "The run budget was spent.")
+        expect(text).not.toContain("budget was spent");
+    } finally {
+      stderr.mockRestore();
+      runner.mockRestore();
+      output.mockRestore();
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);

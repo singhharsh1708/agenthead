@@ -219,7 +219,7 @@ const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({args, cwd: process.cwd()}) + '\\n');
 if (args.includes('-c')) {
-  if (!args.includes('import pytest, sys; print(sys.executable)')) process.exit(1);
+  if (!args.includes('import sys; print(sys.executable)')) process.exit(1);
   console.log(${JSON.stringify(python)});
 } else if (args.includes('-m')) {
   if (args.slice(-3).join(' ') !== '-m pytest --version') process.exit(1);
@@ -278,7 +278,7 @@ if (args.includes('-c')) {
         .map((line) => JSON.parse(line) as { args: string[]; cwd: string });
       expect(
         pythonCalls.filter((call) => call.args.includes("-c")),
-      ).toHaveLength(2);
+      ).toHaveLength(1);
       expect(
         pythonCalls.filter((call) => call.args.includes("-m")),
       ).toHaveLength(12);
@@ -309,25 +309,28 @@ if (args.includes('-c')) {
         );
       vi.stubEnv("AGENTHEAD_BENCH_PYTHON", python);
       const { adapter, calls } = fake();
-      const attempts = await runTasks(
-        [
-          {
-            ...tasks[0]!,
-            group: "python",
-            check: ["python3", "-I", "-B", "{taskDir}/check.py"],
-          },
-        ],
-        new RoutedAgentAdapter("team", [adapter]),
-        config("team"),
-      );
+      const onStop = vi.fn();
+      // A non-Python task comes first: preflight must reject the whole selection
+      // before that task can spend any model usage.
+      await expect(
+        runTasks(
+          [
+            tasks[0]!,
+            {
+              ...tasks[0]!,
+              id: "python-task",
+              group: "python",
+              check: ["python3", "-I", "-B", "-m", "pytest"],
+            },
+          ],
+          new RoutedAgentAdapter("team", [adapter]),
+          config("team", { onStop }),
+        ),
+      ).rejects.toThrow(/Prepare a venv.*PATH.*AGENTHEAD_BENCH_PYTHON/);
       expect(calls).toHaveLength(0);
-      expect(attempts).toHaveLength(1);
-      expect(attempts[0]).toMatchObject({
-        passed: false,
-        reason: "agent_error",
-        cost: 0,
-        error: expect.stringContaining("must run with pytest installed"),
-      });
+      expect(onStop).toHaveBeenCalledWith(
+        expect.stringContaining("must run with pytest installed"),
+      );
     },
   );
 
@@ -470,11 +473,16 @@ if (args.includes('-c')) {
         expect(attempt.conductor!.calls.length).toBeGreaterThan(0);
         if (options.missingUsage)
           expect(attempt.conductor!.estimatedUsage).toBe(true);
-        else
+        else {
           expect(attempt).toMatchObject({
             passed: false,
             reason: options.timeout ? "timeout" : "agent_error",
           });
+          if (options.timeout) {
+            expect(attempt.error).toContain("Agent timed out");
+            expect(attempt.error).not.toContain("wall-time limit reached");
+          }
+        }
       }
     }
     const { adapter, calls } = fake();
@@ -667,8 +675,10 @@ if (args.includes('-c')) {
         expect(reports.at(-1)!.config.attemptTimeoutMs).toBe(expectedTimeoutMs);
         expect(calls).toHaveLength(6);
         for (const call of calls) {
-          expect(call.timeoutMs).toBeGreaterThan(expectedTimeoutMs - 10_000);
-          expect(call.timeoutMs).toBeLessThanOrEqual(expectedTimeoutMs);
+          const perCall = call.prompt.startsWith("Independently")
+            ? 900_000
+            : 300_000;
+          expect(call.timeoutMs).toBe(Math.min(perCall, expectedTimeoutMs));
         }
       }
       await runCli([

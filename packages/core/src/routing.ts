@@ -24,6 +24,8 @@ export interface AvailableAgent {
 }
 
 export interface RoutingConfig {
+  /** Per-call timeouts by role, in milliseconds. */
+  roleTimeoutsMs?: Partial<Record<RoutingRole, number>>;
   /** CLI inventory; routeTask's explicit agents input takes precedence. */
   agents?: readonly AvailableAgent[];
   /** Each supplied list replaces that profile's default list, in priority order. */
@@ -187,7 +189,21 @@ export function validateRoutingConfig(
   value: unknown,
 ): asserts value is RoutingConfig {
   const config = record(value, "routing");
-  keys(config, ["agents", "profiles", "classes"], "routing");
+  keys(config, ["agents", "profiles", "classes", "roleTimeoutsMs"], "routing");
+  if (Object.hasOwn(config, "roleTimeoutsMs")) {
+    const timeouts = record(config.roleTimeoutsMs, "routing.roleTimeoutsMs");
+    keys(timeouts, roles, "routing.roleTimeoutsMs");
+    for (const [role, timeout] of Object.entries(timeouts))
+      if (
+        typeof timeout !== "number" ||
+        !Number.isSafeInteger(timeout) ||
+        timeout < 1 ||
+        timeout >= 2 ** 31
+      )
+        throw new TypeError(
+          `routing.roleTimeoutsMs.${role} must be a positive integer below 2^31`,
+        );
+  }
   if (Object.hasOwn(config, "agents"))
     validateAgents(config.agents, "routing.agents");
   if (Object.hasOwn(config, "profiles")) {

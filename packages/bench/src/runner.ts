@@ -50,7 +50,8 @@ import {
 } from "./routing-config.js";
 import {
   checkEnvironment,
-  checkWorkspace,
+  checkWorkspaceReport,
+  type CheckReport,
   digestTree,
   killActiveChecks,
   taskRoots,
@@ -60,6 +61,8 @@ import {
 } from "./tasks.js";
 
 export interface RunConfig {
+  /** Called when the run ends early, including runner-owned budget stops. */
+  readonly onStop?: (reason: string) => void;
   readonly agent: string;
   readonly model: string;
   /** Codex reasoning effort, fixed across configurations. */
@@ -150,6 +153,9 @@ export interface RequestUsage extends CompleteUsage {
 export type AgentUsage = Usage & { conductor?: RoutedTelemetry };
 
 export type AttemptResult = CompleteUsage & {
+  check?: CheckReport;
+  /** Total time spent in scoring checks, including tool-requested checks. */
+  checkWallTimeMs?: number;
   conductor?: RoutedTelemetry;
   cost: number;
   wallTimeMs: number;
@@ -288,6 +294,7 @@ async function runAttempt(
   workspaceParent: string,
   sandbox: CommandSandbox | undefined,
   taskFingerprint?: string,
+  agentEnv?: NodeJS.ProcessEnv,
 ): Promise<{ attempt?: Attempt; stopRun: boolean }> {
   const directory = await mkdtemp(join(workspaceParent, "attempt-"));
   const workspace = join(directory, "workspace");
@@ -324,10 +331,11 @@ async function runAttempt(
     const noop = prepared.pack?.noop ?? false;
     const start = performance.now();
     const checkTimeoutMs = task.checkTimeoutMs ?? config.checkTimeoutMs;
-    let checkTask = task;
     let timedOut = false;
     let reported = false;
-    let check: ReturnType<typeof checkWorkspace> | undefined;
+    let check: Promise<CheckOutcome> | undefined;
+    let checkReport: CheckReport | undefined;
+    let checkWallTimeMs = 0;
     // All agent command processes have exited before importing fix objects, and
     // each check's finally removes those objects before another command starts.
     let pending = Promise.resolve();
@@ -351,9 +359,14 @@ async function runAttempt(
             killProcessGroup(child);
           }),
         );
-      return checkWorkspace(checkTask, workspace, checkTimeoutMs, [
-        workspaceParent,
-      ]);
+      checkReport = await checkWorkspaceReport(
+        task,
+        workspace,
+        checkTimeoutMs,
+        [workspaceParent],
+      );
+      checkWallTimeMs += checkReport.wallTimeMs;
+      return checkReport.outcome;
     }
     function runCheck(): Promise<CheckOutcome> {
       if (!acceptingTools)
@@ -411,6 +424,8 @@ async function runAttempt(
         ...reasoning,
         ...(conductor ? { conductor } : {}),
         cost,
+        check: checkReport,
+        checkWallTimeMs,
         wallTimeMs: performance.now() - start,
         passed: outcome === "passed" && cost <= config.budget,
         ...telemetry(),
@@ -419,22 +434,6 @@ async function runAttempt(
     const { id, group, prompt } = task;
     let result: AttemptResult;
     try {
-      let agentEnv: NodeJS.ProcessEnv | undefined;
-      if (isRoutedAgent(config.agent)) {
-        try {
-          const toolchain = await pythonToolchain(
-            task,
-            workspace,
-            join(directory, "toolchain-bin"),
-          );
-          checkTask = toolchain.task;
-          agentEnv = toolchain.agentEnv;
-        } catch (cause) {
-          throw new StopRunError(
-            cause instanceof Error ? cause.message : String(cause),
-          );
-        }
-      }
       const usage = await agent.run(
         { id, group, prompt },
         {
@@ -489,6 +488,7 @@ async function runAttempt(
       await check?.catch(() => undefined);
       const budget = error instanceof BudgetExhaustedError;
       const stopRun = budget || error instanceof StopRunError;
+      if (stopRun) config.onStop?.(error.message);
       if (budget && !reported) return { stopRun };
       return {
         stopRun,
@@ -506,6 +506,8 @@ async function runAttempt(
           ...known,
           ...telemetry(),
           ...(conductor ? { conductor } : {}),
+          check: checkReport,
+          checkWallTimeMs,
           cost: price(known),
           wallTimeMs: performance.now() - start,
           passed: false,
@@ -647,6 +649,30 @@ export async function runTasks(
           ? { ...task, materialized: await materializeRepo(task, cache!) }
           : task,
       );
+    const toolchains = new Map<
+      Task,
+      Awaited<ReturnType<typeof pythonToolchain>>
+    >();
+    if (isRoutedAgent(fixed.agent)) {
+      for (const [index, task] of resolved.entries()) {
+        try {
+          toolchains.set(
+            task,
+            await pythonToolchain(
+              task,
+              workspaceParent,
+              join(workspaceParent, `toolchain-${index}`),
+            ),
+          );
+        } catch (cause) {
+          const error = new StopRunError(
+            cause instanceof Error ? cause.message : String(cause),
+          );
+          fixed.onStop?.(error.message);
+          throw error;
+        }
+      }
+    }
     const attempts: Attempt[] = [];
     const runBudget = fixed.runBudget ?? Infinity;
     let spent = 0;
@@ -694,9 +720,12 @@ export async function runTasks(
     run: for (const task of resolved) {
       for (let repeat = 1; repeat <= fixed.repeats; repeat++) {
         for (const configuration of configurations) {
-          if (spent >= runBudget) break run;
+          if (spent >= runBudget) {
+            fixed.onStop?.("The run budget was spent.");
+            break run;
+          }
           const { attempt, stopRun } = await runAttempt(
-            task,
+            toolchains.get(task)?.task ?? task,
             repeat,
             configuration,
             fixed,
@@ -705,6 +734,7 @@ export async function runTasks(
             workspaceParent,
             sandbox,
             isRoutedAgent(fixed.agent) ? fingerprints.get(task) : undefined,
+            toolchains.get(task)?.agentEnv,
           );
           await verifyTaskFiles();
           if (attempt) {

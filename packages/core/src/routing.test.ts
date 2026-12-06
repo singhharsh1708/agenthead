@@ -533,3 +533,23 @@ describe("loadRoutingConfig", () => {
     expect(() => loadRoutingConfig(other)).toThrow();
   });
 });
+
+it("accepts per-role timeouts and rejects invalid or unknown role deadlines", () => {
+  expect(() =>
+    validateRoutingConfig({
+      roleTimeoutsMs: { plan: 300_000, implement: 400_000, verify: 900_000 },
+    }),
+  ).not.toThrow();
+  for (const roleTimeoutsMs of [
+    null,
+    [],
+    { review: 1 },
+    { verify: 0 },
+    { plan: -1 },
+    { implement: 1.5 },
+    { verify: 2 ** 31 },
+    { verify: "900" },
+    { verify: Infinity },
+  ])
+    expect(() => validateRoutingConfig({ roleTimeoutsMs })).toThrow();
+});

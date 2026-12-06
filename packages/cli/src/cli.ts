@@ -54,7 +54,11 @@ export const help = `Usage: agenthead <command> [options]
                                           risks: low, medium, high. Uses .agenthead/routing.json
                                           overrides; never runs an agent or calls a model
   run "<task>"                            Plan, implement and independently verify a task
-      --budget-tokens <tokens>            Dispatch budget (default 100000; usage may be estimated)
+      --budget-tokens <tokens>            Uncached input plus output budget (default 100000)
+      --plan-timeout <seconds>            Per planner call (default 300; routing config may override)
+      --implement-timeout <seconds>       Per implementer call (default 300)
+      --verify-timeout <seconds>          Per verifier call (default 900)
+      --pricing <file>                    Model-keyed USD/million rates for estimated JSON cost
       --max-rounds <0|1|2>                Fix rounds after implementation (default 2)
       --agents <module>                   Override native adapters with a trusted local module;
                                           AGENTHEAD_AGENTS_MODULE also sets it. See docs/conductor-run.md.

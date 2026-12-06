@@ -21,13 +21,21 @@ export async function pythonToolchain(
       ? process.env.AGENTHEAD_BENCH_PYTHON || command
       : command;
   const env = checkEnvironment(task);
+  const needsPytest = task.check.some(
+    (arg, i) => arg === "-m" && task.check[i + 1] === "pytest",
+  );
   let python: string;
   try {
     // Use scoring's sanitized environment and isolation flags. Do not run or
     // expose the hidden check itself, or include its output in agent prompts.
     const { stdout } = await exec(
       selected,
-      ["-I", "-B", "-c", "import pytest, sys; print(sys.executable)"],
+      [
+        "-I",
+        "-B",
+        "-c",
+        `${needsPytest ? "import pytest; " : ""}import sys; print(sys.executable)`,
+      ],
       { cwd: workspace, env, timeout: 10_000, maxBuffer: 4096 },
     );
     python = stdout.trim();
@@ -35,7 +43,7 @@ export async function pythonToolchain(
       throw new Error("Expected an absolute interpreter");
   } catch {
     throw new Error(
-      `Python toolchain unavailable for task ${task.id}: ${selected} must run with pytest installed (-I -B). Prepare a venv and put its bin directory on PATH or set AGENTHEAD_BENCH_PYTHON to its absolute Python interpreter before starting a routed run.`,
+      `Python toolchain unavailable for task ${task.id}: ${selected} must run${needsPytest ? " with pytest installed" : ""} (-I -B). Prepare a venv and put its bin directory on PATH or set AGENTHEAD_BENCH_PYTHON to its absolute Python interpreter before starting a routed run.`,
     );
   }
 

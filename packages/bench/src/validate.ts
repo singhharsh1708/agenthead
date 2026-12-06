@@ -1,3 +1,4 @@
+import { SecretFilter } from "@agenthead/core";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -8,7 +9,9 @@ import {
   scoringDirectory,
 } from "./repo.js";
 import {
-  checkWorkspace,
+  checkWorkspaceReport,
+  renderCheckLogs,
+  type CheckReport,
   DEFAULT_CHECK_TIMEOUT_MS,
   type CheckOutcome,
   type Task,
@@ -19,13 +22,20 @@ export interface ValidationResult {
   base?: CheckOutcome;
   fix?: CheckOutcome;
   valid: boolean;
+  baseCheck?: CheckReport;
+  fixCheck?: CheckReport;
+  checkWallTimeMs: number;
   error?: string;
 }
 
 /** Every repo task must fail on base+tests and pass on fix+the same tests. */
 export async function validateTasks(
   tasks: readonly Task[],
-  options: { cacheDir?: string; checkTimeoutMs?: number } = {},
+  options: {
+    cacheDir?: string;
+    checkTimeoutMs?: number;
+    onTaskComplete?: (result: ValidationResult) => void;
+  } = {},
 ): Promise<ValidationResult[]> {
   const cache = await RepoCache.create(options.cacheDir);
   try {
@@ -33,7 +43,11 @@ export async function validateTasks(
     for (const task of tasks) {
       if (!task.repo) continue;
       const root = await scoringDirectory(cache.root);
-      const result: ValidationResult = { taskId: task.id, valid: false };
+      const result: ValidationResult = {
+        taskId: task.id,
+        valid: false,
+        checkWallTimeMs: 0,
+      };
       try {
         const resolved = {
           ...task,
@@ -47,15 +61,22 @@ export async function validateTasks(
           task.checkTimeoutMs ??
           options.checkTimeoutMs ??
           DEFAULT_CHECK_TIMEOUT_MS;
-        result.base = await checkWorkspace(resolved, base, timeout);
-        result.fix = await checkWorkspace(resolved, fix, timeout);
+        result.baseCheck = await checkWorkspaceReport(resolved, base, timeout);
+        result.base = result.baseCheck.outcome;
+        result.checkWallTimeMs += result.baseCheck.wallTimeMs;
+        result.fixCheck = await checkWorkspaceReport(resolved, fix, timeout);
+        result.fix = result.fixCheck.outcome;
+        result.checkWallTimeMs += result.fixCheck.wallTimeMs;
         result.valid = result.base === "failed" && result.fix === "passed";
       } catch (error) {
-        result.error = error instanceof Error ? error.message : String(error);
+        result.error = new SecretFilter().redact(
+          error instanceof Error ? error.message : String(error),
+        );
       } finally {
         await rm(root, { recursive: true, force: true });
       }
       results.push(result);
+      options.onTaskComplete?.(result);
     }
     return results;
   } finally {
@@ -67,12 +88,20 @@ export function renderValidation(results: readonly ValidationResult[]): string {
   const cell = (text: string) =>
     text.replaceAll("|", "\\|").replace(/[\r\n]+/g, " ");
   return [
-    "| Task | Base + tests | Fix + tests | Valid | Error |",
-    "| --- | --- | --- | --- | --- |",
+    "| Task | Base + tests | Fix + tests | Valid | Check ms | Error |",
+    "| --- | --- | --- | --- | ---: | --- |",
     ...results.map(
       (r) =>
-        `| ${cell(r.taskId)} | ${r.base ?? "n/a"} | ${r.fix ?? "n/a"} | ${r.valid ? "yes" : "no"} | ${cell(r.error ?? "")} |`,
+        `| ${cell(r.taskId)} | ${r.base ?? "n/a"} | ${r.fix ?? "n/a"} | ${r.valid ? "yes" : "no"} | ${Math.round(r.checkWallTimeMs)} | ${cell(r.error ?? "")} |`,
     ),
     "",
+    ...results.flatMap((r) => [
+      ...(r.baseCheck
+        ? renderCheckLogs(`Task ${cell(r.taskId)} — base`, r.baseCheck)
+        : []),
+      ...(r.fixCheck
+        ? renderCheckLogs(`Task ${cell(r.taskId)} — fix`, r.fixCheck)
+        : []),
+    ]),
   ].join("\n");
 }

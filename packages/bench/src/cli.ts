@@ -55,7 +55,7 @@ import { renderValidation, validateTasks } from "./validate.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, loadTasks } from "./tasks.js";
 
 const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
-       agenthead-bench validate --tasks <dir> [--cache-dir <dir>] [--check-timeout <seconds>]
+       agenthead-bench validate --tasks <dir> [--cache-dir <dir>] [--check-timeout <seconds>] [--out <report.json>]
        agenthead-bench compare --team <report.json> --single <report.json> [--out comparison.json]
 
   --agent fake|claude|codex|team|single
@@ -220,7 +220,16 @@ export async function runCli(
       const results = await validateTasks(await loadTasks(values.tasks), {
         cacheDir: values["cache-dir"],
         checkTimeoutMs,
+        onTaskComplete: (result) =>
+          process.stdout.write(
+            `${result.taskId}: ${result.valid ? "valid" : "INVALID"}; base=${result.base ?? "n/a"}, fix=${result.fix ?? "n/a"}; check ${Math.round(result.checkWallTimeMs)} ms${result.error ? `; ${result.error}` : ""}\n`,
+          ),
       });
+      if (args.some((arg) => arg === "--out" || arg.startsWith("--out=")))
+        await writeJsonReport(
+          values.out!,
+          JSON.stringify(results, null, 2) + "\n",
+        );
       process.stdout.write(renderValidation(results));
       if (results.some((result) => !result.valid))
         throw new Error("Repo task validation failed");
@@ -477,7 +486,12 @@ export async function runCli(
   });
   let report;
   try {
-    running = runTasks(tasks, observed, config);
+    running = runTasks(tasks, observed, {
+      ...config,
+      onStop: (reason) => {
+        stopReason = reason;
+      },
+    });
     const attempts = await running;
     if (interrupted) return;
     const plannedAttempts =
@@ -486,7 +500,8 @@ export async function runCli(
       attempts.length < plannedAttempts
         ? {
             plannedAttempts,
-            reason: stopReason ?? "The run budget was spent.",
+            reason:
+              stopReason ?? "The run stopped before all attempts completed.",
           }
         : undefined;
     if (stopped) {
