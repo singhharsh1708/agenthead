@@ -1,3 +1,4 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -5,7 +6,6 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -101,7 +101,7 @@ describe("evidence security", () => {
   });
   afterEach(() => {
     store.close();
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
   });
 
   it("filters each credential before publishing records, search terms and archive bytes", () => {
@@ -370,7 +370,7 @@ describe("evidence security", () => {
     const outside = join(directory, "outside-blobs");
     mkdirSync(outside);
     const blobs = join(project, ".agenthead", "blobs");
-    rmSync(blobs, { recursive: true, force: true });
+    rmSync(blobs, { recursive: true, force: true, maxRetries: 10 });
     symlinkSync(outside, blobs);
     expect(() => store.archiveRaw(Buffer.from("safe bytes"))).toThrow(
       StorageSymlinkError,

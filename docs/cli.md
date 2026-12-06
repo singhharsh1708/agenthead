@@ -195,6 +195,9 @@ command adapter, failure reports and recovery.
 agenthead security scope init
 agenthead security scope show --json
 agenthead security scan --tools semgrep,gitleaks,osv-scanner --json
+agenthead security scan --tools trivy,bandit,gosec --json
+agenthead security verify-artifact <file> --bundle <sigstore-bundle> --identity <id> --issuer <iss> --json
+agenthead security verify-artifact <file> --bundle <sigstore-bundle> --identity <id> --issuer <iss> --attestation <provenance.json> --json
 agenthead security findings --open --severity high --json
 agenthead security show <finding-id-or-fingerprint> --json
 agenthead security ingest report.sarif --json
@@ -210,6 +213,21 @@ Scans are offline-only and scoped to permitted local files. Default discovery
 skips missing tools; explicitly requested missing tools exit 2. Scanner errors
 exit 1; required, denied, expired or reused approvals exit 3. Online OSV modes,
 Semgrep registry rulesets and remote configs are refused outright in phase 1.
+Trivy requires the scoped local DB files in `security-trivy-cache/db/` and
+refuses downloads. Bandit emits JSON; Gosec emits SARIF with companion JSON
+analysis diagnostics. All share the existing limits, secret filtering and
+finding fingerprints. `doctor` lists these tools and Cosign in `security.tools`.
+
+`verify-artifact` runs installed Cosign `verify-blob --offline` with the provided
+bundle and exact identity/issuer, using scoped `security-sigstore/trusted_root.json`
+provisioned separately. Optional `--attestation` checks a SLSA v1/v0.2 subject
+SHA-256 and exact builder id against scope `slsa.allowedBuilders` (empty by
+default). This separate statement check does not authenticate its signature;
+results report `provenance.authenticated: false`. Outcomes and input hashes are
+append-only ledger facts. Missing Cosign exits 2; failed checks or unavailable
+trust material exit 1; success exits 0. No artifact execution or network access
+is enabled.
+
 Remediation uses the existing conductor, scanner rechecks
 and project tests, then requests separate approval to apply the stored patch.
 Each request must first be authorised by the user running `agenthead security

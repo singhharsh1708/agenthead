@@ -32,11 +32,11 @@ import { version } from "./version.js";
 
 let root: string;
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-doctor-")));
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "agenthead-doctor-")));
 });
 afterEach(() => {
   vi.restoreAllMocks();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 10 });
 });
 const clients = (): AgentStatus[] =>
   ["claude", "codex", "cursor"].map((id) => ({
@@ -624,7 +624,18 @@ it("lists installed optional security tools and skips when none or discovery fai
       root,
       fakes({
         findBinary: async (name) => {
-          if (["semgrep", "gitleaks", "osv-scanner", "syft"].includes(name)) {
+          if (
+            [
+              "semgrep",
+              "gitleaks",
+              "osv-scanner",
+              "syft",
+              "trivy",
+              "bandit",
+              "gosec",
+              "cosign",
+            ].includes(name)
+          ) {
             if (result === "throw") throw new Error("optional probe failure");
             return undefined;
           }
@@ -647,6 +658,10 @@ it("lists installed optional security tools and skips when none or discovery fai
         { tool: "gitleaks", binary: "/bin/gitleaks" },
         { tool: "osv-scanner", binary: "/bin/osv-scanner" },
         { tool: "syft", binary: "/bin/syft" },
+        { tool: "trivy", binary: "/bin/trivy" },
+        { tool: "bandit", binary: "/bin/bandit" },
+        { tool: "gosec", binary: "/bin/gosec" },
+        { tool: "cosign", binary: "/bin/cosign" },
       ],
     },
   });

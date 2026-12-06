@@ -68,7 +68,11 @@ describe("pathScrubber", () => {
       const core = scrub(new ExcludedPathError(`${root}/.env`).message);
       expect(core).toBe('Source file "<project>/.env" is excluded');
       const fs = scrub(messageOf(() => readFileSync(`${root}/missing.txt`)));
-      expect(fs).toContain("'<project>/missing.txt'");
+      expect(fs).toContain(
+        process.platform === "win32"
+          ? "'<project>\\missing.txt'"
+          : "'<project>/missing.txt'",
+      );
       const argument = scrub(messageOf(() => lstatSync(`${root}/bad\0name`)));
       expect(argument).toContain("<project>/bad\\x00name");
       for (const text of [core, fs, argument]) expectHidden(text, fragments);

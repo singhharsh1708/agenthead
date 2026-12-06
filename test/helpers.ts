@@ -1,0 +1,97 @@
+import { execFileSync } from "node:child_process";
+import { agentLaunch } from "@agenthead/core";
+import {
+  chmodSync,
+  writeFileSync,
+  statSync,
+  symlinkSync as fsSymlinkSync,
+} from "node:fs";
+import { basename, dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+export const executablePath = (path: string) =>
+  process.platform === "win32" ? `${path}.cmd` : path;
+
+/** A real Node program plus an npm-style shim, without relying on a POSIX shell. */
+export function writeNodeExecutable(path: string, body: string): void {
+  if (process.platform === "win32") {
+    const script = `${path}.cjs`;
+    writeFileSync(script, body);
+    writeFileSync(
+      path,
+      `@echo off\r\n"${process.execPath}" "%dp0%\\${basename(script)}" %*\r\n`,
+    );
+  } else {
+    writeFileSync(path, `#!${process.execPath}\n${body}`);
+    chmodSync(path, 0o755);
+  }
+}
+
+export function writeNodeLauncher(
+  path: string,
+  script: string,
+  args: string[],
+  forwardArgs = false,
+): void {
+  writeNodeExecutable(
+    path,
+    `process.argv = [process.execPath, ${JSON.stringify(script)}, ...${JSON.stringify(args)}${forwardArgs ? ", ...process.argv.slice(2)" : ""}];\nimport(${JSON.stringify(pathToFileURL(script).href)});\n`,
+  );
+}
+
+// Async reads work for anonymous Windows pipes as well as POSIX descriptors.
+export const readStdin = `let stdin = ''; process.stdin.setEncoding('utf8'); for await (const chunk of process.stdin) stdin += chunk;`;
+
+/** Windows needs the link kind even when a directory target already exists. */
+export function symlinkSync(
+  target: string,
+  path: string,
+  type?: Parameters<typeof fsSymlinkSync>[2],
+): void {
+  fsSymlinkSync(target, path, type ?? linkType(target, path));
+}
+export async function symlink(
+  target: string,
+  path: string,
+  type?: Parameters<typeof fsSymlinkSync>[2],
+): Promise<void> {
+  symlinkSync(target, path, type);
+}
+function linkType(target: string, path: string): "dir" | "file" | undefined {
+  if (process.platform !== "win32") return undefined;
+  try {
+    return statSync(resolve(dirname(path), target)).isDirectory()
+      ? "dir"
+      : "file";
+  } catch {
+    return "file";
+  }
+}
+
+export const signalArgs = (script: string, args: string[]) =>
+  process.platform === "win32"
+    ? [
+        "-e",
+        `process.on('message', () => process.emit('SIGTERM')); process.argv = [process.execPath, ...process.argv.slice(1)]; import(${JSON.stringify(pathToFileURL(script).href)});`,
+        script,
+        ...args,
+      ]
+    : [script, ...args];
+
+export function execTestCommand(
+  command: string,
+  args: string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv; encoding: "utf8" },
+): string {
+  const launch = agentLaunch(command, args, options.env, options.cwd);
+  return execFileSync(launch.command, launch.args, {
+    ...options,
+    ...launch.options,
+  });
+}
+
+export const hangingTree = (pidFile: string) => [
+  "node",
+  "-e",
+  `const {spawn} = require('node:child_process'); const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: 'inherit'}); require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(child.pid)); setInterval(() => {}, 1000);`,
+];

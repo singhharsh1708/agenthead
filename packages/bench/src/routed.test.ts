@@ -1,4 +1,9 @@
 import {
+  executablePath,
+  writeNodeExecutable,
+  execTestCommand,
+} from "../../../test/helpers.js";
+import {
   access,
   mkdir,
   mkdtemp,
@@ -106,7 +111,7 @@ process.exit(value === 'fixed' ? 0 : 1);`,
 afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
-  await rm(directory, { recursive: true, force: true });
+  await rm(directory, { recursive: true, force: true, maxRetries: 10 });
 });
 
 function fake({
@@ -209,12 +214,12 @@ describe("routed conductor benchmark", () => {
       // Fake Python is a real executable: exercise PATH lookup, preflight flags,
       // launchers and hidden scoring without requiring pytest on the test host.
       const bin = join(directory, "venv with spaces and ' quote", "bin");
-      const python = join(bin, "python3");
+      const python = executablePath(join(bin, "python3"));
       const log = join(directory, "python-calls.jsonl");
       await mkdir(bin, { recursive: true });
-      await writeFile(
+      writeNodeExecutable(
         python,
-        `#!${process.execPath}
+        `
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({args, cwd: process.cwd()}) + '\\n');
@@ -228,7 +233,6 @@ if (args.includes('-c')) {
   process.exit(fs.readFileSync('value.txt', 'utf8') === 'fixed' ? 0 : 1);
 }
 `,
-        { mode: 0o755 },
       );
       if (selection === "PATH")
         vi.stubEnv("PATH", [bin, process.env.PATH].join(delimiter));
@@ -252,11 +256,15 @@ if (args.includes('-c')) {
       adapter.run = async (options) => {
         for (const command of ["python", "python3"])
           expect(
-            execFileSync(command, ["-I", "-B", "-m", "pytest", "--version"], {
-              cwd: options.cwd,
-              env: { ...process.env, ...options.env },
-              encoding: "utf8",
-            }).trim(),
+            execTestCommand(
+              command,
+              ["-I", "-B", "-m", "pytest", "--version"],
+              {
+                cwd: options.cwd,
+                env: { ...process.env, ...options.env },
+                encoding: "utf8",
+              },
+            ).trim(),
           ).toBe("pytest test-toolchain");
         return run(options);
       };
@@ -300,12 +308,11 @@ if (args.includes('-c')) {
   it.each(["missing interpreter", "missing pytest"])(
     "stops Python routed runs before any agent calls for %s",
     async (kind) => {
-      const python = join(directory, "python3");
+      const python = executablePath(join(directory, "python3"));
       if (kind === "missing pytest")
-        await writeFile(
+        writeNodeExecutable(
           python,
-          "#!/bin/sh\necho 'No module named pytest' >&2\nexit 1\n",
-          { mode: 0o755 },
+          "console.error('No module named pytest'); process.exit(1);",
         );
       vi.stubEnv("AGENTHEAD_BENCH_PYTHON", python);
       const { adapter, calls } = fake();
@@ -756,4 +763,3 @@ if (args.includes('-c')) {
     },
   );
 });
-import { execFileSync } from "node:child_process";

@@ -1,9 +1,9 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,7 +51,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   store.close();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 10 });
 });
 function source(path: string, content = "fixture\n") {
   const target = join(root, path);
@@ -305,7 +305,9 @@ describe("audit and approval", () => {
       findBinary: fakeBinary,
       runner: fixtureRunner,
     });
-    const result = await service.scan();
+    const result = await service.scan({
+      tools: ["semgrep", "gitleaks", "osv-scanner", "syft"],
+    });
     expect(result.tools.map((tool) => tool.status)).toEqual([
       "completed",
       "completed",

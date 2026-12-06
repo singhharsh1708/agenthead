@@ -76,3 +76,4 @@ export {
   type DevinAdapterOptions,
   type DevinSession,
 } from "./devin.js";
+export { agentLaunch } from "./windows-launch.js";

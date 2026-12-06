@@ -2,7 +2,11 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { startAgentProcess } from "./processes.js";
+import {
+  activeAgents,
+  killProcessGroup,
+  startAgentProcess,
+} from "./processes.js";
 import { agentLaunch, quoteBatchArgument } from "./windows-launch.js";
 
 it.each([
@@ -28,7 +32,15 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   Object.defineProperty(process, "platform", platform);
-  await rm(root, { recursive: true, force: true });
+  for (const child of activeAgents) {
+    killProcessGroup(child);
+    await new Promise<void>((done) => {
+      if (child.exitCode !== null || child.signalCode !== null) done();
+      else child.once("close", () => done());
+    });
+  }
+  activeAgents.clear();
+  await rm(root, { recursive: true, force: true, maxRetries: 10 });
 });
 
 it.each([".cmd", ".bat"])(
@@ -61,6 +73,21 @@ it.each([".cmd", ".bat"])(
   },
 );
 
+it("resolves Windows environment keys regardless of case after an environment copy", async () => {
+  const binary = join(root, "agent.cmd");
+  await writeFile(binary, "@echo off\r\n");
+  await chmod(binary, 0o755);
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const launch = agentLaunch(
+    "agent",
+    [],
+    { Path: root, PathExt: ".cmd", SYSTEMROOT: root },
+    root,
+  );
+  expect(launch.command).toBe(join(root, "System32", "cmd.exe"));
+  expect(launch.args.at(-1)).toBe(`""${binary}""`);
+});
+
 it("preserves native executable argv without shell quoting", () => {
   Object.defineProperty(process, "platform", { value: "win32" });
   expect(agentLaunch("agent.exe", ["a\nb", "&"], { PATH: root }, root)).toEqual(
@@ -72,22 +99,30 @@ it("preserves native executable argv without shell quoting", () => {
   );
 });
 
-it("resolves an npm Node shim to its script and preserves all argv without a shell", async () => {
-  const script = join(root, "agent.cjs");
-  const shim = join(root, "agent.cmd");
-  await writeFile(script, "// npm bin entry\n");
-  await writeFile(shim, '@echo off\r\n"%_prog%" "%dp0%\\agent.cjs" %*\r\n');
-  await chmod(shim, 0o755);
-  Object.defineProperty(process, "platform", { value: "win32" });
-  const args = ['a" & echo injected', "%PATH%", "!PATH!", "multiline\nprompt"];
-  expect(
-    agentLaunch("agent", args, { PATH: root, PATHEXT: ".cmd" }, root),
-  ).toEqual({
-    command: process.execPath,
-    args: [script, ...args],
-    options: {},
-  });
-});
+it.each(["%_prog%", "C:\\Node dir\\node.exe"])(
+  "resolves an npm Node shim using %s and preserves all argv without a shell",
+  async (node) => {
+    const script = join(root, "agent.cjs");
+    const shim = join(root, "agent.cmd");
+    await writeFile(script, "// npm bin entry\n");
+    await writeFile(shim, `@echo off\r\n"${node}" "%dp0%\\agent.cjs" %*\r\n`);
+    await chmod(shim, 0o755);
+    Object.defineProperty(process, "platform", { value: "win32" });
+    const args = [
+      'a" & echo injected',
+      "%PATH%",
+      "!PATH!",
+      "multiline\nprompt",
+    ];
+    expect(
+      agentLaunch("agent", args, { PATH: root, PATHEXT: ".cmd" }, root),
+    ).toEqual({
+      command: process.execPath,
+      args: [script, ...args],
+      options: {},
+    });
+  },
+);
 
 it.skipIf(process.platform !== "win32").each([".cmd", ".bat"])(
   "passes hostile argv literally through a discovered %s shim on Windows",
@@ -95,7 +130,7 @@ it.skipIf(process.platform !== "win32").each([".cmd", ".bat"])(
     const script = join(root, "echo args.cjs");
     await writeFile(
       script,
-      "require('node:fs').readFileSync(0); console.log(JSON.stringify(process.argv.slice(2)));",
+      "process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify(process.argv.slice(2))));",
     );
     await writeFile(
       join(root, `agent${extension}`),

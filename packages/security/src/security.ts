@@ -18,6 +18,7 @@ import {
 } from "./runner.js";
 import { ScopeGuard, scannerTools, type ScannerTool } from "./scope.js";
 import { loadTools, matchesPin } from "./tools.js";
+import { verifyArtifact, type VerifyArtifactOptions } from "./verification.js";
 
 export interface ScanOptions {
   tools?: readonly string[];
@@ -57,6 +58,9 @@ export class Security {
         scopeHash: guard.scopeHash,
       });
     return guard;
+  }
+  verifyArtifact(file: string, options: VerifyArtifactOptions) {
+    return verifyArtifact(this, file, options);
   }
   recordFinding(
     guard: ScopeGuard,
@@ -343,7 +347,7 @@ export class Security {
           } catch {
             raw = "[]";
             filter = new SecretFilter();
-            if (name === "gitleaks") {
+            if (name === "gitleaks" || name === "trivy") {
               result.stdout = "[withheld malformed secret report]";
               result.stderr = "[withheld]";
               result.exitCode = -1;
@@ -391,6 +395,7 @@ export class Security {
             throw new Error("Scanner timed out or output cap exceeded");
           if (!adapter.successCodes.includes(result.exitCode))
             throw new Error(`Scanner exited ${result.exitCode}`);
+          adapter.validate?.(result.stdout);
           let dropped = 0;
           const parsed = adapter.parse(safe).flatMap((f) => {
             if (!f.file) return [{ ...f, evidenceId }];
@@ -412,8 +417,9 @@ export class Security {
           });
           // Fully redacted scanner reports still identify source spans. Keep those
           // lines out of subsequent conductor diffs and diagnostics in this process.
-          if (name === "gitleaks") {
+          if (name === "gitleaks" || name === "trivy") {
             const lines = parsed.flatMap((f) => {
+              if (name === "trivy" && !f.cwe.includes("CWE-798")) return [];
               if (!f.file || !f.startLine) return [];
               return guard.boundary
                 .readSource(f.file)

@@ -1,3 +1,4 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import {
   chmodSync,
   cpSync,
@@ -9,7 +10,6 @@ import {
   realpathSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,10 +24,12 @@ import { codexConfig } from "./setup-toml.js";
 const fixtures = fileURLToPath(new URL("../test-fixtures/", import.meta.url));
 let project: string;
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-clients-")));
+  project = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "agenthead-clients-")),
+  );
 });
 afterEach(() => {
-  rmSync(project, { recursive: true, force: true });
+  rmSync(project, { recursive: true, force: true, maxRetries: 10 });
 });
 const read = (file: string) => readFileSync(join(project, file), "utf8");
 const fixture = (file: string) => readFileSync(join(fixtures, file), "utf8");
@@ -39,7 +41,7 @@ function snapshot(dir = project, prefix = ""): Record<string, string> {
   return Object.assign(
     {},
     ...readdirSync(dir, { withFileTypes: true }).map((entry) => {
-      const name = join(prefix, entry.name);
+      const name = [prefix, entry.name].filter(Boolean).join("/");
       return entry.isDirectory()
         ? snapshot(join(dir, entry.name), name)
         : { [name]: readFileSync(join(dir, entry.name), "utf8") };
@@ -101,7 +103,9 @@ for (const client of clients)
       ]);
       expect(read(client.config)).toContain("agenthead-mcp");
       expect(read(client.config)).toContain(
-        client.target === "cursor" ? "${workspaceFolder}" : project,
+        client.target === "cursor"
+          ? "${workspaceFolder}"
+          : JSON.stringify(project).slice(1, -1),
       );
       expect(read(client.instructions)).toBe(client.text);
       expect(Object.keys(snapshot()).sort()).toEqual(
@@ -112,14 +116,15 @@ for (const client of clients)
       const original = fixture(client.original);
       place(client.config, original);
       chmodSync(join(project, client.config), 0o600);
+      const mode = statSync(join(project, client.config)).mode & 0o777;
       if (client.target === "codex")
         place(client.instructions, fixture("codex/AGENTS.md"));
       else place(".cursor/rules/team.mdc", fixture("cursor/local.mdc"));
       expect((await setup()).code).toBe(0);
       expect(read(client.config + ".bak")).toBe(original);
-      expect(statSync(join(project, client.config)).mode & 0o777).toBe(0o600);
+      expect(statSync(join(project, client.config)).mode & 0o777).toBe(mode);
       expect(statSync(join(project, client.config + ".bak")).mode & 0o777).toBe(
-        0o600,
+        mode,
       );
       if (client.target === "codex") {
         expect(read(client.config)).toBe(
@@ -172,7 +177,9 @@ for (const client of clients)
     it("handles a copied checkout without silently accepting another project's store", async () => {
       await setup();
       const original = snapshot();
-      const copy = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-copy-")));
+      const copy = realpathSync.native(
+        mkdtempSync(join(tmpdir(), "agenthead-copy-")),
+      );
       try {
         cpSync(project, copy, { recursive: true });
         const result = await agenthead(
@@ -221,7 +228,7 @@ for (const client of clients)
         }
         expect(snapshot()).toEqual(original);
       } finally {
-        rmSync(copy, { recursive: true, force: true });
+        rmSync(copy, { recursive: true, force: true, maxRetries: 10 });
       }
     });
     it("removes its entries, restores fixture settings and leaves unrelated rules", async () => {
@@ -399,7 +406,7 @@ for (const client of clients)
               expect(existsSync(join(project, client.config))).toBe(false);
           }
         } finally {
-          rmSync(outside, { recursive: true, force: true });
+          rmSync(outside, { recursive: true, force: true, maxRetries: 10 });
         }
       },
     );
@@ -421,10 +428,13 @@ describe("Codex --force", () => {
       place(".codex/config.toml", fixture("codex/config.toml"));
       await agenthead(["setup", "codex"]);
       const original = snapshot();
-      const copy = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-copy-")));
+      const copy = realpathSync.native(
+        mkdtempSync(join(tmpdir(), "agenthead-copy-")),
+      );
       try {
         cpSync(project, copy, { recursive: true });
         chmodSync(join(copy, ".codex/config.toml"), 0o600);
+        const mode = statSync(join(copy, ".codex/config.toml")).mode & 0o777;
         const backupMode =
           statSync(join(copy, ".codex/config.toml.bak")).mode & 0o777;
         const args = ["setup", "codex", "--force", "--json"];
@@ -440,7 +450,7 @@ describe("Codex --force", () => {
           original[".codex/config.toml.bak"],
         );
         expect(statSync(join(copy, ".codex/config.toml")).mode & 0o777).toBe(
-          0o600,
+          mode,
         );
         expect(
           statSync(join(copy, ".codex/config.toml.bak")).mode & 0o777,
@@ -460,7 +470,7 @@ describe("Codex --force", () => {
         expect(snapshot(copy)).toEqual(before);
         expect(snapshot()).toEqual(original);
       } finally {
-        rmSync(copy, { recursive: true, force: true });
+        rmSync(copy, { recursive: true, force: true, maxRetries: 10 });
       }
     },
   );

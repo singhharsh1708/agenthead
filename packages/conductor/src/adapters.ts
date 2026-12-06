@@ -1,4 +1,5 @@
 import type { RoutingRole } from "@agenthead/core";
+import { agentLaunch } from "./windows-launch.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readCodexCredentials } from "./codex-auth.js";
@@ -105,11 +106,20 @@ async function claudeSandboxConfirmed(
     // This local, model-free CLI command reports the effective policy, including
     // managed overrides. Unknown commands, old schemas and missing backends fail
     // closed. failIfUnavailable also gates startup of the actual verifier.
-    const probe = exec(
+    const launch = agentLaunch(
       binary,
       [...claudeVerifySettingsArgs, "sandbox", "status"],
-      { cwd, env, signal, timeout: 5000, maxBuffer: 64 * 1024 },
+      env,
+      cwd,
     );
+    const probe = exec(launch.command, launch.args, {
+      ...launch.options,
+      cwd,
+      env,
+      signal,
+      timeout: 5000,
+      maxBuffer: 64 * 1024,
+    });
     probe.child.stdin?.end();
     const { stdout } = await probe;
     const status = object(JSON.parse(stdout));

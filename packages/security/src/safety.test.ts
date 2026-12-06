@@ -1,10 +1,10 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +36,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   store.close();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 10 });
 });
 const write = (path: string, content: string) => {
   mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -78,17 +78,31 @@ const sarif = (
 const binary = async (tool: string) => `/trusted/${tool}`;
 
 it("snapshots the complete offline argv of every shipped scanner", () => {
+  write("security-trivy-cache/db/trivy.db", "fixture");
+  write("security-trivy-cache/db/metadata.json", "{}");
   write("app.ts", "query(input)\n");
   const w = scanWorkspace(new ScopeGuard(root), ["."]);
   try {
     const argv = Object.fromEntries(
       Object.entries(adapters).map(([name, adapter]) => [
         name,
-        adapter.argv(w).map((a) => a.replaceAll(w.directory, "<workspace>")),
+        adapter
+          .argv(w)
+          .map((a) =>
+            a.replaceAll(w.directory, "<workspace>").replaceAll("\\", "/"),
+          ),
       ]),
     );
     expect(argv).toMatchInlineSnapshot(`
       {
+        "bandit": [
+          "-r",
+          ".",
+          "-f",
+          "json",
+          "-c",
+          "<workspace>/empty.yaml",
+        ],
         "gitleaks": [
           "dir",
           "--no-banner",
@@ -98,6 +112,16 @@ it("snapshots the complete offline argv of every shipped scanner", () => {
           "--report-path",
           "<workspace>/gitleaks.json",
           ".",
+        ],
+        "gosec": [
+          "-fmt",
+          "sarif",
+          "-out",
+          "<workspace>/gosec.sarif",
+          "-stdout",
+          "-verbose",
+          "json",
+          "./...",
         ],
         "osv-scanner": [
           "scan",
@@ -126,6 +150,29 @@ it("snapshots the complete offline argv of every shipped scanner", () => {
           "-o",
           "cyclonedx-json",
           "--quiet",
+        ],
+        "trivy": [
+          "fs",
+          "--format",
+          "json",
+          "--scanners",
+          "vuln,misconfig,secret",
+          "--offline-scan",
+          "--skip-db-update",
+          "--skip-java-db-update",
+          "--skip-check-update",
+          "--skip-version-check",
+          "--config",
+          "<workspace>/empty.yaml",
+          "--cache-dir",
+          "<workspace>/trivy-cache",
+          "--ignorefile",
+          "<workspace>/trivy-ignore",
+          "--secret-config",
+          "<workspace>/empty.yaml",
+          "--skip-dirs",
+          "security-trivy-cache",
+          ".",
         ],
       }
     `);

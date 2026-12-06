@@ -87,7 +87,7 @@ export async function installed(
     // A project-local PATH entry could execute a sample in place of a scanner.
     const { realpathSync } = await import("node:fs");
     const { within } = await import("./scope.js");
-    if (within(guard.boundary.root, realpathSync(binary)))
+    if (within(guard.boundary.root, realpathSync.native(binary)))
       throw new ScopeError(
         `Refusing project-local security executable: ${tool}`,
       );
@@ -110,7 +110,9 @@ export function scanWorkspace(guard: ScopeGuard, targets: readonly string[]) {
             (part) =>
               part === ".git" ||
               part === "node_modules" ||
-              /^(?:\.semgrep|\.gitleaks|\.syft|osv-scanner\.toml)/.test(part),
+              /^(?:\.semgrep|\.gitleaks|\.syft|\.bandit|\.trivy|trivy\.ya?ml|osv-scanner\.toml)/.test(
+                part,
+              ),
           )
       )
         continue;
@@ -144,10 +146,11 @@ export function scanWorkspace(guard: ScopeGuard, targets: readonly string[]) {
       home,
       config,
       files,
-      dispose: () => rmSync(directory, { recursive: true, force: true }),
+      dispose: () =>
+        rmSync(directory, { recursive: true, force: true, maxRetries: 10 }),
     };
   } catch (error) {
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
     throw error;
   }
 }
@@ -173,6 +176,14 @@ export function cleanEnv(home: string): NodeJS.ProcessEnv {
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_TERMINAL_PROMPT: "0",
+    GOPROXY: "off",
+    GOSUMDB: "off",
+    GOTOOLCHAIN: "local",
+    GOENV: "off",
+    GOWORK: "off",
+    GOCACHE: join(home, "go-build"),
+    GOPATH: join(home, "go"),
+    CGO_ENABLED: "0",
   };
 }
 export async function invoke(

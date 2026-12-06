@@ -1,5 +1,5 @@
+import { executablePath, writeNodeExecutable } from "../../../test/helpers.js";
 import {
-  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -19,7 +19,7 @@ import { doctorProbes } from "./doctor-probes.js";
 
 let root: string;
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-auto-")));
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "agenthead-auto-")));
   mkdirSync(join(root, "bin"));
   vi.stubEnv("PATH", join(root, "bin"));
   vi.stubEnv("HOME", root);
@@ -40,7 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 10 });
 });
 function place(file: string, text: string) {
   mkdirSync(dirname(join(root, file)), { recursive: true });
@@ -48,11 +48,10 @@ function place(file: string, text: string) {
 }
 function installed(...names: string[]) {
   for (const name of names) {
-    place(
-      `bin/${name}`,
-      `#!${process.execPath}\nthrow new Error('must never run an agent');\n`,
+    writeNodeExecutable(
+      executablePath(join(root, "bin", name)),
+      "throw new Error('must never run an agent');",
     );
-    chmodSync(join(root, "bin", name), 0o755);
   }
 }
 function snapshot(dir = root): Record<string, string> {

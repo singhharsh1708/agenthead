@@ -1,11 +1,5 @@
-import {
-  access,
-  mkdtemp,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { symlink } from "../../../test/helpers.js";
+import { access, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +18,9 @@ let workspace: string;
 beforeEach(async () => {
   workspace = await mkdtemp(join(tmpdir(), "bench-command-"));
 });
-afterEach(() => rm(workspace, { recursive: true, force: true }));
+afterEach(() =>
+  rm(workspace, { recursive: true, force: true, maxRetries: 10 }),
+);
 
 it("uses the attempt cwd and literal argv without invoking a shell", async () => {
   const literal = "$(touch escaped); echo oops > escaped";
@@ -183,6 +179,6 @@ it("blocks absolute paths, symlink escapes, host writes and host network access 
     expect(network).toMatchObject({ exitCode: 0, output: "" });
   } finally {
     server.close();
-    await rm(outside, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true, maxRetries: 10 });
   }
 });

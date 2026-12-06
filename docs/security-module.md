@@ -26,7 +26,7 @@ agenthead security audit --json
 agenthead ledger show --task security
 ```
 
-The general `doctor` includes `security.tools`, listing scanner names and paths.
+The general `doctor` includes `security.tools`, listing scanner and Cosign names and paths.
 It is `skip` when none are installed or discovery fails, and never causes a
 warning or failure. It does not execute scanner binaries or install them.
 
@@ -87,6 +87,10 @@ The following optional scope fields control trusted remediation execution:
     "gitleaks",
     "osv-scanner",
     "syft",
+    "trivy",
+    "bandit",
+    "gosec",
+    "cosign",
     "sarif",
     "conductor",
     "npm",
@@ -122,14 +126,22 @@ options:
 
 ```json
 {
-  "allow": ["semgrep", "gitleaks", "osv-scanner", "syft"],
+  "allow": [
+    "semgrep",
+    "gitleaks",
+    "osv-scanner",
+    "syft",
+    "trivy",
+    "bandit",
+    "gosec"
+  ],
   "pins": { "semgrep": ">=1.90 <2" },
   "semgrep": { "configs": ["rules/security.yaml"] },
   "osv-scanner": { "offline": true }
 }
 ```
 
-Absent configuration allows all four adapters with offline defaults. Pins use
+Absent configuration allows all seven adapters with offline defaults. Pins use
 space-separated `=`, `>=`, `>`, `<=` or `<` comparisons against numeric versions;
 a mismatch or unparseable version blocks the scan. Local Semgrep rule files
 must be in the copied scan scope. `p/…` and `r/…` registry rulesets, remote
@@ -139,12 +151,15 @@ CLI and MCP callers can select tools and paths; they cannot supply scanner argv.
 
 Each adapter constructs a fixed template:
 
-| Tool          | Fixed scan argv                                                                                          |
-| ------------- | -------------------------------------------------------------------------------------------------------- |
-| Semgrep       | `scan --oss-only --sarif --metrics=off --disable-version-check --config <local-rules> --no-git-ignore .` |
-| Gitleaks 8    | `dir --no-banner --redact=100 --report-format json --report-path <temporary-report> .`                   |
-| OSV-Scanner 2 | `scan source --offline --format=json --recursive .`                                                      |
-| Syft          | `scan dir:. --config <empty-config> -o cyclonedx-json --quiet`                                           |
+| Tool          | Fixed scan argv                                                                                                                                                                                                                                                                                      |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Semgrep       | `scan --oss-only --sarif --metrics=off --disable-version-check --config <local-rules> --no-git-ignore .`                                                                                                                                                                                             |
+| Gitleaks 8    | `dir --no-banner --redact=100 --report-format json --report-path <temporary-report> .`                                                                                                                                                                                                               |
+| OSV-Scanner 2 | `scan source --offline --format=json --recursive .`                                                                                                                                                                                                                                                  |
+| Syft          | `scan dir:. --config <empty-config> -o cyclonedx-json --quiet`                                                                                                                                                                                                                                       |
+| Trivy         | `fs --format json --scanners vuln,misconfig,secret --offline-scan --skip-db-update --skip-java-db-update --skip-check-update --skip-version-check --config <empty-config> --cache-dir <temporary-cache> --ignorefile <empty-file> --secret-config <empty-config> --skip-dirs security-trivy-cache .` |
+| Bandit        | `-r . -f json -c <empty-config>`                                                                                                                                                                                                                                                                     |
+| Gosec         | `-fmt sarif -out <temporary-report> -stdout -verbose json ./...`                                                                                                                                                                                                                                     |
 
 Multiple configured Semgrep rulesets repeat `--config`. Without configuration,
 a small first-party local SQL-concatenation ruleset is used. This is a limited
@@ -163,7 +178,7 @@ only PATH, platform necessities and fixed offline/config controls are supplied.
 No API keys, proxy credentials, NODE_OPTIONS or arbitrary caller environment
 variables are inherited. Raw report bytes and diagnostics are secret-filtered
 and archived before finding parsing, including failed scanner output. Gitleaks
-`Secret` and `Match` values become exact patterns for the core filter before
+`Secret` and `Match` values and Trivy secret `Match` values become exact patterns for the core filter before
 report or diagnostic storage. Source lines identified by fully redacted Gitleaks
 reports also extend the shared in-memory evidence/ledger filter before
 remediation, keeping those lines out of conductor diffs. Malformed secret
@@ -175,6 +190,93 @@ Installed scanner binaries, agents, override modules and project tests are
 trusted code running with the user's OS permissions. Container isolation and
 dynamic analysis belong to later phases. Core's concurrent directory-swap and
 hard-link assumptions still apply.
+
+## Phase 2: offline scanners and supply-chain checks
+
+Phase 2 adds Trivy filesystem scanning, Bandit Python SAST, Gosec Go SAST and
+Cosign artifact verification. All binaries remain optional and must be installed
+separately. `agenthead doctor --json` includes all eight tools in `security.tools`
+without executing them. The same scope, tool allow-list, isolated copies,
+stripped environment, timeouts, shared stdout/stderr cap, report cap, secret
+filter, fingerprints and append-only records apply. Existing remediation and
+patch approvals retain their exact binding and single-use rules. These static,
+read-only checks need no execution approval and cannot enable network access.
+
+```sh
+agenthead security scan --tools trivy,bandit,gosec --json
+agenthead security verify-artifact dist/release.tar.gz \
+  --bundle dist/release.sigstore.json \
+  --identity release@example.org --issuer https://issuer.example.org --json
+agenthead security verify-artifact dist/release.tar.gz \
+  --bundle dist/release.sigstore.json \
+  --identity release@example.org --issuer https://issuer.example.org \
+  --attestation dist/provenance.json --json
+```
+
+Trivy requires a manually provisioned local database at
+`security-trivy-cache/db/trivy.db` and `security-trivy-cache/db/metadata.json`.
+Both must be regular files included in the scan targets and scope; otherwise it
+refuses before invoking Trivy and prints a provisioning hint. Optional Java DB
+files use `security-trivy-cache/java-db/trivy-java.db` and `metadata.json`.
+Only these known files are copied to the temporary cache. Trivy uses bundled
+misconfiguration checks, skips all database/check updates and version checks,
+and disables online dependency resolution. It reports vulnerabilities, failed
+misconfiguration checks and secrets. Local Trivy ignore/config files and Bandit
+INI configuration cannot override the fixed options. Go module proxies, checksum
+lookups and toolchain downloads are disabled (`GOPROXY=off`, `GOSUMDB=off`,
+`GOTOOLCHAIN=local`, `GOENV=off`, `GOWORK=off`, `CGO_ENABLED=0`); dependencies must
+already be available in the isolated input. Gosec writes SARIF findings and JSON
+diagnostics; any Go analysis errors fail the scan even when SARIF is empty.
+Bandit analysis errors likewise fail. No scanner/database installation or
+network fetch is performed. See [Trivy air-gap controls](https://trivy.dev/docs/v0.55/guide/advanced/air-gap/).
+
+Cosign runs the fixed template below on scoped copies, with exact certificate
+identity and issuer constraints (no regex or key/URL override interface):
+
+```text
+verify-blob --offline --bundle <copied-bundle> --certificate-identity <id> --certificate-oidc-issuer <iss> --trusted-root <copied-trusted-root> <copied-artifact>
+```
+
+Provision a trusted Sigstore root separately at
+`security-sigstore/trusted_root.json` inside scope. This explicit root avoids
+implicit TUF network refreshes with an empty HOME. The bundle must contain the
+signature, certificate and log/timestamp material needed for offline verification;
+missing trust material or an unsupported Cosign version fails closed. AgentHead
+does not disable signature, identity, issuer or transparency checks to make a
+bundle pass. See [Sigstore verification](https://docs.sigstore.dev/cosign/verifying/verify/)
+and [offline trust provisioning](https://github.com/sigstore/cosign#verify-a-container-in-an-air-gapped-environment).
+
+An optional `--attestation <file>` accepts an in-toto statement or a DSSE envelope
+with `application/vnd.in-toto+json` payload, using SLSA provenance v1 or v0.2.
+The statement must contain a subject SHA-256 matching the artifact bytes and an
+exact builder id listed in the scope's optional field:
+
+```json
+{
+  "version": 1,
+  "slsa": {
+    "allowedBuilders": ["https://builder.example.org/release"]
+  }
+}
+```
+
+The default builder allow-list is empty. SLSA v1 uses
+`predicate.runDetails.builder.id`; v0.2 uses `predicate.builder.id`. The separate
+attestation receives a structural digest/builder policy check; its signature is
+**not authenticated** by the artifact's blob bundle. The result explicitly sets
+`provenance.authenticated: false` and is not a SLSA-level or trusted-builder
+certification. Authenticate the statement separately before relying on its
+builder claim. See the [SLSA provenance specification](https://slsa.dev/spec/v1.0/provenance).
+
+Every completed verification attempt appends an `artifact_verification` audit
+event mirrored as a ledger fact, with independent signature/provenance outcomes,
+input SHA-256 hashes, expected identity/issuer, scope hash and diagnostic evidence
+handle. A missing Cosign is recorded as `unavailable` and exits 2. Signature or
+provenance failure, missing trusted root, timeout, output overflow or changed
+copied inputs/scope exits 1. Success requires the signature and every requested
+provenance check to pass. Artifact, bundle, trust root and attestation must be
+scoped regular files within the configured byte cap. Checks never execute the
+artifact. Earlier records are never updated or deleted.
 
 ## Records, finding state and approvals
 

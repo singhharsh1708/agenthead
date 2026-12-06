@@ -1,3 +1,4 @@
+import { agentLaunch, killProcessGroup } from "@agenthead/core";
 import { spawn, type ChildProcess } from "node:child_process";
 import type { Socket } from "node:net";
 
@@ -80,7 +81,9 @@ export class LspClient {
     cwd: string,
     env: NodeJS.ProcessEnv,
   ) {
-    this.child = spawn(command, args, {
+    const launch = agentLaunch(command, args, env, cwd);
+    this.child = spawn(launch.command, launch.args, {
+      ...launch.options,
       cwd,
       env,
       stdio: ["pipe", "pipe", "ignore"],
@@ -90,8 +93,7 @@ export class LspClient {
       windowsHide: true,
     });
     this.exited = new Promise((resolve) => {
-      this.child.once("exit", () => resolve());
-      this.child.once("error", () => resolve());
+      this.child.once("close", () => resolve());
     });
     this.child.on("error", (error) =>
       this.fail(
@@ -202,14 +204,7 @@ export class LspClient {
       pending.reject(this.failure);
     }
     this.pending.clear();
-    const pid = this.child.pid;
-    if (pid === undefined) return;
-    try {
-      if (process.platform === "win32") this.child.kill("SIGKILL");
-      else process.kill(-pid, "SIGKILL");
-    } catch {
-      // Already gone.
-    }
+    killProcessGroup(this.child);
   }
 
   private receive(chunk: Buffer): void {

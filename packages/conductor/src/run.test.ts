@@ -1,3 +1,4 @@
+import { symlink } from "../../../test/helpers.js";
 import { execFileSync } from "node:child_process";
 import {
   chmod,
@@ -6,7 +7,6 @@ import {
   readFile,
   rename,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -47,7 +47,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await rm(cwd, { recursive: true, force: true });
+  await rm(cwd, { recursive: true, force: true, maxRetries: 10 });
 });
 
 const route = () =>
@@ -470,6 +470,9 @@ it.each([
   await mkdir(join(cwd, ".agenthead/blobs"), { recursive: true });
   await writeFile(join(cwd, ".agenthead/routing.json"), "{}");
   await writeFile(join(cwd, ".agenthead/blobs/hidden"), "existing blob");
+  // Close the caller-owned connection before destructive filesystem tampering.
+  // Windows locks open SQLite files; the audit must still detect the same edits.
+  const ownedStore = new EvidenceStore(cwd);
   const { adapter, calls } = fake();
   const original = adapter.run.bind(adapter);
   adapter.run = async (options) => {
@@ -477,6 +480,8 @@ it.each([
     if (!options.prompt.startsWith("Implement")) return result;
     expect(options.prompt).toContain("Do not modify .agenthead/");
     const storage = join(cwd, ".agenthead");
+    if (["deleted database", "directory rename", "symlink"].includes(kind))
+      ownedStore.close();
     if (kind === "deleted file") await rm(join(storage, "routing.json"));
     else if (kind === "deleted blob") await rm(join(storage, "blobs/hidden"));
     else if (kind === "renamed blob")
@@ -520,6 +525,7 @@ it.each([
   const summary = await runTask(
     { task: "Fix value", cwd },
     {
+      store: ownedStore,
       adapters: [adapter],
       routeTask: () =>
         route().map((step) => ({
@@ -530,6 +536,7 @@ it.each([
       routingConfig: {},
     },
   );
+  ownedStore.close();
   expect(summary.status).toBe("failed");
   expect(summary.reason).toContain("protected .agenthead storage");
   expect(summary.attempts).toHaveLength(2);

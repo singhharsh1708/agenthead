@@ -1,0 +1,58 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "gosec",
+          "rules": [
+            {
+              "id": "G204",
+              "name": "Subprocess launched with a variable",
+              "properties": {
+                "tags": ["security", "HIGH"],
+                "precision": "high"
+              },
+              "relationships": [
+                {
+                  "target": {
+                    "id": "78",
+                    "toolComponent": {
+                      "name": "CWE"
+                    }
+                  },
+                  "kinds": ["superset"]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "G204",
+          "level": "error",
+          "message": {
+            "text": "Subprocess launched with a variable"
+          },
+          "partialFingerprints": {
+            "primaryLocationLineHash": "fixture-command-hash"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "main.go"
+                },
+                "region": {
+                  "startLine": 8,
+                  "endLine": 8
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

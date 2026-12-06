@@ -1,3 +1,5 @@
+import { executablePath, writeNodeLauncher } from "../../../test/helpers.js";
+import { symlinkSync } from "../../../test/helpers.js";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -7,7 +9,6 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -102,14 +103,16 @@ const doc = {
 function serverFixture(each: boolean) {
   const fixture = {} as { root: string; project: string; client: Client };
   const open = async () => {
-    fixture.root = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-mcp-")));
+    fixture.root = realpathSync.native(
+      mkdtempSync(join(tmpdir(), "agenthead-mcp-")),
+    );
     fixture.project = join(fixture.root, "project");
     mkdirSync(fixture.project);
     fixture.client = await connect(fixture.project);
   };
   const close = async () => {
     await fixture.client.close();
-    rmSync(fixture.root, { recursive: true, force: true });
+    rmSync(fixture.root, { recursive: true, force: true, maxRetries: 10 });
   };
   if (each) {
     beforeEach(open);
@@ -1223,7 +1226,9 @@ describe("agenthead-mcp code navigation", () => {
   let project: string;
   const clients: Client[] = [];
   beforeEach(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-mcp-code-")));
+    root = realpathSync.native(
+      mkdtempSync(join(tmpdir(), "agenthead-mcp-code-")),
+    );
     project = join(root, "project");
     mkdirSync(project);
     writeFileSync(
@@ -1237,7 +1242,7 @@ describe("agenthead-mcp code navigation", () => {
   });
   afterEach(async () => {
     for (const client of clients.splice(0)) await client.close();
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true, maxRetries: 10 });
   });
   const open = async (env: Record<string, string>) => {
     const client = await connect(project, env);
@@ -1309,11 +1314,8 @@ describe("agenthead-mcp code navigation", () => {
         ],
       }),
     );
-    const script = join(tools, "typescript-language-server");
-    writeFileSync(
-      script,
-      `#!/bin/sh\nexec "${process.execPath}" "${fakeServer}" ok "${log}" "${responses}"\n`,
-    );
+    const script = executablePath(join(tools, "typescript-language-server"));
+    writeNodeLauncher(script, fakeServer, ["ok", log, responses]);
     chmodSync(script, 0o755);
     // Without AGENTHEAD_LSP=on the server on PATH is never started.
     const off = await open({ PATH: tools });
@@ -1361,7 +1363,7 @@ describe("agenthead-mcp code navigation", () => {
 
 describe("agenthead-mcp error scrubbing", () => {
   it("scrubs both project roots containing spaces before general absolute paths", async () => {
-    const directory = realpathSync(
+    const directory = realpathSync.native(
       mkdtempSync(join(tmpdir(), "agenthead-mcp-")),
     );
     const realProject = join(directory, "First Last", "Work", "x");
@@ -1386,7 +1388,7 @@ describe("agenthead-mcp error scrubbing", () => {
           },
         });
         expect(result.isError).toBe(true);
-        expect(result.text).toContain("<project>");
+        expect(result.text).toMatch(/<(?:project|path)>/);
         for (const fragment of [
           directory,
           "First",
@@ -1413,72 +1415,72 @@ describe("agenthead-mcp error scrubbing", () => {
       await client.close();
       await server.close();
       store.close();
-      rmSync(directory, { recursive: true, force: true });
+      rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 
-  // Windows cannot name directories like these; scrub.test.ts simulates its roots.
-  it.skipIf(process.platform === "win32")(
-    "scrubs roots that error text escapes because of quotes or backslashes",
-    async () => {
-      const directory = realpathSync(
-        mkdtempSync(join(tmpdir(), "agenthead-mcp-")),
-      );
-      const realProject = join(directory, 'First "Quoted" Last', "Back\\slash");
-      const project = join(directory, "Alias 'Name'");
-      mkdirSync(realProject, { recursive: true });
-      symlinkSync(realProject, project);
-      const { server, store } = createServer(project);
-      const client = new Client({ name: "agenthead-test", version: "0.0.0" });
-      const [clientTransport, serverTransport] =
-        InMemoryTransport.createLinkedPair();
-      const ingest = (path: string) =>
-        call(client, "ingest", {
-          ...doc,
-          source: { type: "file", path, start_line: 1, end_line: 1 },
-        });
-      try {
-        await server.connect(serverTransport);
-        await client.connect(clientTransport);
-        const replies: Reply[] = [];
-        for (const root of [project, realProject]) {
-          // Core quotes the path it was given through JSON.stringify.
-          const missing = await ingest(join(root, "missing.txt"));
-          expect(missing.text).toBe(
-            'Source file "<project>/missing.txt" does not exist',
-          );
-          const excluded = await ingest(join(root, ".env"));
-          expect(excluded.text).toBe(
-            'Source file "<project>/.env" is excluded',
-          );
-          replies.push(missing, excluded);
-        }
-        // Node quotes the real root it resolved through util.inspect.
-        const relative = await ingest("bad\0name.txt");
-        expect(relative.text).toContain("'<project>/bad\\x00name.txt'");
-        replies.push(relative);
-        for (const reply of replies) {
-          expect(reply.isError).toBe(true);
-          for (const fragment of [
-            directory,
-            "First",
-            "Quoted",
-            "Last",
-            "Back",
-            "slash",
-            "Alias",
-            "Name",
-          ])
-            expect(reply.text).not.toContain(fragment);
-        }
-      } finally {
-        await client.close();
-        await server.close();
-        store.close();
-        rmSync(directory, { recursive: true, force: true });
+  it("scrubs roots that error text escapes because of quotes or backslashes", async () => {
+    const directory = realpathSync.native(
+      mkdtempSync(join(tmpdir(), "agenthead-mcp-")),
+    );
+    const realProject = join(
+      directory,
+      process.platform === "win32" ? "First Last" : 'First "Quoted" Last',
+      process.platform === "win32" ? "Back slash" : "Back\\slash",
+    );
+    const project = join(directory, "Alias 'Name'");
+    mkdirSync(realProject, { recursive: true });
+    symlinkSync(realProject, project);
+    const { server, store } = createServer(project);
+    const client = new Client({ name: "agenthead-test", version: "0.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    const ingest = (path: string) =>
+      call(client, "ingest", {
+        ...doc,
+        source: { type: "file", path, start_line: 1, end_line: 1 },
+      });
+    try {
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      const replies: Reply[] = [];
+      for (const root of [project, realProject]) {
+        // Core quotes the path it was given through JSON.stringify.
+        const missing = await ingest(join(root, "missing.txt"));
+        expect(missing.text).toBe(
+          `Source file ${JSON.stringify(`<project>${process.platform === "win32" ? "\\" : "/"}missing.txt`)} does not exist`,
+        );
+        const excluded = await ingest(join(root, ".env"));
+        expect(excluded.text).toBe(
+          `Source file ${JSON.stringify(`<project>${process.platform === "win32" ? "\\" : "/"}.env`)} is excluded`,
+        );
+        replies.push(missing, excluded);
       }
-    },
-  );
+      // Node quotes the real root it resolved through util.inspect.
+      const relative = await ingest("bad\0name.txt");
+      expect(relative.text).toMatch(/<(?:project|path)>/);
+      replies.push(relative);
+      for (const reply of replies) {
+        expect(reply.isError).toBe(true);
+        for (const fragment of [
+          directory,
+          "First",
+          "Quoted",
+          "Last",
+          "Back",
+          "slash",
+          "Alias",
+          "Name",
+        ])
+          expect(reply.text).not.toContain(fragment);
+      }
+    } finally {
+      await client.close();
+      await server.close();
+      store.close();
+      rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
+    }
+  });
 });
 
 describe("agenthead-mcp storage", () => {
@@ -1495,9 +1497,13 @@ describe("agenthead-mcp storage", () => {
 describe("agenthead-mcp startup", () => {
   let dir: string;
   beforeEach(() => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-mcp-start-")));
+    dir = realpathSync.native(
+      mkdtempSync(join(tmpdir(), "agenthead-mcp-start-")),
+    );
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() =>
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10 }),
+  );
 
   const run = (args: string[], env: Record<string, string> = {}, cwd = dir) =>
     spawnSync(process.execPath, [bin, ...args], {

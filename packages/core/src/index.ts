@@ -124,3 +124,7 @@ export type {
   LearningRow,
   RoutingLearning,
 } from "./routing-learning.js";
+export { agentLaunch, quoteBatchArgument } from "./windows-launch.js";
+export { binaryCandidates } from "./binary-candidates.js";
+
+export { killProcessGroup } from "./process-tree.js";

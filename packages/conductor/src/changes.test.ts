@@ -1,3 +1,4 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
@@ -5,7 +6,6 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,7 +23,7 @@ beforeEach(() => {
   cwd = mkdtempSync(join(tmpdir(), "agenthead-changes-"));
   execFileSync("git", ["init", "--quiet"], { cwd });
 });
-afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+afterEach(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 10 }));
 
 describe("worktree evidence", () => {
   it("captures staged, deleted, new and binary files while excluding pre-existing dirt", () => {
@@ -65,10 +65,15 @@ describe("worktree evidence", () => {
   it("records mode changes even when the content stays the same", () => {
     writeFileSync(join(cwd, "script"), "run\n", { mode: 0o644 });
     const before = snapshot(cwd);
-    chmodSync(join(cwd, "script"), 0o755);
+    chmodSync(
+      join(cwd, "script"),
+      process.platform === "win32" ? 0o444 : 0o755,
+    );
     expect(changes(before, snapshot(cwd))).toMatchObject({
       files: ["script"],
-      diff: expect.stringContaining("mode 644 -> 755"),
+      diff: expect.stringContaining(
+        process.platform === "win32" ? "mode 666 -> 444" : "mode 644 -> 755",
+      ),
     });
   });
 });

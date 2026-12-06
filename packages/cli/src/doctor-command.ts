@@ -403,7 +403,7 @@ export async function checkDoctor(
       );
   }
   const securityTools: { tool: string; binary: string }[] = [];
-  for (const tool of scannerTools) {
+  for (const tool of [...scannerTools, "cosign"]) {
     try {
       const binary = await probes.findBinary(tool, root ?? cwd);
       if (binary) securityTools.push({ tool, binary });

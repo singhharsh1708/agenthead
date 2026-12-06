@@ -53,7 +53,9 @@ describe("raw evidence archive", () => {
     );
     blobs = join(project, ".agenthead", "blobs");
   });
-  afterEach(() => rmSync(project, { recursive: true, force: true }));
+  afterEach(() =>
+    rmSync(project, { recursive: true, force: true, maxRetries: 10 }),
+  );
 
   it.each([
     [

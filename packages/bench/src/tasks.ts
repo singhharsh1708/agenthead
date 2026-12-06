@@ -1,3 +1,4 @@
+import { agentLaunch } from "@agenthead/conductor";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -229,7 +230,7 @@ const activeCopies = new Set<string>();
 export function killActiveChecks(): void {
   for (const child of activeChecks) killProcessGroup(child);
   for (const copy of activeCopies)
-    rmSync(copy, { recursive: true, force: true });
+    rmSync(copy, { recursive: true, force: true, maxRetries: 10 });
   activeCopies.clear();
 }
 
@@ -297,14 +298,14 @@ async function copyForCheck(
     return { root, cwd, taskDir };
   } catch (error) {
     activeCopies.delete(root);
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 10 });
     throw error;
   }
 }
 
 function realOrSame(path: string): string {
   try {
-    return realpathSync(path);
+    return realpathSync.native(path);
   } catch {
     return path;
   }
@@ -417,16 +418,20 @@ export async function checkWorkspaceReport(
     const stdout = new CheckTail();
     const stderr = new CheckTail();
     // Diagnostics stay in reports, never in agent prompts. Checks write to a copy.
-    const child = spawn(
+    const env = checkEnvironment(task, [...privatePaths, copy.root]);
+    const launch = agentLaunch(
       command === "node" ? process.execPath : command!,
       args,
-      {
-        cwd: copy.cwd,
-        env: checkEnvironment(task, [...privatePaths, copy.root]),
-        stdio: ["ignore", "pipe", "pipe"],
-        detached: true,
-      },
+      env,
+      copy.cwd,
     );
+    const child = spawn(launch.command, launch.args, {
+      ...launch.options,
+      cwd: copy.cwd,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
+    });
     child.stdout.on("data", (chunk: Buffer) => stdout.append(chunk));
     child.stderr.on("data", (chunk: Buffer) => stderr.append(chunk));
     activeChecks.add(child);
@@ -451,7 +456,7 @@ export async function checkWorkspaceReport(
     }
   } finally {
     activeCopies.delete(copy.root);
-    await rm(copy.root, { recursive: true, force: true });
+    await rm(copy.root, { recursive: true, force: true, maxRetries: 10 });
   }
 }
 

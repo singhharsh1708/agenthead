@@ -17,7 +17,9 @@ let project: string;
 beforeEach(() => {
   project = mkdtempSync(join(tmpdir(), "agenthead-route-cli-"));
 });
-afterEach(() => rmSync(project, { recursive: true, force: true }));
+afterEach(() =>
+  rmSync(project, { recursive: true, force: true, maxRetries: 10 }),
+);
 
 async function agenthead(args: string[]) {
   let stdout = "";

@@ -85,7 +85,9 @@ beforeEach(() => {
   git("commit", "-m", "Initial");
   plan();
 });
-afterEach(() => rmSync(directory, { recursive: true, force: true }));
+afterEach(() =>
+  rmSync(directory, { recursive: true, force: true, maxRetries: 10 }),
+);
 
 it("registers agenthead parallel and runs a three-part JSON plan with a fake executable", async () => {
   const handlers = signals.map((signal) => process.listeners(signal));
@@ -331,7 +333,7 @@ it.skipIf(process.platform === "win32").each([
             // Already stopped, including when cleanup succeeded.
           }
         }
-        rmSync(dirname(cwd), { recursive: true, force: true });
+        rmSync(dirname(cwd), { recursive: true, force: true, maxRetries: 10 });
       }
       await exited;
     }

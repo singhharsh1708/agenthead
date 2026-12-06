@@ -1,0 +1,22 @@
+{
+  "errors": [],
+  "generated_at": "2026-01-01T00:00:00Z",
+  "metrics": { "_totals": { "loc": 4 } },
+  "results": [
+    {
+      "code": "3 query = 'SELECT ' + user_input\n4 cursor.execute(query)\n",
+      "filename": "./app.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3,
+      "line_range": [3, 4],
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    }
+  ]
+}

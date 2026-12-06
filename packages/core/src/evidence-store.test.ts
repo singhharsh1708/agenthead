@@ -1,3 +1,4 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -5,7 +6,6 @@ import {
   mkdtempSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -53,7 +53,7 @@ describe("EvidenceStore", () => {
   });
   afterEach(() => {
     store.close();
-    rmSync(project, { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true, maxRetries: 10 });
   });
 
   it("reports evidence counts by kind and staleness", () => {
@@ -332,7 +332,9 @@ describe("EvidenceStore", () => {
       mkdirSync(join(project, "sub"));
       writeFileSync(join(project, "inside.txt"), "inside");
     });
-    afterEach(() => rmSync(outside, { recursive: true, force: true }));
+    afterEach(() =>
+      rmSync(outside, { recursive: true, force: true, maxRetries: 10 }),
+    );
 
     const fromFile = (path: string) =>
       ({

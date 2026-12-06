@@ -25,11 +25,16 @@ export function pathScrubber(
 ): (message: string) => string {
   const spellings = [
     ...new Set(
-      roots.flatMap((root) => [
-        root,
-        JSON.stringify(root).slice(1, -1),
-        inspect(root).slice(1, -1),
-      ]),
+      roots
+        .flatMap((root) => [
+          root,
+          ...(process.platform === "win32" ? [root.replaceAll("/", "\\")] : []),
+        ])
+        .flatMap((root) => [
+          root,
+          JSON.stringify(root).slice(1, -1),
+          inspect(root).slice(1, -1),
+        ]),
     ),
   ].sort((a, b) => b.length - a.length);
   return (message) =>

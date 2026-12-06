@@ -87,7 +87,7 @@ function nativeCodex(): NativeAdapter {
             );
           });
         } finally {
-          await rm(home, { recursive: true, force: true });
+          await rm(home, { recursive: true, force: true, maxRetries: 10 });
         }
       }
     },
@@ -167,7 +167,11 @@ export class RoutedAgentAdapter implements AgentAdapter {
 
     // Conductor snapshots and disposable reviews require a Git repository. Never
     // carry fixture remotes, hooks or local config into a benchmark workspace.
-    await rm(join(context.workspace, ".git"), { recursive: true, force: true });
+    await rm(join(context.workspace, ".git"), {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+    });
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: context.workspace, stdio: "pipe" });
     git("init", "--quiet", "--template=");

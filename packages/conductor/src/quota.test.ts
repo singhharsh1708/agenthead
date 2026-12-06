@@ -1,4 +1,5 @@
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { executablePath, writeNodeExecutable } from "../../../test/helpers.js";
+import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
@@ -29,12 +30,11 @@ it.each([
   async (Adapter, diagnostic, expected) => {
     const cwd = await mkdtemp(join(tmpdir(), "conductor-quota-cli-"));
     try {
-      const binary = join(cwd, "fake-cli");
-      await writeFile(
+      const binary = executablePath(join(cwd, "fake-cli"));
+      writeNodeExecutable(
         binary,
-        `#!${process.execPath}\nprocess.stdin.resume(); process.stdin.on('end', () => { process.stderr.write(${JSON.stringify(diagnostic)}); process.exit(1); });`,
+        `process.stdin.resume(); process.stdin.on('end', () => { process.stderr.write(${JSON.stringify(diagnostic)}); process.exit(1); });`,
       );
-      await chmod(binary, 0o755);
       const result = await new Adapter({
         binary,
         env: { PATH: process.env.PATH },
@@ -42,7 +42,7 @@ it.each([
       expect(result.exitCode).toBe(1);
       expect(quotaFailure(result)).toBe(expected);
     } finally {
-      await rm(cwd, { recursive: true, force: true });
+      await rm(cwd, { recursive: true, force: true, maxRetries: 10 });
     }
   },
 );

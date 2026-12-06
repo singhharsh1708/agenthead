@@ -20,7 +20,7 @@ const activeCaches = new Set<string>();
 /** Signal cleanup for run-private mirrors/worktrees. */
 export function cleanupRepoCaches(): void {
   for (const root of activeCaches)
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true, maxRetries: 10 });
   activeCaches.clear();
 }
 
@@ -247,7 +247,7 @@ export class RepoCache {
   }
 
   async close(): Promise<void> {
-    await rm(this.root, { recursive: true, force: true });
+    await rm(this.root, { recursive: true, force: true, maxRetries: 10 });
     activeCaches.delete(this.root);
   }
 }
@@ -332,7 +332,11 @@ export async function copyTaskWorkspace(
     filter: (path) => !task.repo || path !== join(source, ".git"),
   });
   if (task.repo)
-    await rm(join(workspace, ".git"), { recursive: true, force: true });
+    await rm(join(workspace, ".git"), {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+    });
 }
 
 /** These exact flags define the manifest's patchSha256, independently of Git config. */
@@ -376,7 +380,7 @@ async function removeTestPath(cwd: string, path: string): Promise<void> {
     try {
       const info = await lstat(target);
       if (i === parts.length || info.isSymbolicLink() || !info.isDirectory()) {
-        await rm(target, { recursive: true, force: true });
+        await rm(target, { recursive: true, force: true, maxRetries: 10 });
         return;
       }
     } catch (error) {
@@ -483,6 +487,6 @@ export async function copyFixWorkspace(
       workspace,
     );
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 10 });
   }
 }

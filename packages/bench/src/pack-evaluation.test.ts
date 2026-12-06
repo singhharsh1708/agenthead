@@ -113,7 +113,7 @@ it.each([
         if (found) hits++;
       } finally {
         store.close();
-        rmSync(project, { recursive: true, force: true });
+        rmSync(project, { recursive: true, force: true, maxRetries: 10 });
       }
     }
     console.table(results);
@@ -122,6 +122,6 @@ it.each([
     );
     expect(hits).toBeGreaterThanOrEqual(minimum);
   },
-  // Each case copies and indexes ten repositories; allow shared-runner contention.
+  // Each case copies and indexes ten fixture repositories; allow shared-runner contention.
   30_000,
 );

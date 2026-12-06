@@ -45,7 +45,11 @@ it("uses an existing workspace graph with evidence paths prefixed by workspace/"
       );
     } finally {
       store.close();
-      rmSync(join(project, ".agenthead"), { recursive: true, force: true });
+      rmSync(join(project, ".agenthead"), {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+      });
     }
   }
   try {
@@ -67,7 +71,7 @@ it("uses an existing workspace graph with evidence paths prefixed by workspace/"
     expect(withGraph.pack?.usedTokens).toBeLessThanOrEqual(budget);
     expect((await prepare("baseline")).pack).toBeUndefined();
   } finally {
-    rmSync(project, { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true, maxRetries: 10 });
   }
 });
 
@@ -109,6 +113,6 @@ it("keeps the named worker log from the incident fixture at 35,000 calibrated to
     ).not.toBe("full");
   } finally {
     store.close();
-    rmSync(project, { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true, maxRetries: 10 });
   }
 });

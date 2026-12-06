@@ -1,9 +1,9 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import {
   existsSync,
   mkdtempSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,10 +15,10 @@ import { workspaceSelfTest } from "./doctor-probes.js";
 
 let root: string;
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-inspect-")));
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "agenthead-inspect-")));
 });
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 10 });
 });
 it("does not create missing storage during inspection", () => {
   expect(() => EvidenceStore.inspect(root)).toThrow();

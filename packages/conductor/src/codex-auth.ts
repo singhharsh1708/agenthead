@@ -65,7 +65,7 @@ export async function preserveAuth(
     await chmod(file, mode);
     await rename(file, source);
   } finally {
-    await rm(staging, { recursive: true, force: true });
+    await rm(staging, { recursive: true, force: true, maxRetries: 10 });
   }
   return credentials(parsed);
 }

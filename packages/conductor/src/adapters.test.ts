@@ -1,3 +1,8 @@
+import {
+  executablePath,
+  writeNodeExecutable,
+  readStdin,
+} from "../../../test/helpers.js";
 import { execFile } from "node:child_process";
 import {
   chmod,
@@ -43,14 +48,13 @@ const codexUsage = {
 const truncationMarker = "\n[truncated at 256 KiB]";
 const emit = (value: unknown) =>
   `console.log(${JSON.stringify(JSON.stringify(value))});`;
-const record = `fs.writeFileSync(require('node:path').join(require('node:path').dirname(process.argv[1]), 'record.json'), JSON.stringify({ args: process.argv.slice(2), prompt: fs.readFileSync(0, 'utf8'), cwd: process.cwd(), env: process.env }));`;
+const record = `fs.writeFileSync(require('node:path').join(require('node:path').dirname(process.argv[1]), 'record.json'), JSON.stringify({ args: process.argv.slice(2), prompt: stdin, cwd: process.cwd(), env: process.env }));`;
 
 async function fake(body: string): Promise<void> {
-  await writeFile(
+  writeNodeExecutable(
     binary,
-    `#!${process.execPath}\nconst fs = require('node:fs');\n${body}`,
+    `const fs = require('node:fs');\n(async () => { ${readStdin}\n${body}\n})().catch(error => { console.error(error); process.exitCode = 1; });`,
   );
-  await chmod(binary, 0o755);
 }
 async function recordings() {
   return JSON.parse(await readFile(join(root, "record.json"), "utf8")) as {
@@ -66,7 +70,7 @@ async function git(...args: string[]) {
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "conductor-adapters-"));
   cwd = join(root, "workspace");
-  binary = join(root, "fake agent");
+  binary = executablePath(join(root, "fake agent"));
   await mkdir(cwd);
   const home = join(root, "home");
   const auth = join(home, ".codex");
@@ -76,13 +80,13 @@ beforeEach(async () => {
     JSON.stringify({ tokens: { refresh_token: "offline-secret-value" } }),
   );
   env = {
-    PATH: "/usr/bin:/bin",
+    PATH: process.env.PATH,
     HOME: home,
     CODEX_HOME: auth,
     OPENAI_API_KEY: "key-from-parent",
     CUSTOM: "original",
     GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
   };
   await git("init", "-q");
   await writeFile(join(cwd, "tracked.txt"), "original\n");
@@ -100,7 +104,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   expect(activeAgents.size).toBe(0);
-  await rm(root, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true, maxRetries: 10 });
 });
 
 describe("native adapters (fake binaries only)", () => {
@@ -354,7 +358,9 @@ describe("native adapters (fake binaries only)", () => {
     expect(
       JSON.parse(await readFile(source, "utf8")).tokens.refresh_token,
     ).toBe("rotated-login-secret");
-    expect((await stat(source)).mode & 0o777).toBe(0o640);
+    expect((await stat(source)).mode & 0o777).toBe(
+      process.platform === "win32" ? 0o666 : 0o640,
+    );
     expect(await readdir(env.CODEX_HOME!)).toEqual([
       "auth.json",
       "config.toml",
