@@ -1614,9 +1614,9 @@ html.menu-locked {
 
 .hero {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 16.5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 23rem);
   gap: var(--space-12) var(--space-16);
-  padding-top: var(--space-16);
+  padding-top: var(--space-12);
 }
 
 .hero-main {
@@ -1644,6 +1644,14 @@ html.menu-locked {
 .release-link:hover {
   border-color: var(--line-strong);
   color: var(--ink);
+}
+
+.hero-eyebrow {
+  margin: 0 0 var(--space-4);
+  color: var(--green);
+  font: 700 var(--text-2xs) / 1.4 var(--font-sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .hero-title {
@@ -1683,8 +1691,7 @@ html.menu-locked {
   margin: var(--space-3) 0 0;
 }
 
-.install-note code,
-.hero-facts code {
+.install-note code {
   padding: 0.1em 0.3em;
   border-radius: var(--radius-xs);
   background: var(--code-bg);
@@ -1703,30 +1710,63 @@ html.menu-locked {
   white-space: pre-wrap;
 }
 
-.hero-facts {
-  display: grid;
-  align-self: start;
-  margin-top: 4.75rem;
-  gap: var(--space-5);
-  margin: 0;
-  padding: 0 0 0 var(--space-6);
-  border-left: 1px solid var(--line);
+/* The agents AgentHead works with, as a quiet row of links. */
+.hero-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-6);
+  margin: var(--space-8) 0 0;
+  padding: 0;
   list-style: none;
 }
 
-.hero-facts li {
-  display: grid;
-  gap: 0.15rem;
-}
-
-.hero-facts strong {
-  font-size: var(--text-sm);
-}
-
-.hero-facts span {
+.hero-agents a {
+  display: inline-block;
+  padding-block: var(--space-1);
   color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: 1.5;
+  font-size: var(--text-md);
+  text-decoration: none;
+}
+
+.hero-agents a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+/* Hub: AgentHead between context, memory, execution and review. A summary
+   for wide screens; the architecture section draws the parts in full. */
+.hero-hub {
+  align-self: center;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.hub-edge {
+  fill: none;
+  stroke: light-dark(#9db3ad, #617d77);
+  stroke-width: 1;
+}
+
+.hub-node {
+  fill: var(--surface);
+  stroke: var(--line-strong);
+}
+
+.hub-core {
+  fill: var(--soft);
+  stroke: light-dark(#438a77, #659b8c);
+}
+
+.hero-hub text {
+  fill: var(--muted);
+  font: 11px var(--font-sans);
+}
+
+.hero-hub .hub-core-label {
+  fill: var(--green);
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .terminal-demo {
@@ -4293,13 +4333,8 @@ td.num {
     gap: var(--space-10);
   }
 
-  .hero-facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-self: start;
-    gap: var(--space-5) var(--space-8);
-    padding: var(--space-6) 0 0;
-    border-top: 1px solid var(--line);
-    border-left: 0;
+  .hero-hub {
+    display: none;
   }
 
   .step {
@@ -4357,10 +4392,6 @@ td.num {
 @media (max-width: 639px) {
   .hero {
     padding-top: var(--space-10);
-  }
-
-  .hero-facts {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .hero-actions .button {
