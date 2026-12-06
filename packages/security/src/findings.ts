@@ -55,7 +55,9 @@ export function severity(value: unknown): Severity {
 function ids(value: unknown, pattern: RegExp): string[] {
   return [
     ...new Set(
-      (JSON.stringify(value).match(pattern) ?? []).map((s) => s.toUpperCase()),
+      ((JSON.stringify(value) ?? "").match(pattern) ?? []).map((s) =>
+        s.toUpperCase(),
+      ),
     ),
   ];
 }
@@ -123,8 +125,17 @@ export function parseSarif(text: string, toolOverride?: string): Finding[] {
       const region = record(physical.region);
       const startLine = line(region.startLine);
       const score = Number(record(rule.properties)["security-severity"]);
-      const level =
-        Number.isFinite(score) && score > 0
+      const gosecSeverity =
+        (toolOverride ?? driver.name) === "gosec"
+          ? array(record(rule.properties).tags).find((tag) =>
+              ["LOW", "MEDIUM", "HIGH", "CRITICAL"].includes(
+                String(tag).toUpperCase(),
+              ),
+            )
+          : undefined;
+      const level = gosecSeverity
+        ? severity(gosecSeverity)
+        : Number.isFinite(score) && score > 0
           ? score >= 9
             ? "critical"
             : score >= 7
@@ -160,7 +171,18 @@ export function parseSarif(text: string, toolOverride?: string): Finding[] {
           str(record(result.message).markdown, "Security finding"),
         ),
         cwe: ids(
-          [rule.properties, result.properties, rule.helpUri],
+          [
+            rule.properties,
+            result.properties,
+            rule.helpUri,
+            ...array(rule.relationships).flatMap<unknown>((relationship) => {
+              const target = record(record(relationship).target);
+              return record(target.toolComponent).name === "CWE" &&
+                /^\d+$/.test(str(target.id))
+                ? [`CWE-${target.id}`]
+                : [target];
+            }),
+          ],
           /CWE-\d+/gi,
         ),
         cve: ids([rule, result], /CVE-\d{4}-\d{4,}/gi),
@@ -234,4 +256,84 @@ export function parseSbom(text: string): unknown {
   )
     throw new Error("Expected CycloneDX or SPDX JSON SBOM");
   return doc;
+}
+
+/** Trivy filesystem JSON: vulnerabilities, failed configuration checks and secrets. */
+export function parseTrivy(text: string): Finding[] {
+  const doc = record(JSON.parse(text));
+  return needArray(doc.Results, "Trivy results").flatMap((value) => {
+    const result = record(value);
+    return ["Vulnerabilities", "Misconfigurations", "Secrets"].flatMap((kind) =>
+      needArray(result[kind] ?? [], `Trivy ${kind}`).flatMap((value) => {
+        const row = record(value);
+        if (kind === "Misconfigurations" && row.Status !== "FAIL") return [];
+        const vuln = kind === "Vulnerabilities";
+        const rule = str(
+          row.VulnerabilityID ?? row.ID ?? row.RuleID,
+          "unknown",
+        );
+        const start = line(
+          row.StartLine ?? record(row.CauseMetadata).StartLine,
+        );
+        const snippet = array(
+          record(row.Code ?? record(row.CauseMetadata).Code).Lines,
+        )
+          .map((value) => str(record(value).Content))
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim();
+        return [
+          finding({
+            tool: "trivy",
+            rule,
+            severity: severity(row.Severity),
+            file: str(result.Target) || null,
+            startLine: start,
+            endLine:
+              line(row.EndLine ?? record(row.CauseMetadata).EndLine) ?? start,
+            message: str(row.Title, str(row.Message, rule)),
+            identity: digest(
+              JSON.stringify(
+                vuln
+                  ? [row.PkgName, row.InstalledVersion, rule]
+                  : [rule, snippet || row.Title || row.Message],
+              ),
+            ),
+            cwe:
+              kind === "Secrets" ? ["CWE-798"] : ids(row.CweIDs, /CWE-\d+/gi),
+            cve: vuln ? ids(rule, /CVE-\d{4}-\d{4,}/gi) : [],
+          }),
+        ];
+      }),
+    );
+  });
+}
+
+/** Bandit JSON; analysis errors must never turn into a clean scan. */
+export function parseBandit(text: string): Finding[] {
+  const doc = record(JSON.parse(text));
+  if (needArray(doc.errors ?? [], "Bandit errors").length)
+    throw new Error("Bandit could not analyze all inputs");
+  return needArray(doc.results, "Bandit results").map((value) => {
+    const row = record(value);
+    const cwe = record(row.issue_cwe).id;
+    return finding({
+      tool: "bandit",
+      rule: str(row.test_id, "unknown"),
+      severity: severity(row.issue_severity),
+      file: str(row.filename) || null,
+      startLine: line(row.line_number),
+      endLine: line(array(row.line_range).at(-1)) ?? line(row.line_number),
+      message: str(row.issue_text, "Python security finding"),
+      // Bandit's code includes line prefixes, which must not influence identity.
+      identity: digest(
+        str(row.code)
+          .replace(/^\s*\d+\s/gm, "")
+          .replace(/\s+/g, " ")
+          .trim() || str(row.issue_text),
+      ),
+      cwe: Number.isSafeInteger(cwe) && Number(cwe) > 0 ? [`CWE-${cwe}`] : [],
+      cve: [],
+    });
+  });
 }
