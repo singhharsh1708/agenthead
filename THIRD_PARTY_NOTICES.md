@@ -8,16 +8,16 @@ The root `package-lock.json` (lockfile v3) is the shared lock for all seven npm 
 
 112 runtime install paths collapse to 107 distinct name/version pairs below. Nested duplicates retain their own lock entries; legal-text sections record all installed paths. Full licence texts and copyright notices ship in each package's `THIRD_PARTY_NOTICES.md`, including its transitive runtime closure, rather than requiring recipients to find this root file.
 
-| Workspace (0.2.0)      | Direct runtime dependencies                                                                                                                | Shipped notices                                        |
+| Workspace (0.3.0)      | Direct runtime dependencies                                                                                                                | Shipped notices                                        |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
 | `@agenthead/core`      | `better-sqlite3@^13.2.0`, `@types/better-sqlite3@^9.6.0`, `@types/node@^22.20.7`                                                           | [core](packages/core/THIRD_PARTY_NOTICES.md)           |
-| `@agenthead/cli`       | `@agenthead/conductor@0.2.0`, `@agenthead/core@0.2.0`, `@agenthead/graph@0.2.0`, `@agenthead/security@0.2.0`, `@types/node@^22.20.7`       | [cli](packages/cli/THIRD_PARTY_NOTICES.md)             |
-| `@agenthead/mcp`       | `@agenthead/core@0.2.0`, `@agenthead/graph@0.2.0`, `@agenthead/security@0.2.0`, `@modelcontextprotocol/sdk@1.32.2`, `zod@4.6.7`            | [mcp](packages/mcp/THIRD_PARTY_NOTICES.md)             |
-| `@agenthead/graph`     | `@agenthead/core@0.2.0`, `@vscode/tree-sitter-wasm@0.3.1`, `better-sqlite3@^13.2.0`, `@types/better-sqlite3@9.6.0`, `@types/node@^22.20.7` | [graph](packages/graph/THIRD_PARTY_NOTICES.md)         |
-| `@agenthead/bench`     | `@anthropic-ai/sdk@1.17.0`, `@agenthead/core@0.2.0`, `@agenthead/graph@0.2.0`, `@agenthead/conductor@0.2.0`, `typescript@6.0.3`            | [bench](packages/bench/THIRD_PARTY_NOTICES.md)         |
-| `@agenthead/conductor` | `@agenthead/core@0.2.0`, `@types/node@^22.20.7`                                                                                            | [conductor](packages/conductor/THIRD_PARTY_NOTICES.md) |
+| `@agenthead/cli`       | `@agenthead/conductor@0.3.0`, `@agenthead/core@0.3.0`, `@agenthead/graph@0.3.0`, `@agenthead/security@0.3.0`, `@types/node@^22.20.7`       | [cli](packages/cli/THIRD_PARTY_NOTICES.md)             |
+| `@agenthead/mcp`       | `@agenthead/core@0.3.0`, `@agenthead/graph@0.3.0`, `@agenthead/security@0.3.0`, `@modelcontextprotocol/sdk@1.32.2`, `zod@4.6.7`            | [mcp](packages/mcp/THIRD_PARTY_NOTICES.md)             |
+| `@agenthead/graph`     | `@agenthead/core@0.3.0`, `@vscode/tree-sitter-wasm@0.3.1`, `better-sqlite3@^13.2.0`, `@types/better-sqlite3@9.6.0`, `@types/node@^22.20.7` | [graph](packages/graph/THIRD_PARTY_NOTICES.md)         |
+| `@agenthead/bench`     | `@anthropic-ai/sdk@1.17.0`, `@agenthead/core@0.3.0`, `@agenthead/graph@0.3.0`, `@agenthead/conductor@0.3.0`, `typescript@6.0.3`            | [bench](packages/bench/THIRD_PARTY_NOTICES.md)         |
+| `@agenthead/conductor` | `@agenthead/core@0.3.0`, `@types/node@^22.20.7`                                                                                            | [conductor](packages/conductor/THIRD_PARTY_NOTICES.md) |
 
-| `@agenthead/security` | `@agenthead/core@0.2.0`, `@agenthead/conductor@0.2.0`, `@types/node@^22.20.7` | [security](packages/security/THIRD_PARTY_NOTICES.md) |
+| `@agenthead/security` | `@agenthead/core@0.3.0`, `@agenthead/conductor@0.3.0`, `@types/node@^22.20.7` | [security](packages/security/THIRD_PARTY_NOTICES.md) |
 
 ## Runtime dependency decisions
 
@@ -207,7 +207,7 @@ copyright lines were checked against the linked release LICENSE files.
 
 ## AgentHead and fixture terms
 
-AgentHead workspace packages are first-party code at version `0.2.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
+AgentHead workspace packages are first-party code at version `0.3.0`, revision `5518959e6339d078322254ad9c9ab0a529b661e1`, under the repository's Apache-2.0 licence. Workspace links stay first-party; their third-party runtime closures are included here.
 
 The fixture repositories are synthetic AgentHead test material, recorded in this repository's history, rather than downloads of similarly named npm or Python projects. Fixture code, sample data, documentation, logs, changelogs, expected outputs, checks and reference fixes are covered by Apache-2.0 unless an embedded manifest explicitly declares MIT. Those MIT declarations are retained below. Names, example URLs and tool-output formats do not add dependencies.
 

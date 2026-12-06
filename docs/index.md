@@ -10,7 +10,7 @@ recovery. A verification ledger records changes and checks; project memory share
 explicit decisions and tasks between agents.
 
 It ships as a TypeScript library, the `agenthead` CLI, and the `agenthead-mcp` stdio
-server. It is in early development. Version 0.2.0 is the first public npm release;
+server. It is in early development. Version 0.3.0 is the current npm release;
 [install](install.md) with npm or Homebrew, or build from source.
 
 AgentHead needs no API key or subscription and makes no model calls. Your agent

@@ -91,7 +91,7 @@ npm install --global @agenthead/cli @agenthead/mcp
 agenthead start
 ```
 
-The CLI pulls in core, graph, conductor and security automatically. Release 0.2.0
+The CLI pulls in core, graph, conductor and security automatically. Release 0.3.0
 uses exact internal version pins. Homebrew is another permanent installation:
 
 ```sh
@@ -185,8 +185,8 @@ attempts; over the eight tasks both sides passed, the saving is -44.5%. Reports:
 - **Small-task benchmarks.** Ten small tasks; the pack effect is small and every
   interval crosses zero; the Codex team was slower in wall time; large
   repositories are unmeasured.
-- **Early development.** Version 0.2.0 is the first public release. Windows
-  CI is required on Linux, macOS and Windows with Node 22, 24 and 26.
+- **Early development.** Version 0.3.0 is the current release; 0.2.0 was the
+  first public one. CI is required on Linux, macOS and Windows with Node 22, 24 and 26.
 
 Every number and its report: [Where AgentHead loses](docs/where-agenthead-loses.md).
 
