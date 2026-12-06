@@ -100,6 +100,7 @@ for (const client of clients)
       expect(JSON.parse(result.stdout).files).toEqual([
         { file: client.config, action: "created" },
         { file: client.instructions, action: "created" },
+        { file: ".gitignore", action: "created" },
       ]);
       expect(read(client.config)).toContain("agenthead-mcp");
       expect(read(client.config)).toContain(
@@ -109,7 +110,7 @@ for (const client of clients)
       );
       expect(read(client.instructions)).toBe(client.text);
       expect(Object.keys(snapshot()).sort()).toEqual(
-        [client.config, client.instructions].sort(),
+        [client.config, client.instructions, ".gitignore"].sort(),
       );
     });
     it("merges fixture config, keeps other settings, and backs up with the same permissions", async () => {
@@ -224,7 +225,7 @@ for (const client of clients)
             original[client.config],
           );
         } else {
-          expect(readdirSync(copy)).toEqual([]);
+          expect(readdirSync(copy)).toEqual([".gitignore"]);
         }
         expect(snapshot()).toEqual(original);
       } finally {
@@ -257,7 +258,7 @@ for (const client of clients)
     it("leaves an empty project empty after removal and repeated removal", async () => {
       await setup();
       expect((await setup("--remove")).code).toBe(0);
-      expect(readdirSync(project)).toEqual([]);
+      expect(readdirSync(project)).toEqual([".gitignore"]);
       expect(await setup("--remove")).toEqual({
         code: 0,
         stderr: "",

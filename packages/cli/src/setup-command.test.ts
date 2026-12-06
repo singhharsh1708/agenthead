@@ -106,7 +106,9 @@ describe("agenthead setup claude-code", () => {
     });
     expect(read(skillFile)).toBe(skill);
     // Hooks only with --hooks, and nothing to back up in a new project.
-    expect(Object.keys(snapshot()).sort()).toEqual([mcpFile, skillFile].sort());
+    expect(Object.keys(snapshot()).sort()).toEqual(
+      [mcpFile, skillFile, settingsFile, ".gitignore"].sort(),
+    );
     expect(result.stdout).toContain(".mcp.json: created");
     expect(result.stdout).toContain("/mcp");
   });
@@ -114,6 +116,7 @@ describe("agenthead setup claude-code", () => {
   it("adds the hooks with --hooks", async () => {
     expect((await agenthead(["setup", "claude-code", "--hooks"])).code).toBe(0);
     expect(readJson(settingsFile)).toEqual({
+      permissions: { allow: ["mcp__agenthead__*"] },
       hooks: {
         PostToolUse: [
           { matcher: "Bash", hooks: [handler("agenthead hook post-tool")] },
@@ -140,6 +143,7 @@ describe("agenthead setup claude-code", () => {
       { file: mcpFile, action: "updated", backup: mcpFile + ".bak" },
       { file: skillFile, action: "created" },
       { file: settingsFile, action: "updated", backup: settingsFile + ".bak" },
+      { file: ".gitignore", action: "created" },
     ]);
 
     const original = fixtureJson("mcp.json");
@@ -152,6 +156,10 @@ describe("agenthead setup claude-code", () => {
     const merged = readJson(settingsFile);
     expect(merged).toEqual({
       ...settings,
+      permissions: {
+        ...settings.permissions,
+        allow: [...settings.permissions.allow, "mcp__agenthead__*"],
+      },
       hooks: {
         ...settings.hooks,
         PostToolUse: [
@@ -191,6 +199,7 @@ describe("agenthead setup claude-code", () => {
       { file: mcpFile, action: "unchanged" },
       { file: skillFile, action: "unchanged" },
       { file: settingsFile, action: "unchanged" },
+      { file: ".gitignore", action: "unchanged" },
     ]);
     expect(snapshot()).toEqual(before);
     expect(Object.keys(before).map((f) => statSync(path(f)).mtimeMs)).toEqual(
@@ -248,7 +257,7 @@ describe("agenthead setup claude-code", () => {
     await agenthead(["setup", "claude-code", "--hooks"]);
     const result = await agenthead(["setup", "claude-code", "--remove"]);
     expect(result.code).toBe(0);
-    expect(readdirSync(project)).toEqual([]);
+    expect(readdirSync(project)).toEqual([".gitignore"]);
   });
 
   it("--remove is idempotent and takes out hooks even without --hooks", async () => {
@@ -258,7 +267,7 @@ describe("agenthead setup claude-code", () => {
     );
     const second = await agenthead(["setup", "claude-code", "--remove"]);
     expect(second).toMatchObject({ code: 0, stdout: "Nothing to remove.\n" });
-    expect(readdirSync(project)).toEqual([]);
+    expect(readdirSync(project)).toEqual([".gitignore"]);
   });
 
   it("recognizes an extended agenthead hook on setup and keeps it on removal", async () => {

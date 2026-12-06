@@ -1,4 +1,5 @@
-import { killProcessGroup } from "./processes.js";
+import { holdDeadline } from "../../../test/deadline.js";
+import { killActiveAgents, killProcessGroup } from "./processes.js";
 import {
   executablePath,
   writeNodeExecutable,
@@ -24,7 +25,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { EvidenceStore } from "@agenthead/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderTaskPrompt } from "./agent-context.js";
 import { CodexAgentAdapter, CODEX_MAX_ATTEMPTS } from "./codex.js";
 import { calculateCost } from "./pricing.js";
@@ -663,28 +664,71 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
 
   it("kills the process group on timeout and preserves completed usage", async () => {
     const pidFile = join(root, "pids");
-    await fake(
-      completed() +
-        `const {spawn} = require('node:child_process'); const descendant = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], {stdio:'inherit'}); fs.appendFileSync(${JSON.stringify(pidFile)}, JSON.stringify([process.pid, descendant.pid]) + '\\n'); setInterval(()=>{},1000);`,
-    );
-    const attempts = await runTasks([task], adapter(), {
+    await fake(`
+      const {spawn} = require('node:child_process');
+      const descendant = spawn(process.execPath, ['-e', "process.send('ready'); setInterval(()=>{},1000)"], {stdio:['ignore', 'inherit', 'inherit', 'ipc']});
+      descendant.once('message', () => {
+        fs.appendFileSync(${JSON.stringify(pidFile)}, JSON.stringify([process.pid, descendant.pid]) + '\\n');
+        ${completed()}
+      });
+      setInterval(()=>{},1000);
+    `);
+    const native = adapter();
+    let reported = 0;
+    const observed: AgentAdapter = {
+      name: native.name,
+      run: (task, context) =>
+        native.run(task, {
+          ...context,
+          recordRequest: (request) => {
+            context.recordRequest(request);
+            if (request.usageReported) reported++;
+          },
+        }),
+    };
+    const deadline = holdDeadline(1500);
+    const running = runTasks([task], observed, {
       ...config,
       attemptTimeoutMs: 1500,
     });
-    for (const attempt of attempts)
-      expect(attempt).toMatchObject({
-        passed: false,
-        reason: "timeout",
-        inputTokens: 1000,
-        turns: 1,
-        error: "Codex attempt exceeded 1500 ms wall-time limit",
+    const pids = async () =>
+      (await readFile(pidFile, "utf8"))
+        .trim()
+        .split("\n")
+        .flatMap((s) => JSON.parse(s) as number[]);
+    try {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        await vi.waitFor(
+          async () => {
+            expect(await pids()).toHaveLength(attempt * 2);
+            expect(reported).toBe(attempt);
+          },
+          { timeout: 10_000 },
+        );
+        for (const pid of (await pids()).slice(-2))
+          expect(() => process.kill(pid, 0)).not.toThrow();
+        deadline.fire();
+      }
+      const attempts = await running;
+      expect(attempts).toHaveLength(2);
+      for (const attempt of attempts)
+        expect(attempt).toMatchObject({
+          passed: false,
+          reason: "timeout",
+          inputTokens: 1000,
+          turns: 1,
+          error: "Codex attempt exceeded 1500 ms wall-time limit",
+        });
+      await vi.waitFor(async () => {
+        for (const pid of await pids())
+          expect(() => process.kill(pid, 0)).toThrow();
       });
-    const pids = (await readFile(pidFile, "utf8"))
-      .trim()
-      .split("\n")
-      .flatMap((s) => JSON.parse(s) as number[]);
-    await waitForExit(pids);
-  }, 10_000);
+    } finally {
+      deadline.restore();
+      killActiveAgents();
+      await running;
+    }
+  }, 30_000);
 
   it("allows two seconds after SIGTERM before SIGKILL and preserves auth written during shutdown", async () => {
     const state = join(root, "shutdown.json");

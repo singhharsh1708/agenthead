@@ -207,7 +207,7 @@ it("continues planning other clients when one has malformed config", async () =>
   const before = snapshot();
   const result = await cli("setup", "auto", "--dry-run", "--json");
   expect(result.code).toBe(1);
-  expect(JSON.parse(result.stdout).clients[1].files).toHaveLength(2);
+  expect(JSON.parse(result.stdout).clients[1].files).toHaveLength(3);
   expect(snapshot()).toEqual(before);
 });
 it("initializes and indexes on real auto setup, then removes config even after uninstall", async () => {
@@ -244,4 +244,9 @@ it("documents dry-run in every setup target's CLI reference entry", () => {
     .filter((line) => line.startsWith("agenthead setup "));
   expect(commands).toHaveLength(5);
   for (const command of commands) expect(command).toContain("[--dry-run]");
+});
+
+it("ignores the store even when no supported client is installed", async () => {
+  await cli("setup", "auto");
+  expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(".agenthead/\n");
 });

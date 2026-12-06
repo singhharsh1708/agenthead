@@ -30,7 +30,7 @@ agenthead setup claude-code           # the MCP server and the skill
 agenthead setup claude-code --hooks   # also the hooks
 ```
 
-It writes three files:
+It writes the integration files and adds `.agenthead/` to `.gitignore`:
 
 - `.mcp.json` gets a project-scoped server named `agenthead`. Claude Code starts it in the session directory; `agenthead-mcp` searches upward from `.` for an existing store:
 
@@ -43,7 +43,9 @@ It writes three files:
   ```
 
 - `.claude/skills/agenthead/SKILL.md` is a skill that tells Claude when to call `pack`, `search`, `recover`, `ingest`, `definitions` and `references`, the ledger tools, the memory tools and the link tools.
-- `.claude/settings.json`, with `--hooks` only, gets three hooks:
+- `.claude/settings.json` always merges `"permissions": {"allow": ["mcp__agenthead__*"]}`,
+  preserving existing permissions and keeping a `.bak` of the original. With
+  `--hooks`, it also gets three hooks:
 
   ```json
   {
@@ -96,7 +98,23 @@ How it treats files that already exist:
 - An unchanged skill from an earlier AgentHead version is upgraded automatically. A `SKILL.md` with local edits is left alone. Delete it and run setup again to get the current one.
 - JSON files it changes are written with two-space indentation.
 
-Commit `.mcp.json`, `.claude/skills/agenthead/SKILL.md` and `.claude/settings.json` to share the setup; everyone who uses it needs `agenthead` and `agenthead-mcp` on their `PATH`. Add `.agenthead/`, `.mcp.json.bak` and `.claude/*.bak` to `.gitignore`: the store holds this checkout's evidence, and the backups are local copies.
+Commit `.mcp.json`, `.claude/skills/agenthead/SKILL.md` and `.claude/settings.json` to share the setup; everyone who uses it needs `agenthead` and `agenthead-mcp` on their `PATH`. Setup ignores `.agenthead/`; also ignore `.mcp.json.bak` and `.claude/*.bak`: the store holds this checkout's evidence, and the backups are local copies.
+
+## Headless and CI
+
+`claude -p` needs approved tools; registering an MCP server alone does not grant
+tool permission. Setup merges `mcp__agenthead__*` into the project's
+`.claude/settings.json` `permissions.allow`. Existing allow/deny entries and other
+settings are preserved, and removal drops only this exact allow entry. Existing
+deny rules still apply. Approve the project and server interactively first if
+Claude Code requires it. For an explicit per-call tool approval:
+
+```sh
+claude -p "Use the agenthead MCP tools to pack context for: Explain the README" --allowedTools "mcp__agenthead__*" --output-format json
+```
+
+The conductor also calls `claude -p`; run project setup before using it. Tool
+permissions do not replace project/server trust or login.
 
 ## Check it in Claude Code
 

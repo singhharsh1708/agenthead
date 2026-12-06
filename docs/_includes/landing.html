@@ -153,8 +153,8 @@
           </div>
           <p class="install-note">
             Run it in PowerShell, then open a new terminal so npm's global
-            binary directory is on <code>PATH</code>. Windows results are
-            advisory; see
+            binary directory is on <code>PATH</code>. Windows CI is required;
+            see
             <a href="{{ '/install.html#platform-coverage' | relative_url }}"
               >platform coverage</a
             >.
@@ -173,6 +173,7 @@
       </p>
     </div>
     <ul class="hero-agents" aria-label="Works with">
+      <li class="hero-agents-label" aria-hidden="true">Works with</li>
       <li>
         <a href="{{ '/integrations/claude-code.html' | relative_url }}"
           >Claude Code</a
@@ -185,7 +186,13 @@
         <a href="{{ '/integrations/cursor.html' | relative_url }}">Cursor</a>
       </li>
       <li>
-        <a href="{{ '/integrations/generic.html' | relative_url }}">MCP</a>
+        <a href="{{ '/integrations/generic.html' | relative_url }}"
+          >Any MCP client</a
+        >
+      </li>
+      <li>
+        <a href="{{ '/integrations/devin.html' | relative_url }}">Devin</a
+        ><span class="badge badge-muted">experimental</span>
       </li>
     </ul>
   </div>
@@ -216,6 +223,18 @@
     </text>
   </svg>
   {% include playground.html %}
+</section>
+
+<section class="section" id="before-after" aria-labelledby="before-after-title">
+  <div class="section-head">
+    <h2 id="before-after-title">The same task, with and without a pack.</h2>
+    <p class="section-lead">
+      A real run on a public repository with the published packages. It shows
+      the context an agent would receive and one byte-exact recovery. No model
+      was called.
+    </p>
+  </div>
+  {% include before-after.html %}
 </section>
 
 <section class="section" id="architecture" aria-labelledby="architecture-title">
@@ -295,6 +314,41 @@
     in separate Git worktrees, checks path ownership, and merges in plan order.
     <a href="{{ '/conductor-parallel.html' | relative_url }}"
       >Parallel workers</a
+    >
+  </p>
+</section>
+
+<section class="section" id="catches" aria-labelledby="catches-title">
+  <div class="section-head">
+    <h2 id="catches-title">A second pair of eyes, caught in the act.</h2>
+    <p class="section-lead">
+      Two real <code>BLOCK</code> verdicts from the 6 December routed Codex run,
+      in the reviewer's own words. In both, the reviewer was a different model
+      from the implementer and ran code to prove the problem.
+    </p>
+  </div>
+  <div class="catches">
+    {% for c in site.data.verifier_catches.cases limit: 2 %}
+    <article class="catch">
+      <p class="catch-head">
+        <span class="badge">BLOCK</span
+        ><span class="catch-task">{{ c.task }}</span>
+        <span class="catch-who"
+          >{{ c.verifier }} reviewing {{ c.implementer }}</span
+        >
+      </p>
+      <div class="catch-quote">
+        {{ c.block.fragments | first | markdownify }}
+      </div>
+      <p class="catch-outcome">
+        Fixed in one round, then <code>SHIP</code>. The hidden check passed.
+      </p>
+    </article>
+    {% endfor %}
+  </div>
+  <p class="section-more">
+    <a href="{{ '/verifier-catches.html' | relative_url }}"
+      >All the cases, including the ones that did not converge</a
     >
   </p>
 </section>
@@ -762,4 +816,92 @@ gitleaks: completed; 0 findings
       >Full results, reproduction, and caveats</a
     >
   </p>
+</section>
+
+<section class="section" id="limits" aria-labelledby="limits-title">
+  <div class="section-head">
+    <h2 id="limits-title">Limits.</h2>
+    <p class="section-lead">
+      What AgentHead does not do, and where it has not been shown to help.
+    </p>
+  </div>
+  <div class="bench-notes">
+    <div class="bench-note">
+      <h3>No model calls</h3>
+      <p>
+        AgentHead selects, stores and recovers evidence; your agent does the
+        modelling. The conductor runs agents you have installed, and their
+        normal account usage applies.
+      </p>
+    </div>
+    <div class="bench-note">
+      <h3>Graph languages</h3>
+      <p>
+        The code graph covers TypeScript, JavaScript and Python. Other languages
+        still get packs and recovery, without graph ranking or outlines.
+      </p>
+    </div>
+    <div class="bench-note">
+      <h3>Small-task benchmarks</h3>
+      <p>
+        Ten small tasks. The pack effect is small and every interval crosses
+        zero. The Codex team was slower in wall time. Large repositories have
+        not been measured.
+      </p>
+    </div>
+    <div class="bench-note">
+      <h3>Early development</h3>
+      <p>
+        Version 0.2.0 is the first public release. CI is required on Linux,
+        macOS and Windows with Node 22, 24 and 26.
+      </p>
+    </div>
+  </div>
+  <p class="section-more">
+    <a href="{{ '/where-agenthead-loses.html' | relative_url }}"
+      >Where AgentHead loses, with every number and its report</a
+    >
+  </p>
+</section>
+
+<section class="section" id="for-agents" aria-labelledby="agents-title">
+  <div class="section-head">
+    <h2 id="agents-title">For agents.</h2>
+    <p class="section-lead">
+      Asked to install or use AgentHead? Skip the HTML. These are written for
+      you.
+    </p>
+  </div>
+  <ul class="agent-links">
+    <li>
+      <a href="{{ '/llms.txt' | relative_url }}"><code>llms.txt</code></a
+      ><span>Every documentation page, with a one-line description.</span>
+    </li>
+    <li>
+      <a href="{{ '/llms-full.txt' | relative_url }}"
+        ><code>llms-full.txt</code></a
+      ><span>The same pages as plain Markdown in one file.</span>
+    </li>
+    <li>
+      <a
+        href="https://github.com/{{ site.repository }}/blob/main/AGENT_SETUP.md"
+        ><code>AGENT_SETUP.md</code></a
+      ><span>Step-by-step install, setup and checks for a coding agent.</span>
+    </li>
+    <li>
+      <a href="{{ '/mcp.html' | relative_url }}">MCP tool list</a
+      ><span>Every tool the stdio server registers and its inputs.</span>
+    </li>
+  </ul>
+  <div class="command-field agent-prompt">
+    <pre><code id="agent-prompt">Read {{ '/llms.txt' | absolute_url }} and https://raw.githubusercontent.com/{{ site.repository }}/main/AGENT_SETUP.md, then set up AgentHead for this project.</code></pre>
+    <button
+      class="copy"
+      type="button"
+      data-copy-target="agent-prompt"
+      aria-label="Copy the prompt for your agent"
+    >
+      Copy
+    </button>
+  </div>
 </section>

@@ -102,7 +102,7 @@ export function execTestCommand(
 export const hangingTree = (pidFile: string) => [
   "node",
   "-e",
-  `const {spawn} = require('node:child_process'); const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: 'inherit'}); require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(child.pid)); setInterval(() => {}, 1000);`,
+  `const {spawn} = require('node:child_process'); spawn(process.execPath, ['-e', ${JSON.stringify(`require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`)}], {stdio: 'inherit'}); setInterval(() => {}, 1000);`,
 ];
 
 /**

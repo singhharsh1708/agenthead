@@ -175,25 +175,6 @@ export function decodeText(bytes: Buffer, name: string): string {
   return bytes.toString("utf8");
 }
 
-const stopWords = new Set(
-  "the and for with that this from into are was not but you how why what".split(
-    " ",
-  ),
-);
-
-/** Match any distinctive word of the task; relevance order puts best matches first. */
-function taskQuery(task: string): string {
-  const words = new Set(
-    (task.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).filter(
-      (word) => word.length > 1 && !stopWords.has(word),
-    ),
-  );
-  return [...words]
-    .slice(0, 24)
-    .map((word) => `"${word}"`)
-    .join(" OR ");
-}
-
 export async function pack(args: string[], ctx: Context): Promise<void> {
   const { values, positionals } = parse(args, {
     task: { type: "string" },
@@ -210,22 +191,13 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     values.budget === undefined ? undefined : Number(values.budget);
   const store = openStore(ctx);
   try {
-    const query = taskQuery(values.task);
-    let records = query ? store.searchRaw(query) : [];
-    // Re-hash the files behind the matches so changed ones are skipped as stale.
-    let changed = 0;
-    for (const path of new Set(
-      records.flatMap((r) => (r.source.type === "file" ? [r.source.path] : [])),
-    )) {
-      try {
-        changed += store.markStale(path);
-      } catch {
-        // A path the store cannot resolve cannot be checked; leave its records.
-      }
-    }
-    if (changed > 0) records = store.searchRaw(query);
+    const records = store.searchTask(values.task);
     const fresh = records.filter((record) => !record.stale);
     const skippedStale = records.length - fresh.length;
+    if (skippedStale > 0 && !values.json)
+      ctx.stderr.write(
+        `agenthead: skipped ${skippedStale} stale evidence record${skippedStale === 1 ? "" : "s"}\n`,
+      );
     const packed = packEvidence(
       store,
       fresh,
@@ -234,11 +206,6 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
       loadGraphSignals(ctx.cwd),
       values["edit-context"],
     );
-    if (skippedStale > 0 && !values.json) {
-      ctx.stderr.write(
-        `agenthead: skipped ${skippedStale} stale evidence record${skippedStale === 1 ? "" : "s"}\n`,
-      );
-    }
     recordEvent(ctx.cwd, {
       type: "pack",
       usedTokens: packed.usedTokens,

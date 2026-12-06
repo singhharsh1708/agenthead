@@ -1,3 +1,4 @@
+import { trustInstruction } from "./codex-trust.js";
 import { EvidenceStore } from "@agenthead/core";
 import { GraphStore } from "@agenthead/graph";
 import { scannerTools } from "@agenthead/security";
@@ -263,11 +264,17 @@ export async function checkDoctor(
             "Configured agenthead-mcp version does not match the running CLI",
           );
         launches.push({ id, launch: { ...config, command: binary } });
+        const trusted =
+          id !== "codex" ||
+          config.globalConfig === true ||
+          probes.codexTrust(root) === true;
         add(
           `${prefix}.config`,
-          "ok",
-          `${clientFiles[id]} parses and launches MCP ${configuredVersion} for this project`,
-          recheck,
+          trusted ? "ok" : "warn",
+          trusted
+            ? `${config.globalConfig ? "User config.toml" : clientFiles[id]} parses and launches MCP ${configuredVersion} for this project`
+            : `${clientFiles[id]} parses, but Codex project trust is absent or unknown; Codex may ignore this server`,
+          trusted ? recheck : trustInstruction(root),
           {
             file: clientFiles[id],
             command: binary,

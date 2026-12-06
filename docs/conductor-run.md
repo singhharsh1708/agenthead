@@ -242,7 +242,7 @@ are also recorded as inferences.
 
 | Option                    | Default                   | Meaning                                                                                                  |
 | ------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `--budget-tokens <n>`     | `100000`                  | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
+| `--budget-tokens <n>`     | `2000000`                 | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
 | `--plan-timeout <s>`      | `300`                     | Whole seconds per planner call; overrides routing configuration.                                         |
 | `--implement-timeout <s>` | `300`                     | Whole seconds per implementer call.                                                                      |
 | `--verify-timeout <s>`    | `900`                     | Whole seconds per verifier call.                                                                         |
@@ -255,14 +255,21 @@ Before dispatch, the conductor checks whether the estimated prompt fits the
 remaining budget. After each call, budget consumption is
 `inputTokens - cachedTokens + outputTokens`: cache reads do not consume the
 budget, while newly written cache input does. Reasoning is already included in
-output and is never counted twice. This lets large cached coding contexts fit
-within the default budget. Summary `tokensUsed` reports this budget consumption;
+output and is never counted twice. Cache writes count at full weight, with no
+provider-specific discount: they are new input processing and can dominate a
+native Claude Code call (roughly 45,000 tokens even for a small task). The
+2,000,000-token default leaves room for planning, implementation, verification
+and fix rounds with this overhead; the old 100,000-token default could stop a
+trivial task. This is a work budget, not a dollar limit. Summary `tokensUsed` reports this budget consumption;
 `attempts[].tokens` still reports total input plus output, and `attempts[].usage`
 retains input, output, cache reads, cache writes and optional reasoning fields.
 Missing or invalid usage is estimated using core's byte-based token counter
 over the prompt, final message and stderr tail, and the summary labels estimates.
 A call can exceed the remaining budget: the shared adapter request has no hard
 token-cap field. No subsequent call starts once the budget is exhausted.
+A budget-stop reason identifies the role, agent/model and fix round of the call,
+the counted total and limit, and a concrete `--budget-tokens` value to raise it.
+Completed plans and changes remain in the summary, including on a budget stop.
 Estimates and output tails cannot provide a hard bound on unreported usage.
 
 Supply `--pricing pricing.json` to include a numeric `cost` in the JSON summary
@@ -302,3 +309,7 @@ verifier independence. They call no real agents or model APIs.
 Rate-limit/quota failures use a run-local agent cooldown (default five minutes),
 configurable with `--quota-cooldown <minutes>`. See [quota-aware fallback](conductor.md#quota-aware-fallback).
 `--experimental-devin` enables the optional [Devin API adapter](integrations/devin.md).
+
+Claude Code dispatches use `claude -p`, which needs approved MCP tools. Run
+`agenthead setup claude-code` first to merge `mcp__agenthead__*` into project
+permissions; see [headless use](integrations/claude-code.md#headless-and-ci).

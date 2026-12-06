@@ -14,6 +14,8 @@ export interface Context {
   stdin: AsyncIterable<Uint8Array> & { isTTY?: boolean };
   stdout: Writable;
   stderr: Writable;
+  /** Start pins the MCP executable so clients can launch it after npx exits. */
+  mcpCommand?: string;
 }
 
 /** The command line was wrong. Reported with exit code 2. */
