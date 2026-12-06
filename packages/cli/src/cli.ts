@@ -60,7 +60,7 @@ export const help = `Usage: agenthead <command> [options]
                                           risks: low, medium, high. Uses .agenthead/routing.json
                                           overrides; never runs an agent or calls a model
   run "<task>"                            Plan, implement and independently verify a task
-      --budget-tokens <tokens>            Uncached input plus output budget (default 100000)
+      --budget-tokens <tokens>            Uncached input plus output budget (default 2000000)
       --plan-timeout <seconds>            Per planner call (default 300; routing config may override)
       --implement-timeout <seconds>       Per implementer call (default 300)
       --verify-timeout <seconds>          Per verifier call (default 900)
@@ -121,15 +121,16 @@ export const help = `Usage: agenthead <command> [options]
                                           Python). A language server can run code from the
                                           project, so they are off unless you set it.
   setup claude-code [--hooks] [--remove]  Register agenthead-mcp in .mcp.json and add the AgentHead
-                                          skill; --hooks adds hooks to .claude/settings.json.
+                                          skill and MCP tool permissions; --hooks adds hooks to .claude/settings.json.
                                           Merges with existing entries and backs files up;
                                           --remove takes out the AgentHead entries
-  setup codex [--remove] [--force]        Merge .codex/config.toml and an AGENTS.md snippet;
+  setup codex [--remove] [--global] [--yes] [--force]        Merge .codex/config.toml and an AGENTS.md snippet;
                                           --force rewrites a different directory or removes
-                                          a customized AgentHead server with --remove
+                                          a customized AgentHead server with --remove;
+                                          --global writes user config after confirmation (--yes for CI)
   setup cursor [--remove]                 Merge .cursor/mcp.json and add an AgentHead rule
   setup generic                           Print MCP JSON for any client; writes no files
-  setup auto [--dry-run] [--remove]        Configure installed clients, initialize, index and run doctor
+  setup auto [--dry-run] [--remove] [--purge] Configure installed clients, initialize, index and run doctor
   hook post-tool | stop [--task <id>]     Claude Code hooks, reading the event on stdin:
                                           post-tool stores Bash output as evidence; stop, when
                                           a task is set (--task or AGENTHEAD_TASK), keeps Claude

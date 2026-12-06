@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import {
   discoverAgents,
@@ -23,6 +23,7 @@ import {
   type RoutingConfig,
 } from "@agenthead/core";
 import { GraphStore } from "@agenthead/graph";
+import { codexHome, codexTrust } from "./codex-trust.js";
 import { codexServer } from "./setup-toml.js";
 import { probeProcess, type McpLaunch } from "./doctor-process.js";
 
@@ -44,10 +45,31 @@ export function readClientConfig(
   id: ClientId,
 ): McpLaunch | undefined {
   const boundary = new WorkspaceBoundary(root);
-  const file = boundary.resolveStorage(clientFiles[id]);
+  let file = boundary.resolveStorage(clientFiles[id]);
   let text: string;
+  let global = false;
   try {
-    text = readFileSync(file, "utf8");
+    if (id === "codex" && codexTrust(root) !== true) {
+      const globalFile = join(codexHome(), "config.toml");
+      try {
+        const globalText = readFileSync(globalFile, "utf8");
+        if (codexServer(globalText)) {
+          file = globalFile;
+          global = true;
+        }
+      } catch {
+        /* Fall back to diagnosing the project config. */
+      }
+    }
+    try {
+      text = readFileSync(file, "utf8");
+    } catch (error) {
+      if (id !== "codex" || (error as NodeJS.ErrnoException).code !== "ENOENT")
+        throw error;
+      file = join(codexHome(), "config.toml");
+      global = true;
+      text = readFileSync(file, "utf8");
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw new Error(`Cannot read ${clientFiles[id]}`, { cause: error });
@@ -109,7 +131,12 @@ export function readClientConfig(
       throw new Error(`${clientFiles[id]} has an invalid env table`);
     env = entry.env as NodeJS.ProcessEnv;
   }
-  return { command: entry.command, args: [project], env };
+  return {
+    command: entry.command,
+    args: [project],
+    env,
+    ...(global ? { globalConfig: true } : {}),
+  };
 }
 
 export function workspaceSelfTest(root: string): void {
@@ -197,6 +224,7 @@ export const doctorProbes = {
   secrets: secretSelfTest,
   clients: (root: string) => discoverAgents({ cwd: root }),
   config: readClientConfig,
+  codexTrust,
   handshake: (launch: McpLaunch, root: string) =>
     probeProcess(launch, root, "mcp"),
   graph: (root: string) => {

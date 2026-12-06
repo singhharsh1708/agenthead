@@ -28,6 +28,15 @@ export function codexServer(text: string): Record<string, unknown> | undefined {
   return server;
 }
 
+/** Read-only trust lookup; unsupported user TOML is reported as unknown by callers. */
+export function codexProjectTrusted(text: string, root: string): boolean {
+  const parsed = tables(text.match(/[^\n]*\n|[^\n]+$/g) ?? []);
+  return (
+    parsed.get(JSON.stringify(["projects", root]))?.values.get("trust_level")
+      ?.value === "trusted"
+  );
+}
+
 function refuse(line?: number): never {
   // Never include source text: a config may hold credentials.
   throw new CommandError(

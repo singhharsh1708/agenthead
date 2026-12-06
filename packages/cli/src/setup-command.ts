@@ -3,6 +3,7 @@ import {
   closeSync,
   fchmodSync,
   fsyncSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -27,6 +28,9 @@ import {
   parse,
   type Context,
 } from "./context.js";
+
+import { codexHome, codexTrust, trustInstruction } from "./codex-trust.js";
+import { confirmSetup } from "./setup-consent.js";
 
 type Json = null | boolean | number | string | Json[] | JsonObject;
 interface JsonObject {
@@ -267,6 +271,34 @@ function removeHooks(config: JsonObject): boolean {
   return changed;
 }
 
+const toolPermission = "mcp__agenthead__*";
+function editPermissions(config: JsonObject, remove: boolean): boolean {
+  if (remove && !Object.hasOwn(config, "permissions")) return false;
+  const permissions = objectField(config, "permissions", settingsFile);
+  if (!Object.hasOwn(permissions, "allow")) {
+    if (remove) return false;
+    permissions.allow = [];
+  }
+  const allow = permissions.allow;
+  if (
+    !Array.isArray(allow) ||
+    !allow.every((entry) => typeof entry === "string")
+  )
+    throw new CommandError(
+      `${settingsFile}: "permissions.allow" is not a string array; nothing was changed`,
+    );
+  if (remove) {
+    if (!allow.includes(toolPermission)) return false;
+    permissions.allow = allow.filter((entry) => entry !== toolPermission);
+    if (permissions.allow.length === 0) delete permissions.allow;
+    if (Object.keys(permissions).length === 0) delete config.permissions;
+    return true;
+  }
+  if (allow.includes(toolPermission)) return false;
+  allow.push(toolPermission);
+  return true;
+}
+
 function serialize(config: JsonObject): string | undefined {
   // Everything left was ours, so the file goes rather than staying as {}.
   return Object.keys(config).length === 0
@@ -322,12 +354,60 @@ const describeAction: Record<Action, string> = {
   kept: "left as it is",
 };
 
+function ignoreRule(before: string | undefined): Decision {
+  if (
+    before
+      ?.split(/\r?\n/)
+      .some((line) => /^(?:\/)?\.agenthead\/?$/.test(line.trim()))
+  )
+    return { leave: "unchanged" };
+  return {
+    write:
+      (before ?? "") +
+      (before && !before.endsWith("\n") ? "\n" : "") +
+      ".agenthead/\n",
+    created: ".agenthead/\n",
+  };
+}
+
+/** Auto setup may have no clients but still initialize a local store. */
+export function setupIgnore(root: string, dryRun: boolean): FileResult {
+  const boundary = new WorkspaceBoundary(root);
+  const path = boundary.resolveStorage(".gitignore");
+  const backup = boundary.resolveStorage(".gitignore.bak");
+  for (const file of [path, backup]) {
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (info && !info.isFile())
+      throw new CommandError(
+        ".gitignore or its backup is not a regular file; nothing was changed",
+      );
+  }
+  const before = readOptional(path);
+  const decision = ignoreRule(before);
+  if ("leave" in decision)
+    return { file: ".gitignore", action: decision.leave };
+  const result: FileResult = {
+    file: ".gitignore",
+    action: before === undefined ? "created" : "updated",
+  };
+  if (before !== undefined) {
+    result.backup = ".gitignore.bak";
+    if (!dryRun && !lstatSync(backup, { throwIfNoEntry: false }))
+      writeAtomic(backup, before, path);
+  }
+  if (!dryRun) writeAtomic(path, decision.write!);
+  return result;
+}
+
 export async function setup(
   args: string[],
   ctx: Context,
 ): Promise<void | number> {
   const { values, positionals } = parse(args, {
     hooks: { type: "boolean" },
+    global: { type: "boolean" },
+    yes: { type: "boolean" },
+    purge: { type: "boolean" },
     remove: { type: "boolean" },
     force: { type: "boolean" },
     "dry-run": { type: "boolean" },
@@ -348,12 +428,21 @@ export async function setup(
   if (values.force && target !== "codex") {
     throw new UsageError("--force is only supported for setup codex");
   }
+  if ((values.global || values.yes) && target !== "codex")
+    throw new UsageError(
+      "--global and --yes are only supported for setup codex",
+    );
+  if (values.yes && !values.global)
+    throw new UsageError("--yes requires --global");
+  if (values.purge && (target !== "auto" || !values.remove))
+    throw new UsageError("--purge requires setup auto --remove");
   if (target === "auto") {
     const { setupAuto } = await import("./setup-auto-command.js");
     return setupAuto(ctx, {
       dryRun: values["dry-run"] === true,
       remove: values.remove === true,
       json: values.json === true,
+      purge: values.purge === true,
     });
   }
   const remove = values.remove === true;
@@ -384,9 +473,10 @@ export async function setup(
   const plan = (
     file: string,
     decide: (before: string | undefined) => Decision | undefined,
+    fileBoundary = boundary,
   ) => {
-    const path = boundary.resolveStorage(file);
-    const backupPath = boundary.resolveStorage(file + ".bak");
+    const path = fileBoundary.resolveStorage(file);
+    const backupPath = fileBoundary.resolveStorage(file + ".bak");
     for (const candidate of [path, backupPath]) {
       const info = lstatSync(candidate, { throwIfNoEntry: false });
       if (info && !info.isFile()) {
@@ -435,7 +525,13 @@ export async function setup(
       if (remove ? drop(config, notes) : add(config)) {
         const fresh: JsonObject = {};
         add(fresh);
-        return { write: serialize(config), created: serialize(fresh)! };
+        const permissionOnly: JsonObject = {};
+        if (file === settingsFile) editPermissions(permissionOnly, false);
+        const created =
+          remove && before !== undefined && before === serialize(permissionOnly)
+            ? before
+            : serialize(fresh)!;
+        return { write: serialize(config), created };
       }
       return notes.length > 0
         ? { leave: "kept", note: notes.join("; ") }
@@ -481,18 +577,52 @@ export async function setup(
       ),
     );
     plan(skillFile, editOwned(skill, previousGuidanceHashes.skill));
-    if (remove || values.hooks) {
-      plan(settingsFile, editJson(settingsFile, addHooks, removeHooks));
-    }
-  } else if (target === "codex") {
-    plan(".codex/config.toml", (before) =>
-      codexConfig(
-        before,
-        boundary.root,
-        remove,
-        values.force === true,
-        ctx.mcpCommand,
+    plan(
+      settingsFile,
+      editJson(
+        settingsFile,
+        (config) => {
+          const permission = editPermissions(config, false);
+          const hook = values.hooks || remove ? addHooks(config) : false;
+          return permission || hook;
+        },
+        (config) => {
+          const permission = editPermissions(config, true);
+          const hook = removeHooks(config);
+          return permission || hook;
+        },
       ),
+    );
+  } else if (target === "codex") {
+    if (
+      values.global &&
+      !values["dry-run"] &&
+      !values.yes &&
+      !(await confirmSetup(
+        ctx,
+        `Modify ${join(codexHome(), "config.toml")} for ${boundary.root}?`,
+      ))
+    )
+      throw new CommandError(
+        "Global config unchanged; confirm in a TTY or pass --global --yes for explicit consent",
+      );
+    let globalAncestor = codexHome();
+    while (!existsSync(globalAncestor))
+      globalAncestor = dirname(globalAncestor);
+    const configBoundary = values.global
+      ? new WorkspaceBoundary(globalAncestor)
+      : boundary;
+    plan(
+      values.global ? join(codexHome(), "config.toml") : ".codex/config.toml",
+      (before) =>
+        codexConfig(
+          before,
+          boundary.root,
+          remove,
+          values.force === true,
+          ctx.mcpCommand,
+        ),
+      configBoundary,
     );
     plan("AGENTS.md", (before) => editAgents(before, remove));
   } else {
@@ -518,6 +648,8 @@ export async function setup(
     );
   }
 
+  if (!remove) plan(".gitignore", ignoreRule);
+
   const keptBackups = new Set<FileResult>();
   for (const { path, backupPath, before, after, backup, result } of changes) {
     // Keep the first backup, including across upgrades and removal, so the
@@ -531,7 +663,7 @@ export async function setup(
     if (values["dry-run"]) continue;
     if (after === undefined) {
       rmSync(path);
-      pruneEmpty(boundary.root, result.file);
+      if (!values.global) pruneEmpty(boundary.root, result.file);
       continue;
     }
     writeAtomic(path, after);
@@ -555,14 +687,28 @@ export async function setup(
       target === "claude-code"
         ? "Next: start Claude Code here, approve the agenthead server, and run /mcp to see its tools."
         : target === "codex"
-          ? "Next: trust this project in Codex, then run codex mcp list to check the agenthead server."
+          ? values.global
+            ? "Next: run codex mcp list to check the user-level agenthead server pinned to this project."
+            : "Next: trust this project in Codex, then run codex mcp list to check the agenthead server."
           : "Next: open this project in Cursor and enable the agenthead server in MCP settings.",
     );
   }
+  const nextSteps =
+    !remove &&
+    target === "codex" &&
+    !values.global &&
+    codexTrust(boundary.root) !== true
+      ? [trustInstruction(boundary.root)]
+      : [];
+  lines.push(...nextSteps);
   emit(
     ctx,
     values.json,
-    { files: results, ...(values["dry-run"] ? { dryRun: true } : {}) },
+    {
+      files: results,
+      nextSteps,
+      ...(values["dry-run"] ? { dryRun: true } : {}),
+    },
     (values["dry-run"] ? "Dry run; planned changes:\n" : "") + lines.join("\n"),
   );
 }
