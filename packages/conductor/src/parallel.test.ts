@@ -87,6 +87,8 @@ beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "agenthead-parallel-test-"));
   seen = [];
   git(repo, "init", "-b", "main");
+  // Persist this setting: conductor intentionally strips GIT_* overrides.
+  git(repo, "config", "core.autocrlf", "false");
   git(repo, "config", "user.name", "Fixture");
   git(repo, "config", "user.email", "fixture@example.invalid");
   write(repo, "seed.txt", "seed\n");

@@ -269,6 +269,7 @@ export class TaskFilesChangedError extends Error {
 }
 
 const activeWorkspaces = new Set<string>();
+const activeStores = new Set<EvidenceStore>();
 
 /**
  * Kill running checks and delete the temp workspaces of attempts in flight.
@@ -277,6 +278,9 @@ const activeWorkspaces = new Set<string>();
 export function cleanupActive(): void {
   killActiveAgents();
   killActiveChecks();
+  // Windows cannot unlink an open SQLite database. Close stores before deleting.
+  for (const store of activeStores) store.close();
+  activeStores.clear();
   cleanupRepoCaches();
   for (const workspace of activeWorkspaces) {
     rmSync(workspace, { recursive: true, force: true, maxRetries: 10 });
@@ -305,6 +309,7 @@ async function runAttempt(
     // Keep evidence outside the agent workspace for both configurations. Codex
     // MCP serves this directory; its sources are relative to it (workspace/...).
     store = new EvidenceStore(directory);
+    activeStores.add(store);
     const evidenceStore = store;
     const prepared = await prepareContext(
       store,
@@ -539,7 +544,7 @@ async function runAttempt(
       },
     };
   } finally {
-    store?.close();
+    if (store && activeStores.delete(store)) store.close();
     await rm(directory, { recursive: true, force: true, maxRetries: 10 });
     activeWorkspaces.delete(directory);
   }

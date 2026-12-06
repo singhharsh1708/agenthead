@@ -4,6 +4,7 @@ import {
   writeNodeExecutable,
   readStdin,
   signalArgs,
+  slashPath,
 } from "../../../test/helpers.js";
 import { execFile, spawn } from "node:child_process";
 import {
@@ -232,7 +233,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       expect(call.auth).toBe('{"fake":"offline-login"}');
       expect(call.key).toBeUndefined();
       expect(call.anthropic).toBeUndefined();
-      expect(call.cwd).toMatch(
+      expect(slashPath(call.cwd)).toMatch(
         /agenthead-workspaces-.*\/attempt-.*\/workspace$/,
       );
       await expect(access(call.cwd)).rejects.toThrow();

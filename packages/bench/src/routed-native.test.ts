@@ -1,4 +1,9 @@
 import {
+  executablePath,
+  writeNodeExecutable,
+  readStdin,
+} from "../../../test/helpers.js";
+import {
   access,
   mkdir,
   mkdtemp,
@@ -118,16 +123,18 @@ beforeEach(async () => {
   vi.stubEnv("CODEX_HOME", login);
   vi.stubEnv("AGENTHEAD_BENCH_MCP_BIN", mcp);
   for (const kind of ["claude", "codex"] as const) {
-    const binary = join(directory, `fake ${kind}`);
+    const binary = executablePath(join(directory, `fake ${kind}`));
     vi.stubEnv(`AGENTHEAD_BENCH_${kind.toUpperCase()}_BIN`, binary);
-    await writeFile(
+    writeNodeExecutable(
       binary,
-      String.raw`#!${process.execPath}
+      String.raw`
+(async () => {
 const fs = require('node:fs');
 const path = require('node:path');
 const args = process.argv.slice(2);
 const probe = args.at(-1) === 'status';
-const prompt = fs.readFileSync(0, 'utf8');
+${readStdin}
+const prompt = stdin;
 const kind = ${JSON.stringify(kind)};
 const home = process.env.CODEX_HOME;
 const config = home && path.join(home, 'config.toml');
@@ -162,8 +169,8 @@ if (kind === 'claude') {
   console.log(JSON.stringify({type: 'turn.completed', usage: {input_tokens: 100, output_tokens: 12, cached_input_tokens: 20, reasoning_output_tokens: 4}}));
 }
 if (process.env.BENCH_TEST_FAIL === kind) process.exitCode = 7;
+})().catch(error => { console.error(error); process.exitCode = 1; });
 `,
-      { mode: 0o755 },
     );
   }
   output = [];

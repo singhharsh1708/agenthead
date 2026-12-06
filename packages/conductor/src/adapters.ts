@@ -396,7 +396,11 @@ class NativeAdapter implements AgentAdapter {
       child.stderr.on("data", (chunk: Buffer) => stderr.append(chunk));
       try {
         const result = await closed;
-        exitCode = result.error ? null : result.code;
+        // taskkill reports a numeric exit on Windows, unlike POSIX signals.
+        exitCode =
+          result.error || (process.platform === "win32" && timedOut)
+            ? null
+            : result.code;
         if (result.error) stderr.append("\nCannot start agent binary\n");
         else if (stdinError())
           stderr.append("\nCannot write prompt to agent stdin\n");

@@ -142,7 +142,7 @@ export function verificationWorkspace(cwd: string): {
         // Stale gitfiles and otherwise unusable nested repositories must not
         // prevent checks from running on the copied files. Never share metadata.
         notes.push(
-          `Could not clone nested repository ${relative(source, repository)}; copied files without .git.`,
+          `Could not clone nested repository ${relative(source, repository).split(sep).join("/")}; copied files without .git.`,
         );
       }
     }

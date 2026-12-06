@@ -222,7 +222,7 @@ it("initializes and indexes on real auto setup, then removes config even after u
   expect(readFileSync(join(root, ".codex/config.toml"), "utf8")).toContain(
     "agenthead-mcp",
   );
-  rmSync(join(root, "bin/codex"));
+  rmSync(executablePath(join(root, "bin/codex")));
   await cli("setup", "auto", "--remove");
   expect(snapshot()).not.toHaveProperty(join(root, ".codex/config.toml"));
 });

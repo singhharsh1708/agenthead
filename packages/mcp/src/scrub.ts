@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { inspect } from "node:util";
 
 // A drive or a slash that does not continue a word, a URL or a scrubbed root,
@@ -28,7 +29,9 @@ export function pathScrubber(
       roots
         .flatMap((root) => [
           root,
-          ...(process.platform === "win32" ? [root.replaceAll("/", "\\")] : []),
+          ...(process.platform === "win32"
+            ? [root.replaceAll("/", "\\"), resolve(root)]
+            : []),
         ])
         .flatMap((root) => [
           root,
