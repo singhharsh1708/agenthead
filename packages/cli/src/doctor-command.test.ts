@@ -33,9 +33,11 @@ import { version } from "./version.js";
 let root: string;
 beforeEach(() => {
   root = realpathSync.native(mkdtempSync(join(tmpdir(), "agenthead-doctor-")));
+  vi.stubEnv("CODEX_HOME", join(root, "user-codex"));
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true, maxRetries: 10 });
 });
 const clients = (): AgentStatus[] =>
@@ -64,6 +66,7 @@ function fakes(overrides: Partial<DoctorProbes> = {}): DoctorProbes {
     workspace() {},
     secrets() {},
     clients: async () => clients(),
+    codexTrust: () => true,
     config: () => ({ command: "agenthead-mcp", args: [root] }),
     handshake: async () => "ok",
     graph: () => ({ files: 1, stale: [], filesWithErrors: [] }),
@@ -664,5 +667,39 @@ it("lists installed optional security tools and skips when none or discovery fai
         { tool: "cosign", binary: "/bin/cosign" },
       ],
     },
+  });
+});
+
+it.each([false, null])(
+  "warns instead of ok when Codex project trust is %s despite a healthy MCP launch",
+  async (trust) => {
+    const result = await checkDoctor(root, fakes({ codexTrust: () => trust }));
+    const check = result.checks.find(
+      (entry) => entry.id === "client.codex.config",
+    )!;
+    expect(check.status).toBe("warn");
+    expect(check.fix).toContain(JSON.stringify(root));
+    expect(check.fix).toContain('trust_level = "trusted"');
+    expect(result.exitCode).toBe(2);
+  },
+);
+
+it("accepts a matching user-level Codex server without project trust", async () => {
+  const result = await checkDoctor(
+    root,
+    fakes({
+      codexTrust: () => false,
+      config: (_root, id) => ({
+        command: "agenthead-mcp",
+        args: [root],
+        ...(id === "codex" ? { globalConfig: true } : {}),
+      }),
+    }),
+  );
+  expect(
+    result.checks.find((check) => check.id === "client.codex.config"),
+  ).toMatchObject({
+    status: "ok",
+    message: expect.stringContaining("User config.toml"),
   });
 });

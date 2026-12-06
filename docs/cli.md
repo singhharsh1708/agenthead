@@ -145,10 +145,10 @@ for status meanings, adapter commands and the library interface.
 
 ```text
 agenthead setup claude-code [--hooks] [--remove] [--dry-run]
-agenthead setup codex [--remove] [--force] [--dry-run]
+agenthead setup codex [--remove] [--global] [--yes] [--force] [--dry-run]
 agenthead setup cursor [--remove] [--dry-run]
 agenthead setup generic [--dry-run]
-agenthead setup auto [--dry-run] [--remove]
+agenthead setup auto [--dry-run] [--remove] [--purge]
 ```
 
 Setup registers the MCP server and agent instructions for
@@ -162,7 +162,12 @@ without writing files.
 `agenthead setup auto` detects installed clients, runs their setup, initializes
 and indexes the project, then runs doctor with safe repairs. `--dry-run` prints
 the planned files and commands without writes or MCP processes. `--remove`
-removes owned config for all supported clients and runs doctor without repairs.
+removes owned config for all supported clients and skips doctor. It offers to
+delete `.agenthead/` in a terminal; scripts retain it unless `--purge` is supplied.
+Clean removal exits 0. Setup adds `.agenthead/` to `.gitignore`. Claude Code setup
+merges the MCP tool allow rule; Codex setup reports missing project trust.
+`setup codex --global` writes user config only after confirmation; use
+`--global --yes` for explicit noninteractive consent.
 All individual setup targets also support `--dry-run`. Backups retain their
 original contents across repeated setup, repair and removal.
 

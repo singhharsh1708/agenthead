@@ -1770,3 +1770,24 @@ describe("stored context packs", () => {
     ).toThrow("does not exist");
   });
 });
+
+it("returns a bounded recoverable document excerpt when one prose line exceeds the budget", () => {
+  const doc = record(
+    "readme",
+    "Unicode café defaults preserve values. ".repeat(140),
+  );
+  const pack = buildPack({
+    task: "Explain the README",
+    candidates: [doc],
+    budget: 1000,
+  });
+  expect(pack.usedTokens).toBeGreaterThan(0);
+  expect(pack.usedTokens).toBeLessThanOrEqual(1000);
+  expect(pack.items[0]).toMatchObject({
+    mode: "view",
+    handle: expect.stringMatching(/^sha256:/),
+  });
+  expect(pack.items[0]!.mode !== "omitted" && pack.items[0]!.text).toContain(
+    "Document excerpt",
+  );
+});

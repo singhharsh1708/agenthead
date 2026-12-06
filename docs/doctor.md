@@ -49,8 +49,14 @@ drains stderr without disclosing it, disables language servers, limits stdout to
 launch. Configured launches are checked too. Doctor accepts direct
 `agenthead-mcp` commands with one project argument and an optional string `env`
 map; custom wrappers or unsupported TOML need manual review. Codex uses setup's
-conservative TOML parser. Client approval, project trust, GUI-only installations,
-and model entitlements cannot be proved by local inspection. When environment and
+conservative TOML parser. For Codex project config, it reads user trust entries
+from `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`) without changing them.
+Absent trust or unsupported/unreadable TOML produces a `client.codex.config`
+warning with the exact project trust instruction, even if an MCP probe succeeds.
+A matching user-level server installed with confirmed `setup codex --global`
+does not require project-config trust.
+Client approval, GUI-only installations and model entitlements cannot be proved
+by local inspection. When environment and
 credential files do not establish a Claude Code login, discovery probes
 `claude auth status --json` with a 2-second timeout to check OS keychain logins;
 failure or timeout leaves login unknown. Routing uses the conductor's
@@ -115,3 +121,9 @@ for handing setup to a coding agent, and [CLI reference](cli.md) for other comma
 
 The optional `security.tools` check lists installed Semgrep, Gitleaks, OSV-Scanner
 and Syft paths. It skips when none are found, never fails and runs no scanners.
+
+`agenthead setup auto --remove` removes integrations without running doctor against
+the removed configs; clean removal exits 0. It reports retained local evidence,
+offers to delete it in a TTY, and accepts `--purge` to delete `.agenthead/`
+explicitly in scripts. `--dry-run` never deletes evidence. Setup keeps the
+`.gitignore` entry to protect retained or future stores.

@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import {
   buildPack,
   type ContextPack,
@@ -25,5 +26,13 @@ export function packContext(
   },
   graphSignals?: GraphSignals,
 ): ContextPack {
-  return buildPack({ ...request, store, graphSignals });
+  const candidates = request.candidates.filter((record) => {
+    if (record.stale) return false;
+    const bytes =
+      record.content === null
+        ? store.readRaw(record.blob_hash!)
+        : Buffer.from(record.content);
+    return !bytes.includes(0) && isUtf8(bytes);
+  });
+  return buildPack({ ...request, candidates, store, graphSignals });
 }

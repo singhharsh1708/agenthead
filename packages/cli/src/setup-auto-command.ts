@@ -1,5 +1,7 @@
+import { existsSync, rmSync } from "node:fs";
+import { resolveProjectRoot, WorkspaceBoundary } from "@agenthead/core";
+import { confirmSetup } from "./setup-consent.js";
 import { discoverAgents } from "@agenthead/conductor";
-import { resolveProjectRoot } from "@agenthead/core";
 import { emit, type Context } from "./context.js";
 import {
   clientTargets,
@@ -8,7 +10,7 @@ import {
   type ClientId,
 } from "./doctor-probes.js";
 import { diagnose, renderDoctor } from "./doctor-command.js";
-import { setup } from "./setup-command.js";
+import { setup, setupIgnore } from "./setup-command.js";
 
 function planCommands(root: string): string[] {
   const commands: string[] = [];
@@ -46,7 +48,7 @@ function planCommands(root: string): string[] {
 
 export async function setupAuto(
   ctx: Context,
-  options: { dryRun: boolean; remove: boolean; json: boolean },
+  options: { dryRun: boolean; remove: boolean; json: boolean; purge?: boolean },
 ): Promise<number> {
   const root = resolveProjectRoot(undefined, ctx.cwd);
   const project = { ...ctx, cwd: root };
@@ -58,8 +60,12 @@ export async function setupAuto(
       options.remove ||
       agents.some((agent) => agent.id === id && agent.installed),
   );
-  const results: { target: string; files: unknown[]; error: string | null }[] =
-    [];
+  const results: {
+    target: string;
+    files: unknown[];
+    nextSteps?: string[];
+    error: string | null;
+  }[] = [];
   for (const id of targets) {
     let output = "";
     try {
@@ -82,6 +88,7 @@ export async function setupAuto(
       results.push({
         target: clientTargets[id],
         files: (JSON.parse(output) as { files: unknown[] }).files,
+        nextSteps: (JSON.parse(output) as { nextSteps?: string[] }).nextSteps,
         error: null,
       });
     } catch (error) {
@@ -92,13 +99,36 @@ export async function setupAuto(
       });
     }
   }
+  const files =
+    !options.remove && targets.length === 0
+      ? [setupIgnore(root, options.dryRun)]
+      : [];
   // Never spawn MCP or open a writable database in a dry run.
-  const report = options.dryRun
-    ? null
-    : await diagnose(project, !options.remove);
+  let storage: string | null = null;
+  if (options.remove) {
+    const storePath = new WorkspaceBoundary(root).resolveStorage(".agenthead");
+    if (existsSync(storePath)) {
+      const purge =
+        options.purge ||
+        (!options.dryRun &&
+          !options.json &&
+          (await confirmSetup(
+            ctx,
+            "Delete .agenthead/ and all local evidence?",
+          )));
+      if (purge && !options.dryRun) rmSync(storePath, { recursive: true });
+      storage = purge
+        ? options.dryRun
+          ? "Would remove .agenthead/."
+          : "Removed .agenthead/."
+        : "Kept .agenthead/ with local evidence; use agenthead setup auto --remove --purge to delete it.";
+    } else storage = ".agenthead/ is already absent.";
+  }
+  const report =
+    options.dryRun || options.remove ? null : await diagnose(project, true);
   const exitCode = results.some((result) => result.error)
     ? 1
-    : (report?.exitCode ?? (targets.length ? 0 : 2));
+    : (report?.exitCode ?? (options.remove || targets.length ? 0 : 2));
   const lines = [
     ...(options.dryRun ? ["Dry run; no files or backups written."] : []),
     ...(targets.length
@@ -113,6 +143,9 @@ export async function setupAuto(
     ...(options.dryRun
       ? plannedCommands.map((command) => `Planned: ${command}`)
       : []),
+    ...files.map((file) => `${file.file}: ${file.action}`),
+    ...results.flatMap((result) => result.nextSteps ?? []),
+    ...(storage ? [storage] : []),
     ...(report ? [renderDoctor(report)] : []),
   ];
   emit(
@@ -124,7 +157,9 @@ export async function setupAuto(
       dryRun: options.dryRun,
       remove: options.remove,
       clients: results,
+      files,
       plannedCommands,
+      storage,
       doctor: report,
       exitCode,
     },
