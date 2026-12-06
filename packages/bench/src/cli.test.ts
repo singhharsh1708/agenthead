@@ -1,6 +1,6 @@
 import { requirePython3 } from "../../../test/capabilities.js";
 import { killProcessGroup } from "./processes.js";
-import { hangingTree, signalArgs } from "../../../test/helpers.js";
+import { hangingTree, signalArgs, waitForExit } from "../../../test/helpers.js";
 import { execFile, spawn } from "node:child_process";
 import {
   cp,
@@ -328,9 +328,7 @@ it("removes its workspace and stops the check when it receives SIGTERM", async (
     expect(await closed).toBe(143);
     expect(await workspaces()).toEqual([]);
     expect(await copies()).toEqual([]);
-    expect(() => process.kill(pid, 0)).toThrow(
-      expect.objectContaining({ code: "ESRCH" }),
-    );
+    await waitForExit([pid]);
   } finally {
     if (child) {
       killProcessGroup(child);

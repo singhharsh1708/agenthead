@@ -3,6 +3,7 @@ import {
   writeNodeExecutable,
   readStdin,
   canonicalPath,
+  waitForExit,
 } from "../../../test/helpers.js";
 import { execFile } from "node:child_process";
 import {
@@ -889,8 +890,7 @@ describe("native adapters (fake binaries only)", () => {
       timedOut: true,
       usage: { inputTokens: 100 },
     });
-    const pid = Number(await readFile(join(cwd, "pid"), "utf8"));
-    expect(() => process.kill(pid, 0)).toThrow();
+    await waitForExit([Number(await readFile(join(cwd, "pid"), "utf8"))]);
   }, 10_000);
 
   it("handles early stdin closure and rejects invalid deadlines", async () => {
