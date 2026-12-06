@@ -863,3 +863,45 @@ gitleaks: completed; 0 findings
     >
   </p>
 </section>
+
+<section class="section" id="for-agents" aria-labelledby="agents-title">
+  <div class="section-head">
+    <h2 id="agents-title">For agents.</h2>
+    <p class="section-lead">
+      Asked to install or use AgentHead? Skip the HTML. These are written for
+      you.
+    </p>
+  </div>
+  <ul class="agent-links">
+    <li>
+      <a href="{{ '/llms.txt' | relative_url }}"><code>llms.txt</code></a
+      ><span>Every documentation page, with a one-line description.</span>
+    </li>
+    <li>
+      <a href="{{ '/llms-full.txt' | relative_url }}"
+        ><code>llms-full.txt</code></a
+      ><span>The same pages as plain Markdown in one file.</span>
+    </li>
+    <li>
+      <a
+        href="https://github.com/{{ site.repository }}/blob/main/AGENT_SETUP.md"
+        ><code>AGENT_SETUP.md</code></a
+      ><span>Step-by-step install, setup and checks for a coding agent.</span>
+    </li>
+    <li>
+      <a href="{{ '/mcp.html' | relative_url }}">MCP tool list</a
+      ><span>Every tool the stdio server registers and its inputs.</span>
+    </li>
+  </ul>
+  <div class="command-field agent-prompt">
+    <pre><code id="agent-prompt">Read {{ '/llms.txt' | absolute_url }} and https://raw.githubusercontent.com/{{ site.repository }}/main/AGENT_SETUP.md, then set up AgentHead for this project.</code></pre>
+    <button
+      class="copy"
+      type="button"
+      data-copy-target="agent-prompt"
+      aria-label="Copy the prompt for your agent"
+    >
+      Copy
+    </button>
+  </div>
+</section>

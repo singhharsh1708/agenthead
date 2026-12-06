@@ -170,6 +170,8 @@ Every number and its report: [Where AgentHead loses](docs/where-agenthead-loses.
   [Comparison with similar tools](docs/comparison.md) ·
   [Where AgentHead loses](docs/where-agenthead-loses.md) ·
   [Verifier catches](docs/verifier-catches.md)
+- For agents: [llms.txt](https://singhharsh1708.github.io/agenthead/llms.txt) ·
+  [AGENT_SETUP.md](AGENT_SETUP.md) · [MCP tools](docs/mcp.md)
 - Reference: [CLI](docs/cli.md) · [MCP tools](docs/mcp.md) · [Doctor](docs/doctor.md)
 - How it works: [Packing](docs/packing.md) · [Recovery](docs/recovery.md) ·
   [Verification ledger](docs/ledger.md) · [Project memory](docs/memory.md) ·

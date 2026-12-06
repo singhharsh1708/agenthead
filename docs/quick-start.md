@@ -1,5 +1,6 @@
 ---
 title: Quick start
+description: Install the Claude Code plugin in two commands, or set up Claude Code, Codex, Cursor or any MCP client, then ingest a file and request a first pack.
 nav_order: 3
 ---
 
