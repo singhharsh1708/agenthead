@@ -608,7 +608,7 @@ describe("native adapters (fake binaries only)", () => {
                 "plan",
                 "--no-session-persistence",
                 "--disallowedTools",
-                "Edit,Write,Bash",
+                "Edit,Write,NotebookEdit,Bash",
                 "--output-format",
                 "json",
               ]

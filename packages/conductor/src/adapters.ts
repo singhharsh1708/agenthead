@@ -315,7 +315,7 @@ class NativeAdapter implements AgentAdapter {
             // Plan mode can still write plan files. Deny mutation tools too;
             // Bash is denied entirely because arbitrary commands can write.
             ...(options.role === "plan"
-              ? ["--disallowedTools", "Edit,Write,Bash"]
+              ? ["--disallowedTools", "Edit,Write,NotebookEdit,Bash"]
               : []),
             ...(options.allowBash && permissions === "workspace-write"
               ? claudeVerifySettingsArgs
