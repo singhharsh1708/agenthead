@@ -1,9 +1,36 @@
 ---
 title: Quick start
+description: Install the Claude Code plugin in two commands, or set up Claude Code, Codex, Cursor or any MCP client, then ingest a file and request a first pack.
 nav_order: 3
 ---
 
 # Quick start
+
+## Claude Code plugin: two commands
+
+The plugin starts the `agenthead-mcp` executable, so put it on your `PATH` once:
+
+```sh
+npm install --global @agenthead/cli @agenthead/mcp
+```
+
+Then, in Claude Code from your project root, add the marketplace and install the
+plugin:
+
+```text
+/plugin marketplace add singhharsh1708/agenthead
+/plugin install agenthead@agenthead-local
+```
+
+The marketplace is named `agenthead-local`, so that is the suffix in the install
+command. Pick project scope when asked. Claude Code then lists
+`plugin:agenthead:agenthead` as connected in `claude mcp list`. In a terminal the
+same two steps are `claude plugin marketplace add singhharsh1708/agenthead` and
+`claude plugin install --scope project agenthead@agenthead-local`. See the
+[plugin guide](integrations/claude-code-plugin.md) for scope and removal. The rest
+of this page covers the other clients and the project-level Claude Code setup.
+
+## Other setup
 
 [Install both binaries](install.md) first. One MCP server
 serves one project. Use an absolute project path in client configuration so

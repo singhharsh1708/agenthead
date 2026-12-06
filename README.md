@@ -30,9 +30,44 @@ account.
 - **Shares project memory:** decisions and tasks any agent can read.
 - **Filters secrets** and stays inside the project directory.
 
+## The same task, with and without a pack
+
+A real run on [expressjs/cors](https://github.com/expressjs/cors) at `5317ebe`,
+with the published `@agenthead/cli` 0.2.0, for the task "When the origin option
+is a function and its callback returns false, the request continues with no CORS
+headers; add an option to answer 403 instead". No model was called.
+
+|                        | Without a pack             | With an AgentHead pack                    |
+| ---------------------- | -------------------------- | ----------------------------------------- |
+| Context the agent sees | all 8 files, 13,728 tokens | one excerpt of `lib/index.js`, 986 tokens |
+| Left out               | nothing                    | 7 files, each with a recovery handle      |
+
+Recovering `test/test.js`, which the pack left out, is byte-exact:
+
+```text
+$ agenthead recover sha256:d07e0796…:0:21892 > recovered.js
+$ cmp recovered.js test/test.js && echo byte-exact
+byte-exact
+```
+
+That is 93% fewer tokens in the context for this one task, counted with
+AgentHead's own estimator; the left side is an upper bound (an agent that opens
+every file) and it is not a cost result. In the benchmarks, packs changed cost
+per success by -4% to -16% in the three cold-cache runs, every 95% interval
+crosses zero, and an early fixed-budget pilot cost 53% more. Full transcript:
+[`docs/_data/before_after.yml`](docs/_data/before_after.yml).
+
 ## Quick start
 
-Requires Node 22, 24 or 26. Install from npm:
+**Claude Code plugin.** With the executables on your `PATH` (the npm command
+below), two commands in Claude Code from your project root:
+
+```text
+/plugin marketplace add singhharsh1708/agenthead
+/plugin install agenthead@agenthead-local
+```
+
+**Everything else.** Requires Node 22, 24 or 26. Install from npm:
 
 ```sh
 npm install --global @agenthead/cli @agenthead/mcp
@@ -81,7 +116,8 @@ gave -15.9%), but every cost interval still crosses zero: the saving is
 suggestive, not yet proven. The tasks are small; Claude Sonnet 5.5 and Codex
 `gpt-6.1-sol` (est. -5.9%, interval also crossing zero) have been measured. Method, raw reports, earlier runs and limitations:
 [Benchmarks](docs/benchmarks.md) and
-[bench-results](bench-results/README.md).
+[bench-results](bench-results/README.md). Where AgentHead loses, with every
+number and its report: [Where AgentHead loses](docs/where-agenthead-loses.md).
 
 ## Results
 
@@ -114,10 +150,28 @@ attempts; over the eight tasks both sides passed, the saving is -44.5%. Reports:
 [Claude JSON](bench-results/2026-12-06-routed-claude/),
 [Benchmarks](docs/benchmarks.md).
 
+## Limits
+
+- **No model calls.** AgentHead selects, stores and recovers evidence; your agent
+  does the modelling. The conductor runs agents you have installed.
+- **Graph languages.** The code graph covers TypeScript, JavaScript and Python.
+- **Small-task benchmarks.** Ten small tasks; the pack effect is small and every
+  interval crosses zero; the Codex team was slower in wall time; large
+  repositories are unmeasured.
+- **Early development.** Version 0.2.0 is the first public release. Windows
+  results are advisory, and Windows on Node 22 needs a C++ toolchain.
+
+Every number and its report: [Where AgentHead loses](docs/where-agenthead-loses.md).
+
 ## Documentation
 
 - [What AgentHead is](docs/index.md) · [Install](docs/install.md) ·
-  [Quick start](docs/quick-start.md) · [FAQ](docs/faq.md)
+  [Quick start](docs/quick-start.md) · [FAQ](docs/faq.md) ·
+  [Comparison with similar tools](docs/comparison.md) ·
+  [Where AgentHead loses](docs/where-agenthead-loses.md) ·
+  [Verifier catches](docs/verifier-catches.md)
+- For agents: [llms.txt](https://singhharsh1708.github.io/agenthead/llms.txt) ·
+  [AGENT_SETUP.md](AGENT_SETUP.md) · [MCP tools](docs/mcp.md)
 - Reference: [CLI](docs/cli.md) · [MCP tools](docs/mcp.md) · [Doctor](docs/doctor.md)
 - How it works: [Packing](docs/packing.md) · [Recovery](docs/recovery.md) ·
   [Verification ledger](docs/ledger.md) · [Project memory](docs/memory.md) ·

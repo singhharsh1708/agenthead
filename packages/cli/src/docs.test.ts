@@ -771,3 +771,159 @@ describe("figure data", () => {
     expect(tokens("Packed context")).toBe(adaptiveBudget(original));
   });
 });
+
+describe("launch pages", () => {
+  const data = (name: string) => JSON.parse(read(join(docs, "_data", name)));
+  const page = (name: string) => read(join(docs, name));
+
+  it("keeps the before/after block to its recorded transcript", () => {
+    const yml = read(join(docs, "_data/before_after.yml"));
+    const field = (name: string) =>
+      yml.match(new RegExp(`^ *${name}: "?([^"\n]+)"?$`, "m"))?.[1];
+    const tokens = [...yml.matchAll(/^ {4}tokens: (\d+)$/gm)].map((m) =>
+      Number(m[1]),
+    );
+    const total = Number(field("total_tokens"));
+    const used = Number(field("tokens_used"));
+    expect(tokens).toHaveLength(Number(field("file_count")));
+    expect(tokens.reduce((a, b) => a + b, 0)).toBe(total);
+    expect(field("total_display")).toBe(total.toLocaleString("en-US"));
+    expect(Number(field("fewer_tokens_percent"))).toBe(
+      Math.round((1 - used / total) * 100),
+    );
+    expect(Number(field("omitted_files"))).toBe(tokens.length - 1);
+    // The transcript repeats the numbers and shows the recovery matching.
+    expect(yml).toContain(`  ${String(total).padStart(6)} total`);
+    expect(yml).toContain(`Used ${used} of ${field("budget")} tokens`);
+    const sha = field("sha256")!;
+    expect(
+      yml.match(new RegExp(`${sha} (?:recovered\\.js|test/test\\.js)`, "g")),
+    ).toHaveLength(2);
+    expect(yml).toContain("byte-exact");
+    // Every claim on the page that restates a benchmark number matches the data.
+    const block = read(join(docs, "_includes/before-after.html"));
+    expect(block).toContain("−4% to −16%");
+    expect(block).toContain("53% more");
+  });
+
+  it("quotes verifier text exactly as the committed reports hold it", () => {
+    const { cases, notDefects } = data("verifier_catches.json");
+    const md = page("verifier-catches.md");
+    interface Call {
+      role: string;
+      verdict: string;
+      reviewerVerdict: string;
+      finalMessage: string;
+    }
+    interface Attempt {
+      taskId: string;
+      configuration: string;
+      conductor: { calls: Call[]; status: string; verification: string };
+    }
+    const reports: Record<string, { attempts: Attempt[] }> = {};
+    const verify = (run: string, attempt: number, round: number) => {
+      reports[run] ??= JSON.parse(
+        read(join(root, `bench-results/${run}/team.json`)),
+      );
+      const found = reports[run]!.attempts[attempt]!;
+      const calls = found.conductor.calls.filter(
+        (call) => call.role === "verify",
+      );
+      return { attempt: found, call: calls[round]! };
+    };
+    for (const entry of [...cases, ...notDefects]) {
+      const { attempt } = verify(entry.run, entry.attempt, 0);
+      expect(attempt.taskId, entry.id).toBe(entry.task);
+      expect(attempt.configuration, entry.id).toBe(entry.config);
+      const parts = [entry.block, entry.outcome, entry.later, entry.last, entry]
+        .filter((part) => part?.fragments)
+        .map((part) => part);
+      for (const part of parts) {
+        const { call } = verify(entry.run, entry.attempt, part.round);
+        for (const fragment of part.fragments as string[]) {
+          expect(call.finalMessage, `${entry.id} r${part.round}`).toContain(
+            fragment,
+          );
+          expect(md, entry.id).toContain(fragment);
+        }
+        if (part.verdict) expect(call.reviewerVerdict).toBe(part.verdict);
+      }
+      if (entry.check) {
+        const { call } = verify(entry.run, entry.attempt, entry.check.round);
+        const checks = (call.finalMessage as string)
+          .split("\n")
+          .filter((line) => line.startsWith("CHECK: "))
+          .map((line) => JSON.parse(line.slice(7)));
+        expect(
+          checks.some(
+            (check) =>
+              check.command === entry.check.command &&
+              check.output.includes(entry.check.output) &&
+              check.exitCode === entry.check.exitCode,
+          ),
+          entry.id,
+        ).toBe(true);
+      }
+    }
+    // Only independent (team) verifiers are counted, and the tally is recomputed.
+    for (const [vendor, run] of [
+      ["Codex", "2026-12-06-routed"],
+      ["Claude", "2026-12-06-routed-claude"],
+    ] as const) {
+      const { attempts } = JSON.parse(
+        read(join(root, `bench-results/${run}/team.json`)),
+      );
+      let withBlock = 0;
+      let verdicts = 0;
+      let shipped = 0;
+      let ended = 0;
+      for (const attempt of attempts) {
+        expect(attempt.conductor.verification).toBe("independent");
+        const blocks = attempt.conductor.calls.filter(
+          (call: { role: string; verdict: string }) =>
+            call.role === "verify" && call.verdict === "BLOCK",
+        ).length;
+        if (!blocks) continue;
+        withBlock++;
+        verdicts += blocks;
+        if (attempt.conductor.status === "ship") shipped++;
+        else ended++;
+      }
+      expect(md.replace(/\s+/g, " ")).toContain(
+        `| ${vendor} | ${attempts.length} | ${withBlock} | ${verdicts} | ${shipped} | ${ended} |`,
+      );
+    }
+  });
+
+  it("states the same limits on the home page, in the README and on the loses page", () => {
+    const landing = read(join(docs, "_includes/landing.html"));
+    const loses = page("where-agenthead-loses.md");
+    const readme = read(join(root, "README.md"));
+    for (const text of [landing, loses, readme])
+      for (const word of ["TypeScript, JavaScript and Python"])
+        expect(text.replace(/\s+/g, " ")).toContain(word);
+    expect(landing).toContain("where-agenthead-loses.html");
+    expect(readme).toContain("docs/where-agenthead-loses.md");
+    // Windows on Node 22: the loses page repeats the install page's statement.
+    expect(page("install.md").replace(/\s+/g, " ")).toContain(
+      "use Node 24 or 26 on Windows",
+    );
+    expect(loses.replace(/\s+/g, " ")).toContain("use Node 24 or 26");
+    // The loses page's headline numbers come from the committed README table.
+    for (const number of ["+58.9%", "+36.0%", "-44.5%", "-48.4%", "-11.9%"])
+      expect(readme + page("benchmarks.md")).toContain(number);
+  });
+
+  it("links the new pages from the FAQ and the menus", () => {
+    const faq = page("faq.md");
+    expect(faq).toContain("where-agenthead-loses.md");
+    expect(faq).toContain("comparison.md");
+    const menus = read(join(docs, "_data/menus.yml"));
+    for (const url of [
+      "/verifier-catches.html",
+      "/where-agenthead-loses.html",
+      "/comparison.html",
+    ])
+      expect(menus).toContain(`url: ${url}`);
+  });
+});

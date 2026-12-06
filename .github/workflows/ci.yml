@@ -73,6 +73,8 @@ jobs:
       - run: npm run build
       - name: Test documentation links, navigation and inventories
         run: npx vitest run packages/cli/src/docs.test.ts packages/bench/src/routed-docs.test.ts --maxWorkers=4
+      - name: Check llms.txt lists every page and is current
+        run: node scripts/generate-llms.mjs --check
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.3"

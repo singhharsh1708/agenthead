@@ -65,6 +65,9 @@ The raw reports are under `bench-results/2026-12-06-routed/` (Codex) and
 `team-vs-single.mjs` that recomputes its figures offline. The
 [method section](#routed-team-vs-single-model-method) describes the harness.
 
+Where AgentHead adds cost or shows no benefit, with each number and its report,
+is collected on [Where AgentHead loses](where-agenthead-loses.md).
+
 ## Method for the 2026-12-05 runs
 
 - Ten small coding tasks, five TypeScript and five Python, each with a hidden
