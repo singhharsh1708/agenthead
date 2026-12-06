@@ -1,3 +1,4 @@
+import { executablePath, writeNodeExecutable } from "../../../test/helpers.js";
 import {
   chmodSync,
   existsSync,
@@ -372,11 +373,10 @@ it("verifies a blob through an installed fake cosign, records facts and returns 
     writeFileSync(join(root, "bundle.json"), "{}");
     mkdirSync(join(root, "security-sigstore"));
     writeFileSync(join(root, "security-sigstore/trusted_root.json"), "{}");
-    const fake = join(binaries, "cosign");
-    writeFileSync(
+    const fake = executablePath(join(binaries, "cosign"));
+    writeNodeExecutable(
       fake,
-      `#!${process.execPath}
-const fs = require("node:fs");
+      `const fs = require("node:fs");
 const args = process.argv.slice(2);
 const value = (flag) => args[args.indexOf(flag) + 1];
 const valid = args[0] === "verify-blob" && args.includes("--offline") &&

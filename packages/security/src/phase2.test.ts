@@ -1,3 +1,4 @@
+import { slashPath } from "../../../test/helpers.js";
 import {
   mkdtempSync,
   mkdirSync,
@@ -269,7 +270,9 @@ it.each([
     verificationInputs(version, dsse);
     const runner = vi.fn<ProcessRunner>(async (request) => {
       expect(
-        request.argv.map((a) => a.replaceAll(request.cwd, "<source>")),
+        request.argv.map((a) =>
+          slashPath(a.replaceAll(request.cwd, "<source>")),
+        ),
       ).toEqual([
         "verify-blob",
         "--offline",

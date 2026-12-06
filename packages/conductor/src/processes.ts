@@ -18,7 +18,7 @@ export function executable(value: string): string {
   return /[/\\]/.test(value) ? resolve(value) : value;
 }
 
-/** Common detached process, stdin and close handling for native adapters. */
+/** Common process, stdin and close handling for native adapters. */
 export function startAgentProcess(
   binary: string,
   args: readonly string[],
@@ -35,7 +35,9 @@ export function startAgentProcess(
     cwd: options.cwd,
     env: options.env,
     stdio: ["pipe", "pipe", "pipe"],
-    detached: true,
+    // POSIX cleanup needs a process group. Windows uses taskkill /T instead;
+    // detaching cmd.exe there prevents it from relaying piped stdin and EOF.
+    detached: process.platform !== "win32",
     shell: false,
   });
   activeAgents.add(child);
