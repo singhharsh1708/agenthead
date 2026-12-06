@@ -127,6 +127,7 @@ attempts; over the eight tasks both sides passed, the saving is -44.5%. Reports:
 
 - [What AgentHead is](docs/index.md) · [Install](docs/install.md) ·
   [Quick start](docs/quick-start.md) · [FAQ](docs/faq.md) ·
+  [Comparison with similar tools](docs/comparison.md) ·
   [Where AgentHead loses](docs/where-agenthead-loses.md)
 - Reference: [CLI](docs/cli.md) · [MCP tools](docs/mcp.md) · [Doctor](docs/doctor.md)
 - How it works: [Packing](docs/packing.md) · [Recovery](docs/recovery.md) ·

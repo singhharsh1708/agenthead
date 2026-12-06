@@ -38,6 +38,9 @@ docs:
   - title: Where AgentHead loses
     url: /where-agenthead-loses.html
     text: Every known loss, with its number
+  - title: Comparison
+    url: /comparison.html
+    text: Caveman, Understand Anything and others
 integrations:
   - title: Claude Code
     url: /integrations/claude-code.html

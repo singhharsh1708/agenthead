@@ -68,6 +68,12 @@ only 1.3% cheaper with a confidence interval crossing zero. The pilot was more
 expensive. See [benchmarks](benchmarks.md) and
 [where AgentHead loses](where-agenthead-loses.md).
 
+## How does AgentHead compare with Caveman, Understand Anything or Conductor?
+
+They overlap in places and do different jobs. The
+[comparison](comparison.md) states what each one's own documentation says, with
+links, including where they do better.
+
 ## Can I enable language servers on an untrusted repository?
 
 Keep them off there. They run with your permissions and may execute code from the
