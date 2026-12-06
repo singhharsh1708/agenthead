@@ -28,9 +28,9 @@ Implementation happens directly in that directory. Verification runs in an
 independent temporary copy, including dirty and ignored files needed by checks.
 The copy, including initialized submodules and nested repositories, has independent
 Git metadata and no remotes or push URLs. This protects against accidental edits
-and pushes through inherited remotes. It is not a sandbox against a hostile agent:
-an agent still runs as your user and could write to, or push to, the source's
-absolute path. Edits inside the verifier copy are discarded, including when
+and pushes through inherited remotes. Claude verification additionally uses the
+CLI's Bash sandbox as described below; other adapters use their CLI's permission
+controls. Edits inside the verifier copy are discarded, including when
 verification fails. No verifier edits are merged back into the project.
 If a nested repository cannot be cloned (for example, a stale `.git` file), its
 files remain available without `.git`, and the verify attempt records a note.
@@ -103,14 +103,47 @@ receives `AGENTHEAD_TASK` in its environment overrides, and `permissions` is
 `read-only` for planning and `workspace-write` for implementation and verification.
 The verifier can build, test and write artifacts inside its disposable copy,
 subject to its CLI's [permission controls](conductor.md#run-an-adapter).
-For Claude Code verification, the conductor also sets `allowBash: true`, adding
-`--allowedTools Bash` alongside `--permission-mode acceptEdits`. This allows
-project test/build commands without an interactive approval prompt, following
-[Claude Code's CLI reference](https://code.claude.com/docs/en/cli-reference).
-Bash approval covers arbitrary shell commands, not only tests, and grants the
-process your user's filesystem and network access. The disposable copy is not
-an OS sandbox: use trusted projects or external isolation. Planning and
-implementation do not receive this additional Bash approval.
+For Claude Code verification, `allowBash: true` requests sandboxed checks with
+`--permission-mode acceptEdits` and this inline `--settings` JSON:
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": { "disabled": false },
+    "network": { "allowedDomains": [], "strictAllowlist": true }
+  }
+}
+```
+
+These keys were confirmed in Claude Code 2.1.328's installed settings schema and
+the [settings reference](https://code.claude.com/docs/en/settings-reference).
+The conductor passes `--setting-sources ''` to exclude user, project and local
+settings whose lists could widen the boundary. It first runs the model-free
+`claude --setting-sources '' --settings '<JSON above>' sandbox status` and requires
+the v3 status report to confirm support, enabled sandboxing, strict mode, strict
+filesystem policy, Bash auto-allow and no unavailable reason. An unsupported
+command, invalid report or unavailable sandbox falls back to `--permission-mode
+plan --disallowedTools Bash`, keeping verification read-only. No bare Bash allow
+is emitted. Planning and implementation do not request sandboxed Bash auto-allow.
+
+Sandboxed Bash can write in the verification copy and Claude's per-user temporary
+directory; network hosts outside the empty allowlist are denied. Unsandboxed
+retries are disabled, and the verifier refuses to start if the sandbox becomes
+unavailable. Managed settings still apply. Claude's file tools, hooks and MCP
+servers run outside the Bash sandbox; see the
+[sandbox scope](https://code.claude.com/docs/en/sandboxing#what-runs-outside-the-sandbox).
+
+Before and after every verifier call, including failed calls, the conductor
+records the main checkout's HEAD SHA and symbolic target plus sorted
+`git for-each-ref` names, object IDs and symbolic targets. A HEAD or ref change,
+or an inability to audit them, stops the run with BLOCK and a clear reason;
+fallback reviewers cannot override it. This catches commits and branch/tag
+changes that leave worktree file bytes unchanged, alongside the existing file
+and protected-storage audits.
 
 Adapters capture `finalMessage` while streaming stdout, separately from the
 4 KiB diagnostic tails. Claude supplies its JSON result text; Codex supplies the

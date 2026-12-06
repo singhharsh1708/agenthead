@@ -413,6 +413,113 @@ describe("native adapters (fake binaries only)", () => {
     expect(result.usage).toBeUndefined();
   });
 
+  const verifySettings = JSON.stringify({
+    sandbox: {
+      enabled: true,
+      failIfUnavailable: true,
+      autoAllowBashIfSandboxed: true,
+      allowUnsandboxedCommands: false,
+      filesystem: { disabled: false },
+      network: { allowedDomains: [], strictAllowlist: true },
+    },
+  });
+  const sandboxStatus = {
+    statusVersion: 3,
+    supported: true,
+    enabled: true,
+    unavailableReason: null,
+    strictMode: true,
+    filesystemPolicy: "strict",
+    autoAllowBashIfSandboxed: true,
+  };
+
+  it("uses exact sandboxed Claude verifier argv after confirming the effective policy", async () => {
+    await fake(`
+      if (process.argv.at(-1) === 'status') {
+        fs.writeFileSync(require('node:path').join(require('node:path').dirname(process.argv[1]), 'probe.json'), JSON.stringify(process.argv.slice(2)));
+        ${emit(sandboxStatus)}
+        process.exit(0);
+      }
+      ${record}
+      ${emit({ type: "result", result: "VERDICT: BLOCK" })}
+    `);
+    await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "Run project checks",
+      cwd,
+      permissions: "workspace-write",
+      allowBash: true,
+      model: "reviewer",
+      effort: "high",
+    });
+    expect(
+      JSON.parse(await readFile(join(root, "probe.json"), "utf8")),
+    ).toEqual([
+      "--setting-sources",
+      "",
+      "--settings",
+      verifySettings,
+      "sandbox",
+      "status",
+    ]);
+    expect((await recordings()).args).toEqual([
+      "-p",
+      "--permission-mode",
+      "acceptEdits",
+      "--no-session-persistence",
+      "--setting-sources",
+      "",
+      "--settings",
+      verifySettings,
+      "--model",
+      "reviewer",
+      "--output-format",
+      "json",
+      "--effort",
+      "high",
+    ]);
+  });
+
+  it.each([
+    null,
+    { ...sandboxStatus, statusVersion: 2 },
+    { ...sandboxStatus, supported: false },
+    { ...sandboxStatus, enabled: false },
+    { ...sandboxStatus, unavailableReason: "missing backend" },
+    { ...sandboxStatus, strictMode: false },
+    { ...sandboxStatus, filesystemPolicy: "relaxed" },
+    { ...sandboxStatus, autoAllowBashIfSandboxed: false },
+    "malformed output",
+    "unsupported command",
+  ])(
+    "denies Bash and uses read-only Claude verification when sandbox confirmation fails: %j",
+    async (status) => {
+      await fake(`
+      if (process.argv.at(-1) === 'status') {
+        ${status === "unsupported command" ? "process.exit(1);" : emit(status)}
+        process.exit(0);
+      }
+      ${record}
+    `);
+      const result = await new ClaudeAgentAdapter({ binary, env }).run({
+        prompt: "review",
+        cwd,
+        permissions: "workspace-write",
+        allowBash: true,
+      });
+      expect((await recordings()).args).toEqual([
+        "-p",
+        "--permission-mode",
+        "plan",
+        "--no-session-persistence",
+        "--output-format",
+        "json",
+        "--disallowedTools",
+        "Bash",
+      ]);
+      expect(result.stderrTail).toContain("sandbox could not be confirmed");
+    },
+  );
+
   it("substitutes generic argument templates without a shell, even when named codex", async () => {
     await fake(record + emit({ type: "result", usage: claudeUsage }));
     const prompt = "$(touch escaped); --help `false`";
@@ -734,19 +841,21 @@ describe("native adapters (fake binaries only)", () => {
   });
 });
 
-it("permits Claude Bash checks only when requested in a writable verification copy", async () => {
+it("never emits a bare Bash allow for any Claude permission or verification option", () => {
   const adapter = new ClaudeAgentAdapter();
   const base = { prompt: "Run project checks", cwd: "/tmp" };
-  expect(adapter.args({ ...base, allowBash: true })).toEqual(
-    expect.arrayContaining([
-      "--permission-mode",
-      "acceptEdits",
-      "--allowedTools",
-      "Bash",
-    ]),
-  );
-  expect(adapter.args(base)).not.toContain("--allowedTools");
-  expect(
-    adapter.args({ ...base, allowBash: true, permissions: "read-only" }),
-  ).not.toContain("--allowedTools");
+  for (const permissions of [
+    undefined,
+    "read-only",
+    "workspace-write",
+  ] as const)
+    for (const allowBash of [undefined, false, true]) {
+      const args = adapter.args({ ...base, permissions, allowBash });
+      expect(args).not.toContain("--allowedTools");
+      expect(args).not.toContain("--allowed-tools");
+      expect(args).not.toContain("Bash");
+      expect(args.includes("--settings")).toBe(
+        allowBash === true && permissions !== "read-only",
+      );
+    }
 });

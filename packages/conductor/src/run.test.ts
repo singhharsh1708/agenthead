@@ -109,6 +109,97 @@ it("refuses self-verification by default even with a caller-supplied route", asy
   expect(calls).toHaveLength(0);
 });
 
+it.each([
+  "empty commit",
+  "create ref",
+  "delete ref",
+  "move ref",
+  "detach HEAD",
+  "throw after ref change",
+  "unreadable refs",
+])(
+  "BLOCKs main checkout Git metadata mutations during verification: %s",
+  async (kind) => {
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    git("tag", "existing");
+    const oldHead = git("rev-parse", "HEAD");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@localhost",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--allow-empty",
+      "-qm",
+      "second fixture",
+    );
+    const { adapter, calls } = fake();
+    const original = adapter.run.bind(adapter);
+    adapter.run = async (options) => {
+      const result = await original(options);
+      if (!options.prompt.startsWith("Independently")) return result;
+      if (kind === "empty commit")
+        git(
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@localhost",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "--allow-empty",
+          "-qm",
+          "verifier mutation",
+        );
+      else if (kind === "delete ref") git("tag", "-d", "existing");
+      else if (kind === "move ref")
+        git("update-ref", "refs/tags/existing", "HEAD");
+      else if (kind === "detach HEAD")
+        git("checkout", "--detach", "--quiet", "HEAD");
+      else if (kind === "unreadable refs")
+        await rm(join(cwd, ".git"), { recursive: true });
+      else git("update-ref", "refs/tags/verifier", oldHead);
+      if (kind === "throw after ref change")
+        throw new Error("verifier crashed");
+      return result;
+    };
+    const summary = await runTask(
+      { task: "Fix value", cwd },
+      {
+        adapters: [adapter],
+        routeTask: () =>
+          route().map((step) => ({
+            ...step,
+            fallbacks: [{ ...step, model: "fallback" }],
+          })),
+        routingConfig: {},
+        verificationMode: "self",
+      },
+    );
+    expect(summary.status).toBe("block");
+    expect(summary.reason).toContain("main checkout");
+    expect(summary.reason).toContain(
+      kind === "unreadable refs"
+        ? "Cannot audit"
+        : kind === "empty commit" || kind === "detach HEAD"
+          ? "HEAD"
+          : "refs",
+    );
+    expect(calls).toHaveLength(3);
+    expect(summary.attempts.at(-1)).toMatchObject({
+      verdict: "BLOCK",
+      changedFiles: [],
+      error: summary.reason,
+      ...(kind === "throw after ref change"
+        ? {}
+        : { reviewerVerdict: "SHIP", downgradeReason: summary.reason }),
+    });
+  },
+);
+
 it("explicit self-verification still makes a separate disposable call and records usage/verdicts", async () => {
   const { adapter, calls } = fake();
   const summary = await runTask(

@@ -25,6 +25,7 @@ import type { TokenUsage } from "./usage.js";
 import {
   changes,
   snapshot,
+  snapshotGitRefs,
   snapshotStorage,
   storageChanges,
 } from "./changes.js";
@@ -110,6 +111,7 @@ export interface RunSummary {
 
 class BudgetStop extends Error {}
 class ProtectedStorageError extends Error {}
+class VerificationRepositoryError extends Error {}
 
 function whole(value: number, minimum: number, name: string): void {
   if (!Number.isSafeInteger(value) || value < minimum) {
@@ -296,8 +298,17 @@ export async function runTask(
     let result: RunResult | undefined;
     let failure: { error: unknown } | undefined;
     let workspace: ReturnType<typeof verificationWorkspace> | undefined;
+    let refsBefore: ReturnType<typeof snapshotGitRefs> | undefined;
+    let repositoryFailure = "";
     try {
       if (step.role === "verify") {
+        try {
+          refsBefore = snapshotGitRefs(cwd);
+        } catch {
+          repositoryFailure =
+            "Cannot audit main checkout HEAD and refs before verification";
+          throw new VerificationRepositoryError(repositoryFailure);
+        }
         workspace = verificationWorkspace(cwd);
         if (workspace.notes.length) attempt.notes = workspace.notes.map(clean);
       }
@@ -365,6 +376,20 @@ export async function runTask(
         attempt.downgradeReason = attempt.error;
       failure = { error };
     }
+    if (refsBefore) {
+      try {
+        const refsAfter = snapshotGitRefs(cwd);
+        const changed = [
+          ...(refsBefore.head !== refsAfter.head ? ["HEAD"] : []),
+          ...(refsBefore.refs !== refsAfter.refs ? ["refs"] : []),
+        ];
+        if (changed.length)
+          repositoryFailure = `Verifier changed main checkout ${changed.join(" and ")}; verification blocked`;
+      } catch {
+        repositoryFailure =
+          "Cannot audit main checkout HEAD and refs after verification";
+      }
+    }
     workspace?.dispose();
     // Cache writes are new input; only cache reads are excluded.
     tokensUsed += attempt.tokens - attempt.usage.cachedTokens;
@@ -389,6 +414,20 @@ export async function runTask(
       if (attempt.reviewerVerdict === "SHIP")
         attempt.downgradeReason = attempt.error;
       throw new ProtectedStorageError(storageFailure);
+    }
+    if (repositoryFailure) {
+      attempt.error = clean(repositoryFailure);
+      attempt.verdict = "BLOCK";
+      if (attempt.reviewerVerdict === "SHIP")
+        attempt.downgradeReason = attempt.error;
+      store.ledgerAdd({
+        kind: "inference",
+        task_id: taskId,
+        produced_by: step.agent,
+        text: JSON.stringify(attempt),
+      });
+      // A changed main repository is terminal: a fallback must not bless it.
+      throw new VerificationRepositoryError(repositoryFailure);
     }
     const delta = changes(before, snapshot(cwd));
     attempt.changedFiles = delta.files.map(clean);
@@ -515,6 +554,7 @@ export async function runTask(
       } catch (error) {
         if (
           error instanceof BudgetStop ||
+          error instanceof VerificationRepositoryError ||
           error instanceof ProtectedStorageError
         )
           throw error;
@@ -602,7 +642,11 @@ export async function runTask(
     }
   } catch (error) {
     return finish(
-      error instanceof BudgetStop ? "budget" : "failed",
+      error instanceof BudgetStop
+        ? "budget"
+        : error instanceof VerificationRepositoryError
+          ? "block"
+          : "failed",
       message(error),
     );
   } finally {
