@@ -113,7 +113,7 @@ it.each([
         if (found) hits++;
       } finally {
         store.close();
-        rmSync(project, { recursive: true, force: true });
+        rmSync(project, { recursive: true, force: true, maxRetries: 10 });
       }
     }
     console.table(results);
@@ -122,4 +122,6 @@ it.each([
     );
     expect(hits).toBeGreaterThanOrEqual(minimum);
   },
+  // Each case indexes ten fixture repositories; this is not a latency assertion.
+  30_000,
 );

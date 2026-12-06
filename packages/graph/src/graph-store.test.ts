@@ -1,3 +1,4 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import {
   cpSync,
   mkdirSync,
@@ -5,7 +6,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -52,7 +52,7 @@ describe("project code graph", () => {
   });
   afterEach(() => {
     for (const store of stores) store.close();
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
   });
 
   it("matches the hand-checked TS, TSX, JavaScript and Python graph", async () => {

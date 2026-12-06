@@ -35,7 +35,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   db.close();
-  rmSync(directory, { recursive: true, force: true });
+  rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
 });
 
 it("allows appends in every table through WAL writes and checkpoints, including nonnumeric IDs", () => {

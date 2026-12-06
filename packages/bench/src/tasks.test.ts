@@ -1,3 +1,4 @@
+import { hangingTree } from "../../../test/helpers.js";
 import { realpathSync } from "node:fs";
 import {
   access,
@@ -25,7 +26,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(scratch, { recursive: true, force: true });
+  await rm(scratch, { recursive: true, force: true, maxRetries: 10 });
 });
 
 it("checks each bundled task from its own working directory", async () => {
@@ -136,7 +137,7 @@ it("kills a hanging check and everything it started after the timeout", async ()
     group: "text",
     prompt: "",
     fixture: scratch,
-    check: ["sh", "-c", `sleep 60 & echo $! > "${pidFile}"; wait`],
+    check: hangingTree(pidFile),
   };
   const start = performance.now();
   expect(await checkWorkspace(task, scratch, 400)).toBe("timeout");
@@ -351,7 +352,7 @@ writeFileSync(script, "// overwritten by agent code\\n");
     expect(seen.cwd).not.toBe(workspace);
     expect(await readdir(workspace)).toEqual(["input.txt"]);
     // Nothing the check could read names the repository or the task set.
-    for (const path of [repo, realpathSync(repo)])
+    for (const path of [repo, realpathSync.native(repo)])
       expect(JSON.stringify(seen)).not.toContain(path);
     expect(seen.env).not.toHaveProperty("ANTHROPIC_API_KEY");
     expect(seen.env).not.toHaveProperty("PWD");

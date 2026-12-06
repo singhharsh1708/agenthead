@@ -1,4 +1,5 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { executablePath, writeNodeExecutable } from "../../../test/helpers.js";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -24,7 +25,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await rm(root, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true, maxRetries: 10 });
 });
 async function agenthead(args: string[]) {
   let stdout = "";
@@ -46,12 +47,8 @@ async function agenthead(args: string[]) {
   return { code, stdout, stderr };
 }
 it("lists statuses in text and JSON without an AgentHead store or invoking an agent", async () => {
-  const binary = join(root, "bin", "codex");
-  await writeFile(
-    binary,
-    `#!${process.execPath}\nthrow new Error('must never run');`,
-  );
-  await chmod(binary, 0o755);
+  const binary = executablePath(join(root, "bin", "codex"));
+  writeNodeExecutable(binary, "throw new Error('must never run');");
   await mkdir(join(root, ".codex"));
   await writeFile(
     join(root, ".codex", "auth.json"),

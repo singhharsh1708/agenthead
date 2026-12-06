@@ -294,7 +294,8 @@ export class ScopeGuard {
       !roots.some((allowed) => within(allowed, target.absolutePath)) &&
       !this.scope.allowedPaths.some(
         (allowed) =>
-          /[?*]/.test(allowed) && matches(allowed, target.relativePath),
+          /[?*]/.test(allowed) &&
+          matches(allowed, target.relativePath.split(sep).join("/")),
       )
     )
       throw new ScopeError(`Path outside security scope: ${path}`);

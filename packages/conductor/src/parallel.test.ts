@@ -95,8 +95,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const path of seen)
-    rmSync(dirname(path), { recursive: true, force: true });
-  rmSync(repo, { recursive: true, force: true });
+    rmSync(dirname(path), { recursive: true, force: true, maxRetries: 10 });
+  rmSync(repo, { recursive: true, force: true, maxRetries: 10 });
 });
 
 describe("ownership", () => {

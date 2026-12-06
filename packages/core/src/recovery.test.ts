@@ -28,7 +28,7 @@ describe("evidence recovery", () => {
   afterEach(() => {
     vi.useRealTimers();
     store.close();
-    rmSync(project, { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true, maxRetries: 10 });
   });
 
   function recoveryLog() {

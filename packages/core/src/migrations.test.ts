@@ -19,7 +19,7 @@ describe("evidence database migrations", () => {
 
   afterEach(() => {
     if (db.open) db.close();
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
   });
 
   it("creates evidence, FTS5, recovery logging, the ledger and project memory in an empty database", () => {

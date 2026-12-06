@@ -1,3 +1,4 @@
+import { executablePath, writeNodeLauncher } from "../../../test/helpers.js";
 import { spawn } from "node:child_process";
 import fs, {
   appendFileSync,
@@ -40,7 +41,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(project, { recursive: true, force: true });
+  rmSync(project, { recursive: true, force: true, maxRetries: 10 });
 });
 
 /**
@@ -273,7 +274,7 @@ describe("agenthead ingest", () => {
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("outside the project");
     } finally {
-      rmSync(outside, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 
@@ -303,7 +304,7 @@ describe("agenthead ingest", () => {
     } finally {
       read.mockRestore();
       syncBuiltinESMExports();
-      rmSync(outside, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 });
@@ -439,7 +440,7 @@ describe("agenthead pack", () => {
         if (corruption === "outside symlink")
           expect(readFileSync(target, "utf8")).toBe("unchanged");
       } finally {
-        rmSync(outside, { recursive: true, force: true });
+        rmSync(outside, { recursive: true, force: true, maxRetries: 10 });
       }
     },
   );
@@ -1332,7 +1333,7 @@ describe("agenthead ledger", () => {
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("agenthead init");
     } finally {
-      rmSync(bare, { recursive: true, force: true });
+      rmSync(bare, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 
@@ -1614,7 +1615,7 @@ describe("agenthead decision and agenthead task", () => {
         "done",
       );
     } finally {
-      rmSync(other, { recursive: true, force: true });
+      rmSync(other, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 
@@ -1633,7 +1634,7 @@ describe("agenthead decision and agenthead task", () => {
         expect(result.stdout).toBe("");
       }
     } finally {
-      rmSync(thief, { recursive: true, force: true });
+      rmSync(thief, { recursive: true, force: true, maxRetries: 10 });
     }
     expect(await json(["task", "list"])).toEqual([]);
   });
@@ -1842,11 +1843,8 @@ describe("agenthead graph, definitions and references", () => {
           ],
         }),
       );
-      const script = join(tools, "typescript-language-server");
-      writeFileSync(
-        script,
-        `#!/bin/sh\nexec "${process.execPath}" "${fakeServer}" ok "${log}" "${responses}"\n`,
-      );
+      const script = executablePath(join(tools, "typescript-language-server"));
+      writeNodeLauncher(script, fakeServer, ["ok", log, responses]);
       chmodSync(script, 0o755);
       const received = () =>
         readFileSync(log, "utf8")
@@ -1892,7 +1890,7 @@ describe("agenthead graph, definitions and references", () => {
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain("AGENTHEAD_LSP must be on or off");
     } finally {
-      rmSync(tools, { recursive: true, force: true });
+      rmSync(tools, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 

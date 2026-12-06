@@ -279,7 +279,7 @@ export function cleanupActive(): void {
   killActiveChecks();
   cleanupRepoCaches();
   for (const workspace of activeWorkspaces) {
-    rmSync(workspace, { recursive: true, force: true });
+    rmSync(workspace, { recursive: true, force: true, maxRetries: 10 });
   }
   activeWorkspaces.clear();
 }
@@ -540,7 +540,7 @@ async function runAttempt(
     };
   } finally {
     store?.close();
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 10 });
     activeWorkspaces.delete(directory);
   }
 }
@@ -748,7 +748,11 @@ export async function runTasks(
     return attempts;
   } finally {
     if (workspaceParent) {
-      await rm(workspaceParent, { recursive: true, force: true });
+      await rm(workspaceParent, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+      });
       activeWorkspaces.delete(workspaceParent);
     }
     await cache?.close();

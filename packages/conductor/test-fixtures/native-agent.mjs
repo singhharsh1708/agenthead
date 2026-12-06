@@ -7,7 +7,10 @@ import console from "node:console";
 
 // Fake native CLIs for the real adapter/router integration tests; never a model call.
 const args = process.argv.slice(2);
-const name = basename(process.argv[1]);
+const name =
+  basename(process.argv[1]) === "native-agent.mjs"
+    ? args.shift()
+    : basename(process.argv[1]);
 if (name === "claude" && args[0] === "auth" && args[1] === "status") {
   console.log(JSON.stringify({ loggedIn: true }));
   process.exit(0);

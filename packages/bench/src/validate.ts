@@ -73,7 +73,7 @@ export async function validateTasks(
           error instanceof Error ? error.message : String(error),
         );
       } finally {
-        await rm(root, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true, maxRetries: 10 });
       }
       results.push(result);
       options.onTaskComplete?.(result);

@@ -32,11 +32,11 @@ import { version } from "./version.js";
 
 let root: string;
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-doctor-")));
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "agenthead-doctor-")));
 });
 afterEach(() => {
   vi.restoreAllMocks();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 10 });
 });
 const clients = (): AgentStatus[] =>
   ["claude", "codex", "cursor"].map((id) => ({

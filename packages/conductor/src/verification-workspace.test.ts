@@ -1,3 +1,4 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -8,11 +9,10 @@ import {
   readlinkSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { verificationWorkspace } from "./verification-workspace.js";
 
@@ -71,7 +71,7 @@ it("copies a linked worktree's staged, dirty, untracked and ignored files withou
     expect(existsSync(workspace.cwd)).toBe(false);
   } finally {
     workspace?.dispose();
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
   }
 });
 
@@ -81,7 +81,7 @@ describe("verification workspace symlinks", () => {
   let workspace: ReturnType<typeof verificationWorkspace> | undefined;
 
   beforeEach(() => {
-    directory = realpathSync(
+    directory = realpathSync.native(
       mkdtempSync(join(tmpdir(), "agenthead-verify-links-")),
     );
     source = join(directory, "source");
@@ -93,7 +93,7 @@ describe("verification workspace symlinks", () => {
   afterEach(() => {
     workspace?.dispose();
     workspace = undefined;
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
   });
 
   it("preserves dangling links and cycles without following them", () => {
@@ -115,7 +115,7 @@ describe("verification workspace symlinks", () => {
     workspace = verificationWorkspace(source);
     const link = join(workspace.cwd, "node_modules/@scope/pkg");
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(readlinkSync(link)).toBe("../../packages/pkg");
+    expect(readlinkSync(link).replaceAll("\\", "/")).toBe("../../packages/pkg");
     writeFileSync(join(link, "index.js"), "verifier edit\n");
     expect(
       readFileSync(join(workspace.cwd, "packages/pkg/index.js"), "utf8"),
@@ -161,7 +161,7 @@ describe("verification workspace symlinks", () => {
 });
 
 it("isolates nested submodule gitfiles and repository directories, preserving dirty indexes", () => {
-  const directory = realpathSync(
+  const directory = realpathSync.native(
     mkdtempSync(join(tmpdir(), "agenthead-verify-submodules-")),
   );
   const source = join(directory, "source");
@@ -228,7 +228,7 @@ it("isolates nested submodule gitfiles and repository directories, preserving di
     for (const [index, path] of paths.entries()) {
       const cwd = join(workspace.cwd, path);
       expect(lstatSync(join(cwd, ".git")).isDirectory()).toBe(true);
-      expect(git(cwd, "rev-parse", "--absolute-git-dir")).toBe(
+      expect(resolve(git(cwd, "rev-parse", "--absolute-git-dir"))).toBe(
         join(cwd, ".git"),
       );
       expect(git(cwd, "remote")).toBe("");
@@ -250,6 +250,6 @@ it("isolates nested submodule gitfiles and repository directories, preserving di
     }
   } finally {
     workspace?.dispose();
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
   }
 });

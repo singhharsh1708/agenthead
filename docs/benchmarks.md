@@ -412,9 +412,10 @@ attempt workspace, and bounds runtime (default 60 seconds, maximum 1800) and
 combined output (100,000 bytes). Read-only runs refuse it. A working macOS
 `sandbox-exec` profile or Linux `bwrap` confines commands to the writable workspace
 and read-only system/runtime paths. Both block network access by default
-(`--unshare-net` on Linux). Repo tasks refuse commands when no sandbox works,
-unless `--allow-unsandboxed-run-command` explicitly accepts host filesystem and
-network access. Attempts record `commandSandbox` as `sandbox-exec`, `bwrap`, or
+(`--unshare-net` on Linux). Windows has neither sandbox backend; sandbox-only
+tests do not run there. Repo tasks refuse commands when no sandbox works, unless
+`--allow-unsandboxed-run-command` explicitly accepts host filesystem and network
+access. Attempts record `commandSandbox` as `sandbox-exec`, `bwrap`, or
 `none`, also shown in Markdown. Codex uses its native sandbox settings and tools.
 
 The threat model includes parent-directory/cache discovery, reading a cached fix

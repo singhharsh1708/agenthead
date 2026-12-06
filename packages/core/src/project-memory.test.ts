@@ -1,10 +1,10 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -50,7 +50,7 @@ describe("project memory", () => {
   });
   afterEach(() => {
     store.close();
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
   });
 
   /** Every file the store keeps on disk, including the live WAL. */
@@ -361,7 +361,11 @@ describe("project memory", () => {
     it("upgrades version 4 memory and keeps every link", () => {
       store.close();
       const file = join(project, ".agenthead", "agenthead.db");
-      rmSync(join(project, ".agenthead"), { recursive: true, force: true });
+      rmSync(join(project, ".agenthead"), {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+      });
       mkdirSync(join(project, ".agenthead"));
       const db = new Database(file);
       try {

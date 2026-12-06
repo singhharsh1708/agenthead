@@ -1,3 +1,4 @@
+import { executablePath, writeNodeExecutable } from "../../../test/helpers.js";
 import {
   chmod,
   mkdir,
@@ -21,15 +22,14 @@ beforeEach(async () => {
   await mkdir(env.HOME!);
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true, maxRetries: 10 });
 });
 async function fake(
   name: string,
   script = `require('node:fs').writeFileSync(${JSON.stringify(join(root, "was-executed"))}, 'bad'); process.exit(99);`,
 ) {
-  const path = join(env.PATH!, name);
-  await writeFile(path, `#!${process.execPath}\n${script}`);
-  await chmod(path, 0o755);
+  const path = executablePath(join(env.PATH!, name));
+  writeNodeExecutable(path, script);
 }
 async function auth(directory: string, file: string, content: unknown) {
   await mkdir(directory, { recursive: true });
@@ -78,7 +78,9 @@ describe("agent discovery", () => {
     ).toBe(true);
     for (const agent of result)
       expect(agent.binary).toBe(
-        join(env.PATH!, agent.id === "cursor" ? "cursor-agent" : agent.id),
+        executablePath(
+          join(env.PATH!, agent.id === "cursor" ? "cursor-agent" : agent.id),
+        ),
       );
     await expect(
       import("node:fs/promises").then(({ stat }) =>

@@ -1,3 +1,5 @@
+import { killProcessGroup } from "./processes.js";
+import { hangingTree, signalArgs } from "../../../test/helpers.js";
 import { execFile, spawn } from "node:child_process";
 import {
   cp,
@@ -9,7 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -60,8 +62,8 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
           PATH: dirname(process.execPath),
           SystemRoot: process.env.SystemRoot,
           TMPDIR: cwd,
-          TEMP: cwd,
           TMP: cwd,
+          TEMP: cwd,
         },
       },
     );
@@ -193,7 +195,7 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
     expect(stdout).toContain("| Group | numbers |  | 6 | 0 | 0% |");
     expect(stdout).toContain("n/a");
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await rm(cwd, { recursive: true, force: true, maxRetries: 10 });
   }
 }, 30_000);
 
@@ -228,7 +230,7 @@ it("reports fewer AgentHead successes without --fake-recover, as incident-trace 
       "Tasks solved at least once: baseline 3 of 7; agenthead 2 of 7.",
     );
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await rm(cwd, { recursive: true, force: true, maxRetries: 10 });
   }
 }, 20_000);
 
@@ -242,14 +244,20 @@ async function hangingTaskSet(cwd: string): Promise<string> {
       group: "g",
       prompt: "p",
       fixture: "fixture",
-      check: ["sh", "-c", `sleep 60 & echo $! > "${join(cwd, "pid")}"; wait`],
+      check: hangingTree(join(cwd, "pid")),
     }),
   );
   return set;
 }
 
 function cliEnv(cwd: string) {
-  return { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, TMPDIR: cwd };
+  return {
+    ...process.env,
+    PATH: [dirname(process.execPath), process.env.PATH].join(delimiter),
+    TMPDIR: cwd,
+    TMP: cwd,
+    TEMP: cwd,
+  };
 }
 
 it("times out a hanging check from --check-timeout and still writes the report", async () => {
@@ -277,21 +285,26 @@ it("times out a hanging check from --check-timeout and still writes the report",
       ),
     ).toEqual([]);
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await rm(cwd, { recursive: true, force: true, maxRetries: 10 });
   }
 });
 
 it("removes its workspace and stops the check when it receives SIGTERM", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "bench-cli-"));
+  let child: ReturnType<typeof spawn> | undefined;
+  let closed: Promise<number | null> | undefined;
   try {
     const set = await hangingTaskSet(cwd);
-    const child = spawn(process.execPath, [cli, "run", "--tasks", set], {
+    child = spawn(process.execPath, signalArgs(cli, ["run", "--tasks", set]), {
       cwd,
       env: cliEnv(cwd),
-      stdio: "ignore",
+      stdio:
+        process.platform === "win32"
+          ? ["ignore", "ignore", "ignore", "ipc"]
+          : "ignore",
     });
-    const closed = new Promise<number | null>((done) =>
-      child.on("close", (code) => done(code)),
+    closed = new Promise<number | null>((done) =>
+      child!.once("close", (code) => done(code)),
     );
     let pid = 0;
     for (let i = 0; i < 200 && !pid; i++) {
@@ -309,7 +322,8 @@ it("removes its workspace and stops the check when it receives SIGTERM", async (
         names.filter((name) => name.startsWith("agenthead-check-")),
       );
     expect(await copies()).toHaveLength(1);
-    child.kill("SIGTERM");
+    if (process.platform === "win32") child.send("SIGTERM");
+    else child.kill("SIGTERM");
     expect(await closed).toBe(143);
     expect(await workspaces()).toEqual([]);
     expect(await copies()).toEqual([]);
@@ -317,7 +331,11 @@ it("removes its workspace and stops the check when it receives SIGTERM", async (
       expect.objectContaining({ code: "ESRCH" }),
     );
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    if (child) {
+      killProcessGroup(child);
+      await closed;
+    }
+    await rm(cwd, { recursive: true, force: true, maxRetries: 10 });
   }
 });
 
@@ -353,7 +371,7 @@ it.each([
       expect((failure as { stderr: string }).stderr).toContain(message);
       expect((failure as { stderr: string }).stderr).not.toContain("ambiguous");
     } finally {
-      await rm(cwd, { recursive: true, force: true });
+      await rm(cwd, { recursive: true, force: true, maxRetries: 10 });
     }
   },
 );
@@ -407,7 +425,7 @@ it.each([
       expect(failure).toMatchObject({ code: 1 });
       expect((failure as { stderr: string }).stderr).toContain(message);
     } finally {
-      await rm(cwd, { recursive: true, force: true });
+      await rm(cwd, { recursive: true, force: true, maxRetries: 10 });
     }
   },
 );
@@ -425,7 +443,7 @@ it("requires --budget-usd for a Claude run", async () => {
       "--budget-usd is required with --agent claude",
     );
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await rm(cwd, { recursive: true, force: true, maxRetries: 10 });
   }
 });
 
@@ -449,7 +467,7 @@ describe("agenthead-bench run --agent claude, with a mocked client", () => {
       "utf8",
     );
   });
-  afterEach(() => rm(cwd, { recursive: true, force: true }));
+  afterEach(() => rm(cwd, { recursive: true, force: true, maxRetries: 10 }));
 
   function reply(
     content: unknown[],
@@ -792,7 +810,7 @@ it.each([
       stderr.mockRestore();
       runner.mockRestore();
       output.mockRestore();
-      await rm(directory, { recursive: true, force: true });
+      await rm(directory, { recursive: true, force: true, maxRetries: 10 });
     }
   },
 );

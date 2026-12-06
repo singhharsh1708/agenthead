@@ -1,13 +1,14 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   readdirSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +23,9 @@ let project: string;
 let graph: GraphStore | undefined;
 
 beforeEach(() => {
-  project = mkdtempSync(join(tmpdir(), "agenthead-graph-ranking-"));
+  project = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "agenthead-graph-ranking-")),
+  );
   cpSync(new URL("../test-fixtures/repo/", import.meta.url), project, {
     recursive: true,
   });
@@ -30,7 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   graph?.close();
   graph = undefined;
-  rmSync(project, { recursive: true, force: true });
+  rmSync(project, { recursive: true, force: true, maxRetries: 10 });
 });
 async function index() {
   graph = new GraphStore(project);

@@ -1,3 +1,4 @@
+import { symlink } from "../../../test/helpers.js";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -8,7 +9,6 @@ import {
   readdir,
   rm,
   stat,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -38,6 +38,7 @@ import { runTasks, type AgentAdapter, type RunConfig } from "./runner.js";
 import { checkWorkspace, loadTasks, type Task } from "./tasks.js";
 import { validateTasks } from "./validate.js";
 
+const repoTimeoutMs = process.env.CI ? 60_000 : 20_000;
 let root: string;
 let remote: string;
 let spec: RepoSpec;
@@ -94,13 +95,13 @@ beforeAll(async () => {
   git(remote, "add", ".");
   git(remote, "commit", "-qm", "later");
 });
-afterAll(() => rm(root, { recursive: true, force: true }));
+afterAll(() => rm(root, { recursive: true, force: true, maxRetries: 10 }));
 beforeEach(async () => {
   scratch = await mkdtemp(join(tmpdir(), "bench-repo-test-"));
   set = join(scratch, "tasks");
   await mkdir(join(set, "repair"), { recursive: true });
 });
-afterEach(() => rm(scratch, { recursive: true, force: true }));
+afterEach(() => rm(scratch, { recursive: true, force: true, maxRetries: 10 }));
 
 async function manifest(
   overrides: object = {},
@@ -196,7 +197,9 @@ it("shares only base-reachable objects and a pristine detached base, verifies th
       .sort();
     expect(cachedObjects).toEqual(baseObjects);
     expect(() => git(first.mirror, "show", spec.fixCommit)).toThrow();
-    expect((await stat(cache.root)).mode & 0o777).toBe(0o700);
+    expect((await stat(cache.root)).mode & 0o777).toBe(
+      process.platform === "win32" ? 0o666 : 0o700,
+    );
     expect(git(first.pristine, "rev-parse", "HEAD")).toBe(spec.baseCommit);
     expect(git(first.pristine, "status", "--porcelain")).toBe("");
     expect(() => git(first.pristine, "symbolic-ref", "-q", "HEAD")).toThrow();
@@ -229,66 +232,70 @@ it("shares only base-reachable objects and a pristine detached base, verifies th
   expect(await readdir(join(scratch, "cache"))).toEqual([]);
 });
 
-it("overlays hidden additions, deletions and binary tests only on check copies, replacing edited base tests", async () => {
-  const task = await manifest();
-  let calls = 0;
-  const observer: AgentAdapter = {
-    name: "observer",
-    async run(_, { workspace, runCheck, pack }) {
-      calls++;
-      expect(await readFile(join(workspace, "value.cjs"), "utf8")).toContain(
-        "= 0",
-      );
-      await expect(access(join(workspace, ".git"))).rejects.toThrow();
-      await expect(
-        access(join(workspace, "test/hidden.cjs")),
-      ).rejects.toThrow();
-      expect(
-        pack?.items.some((item) => item.id === "test/hidden.cjs"),
-      ).not.toBe(true);
-      expect(await runCheck()).toBe("failed");
-      await writeFile(join(workspace, "value.cjs"), "module.exports = 1;\n");
-      await writeFile(
-        join(workspace, "test/existing.cjs"),
-        "throw Error('agent sabotage');",
-      );
-      await writeFile(
-        join(workspace, "test/hidden.cjs"),
-        "throw Error('agent sabotage');",
-      );
-      expect(await runCheck()).toBe("passed");
-      expect(
-        await readFile(join(workspace, "test/hidden.cjs"), "utf8"),
-      ).toContain("sabotage");
-      await expect(
-        access(join(workspace, "test/binary.dat")),
-      ).rejects.toThrow();
-      expect(
-        await readFile(join(workspace, "test/removed.txt"), "utf8"),
-      ).toContain("removed");
-      return { inputTokens: 1, cachedTokens: 0, outputTokens: 1 };
-    },
-  };
-  const attempts = await runTasks([task], observer, {
-    ...config,
-    cacheDir: join(scratch, "cache"),
-  });
-  expect(calls).toBe(4);
-  expect(attempts.every((attempt) => attempt.passed)).toBe(true);
-  expect(
-    attempts
-      .filter((a) => a.configuration === "baseline")
-      .every((a) => a.packTokens === 0),
-  ).toBe(true);
-  const sent = attempts.filter((a) => a.configuration === "agenthead");
-  expect(sent.every((a) => a.packTokens! > 0)).toBe(true);
-  const report = buildReport(config, attempts);
-  expect(report.tasks[0]!.agenthead.packTokens).toBe(
-    sent.reduce((sum, a) => sum + a.packTokens!, 0),
-  );
-  expect(renderMarkdown(report)).toContain("agenthead Pack tokens");
-  expect(await readdir(join(scratch, "cache"))).toEqual([]);
-}, 20_000);
+it(
+  "overlays hidden additions, deletions and binary tests only on check copies, replacing edited base tests",
+  async () => {
+    const task = await manifest();
+    let calls = 0;
+    const observer: AgentAdapter = {
+      name: "observer",
+      async run(_, { workspace, runCheck, pack }) {
+        calls++;
+        expect(await readFile(join(workspace, "value.cjs"), "utf8")).toContain(
+          "= 0",
+        );
+        await expect(access(join(workspace, ".git"))).rejects.toThrow();
+        await expect(
+          access(join(workspace, "test/hidden.cjs")),
+        ).rejects.toThrow();
+        expect(
+          pack?.items.some((item) => item.id === "test/hidden.cjs"),
+        ).not.toBe(true);
+        expect(await runCheck()).toBe("failed");
+        await writeFile(join(workspace, "value.cjs"), "module.exports = 1;\n");
+        await writeFile(
+          join(workspace, "test/existing.cjs"),
+          "throw Error('agent sabotage');",
+        );
+        await writeFile(
+          join(workspace, "test/hidden.cjs"),
+          "throw Error('agent sabotage');",
+        );
+        expect(await runCheck()).toBe("passed");
+        expect(
+          await readFile(join(workspace, "test/hidden.cjs"), "utf8"),
+        ).toContain("sabotage");
+        await expect(
+          access(join(workspace, "test/binary.dat")),
+        ).rejects.toThrow();
+        expect(
+          await readFile(join(workspace, "test/removed.txt"), "utf8"),
+        ).toContain("removed");
+        return { inputTokens: 1, cachedTokens: 0, outputTokens: 1 };
+      },
+    };
+    const attempts = await runTasks([task], observer, {
+      ...config,
+      cacheDir: join(scratch, "cache"),
+    });
+    expect(calls).toBe(4);
+    expect(attempts.every((attempt) => attempt.passed)).toBe(true);
+    expect(
+      attempts
+        .filter((a) => a.configuration === "baseline")
+        .every((a) => a.packTokens === 0),
+    ).toBe(true);
+    const sent = attempts.filter((a) => a.configuration === "agenthead");
+    expect(sent.every((a) => a.packTokens! > 0)).toBe(true);
+    const report = buildReport(config, attempts);
+    expect(report.tasks[0]!.agenthead.packTokens).toBe(
+      sent.reduce((sum, a) => sum + a.packTokens!, 0),
+    );
+    expect(renderMarkdown(report)).toContain("agenthead Pack tokens");
+    expect(await readdir(join(scratch, "cache"))).toEqual([]);
+  },
+  repoTimeoutMs,
+);
 
 it("refuses a hidden patch hash mismatch before running the check", async () => {
   const task = await manifest({
@@ -338,51 +345,59 @@ it("does not restore tests through an agent symlink into the host", async () => 
   }
 });
 
-it("validates fail-to-pass and rejects base passes, fix failures, timeouts and hash mismatches", async () => {
-  const task = await manifest();
-  const completed: string[] = [];
-  const results = await validateTasks(
-    [
-      task,
-      { ...task, id: "always-pass", check: ["node", "-e", ""] },
-      { ...task, id: "always-fail", check: ["node", "-e", "process.exit(1)"] },
+it(
+  "validates fail-to-pass and rejects base passes, fix failures, timeouts and hash mismatches",
+  async () => {
+    const task = await manifest();
+    const completed: string[] = [];
+    const results = await validateTasks(
+      [
+        task,
+        { ...task, id: "always-pass", check: ["node", "-e", ""] },
+        {
+          ...task,
+          id: "always-fail",
+          check: ["node", "-e", "process.exit(1)"],
+        },
+        {
+          ...task,
+          id: "timeout",
+          check: ["node", "-e", "setInterval(() => {}, 1000)"],
+          checkTimeoutMs: 50,
+        },
+        {
+          ...task,
+          id: "bad-hash",
+          repo: { ...spec, patchSha256: "0".repeat(64) },
+        },
+      ],
       {
-        ...task,
-        id: "timeout",
-        check: ["node", "-e", "setInterval(() => {}, 1000)"],
-        checkTimeoutMs: 50,
+        cacheDir: join(scratch, "cache"),
+        onTaskComplete: (result) => {
+          completed.push(result.taskId);
+          expect(result.checkWallTimeMs).toBeGreaterThanOrEqual(0);
+          if (result.baseCheck)
+            expect(result.baseCheck.wallTimeMs).toBeGreaterThan(0);
+        },
       },
-      {
-        ...task,
-        id: "bad-hash",
-        repo: { ...spec, patchSha256: "0".repeat(64) },
-      },
-    ],
-    {
-      cacheDir: join(scratch, "cache"),
-      onTaskComplete: (result) => {
-        completed.push(result.taskId);
-        expect(result.checkWallTimeMs).toBeGreaterThanOrEqual(0);
-        if (result.baseCheck)
-          expect(result.baseCheck.wallTimeMs).toBeGreaterThan(0);
-      },
-    },
-  );
-  expect(completed).toEqual([
-    "repair",
-    "always-pass",
-    "always-fail",
-    "timeout",
-    "bad-hash",
-  ]);
-  expect(results).toMatchObject([
-    { valid: true, base: "failed", fix: "passed" },
-    { valid: false, base: "passed", fix: "passed" },
-    { valid: false, base: "failed", fix: "failed" },
-    { valid: false, base: "timeout", fix: "timeout" },
-    { valid: false, error: expect.stringContaining("hash mismatch") },
-  ]);
-}, 20_000);
+    );
+    expect(completed).toEqual([
+      "repair",
+      "always-pass",
+      "always-fail",
+      "timeout",
+      "bad-hash",
+    ]);
+    expect(results).toMatchObject([
+      { valid: true, base: "failed", fix: "passed" },
+      { valid: false, base: "passed", fix: "passed" },
+      { valid: false, base: "failed", fix: "failed" },
+      { valid: false, base: "timeout", fix: "timeout" },
+      { valid: false, error: expect.stringContaining("hash mismatch") },
+    ]);
+  },
+  repoTimeoutMs,
+);
 
 it("prints a validation table and rejects the CLI on invalid tasks", async () => {
   await manifest();
@@ -687,59 +702,63 @@ it("serializes commands and scoring, cleans fix objects, strips private path env
   }
 });
 
-it("saves validation diagnostics and timing on failure after printing per-task progress", async () => {
-  const secret = "validation-private-key-value";
-  vi.stubEnv("AGENTHEAD_VALIDATION_SECRET", secret);
-  await manifest({
-    check: [
-      "node",
-      "-e",
-      `
+it(
+  "saves validation diagnostics and timing on failure after printing per-task progress",
+  async () => {
+    const secret = "validation-private-key-value";
+    vi.stubEnv("AGENTHEAD_VALIDATION_SECRET", secret);
+    await manifest({
+      check: [
+        "node",
+        "-e",
+        `
     process.stdout.write('discarded\\n' + 'x'.repeat(8000) + '\\nvalidation stdout ' + process.env.AGENTHEAD_VALIDATION_SECRET + '\\n');
     process.stderr.write('validation stderr password=keep-this-private\\n');
     process.exitCode = 1;
   `,
-    ],
-  });
-  const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
-  const file = join(scratch, "validation.json");
-  try {
-    await expect(
-      runCli([
-        "validate",
-        "--tasks",
-        set,
-        "--cache-dir",
-        join(scratch, "cache"),
-        "--out",
-        file,
-      ]),
-    ).rejects.toThrow("validation failed");
-    const [result] = JSON.parse(await readFile(file, "utf8"));
-    expect(result).toMatchObject({
-      taskId: "repair",
-      valid: false,
-      base: "failed",
-      fix: "failed",
+      ],
     });
-    expect(result.checkWallTimeMs).toBeGreaterThan(0);
-    expect(result.checkWallTimeMs).toBe(
-      result.baseCheck.wallTimeMs + result.fixCheck.wallTimeMs,
-    );
-    for (const check of [result.baseCheck, result.fixCheck]) {
-      expect(check.stdoutTail).toContain("validation stdout [REDACTED]");
-      expect(check.stderrTail).toContain("validation stderr [REDACTED");
-      expect(Buffer.byteLength(check.stdoutTail)).toBeLessThanOrEqual(4096);
-      expect(Buffer.byteLength(check.stderrTail)).toBeLessThanOrEqual(4096);
+    const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const file = join(scratch, "validation.json");
+    try {
+      await expect(
+        runCli([
+          "validate",
+          "--tasks",
+          set,
+          "--cache-dir",
+          join(scratch, "cache"),
+          "--out",
+          file,
+        ]),
+      ).rejects.toThrow("validation failed");
+      const [result] = JSON.parse(await readFile(file, "utf8"));
+      expect(result).toMatchObject({
+        taskId: "repair",
+        valid: false,
+        base: "failed",
+        fix: "failed",
+      });
+      expect(result.checkWallTimeMs).toBeGreaterThan(0);
+      expect(result.checkWallTimeMs).toBe(
+        result.baseCheck.wallTimeMs + result.fixCheck.wallTimeMs,
+      );
+      for (const check of [result.baseCheck, result.fixCheck]) {
+        expect(check.stdoutTail).toContain("validation stdout [REDACTED]");
+        expect(check.stderrTail).toContain("validation stderr [REDACTED");
+        expect(Buffer.byteLength(check.stdoutTail)).toBeLessThanOrEqual(4096);
+        expect(Buffer.byteLength(check.stderrTail)).toBeLessThanOrEqual(4096);
+      }
+      const calls = output.mock.calls.map(([arg]) => String(arg));
+      expect(calls[0]).toMatch(/^repair: INVALID;.*check \d+ ms/);
+      expect(calls[1]).toContain("validation stdout");
+      expect(JSON.stringify(result) + calls.join("")).not.toMatch(
+        /validation-private-key-value|keep-this-private|discarded/,
+      );
+    } finally {
+      output.mockRestore();
+      vi.unstubAllEnvs();
     }
-    const calls = output.mock.calls.map(([arg]) => String(arg));
-    expect(calls[0]).toMatch(/^repair: INVALID;.*check \d+ ms/);
-    expect(calls[1]).toContain("validation stdout");
-    expect(JSON.stringify(result) + calls.join("")).not.toMatch(
-      /validation-private-key-value|keep-this-private|discarded/,
-    );
-  } finally {
-    output.mockRestore();
-    vi.unstubAllEnvs();
-  }
-}, 20_000);
+  },
+  repoTimeoutMs,
+);

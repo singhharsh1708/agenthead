@@ -1,10 +1,10 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +30,9 @@ describe("workspace boundary", () => {
     mkdirSync(outside);
     boundary = new WorkspaceBoundary(project);
   });
-  afterEach(() => rmSync(temp, { recursive: true, force: true }));
+  afterEach(() =>
+    rmSync(temp, { recursive: true, force: true, maxRetries: 10 }),
+  );
 
   it.each([
     ".env",
@@ -179,9 +181,9 @@ describe("workspace boundary", () => {
     const pinned = new WorkspaceBoundary(alias);
     rmSync(alias);
     symlinkSync(outside, alias);
-    expect(pinned.root).toBe(realpathSync(project));
+    expect(pinned.root).toBe(realpathSync.native(project));
     expect(pinned.resolveSource(join(alias, "file"))).toEqual({
-      absolutePath: join(realpathSync(project), "file"),
+      absolutePath: join(realpathSync.native(project), "file"),
       relativePath: "file",
       requestedPath: "file",
     });
@@ -203,7 +205,7 @@ describe("workspace boundary", () => {
 
   it("allows missing storage paths and refuses redirected directories and leaves", () => {
     expect(boundary.resolveStorage(".agenthead/blobs/new")).toBe(
-      join(realpathSync(project), ".agenthead", "blobs", "new"),
+      join(realpathSync.native(project), ".agenthead", "blobs", "new"),
     );
     symlinkSync(outside, join(project, ".agenthead"));
     symlinkSync("missing", join(project, "leaf"));

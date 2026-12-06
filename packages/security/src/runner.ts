@@ -87,7 +87,7 @@ export async function installed(
     // A project-local PATH entry could execute a sample in place of a scanner.
     const { realpathSync } = await import("node:fs");
     const { within } = await import("./scope.js");
-    if (within(guard.boundary.root, realpathSync(binary)))
+    if (within(guard.boundary.root, realpathSync.native(binary)))
       throw new ScopeError(
         `Refusing project-local security executable: ${tool}`,
       );
@@ -144,10 +144,11 @@ export function scanWorkspace(guard: ScopeGuard, targets: readonly string[]) {
       home,
       config,
       files,
-      dispose: () => rmSync(directory, { recursive: true, force: true }),
+      dispose: () =>
+        rmSync(directory, { recursive: true, force: true, maxRetries: 10 }),
     };
   } catch (error) {
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
     throw error;
   }
 }

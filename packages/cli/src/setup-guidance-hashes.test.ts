@@ -132,7 +132,7 @@ describe("setup guidance hashes", () => {
       regenerate();
       expect(read(hashesPath)).toBe(generated);
     } finally {
-      rmSync(directory, { recursive: true, force: true });
+      rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 });

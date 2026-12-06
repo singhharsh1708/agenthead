@@ -11,7 +11,7 @@ export function resolveProjectRoot(
   given?: string,
   cwd = process.cwd(),
 ): string {
-  const start = realpathSync(resolve(cwd, given ?? "."));
+  const start = realpathSync.native(resolve(cwd, given ?? "."));
   if (given !== undefined && given !== "." && given !== "./") return start;
   for (let root = start; ; root = dirname(root)) {
     // Include malformed entries and broken links: the store must reject them

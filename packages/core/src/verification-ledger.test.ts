@@ -17,7 +17,7 @@ describe("verification ledger", () => {
   });
   afterEach(() => {
     store.close();
-    rmSync(project, { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true, maxRetries: 10 });
   });
 
   const change = (task_id = "t", diff = "-a\n+b\n") =>

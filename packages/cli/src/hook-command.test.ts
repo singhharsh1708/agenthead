@@ -1,3 +1,4 @@
+import { symlinkSync } from "../../../test/helpers.js";
 import {
   existsSync,
   mkdirSync,
@@ -5,7 +6,6 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,7 +32,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  rmSync(project, { recursive: true, force: true });
+  rmSync(project, { recursive: true, force: true, maxRetries: 10 });
 });
 
 /** Run the CLI in-process against the temp project, with `input` as stdin. */
@@ -266,7 +266,7 @@ describe("agenthead hook post-tool", () => {
         "complete output\n".repeat(4000) + "[REDACTED:aws-access-key]",
       );
     } finally {
-      rmSync(directory, { recursive: true, force: true });
+      rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 

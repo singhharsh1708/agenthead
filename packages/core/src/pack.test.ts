@@ -1656,7 +1656,7 @@ describe("stored context packs", () => {
   });
   afterEach(() => {
     store.close();
-    rmSync(project, { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true, maxRetries: 10 });
   });
 
   it("uses registry views and durable handles for both views and omissions", () => {

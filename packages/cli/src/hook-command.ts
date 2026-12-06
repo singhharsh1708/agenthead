@@ -1,5 +1,12 @@
 import process from "node:process";
-import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+} from "node:fs";
 import { resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { resolveProjectRoot, type TaskStatus } from "@agenthead/core";
@@ -55,12 +62,15 @@ function persistedOutput(path: string, cwd: string): string | undefined {
   let fd: number | undefined;
   try {
     // Refuse links and special files, including FIFOs that could stall the hook.
+    const before = lstatSync(resolve(cwd, path));
+    if (!before.isFile() || before.isSymbolicLink()) return undefined;
     fd = openSync(
       resolve(cwd, path),
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
     );
     const stat = fstatSync(fd);
-    if (!stat.isFile()) return undefined;
+    if (!stat.isFile() || before.dev !== stat.dev || before.ino !== stat.ino)
+      return undefined;
     const buffer = Buffer.alloc(Math.min(stat.size, persistedOutputLimit));
     let length = 0;
     while (length < buffer.length) {

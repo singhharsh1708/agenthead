@@ -1,3 +1,5 @@
+import { executablePath, writeNodeLauncher } from "../../../test/helpers.js";
+import { symlinkSync } from "../../../test/helpers.js";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -9,14 +11,17 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ExcludedPathError, OutsideProjectError } from "@agenthead/core";
+import {
+  binaryCandidates,
+  ExcludedPathError,
+  OutsideProjectError,
+} from "@agenthead/core";
 import { GraphStore, type Location } from "./index.js";
 import {
   LspBridge,
@@ -63,7 +68,9 @@ describe("LSP bridge", () => {
   let bridges: LspBridge[];
 
   beforeEach(async () => {
-    directory = realpathSync(mkdtempSync(join(tmpdir(), "agenthead-lsp-")));
+    directory = realpathSync.native(
+      mkdtempSync(join(tmpdir(), "agenthead-lsp-")),
+    );
     project = join(directory, "repo");
     cpSync(fixture, project, { recursive: true });
     graph = new GraphStore(project);
@@ -74,7 +81,7 @@ describe("LSP bridge", () => {
     vi.unstubAllEnvs();
     for (const bridge of bridges) await bridge.close();
     graph.close();
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
   });
 
   const log = (name = "server") => join(directory, `${name}.log`);
@@ -446,14 +453,16 @@ describe("LSP bridge", () => {
   it("looks servers up on PATH but never runs one from the project", async () => {
     const install = (directory: string) => {
       mkdirSync(directory, { recursive: true });
-      const path = join(directory, "typescript-language-server");
-      writeFileSync(
-        path,
-        `#!/bin/sh\nexec "${process.execPath}" "${fakeServer}" ok "${log()}"\n`,
+      const path = executablePath(
+        join(directory, "typescript-language-server"),
       );
+      writeNodeLauncher(path, fakeServer, ["ok", log()]);
       chmodSync(path, 0o755);
     };
-    const name = "typescript-language-server";
+    const name =
+      process.platform === "win32"
+        ? "typescript-language-server.cmd"
+        : "typescript-language-server";
     install(join(directory, "bin"));
     install(join(project, "tools"));
     mkdirSync(join(project, "node_modules/.bin"), { recursive: true });
@@ -722,7 +731,7 @@ describe("LSP bridge", () => {
     });
     const temporary = received()[0]!.tmpdir as string;
     expect(existsSync(temporary)).toBe(true);
-    rmSync(temporary, { recursive: true, force: true });
+    rmSync(temporary, { recursive: true, force: true, maxRetries: 10 });
   }, 30_000);
 
   it("gives each bridge its own temporary directory and removes it on close", async () => {
@@ -766,9 +775,19 @@ describe("LSP bridge", () => {
 });
 
 const installed = (name: string) =>
-  (process.env.PATH ?? "")
-    .split(delimiter)
-    .some((entry) => isAbsolute(entry) && existsSync(join(entry, name)));
+  [
+    ...binaryCandidates(
+      name,
+      {
+        ...process.env,
+        PATH: (process.env.PATH ?? "")
+          .split(delimiter)
+          .filter(isAbsolute)
+          .join(delimiter),
+      },
+      process.cwd(),
+    ),
+  ].some((path) => existsSync(path));
 
 // The fake cannot show how real servers route, index and cache; these run
 // only where both servers are installed, which CI does not do.
@@ -776,7 +795,7 @@ describe.runIf(
   installed("typescript-language-server") && installed("pyright-langserver"),
 )("LSP bridge with installed servers", () => {
   it("answers cross-file questions on the first request and after edits", async () => {
-    const directory = realpathSync(
+    const directory = realpathSync.native(
       mkdtempSync(join(tmpdir(), "agenthead-lsp-real-")),
     );
     const project = join(directory, "repo");
@@ -848,7 +867,7 @@ describe.runIf(
     } finally {
       await bridge.close();
       graph.close();
-      rmSync(directory, { recursive: true, force: true });
+      rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
     }
   }, 120_000);
 });

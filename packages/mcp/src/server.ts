@@ -106,7 +106,7 @@ const text = (value: string): CallToolResult => ({
 /** Run a tool body, turning any thrown error into an MCP tool error. */
 function guardFor(project: string) {
   // Node and SQLite errors can quote absolute paths; do not leak the host layout.
-  const scrub = pathScrubber([resolve(project), realpathSync(project)]);
+  const scrub = pathScrubber([resolve(project), realpathSync.native(project)]);
   return function guard<A>(
     body: (args: A) => CallToolResult | Promise<CallToolResult>,
   ) {
