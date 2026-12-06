@@ -10,6 +10,9 @@ export const scannerTools = [
   "gitleaks",
   "osv-scanner",
   "syft",
+  "trivy",
+  "bandit",
+  "gosec",
 ] as const;
 export type ScannerTool = (typeof scannerTools)[number];
 export interface SecurityScope {
@@ -23,6 +26,7 @@ export interface SecurityScope {
   allowNetwork: boolean;
   networkTargets: string[];
   tools: string[];
+  slsa: { allowedBuilders: string[] };
   sandbox: {
     mode: "isolated-copy";
     timeoutMs: number;
@@ -45,6 +49,7 @@ export function defaultScope(): SecurityScope {
     tools: [
       ...scannerTools,
       "sarif",
+      "cosign",
       "conductor",
       "npm",
       "git",
@@ -53,6 +58,7 @@ export function defaultScope(): SecurityScope {
       "cursor",
       "cursor-agent",
     ],
+    slsa: { allowedBuilders: [] },
     sandbox: {
       mode: "isolated-copy",
       timeoutMs: 600_000,
@@ -107,6 +113,7 @@ export function validateScope(value: unknown, root: string): SecurityScope {
     "networkTargets",
     "tools",
     "sandbox",
+    "slsa",
   ]);
   if (
     (v.paths !== undefined && v.allowedPaths !== undefined) ||
@@ -156,6 +163,8 @@ export function validateScope(value: unknown, root: string): SecurityScope {
   if (v.allowNetwork && !networkTargets.length)
     throw new ScopeError("allowNetwork requires explicit networkTargets");
   const tools = strings(v.tools ?? defaultScope().tools, "tools");
+  const slsa = object(v.slsa ?? { allowedBuilders: [] }, ["allowedBuilders"]);
+  const allowedBuilders = strings(slsa.allowedBuilders, "slsa.allowedBuilders");
   if (tools.some((tool) => !/^[a-zA-Z0-9_-]+$/.test(tool)))
     throw new ScopeError(
       "tools must be binary names, without paths or arguments",
@@ -205,6 +214,7 @@ export function validateScope(value: unknown, root: string): SecurityScope {
     allowNetwork: Boolean(v.allowNetwork ?? networkTargets.length),
     networkTargets,
     tools,
+    slsa: { allowedBuilders },
     sandbox: {
       mode: "isolated-copy",
       timeoutMs: Number(s.timeoutMs),

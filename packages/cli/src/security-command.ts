@@ -24,6 +24,10 @@ export async function security(args: string[], ctx: Context): Promise<number> {
     agents: { type: "string" },
     path: { type: "string" },
     reason: { type: "string" },
+    bundle: { type: "string" },
+    identity: { type: "string" },
+    issuer: { type: "string" },
+    attestation: { type: "string" },
     "max-rounds": { type: "string" },
     "fail-on": { type: "string" },
     open: { type: "boolean" },
@@ -61,8 +65,17 @@ export async function security(args: string[], ctx: Context): Promise<number> {
       "audit",
       "deny",
       "approve",
+      "verify-artifact",
     ].includes(command) ||
-    (["fix", "show", "ingest", "suppress", "deny", "approve"].includes(command)
+    ([
+      "fix",
+      "show",
+      "ingest",
+      "suppress",
+      "deny",
+      "approve",
+      "verify-artifact",
+    ].includes(command)
       ? !argument
       : argument !== undefined)
   )
@@ -71,9 +84,31 @@ export async function security(args: string[], ctx: Context): Promise<number> {
     );
   if (values.severity && !severities.includes(values.severity as Severity))
     throw new UsageError(`--severity must be ${severities.join("|")}`);
+  if (
+    command === "verify-artifact" &&
+    (!values.bundle || !values.identity || !values.issuer)
+  )
+    throw new UsageError(
+      "verify-artifact <file> requires --bundle <file> --identity <id> --issuer <iss> [--attestation <file>]",
+    );
   const store = openStore(ctx);
   try {
     const service = new Security(ctx.cwd, store);
+    if (command === "verify-artifact") {
+      const report = await service.verifyArtifact(argument!, {
+        bundle: values.bundle!,
+        identity: values.identity!,
+        issuer: values.issuer!,
+        attestation: values.attestation,
+      });
+      emit(ctx, values.json, report, JSON.stringify(report, null, 2));
+      return report.signature.status === "unavailable"
+        ? 2
+        : report.signature.status !== "passed" ||
+            (report.provenance && report.provenance.status !== "passed")
+          ? 1
+          : 0;
+    }
     const approval: ApprovalOptions = {
       approve: values.approve,
       onRequest: (request) =>

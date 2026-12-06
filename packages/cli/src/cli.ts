@@ -20,6 +20,7 @@ export const help = `Usage: agenthead <command> [options]
   security scan                           Run installed static security scanners (--tools a,b)
   security findings                       List recorded findings (--severity high)
   security sbom                           Store a Syft CycloneDX SBOM as evidence
+  security verify-artifact <file>          Offline cosign verification (--bundle, --identity, --issuer; optional --attestation)
   security show <finding-id-or-fingerprint> Show a finding and its evidence recovery handle
   security ingest <report.sarif>           Archive and ingest a scoped SARIF report
   security suppress <finding-id>           Propose suppression (--reason required)
