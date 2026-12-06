@@ -9,6 +9,9 @@
   "workspaces": [
     "packages/*"
   ],
+  "allowScripts": {
+    "better-sqlite3": false
+  },
   "scripts": {
     "build": "tsc -b",
     "prebench": "tsc -b packages/bench",

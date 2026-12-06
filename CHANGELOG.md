@@ -34,6 +34,9 @@
   plans, Sonnet 5.5 implements, Opus 5.5 verifies; single: Opus 5.5 throughout).
   Estimated team cost per success was 48.4% lower with baseline context and 44.6%
   lower with AgentHead packs, and the team passed 20 of 20 attempts against 18 of 20. The pack effects of -5.3% and -11.9% have intervals crossing zero.
+- Install better-sqlite3 from its bundled prebuild in `npm ci` instead of
+  compiling it, so contributors need no C++ toolchain, and require Windows CI on
+  every Node version.
 
 ## 0.1.0 (2026-12-05)
 

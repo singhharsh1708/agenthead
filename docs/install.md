@@ -57,10 +57,10 @@ It needs Node, which Homebrew pulls in automatically.
 ## Platform coverage
 
 CI runs build, tests and packed installs on Linux, macOS and Windows with Node
-22, 24 and 26, including native SQLite, graph WASM and MCP stdio. Windows is
-supported and required on Node 24 and 26. On Windows with Node 22, the native
-SQLite dependency (better-sqlite3) may have no prebuilt binary and needs a
-working C++ build toolchain to compile; use Node 24 or 26 on Windows.
+22, 24 and 26, including native SQLite, graph WASM and MCP stdio, and every
+combination is required. The native SQLite dependency (better-sqlite3) ships a
+prebuilt binary for each supported platform, so installing from npm needs no
+C++ toolchain on any Node version.
 
 LSP is optional and off by default. CI uses fake servers; it does not certify
 installed TypeScript or Python language servers on any platform. On Windows,

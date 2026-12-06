@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Check runtime notices and bundled grammar hashes
         run: npm run check:notices
       - run: npm run lint
@@ -35,9 +35,6 @@ jobs:
     name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
-    # Windows on Node 22 stays advisory: better-sqlite3 has no prebuilt binary
-    # for it and the CI image cannot compile one. Node 24 and 26 are required.
-    continue-on-error: ${{ matrix.os == 'windows-latest' && matrix.node == 22 }}
     strategy:
       fail-fast: false
       matrix:
@@ -49,7 +46,10 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
+      # npm 10 (Node 22) ignores allowScripts, so skip install scripts there.
+      - run: npm ci ${{ matrix.node == 22 && '--ignore-scripts' || '' }}
+      - name: Check that better-sqlite3 uses its bundled prebuild
+        run: node -e "if (require('fs').existsSync('node_modules/better-sqlite3/build')) { console.error('better-sqlite3 was compiled from source'); process.exit(1) }"
       - run: npm run build
       - name: Test all workspaces (including conductor fake binaries and graph fixtures)
         run: npm test -- --maxWorkers=4
@@ -69,7 +69,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run build
       - name: Test documentation links, navigation and inventories
         run: npx vitest run packages/cli/src/docs.test.ts packages/bench/src/routed-docs.test.ts --maxWorkers=4
@@ -114,7 +114,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Run bundled dry-run tasks without model credentials
         run: npm run bench -- run --agent fake --tasks packages/bench/tasks/dry-run --out "$RUNNER_TEMP/bench-report.json"
       - name: Assert a nonempty JSON report was written
