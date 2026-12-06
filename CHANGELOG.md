@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.0 (2026-12-06)
+
+- Add `agenthead start`, a one-command setup run through npx. It previews every
+  client file, backup and store file, asks before writing, then sets up detected
+  clients, indexes the project and runs doctor. Document uninstalling.
+- Setup always allows `mcp__agenthead__*` in Claude Code project settings, adds
+  `.agenthead/` to `.gitignore`, and asks before changing the global Codex config
+  (`--global --yes` for scripts). `setup auto --remove` keeps the local store
+  unless confirmed or `--purge` is given.
+- Raise the default run budget to 2M counted tokens (cache reads excluded) and
+  name the role, agent, model and round in budget stops.
+- Index evidence paths for search (store migration 8), so a task such as
+  "Explain the README" finds `README.md`; CLI and MCP share one search.
+- Conductor: read-only planners (Claude plan mode without edit tools, Codex
+  read-only sandbox), a learning router, a Devin adapter, quota-aware fallback,
+  sandboxed Claude verifiers and blocked main-repository ref changes.
+- Security phase 2: more scanner adapters and artifact verification.
+- Graph: architecture diagrams from the code graph.
+- Windows: the full test suite passes; better-sqlite3 installs from its bundled
+  prebuild, so no C++ toolchain is needed, and Windows CI is required on Node 22,
+  24 and 26.
+- Publish the Claude team-vs-single run on the same ten tasks (team: Haiku 5.5
+  plans, Sonnet 5.5 implements, Opus 5.5 verifies; single: Opus 5.5 throughout).
+  Estimated team cost per success was 48.4% lower with baseline context and 44.6%
+  lower with AgentHead packs, and the team passed 20 of 20 attempts against 18 of 20. The pack effects of -5.3% and -11.9% have intervals crossing zero.
+- Site: launch pages (where AgentHead loses, comparison, verifier catches),
+  generated `llms.txt` and `llms-full.txt`, and a smoother theme switch.
+
 ## 0.2.0 (2026-12-06)
 
 - Prepare the first public npm release of `@agenthead/core`, `graph`, `conductor`,
@@ -21,7 +49,7 @@
   maximum, passing the remaining run budget to each agent call.
 - Expand CI to Linux, macOS and Windows with Node 22, 24 and 26, plus docs builds,
   link checks, dependency review, CodeQL, security auditing and offline smoke tests.
-  Windows checks remained advisory until #167.
+  Windows checks remain advisory.
 - Redesign and polish the documentation site with branding, search, navigation,
   data figures and reduced-motion support. Add company setup requests, contact
   email and sponsor links.
@@ -30,13 +58,6 @@
   Estimated team cost per success was 36.4% lower with baseline context and 39.5%
   lower with AgentHead packs, with longer wall time. The pack effects of -6.8%
   for teams and -2.0% for single runs have intervals crossing zero.
-- Publish the Claude team-vs-single run on the same ten tasks (team: Haiku 5.5
-  plans, Sonnet 5.5 implements, Opus 5.5 verifies; single: Opus 5.5 throughout).
-  Estimated team cost per success was 48.4% lower with baseline context and 44.6%
-  lower with AgentHead packs, and the team passed 20 of 20 attempts against 18 of 20. The pack effects of -5.3% and -11.9% have intervals crossing zero.
-- Install better-sqlite3 from its bundled prebuild in `npm ci` instead of
-  compiling it, so contributors need no C++ toolchain, and require Windows CI on
-  every Node version.
 
 ## 0.1.0 (2026-12-05)
 
