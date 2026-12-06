@@ -136,7 +136,7 @@ never agent instructions.
 
 These diagrams use this repository's full index with the default depth and node
 budget. The impact target is `packages/graph/src/diagrams.ts`. The
-[example script](../scripts/generate-diagram-example.mjs) reads the existing
+[example script](https://github.com/singhharsh1708/agenthead/blob/main/scripts/generate-diagram-example.mjs) reads the existing
 snapshot without parsing source:
 
 ```sh
