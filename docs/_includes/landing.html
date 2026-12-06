@@ -2,9 +2,9 @@
   <div class="hero-main">
     <a
       class="release-link"
-      href="https://github.com/{{ site.repository }}/releases/tag/v0.1.0"
-      ><span class="badge">v0.1.0</span
-      ><span>First release: five tarballs and SHA256SUMS</span></a
+      href="https://github.com/{{ site.repository }}/releases/tag/v0.2.0"
+      ><span class="badge">v0.2.0</span
+      ><span>Now on npm: CLI, MCP and security</span></a
     >
     <p class="hero-eyebrow">Open source / Local first / Apache-2.0</p>
     <h1 class="hero-title" id="hero-title">
@@ -18,8 +18,8 @@
     <div class="hero-actions">
       <a
         class="button button-primary button-lg"
-        href="https://github.com/{{ site.repository }}/releases/tag/v0.1.0"
-        >Download v0.1.0</a
+        href="https://github.com/{{ site.repository }}/releases/tag/v0.2.0"
+        >Download v0.2.0</a
       ><a
         class="button button-secondary button-lg"
         href="{{ '/quick-start.html' | relative_url }}"
@@ -41,11 +41,9 @@
       >
     </div>
     <div class="install">
-      <p class="install-label">
-        Install in the folder with the five tarballs. Needs Node 22 or newer.
-      </p>
+      <p class="install-label">Install from npm. Needs Node 22, 24 or 26.</p>
       <div class="command-field">
-        <pre><code id="source-command">npm install --global ./agenthead-{core,graph,conductor,cli,mcp}-0.1.0.tgz</code></pre>
+        <pre><code id="source-command">npm install --global @agenthead/cli @agenthead/mcp</code></pre>
         <button
           class="copy"
           type="button"
@@ -56,18 +54,21 @@
         </button>
       </div>
       <p class="install-note">
-        <strong>Not on npm yet.</strong> Or
+        The CLI includes core, graph, conductor and security. You can also
+        <a href="{{ '/install.html#download-the-release' | relative_url }}"
+          >install release tarballs</a
+        >
+        or
         <a href="{{ '/install.html#build-from-source' | relative_url }}"
           >build from source</a
-        >: <code>git clone</code> the repository, then <code>npm ci</code>.
+        >.
       </p>
       <details class="install-alt">
-        <summary>PowerShell or cmd?</summary>
+        <summary>Install with Homebrew</summary>
+        <pre><code>brew install singhharsh1708/agenthead/agenthead</code></pre>
         <p class="install-note">
-          They do not expand the <code>{core,…}</code> list. Name the five files
-          instead:
+          Installs the npm packages and needs Node, which Homebrew pulls in.
         </p>
-        <pre><code>npm install --global <span class="tok">./agenthead-core-0.1.0.tgz</span> <span class="tok">./agenthead-graph-0.1.0.tgz</span> <span class="tok">./agenthead-conductor-0.1.0.tgz</span> <span class="tok">./agenthead-cli-0.1.0.tgz</span> <span class="tok">./agenthead-mcp-0.1.0.tgz</span></code></pre>
       </details>
     </div>
     <ul class="hero-agents" aria-label="Works with">
@@ -349,7 +350,6 @@
       </div>
       <h3>
         <a href="{{ '/doctor.html' | relative_url }}">Doctor</a>
-        <span class="badge badge-muted">Not in v0.1.0</span>
       </h3>
       <p>
         Checks Node, PATH, the store, client configs, an MCP handshake, the
@@ -369,7 +369,6 @@ gitleaks: completed; 0 findings
         <a href="{{ '/security-module.html' | relative_url }}"
           >Security module</a
         >
-        <span class="badge badge-muted">Not in v0.1.0</span>
       </h3>
       <p>
         Runs installed Semgrep, Gitleaks, OSV-Scanner and Syft offline, on

@@ -340,6 +340,7 @@ it("does not restore tests through an agent symlink into the host", async () => 
 
 it("validates fail-to-pass and rejects base passes, fix failures, timeouts and hash mismatches", async () => {
   const task = await manifest();
+  const completed: string[] = [];
   const results = await validateTasks(
     [
       task,
@@ -357,8 +358,23 @@ it("validates fail-to-pass and rejects base passes, fix failures, timeouts and h
         repo: { ...spec, patchSha256: "0".repeat(64) },
       },
     ],
-    { cacheDir: join(scratch, "cache") },
+    {
+      cacheDir: join(scratch, "cache"),
+      onTaskComplete: (result) => {
+        completed.push(result.taskId);
+        expect(result.checkWallTimeMs).toBeGreaterThanOrEqual(0);
+        if (result.baseCheck)
+          expect(result.baseCheck.wallTimeMs).toBeGreaterThan(0);
+      },
+    },
   );
+  expect(completed).toEqual([
+    "repair",
+    "always-pass",
+    "always-fail",
+    "timeout",
+    "bad-hash",
+  ]);
   expect(results).toMatchObject([
     { valid: true, base: "failed", fix: "passed" },
     { valid: false, base: "passed", fix: "passed" },
@@ -379,9 +395,12 @@ it("prints a validation table and rejects the CLI on invalid tasks", async () =>
       "--cache-dir",
       join(scratch, "cache"),
     ]);
-    expect(output.mock.calls.map(([arg]) => String(arg)).join("")).toContain(
-      "| repair | failed | passed | yes |",
+    const progress = output.mock.calls.map(([arg]) => String(arg));
+    expect(progress[0]).toMatch(
+      /repair: valid; base=failed, fix=passed; check \d+ ms/,
     );
+    expect(progress[1]).toContain("| Task |");
+    expect(progress.join("")).toContain("| repair | failed | passed | yes |");
     await manifest({ check: ["node", "-e", ""] });
     await expect(
       runCli([
@@ -667,3 +686,60 @@ it("serializes commands and scoring, cleans fix objects, strips private path env
     vi.unstubAllEnvs();
   }
 });
+
+it("saves validation diagnostics and timing on failure after printing per-task progress", async () => {
+  const secret = "validation-private-key-value";
+  vi.stubEnv("AGENTHEAD_VALIDATION_SECRET", secret);
+  await manifest({
+    check: [
+      "node",
+      "-e",
+      `
+    process.stdout.write('discarded\\n' + 'x'.repeat(8000) + '\\nvalidation stdout ' + process.env.AGENTHEAD_VALIDATION_SECRET + '\\n');
+    process.stderr.write('validation stderr password=keep-this-private\\n');
+    process.exitCode = 1;
+  `,
+    ],
+  });
+  const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  const file = join(scratch, "validation.json");
+  try {
+    await expect(
+      runCli([
+        "validate",
+        "--tasks",
+        set,
+        "--cache-dir",
+        join(scratch, "cache"),
+        "--out",
+        file,
+      ]),
+    ).rejects.toThrow("validation failed");
+    const [result] = JSON.parse(await readFile(file, "utf8"));
+    expect(result).toMatchObject({
+      taskId: "repair",
+      valid: false,
+      base: "failed",
+      fix: "failed",
+    });
+    expect(result.checkWallTimeMs).toBeGreaterThan(0);
+    expect(result.checkWallTimeMs).toBe(
+      result.baseCheck.wallTimeMs + result.fixCheck.wallTimeMs,
+    );
+    for (const check of [result.baseCheck, result.fixCheck]) {
+      expect(check.stdoutTail).toContain("validation stdout [REDACTED]");
+      expect(check.stderrTail).toContain("validation stderr [REDACTED");
+      expect(Buffer.byteLength(check.stdoutTail)).toBeLessThanOrEqual(4096);
+      expect(Buffer.byteLength(check.stderrTail)).toBeLessThanOrEqual(4096);
+    }
+    const calls = output.mock.calls.map(([arg]) => String(arg));
+    expect(calls[0]).toMatch(/^repair: INVALID;.*check \d+ ms/);
+    expect(calls[1]).toContain("validation stdout");
+    expect(JSON.stringify(result) + calls.join("")).not.toMatch(
+      /validation-private-key-value|keep-this-private|discarded/,
+    );
+  } finally {
+    output.mockRestore();
+    vi.unstubAllEnvs();
+  }
+}, 20_000);

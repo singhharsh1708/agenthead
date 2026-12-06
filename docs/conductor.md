@@ -5,7 +5,7 @@ nav_order: 16
 
 # Conductor agents
 
-`@agenthead/conductor` is not on npm yet; [install the release tarballs](install.md).
+Install `@agenthead/conductor` from npm, or use the [release tarball and source alternatives](install.md).
 It runs installed coding agents through their own CLIs using the user's existing account;
 AgentHead supplies no API key. Running an adapter submits work to that agent and
 consumes its account's allowance. Discovery itself is offline.
@@ -64,17 +64,17 @@ const result = await adapter.run({
 
 `agentRegistry` exposes the built-in IDs, labels, binary names and adapter
 factories. The exported `AgentAdapter` interface has `name` and
-`run({ prompt, cwd, model?, effort?, permissions?, timeoutMs?, env? })`.
+`run({ prompt, cwd, model?, effort?, permissions?, allowBash?, timeoutMs?, env? })`.
 Constructors accept `binary` and `env` overrides, including executable paths with spaces. The
 constructor snapshots `process.env` by default; the run's `env` overrides that
 snapshot. No shell parses the command or prompt. Prompts are written to stdin,
 then stdin is closed; leading dashes and large prompts remain task text.
 
-| Adapter              | Command                                                                                                                |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `ClaudeAgentAdapter` | `claude -p --permission-mode <mode> --no-session-persistence --model <model> --output-format json --effort <effort>`   |
-| `CodexAgentAdapter`  | `codex exec --json --ephemeral --skip-git-repo-check -s <permissions> -m <model> -c model_reasoning_effort=<effort> -` |
-| `CursorAgentAdapter` | `cursor-agent -p [--force] --model <model> --output-format json`                                                       |
+| Adapter              | Command                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ClaudeAgentAdapter` | `claude -p --permission-mode <mode> --no-session-persistence [--allowedTools Bash] --model <model> --output-format json --effort <effort>` |
+| `CodexAgentAdapter`  | `codex exec --json --ephemeral --skip-git-repo-check -s <permissions> -m <model> -c model_reasoning_effort=<effort> -`                     |
+| `CursorAgentAdapter` | `cursor-agent -p [--force] --model <model> --output-format json`                                                                           |
 
 Omitted model and effort values leave the CLI's defaults in effect. Claude's
 `--effort`, `--no-session-persistence` and permission mode values were checked
@@ -88,7 +88,13 @@ sandbox with `-s` and skips the Git repository check, as documented in the
 Claude maps `workspace-write` to `acceptEdits` and `read-only` to `plan`.
 In headless mode, `acceptEdits` permits file edits but denies other Bash
 commands, including test commands, unless the user's Claude tool permissions
-already allow them. Codex's `workspace-write` sandbox permits edits and test
+already allow them. The conductor's verify role sets `allowBash: true` in its
+disposable copy, adding `--allowedTools Bash` for noninteractive checks. This
+flag is documented in the [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference).
+It approves arbitrary Bash commands with the user's access, including outside
+the copy and over the network; the copy provides no OS-level isolation.
+`allowBash` is ignored with `read-only` and is off by default for direct adapter
+calls. Codex's `workspace-write` sandbox permits edits and test
 commands. The option selects each CLI's permission mode; it does not promise
 the same command access across agents.
 Cursor adds `--force` only for `workspace-write`; this flag enables headless

@@ -24,6 +24,46 @@ interface FileState {
 }
 export type Snapshot = Map<string, FileState>;
 
+/** Git metadata is not part of the worktree file snapshot. Include symbolic
+ * targets as well as object IDs so switching branches at the same SHA is seen.
+ */
+export function snapshotGitRefs(cwd: string): {
+  head: string;
+  refs: string;
+} {
+  const git = (...args: string[]) =>
+    execFileSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      timeout: 5000,
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  let head: string;
+  try {
+    head = git("rev-parse", "--verify", "--quiet", "HEAD").trim();
+  } catch (error) {
+    // An unborn HEAD is valid; any other audit failure must stop verification.
+    if ((error as { status?: number }).status !== 1) throw error;
+    head = "unborn";
+  }
+  try {
+    head += `\n${git("symbolic-ref", "--quiet", "HEAD").trim()}`;
+  } catch (error) {
+    if ((error as { status?: number }).status !== 1) throw error;
+    if (head === "unborn") throw error;
+    // Detached HEAD: the SHA above fully identifies it.
+  }
+  return {
+    head,
+    refs: git(
+      "for-each-ref",
+      "--sort=refname",
+      "--format=%(refname)%00%(objectname)%00%(symref)",
+    ),
+  };
+}
+
 interface StorageSnapshot {
   files: Map<string, string>;
   database?: EvidenceRowsSnapshot;

@@ -28,9 +28,9 @@ Implementation happens directly in that directory. Verification runs in an
 independent temporary copy, including dirty and ignored files needed by checks.
 The copy, including initialized submodules and nested repositories, has independent
 Git metadata and no remotes or push URLs. This protects against accidental edits
-and pushes through inherited remotes. It is not a sandbox against a hostile agent:
-an agent still runs as your user and could write to, or push to, the source's
-absolute path. Edits inside the verifier copy are discarded, including when
+and pushes through inherited remotes. Claude verification additionally uses the
+CLI's Bash sandbox as described below; other adapters use their CLI's permission
+controls. Edits inside the verifier copy are discarded, including when
 verification fails. No verifier edits are merged back into the project.
 If a nested repository cannot be cloned (for example, a stale `.git` file), its
 files remain available without `.git`, and the verify attempt records a note.
@@ -76,6 +76,8 @@ per phase. Fixes prefer the successful implementer. Core reserves verifier
 choices independently of all implementation choices, including fallbacks.
 
 Thrown errors, timeouts, null/nonzero exits and invalid reviews trigger fallback.
+A timed-out verifier immediately yields to the next eligible verifier and is
+skipped in later fix rounds of that run, avoiding repeated waits on the same pair.
 Every attempted implementer, including one that failed after a partial edit,
 is excluded from verification by its agent/model identity. Planning or review
 identities that modified the project are also excluded. A different model on the same
@@ -88,12 +90,60 @@ options use the exported `RunTaskOptions`; `RunOptions` remains the native
 adapter request type. The optional store remains caller-owned. A caller running in a disposable copy
 with a store in another project can supply `storageAuditRoot` so the same storage
 audit protects that store; its default remains the execution directory. Otherwise the
-runner opens and closes an evidence store. `timeoutMs` uses the adapters'
-300,000 ms default and is passed to each call; adapters enforce it. Each request
+runner opens and closes an evidence store. Per-call defaults are 300,000 ms for
+plan/implement and 900,000 ms for verify. Configure `roleTimeoutsMs` in routing JSON
+or `RunTaskOptions`, or use `--plan-timeout`, `--implement-timeout` and
+`--verify-timeout` in whole seconds. The CLI flags override routing configuration.
+For programmatic callers, precedence is options `roleTimeoutsMs[role]`, options
+`timeoutMs` (a legacy override for every role), routing `roleTimeoutsMs[role]`, then
+the role default. Timeouts must be positive integers below 2^31 milliseconds;
+adapters enforce them. Slow test suites or Julia precompilation may need a longer
+verify timeout; shorter limits make fallback quicker. Each request
 receives `AGENTHEAD_TASK` in its environment overrides, and `permissions` is
 `read-only` for planning and `workspace-write` for implementation and verification.
 The verifier can build, test and write artifacts inside its disposable copy,
 subject to its CLI's [permission controls](conductor.md#run-an-adapter).
+For Claude Code verification, `allowBash: true` requests sandboxed checks with
+`--permission-mode acceptEdits` and this inline `--settings` JSON:
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": { "disabled": false },
+    "network": { "allowedDomains": [], "strictAllowlist": true }
+  }
+}
+```
+
+These keys were confirmed in Claude Code 2.1.328's installed settings schema and
+the [settings reference](https://code.claude.com/docs/en/settings-reference).
+The conductor passes `--setting-sources ''` to exclude user, project and local
+settings whose lists could widen the boundary. It first runs the model-free
+`claude --setting-sources '' --settings '<JSON above>' sandbox status` and requires
+the v3 status report to confirm support, enabled sandboxing, strict mode, strict
+filesystem policy, Bash auto-allow and no unavailable reason. An unsupported
+command, invalid report or unavailable sandbox falls back to `--permission-mode
+plan --disallowedTools Bash`, keeping verification read-only. No bare Bash allow
+is emitted. Planning and implementation do not request sandboxed Bash auto-allow.
+
+Sandboxed Bash can write in the verification copy and Claude's per-user temporary
+directory; network hosts outside the empty allowlist are denied. Unsandboxed
+retries are disabled, and the verifier refuses to start if the sandbox becomes
+unavailable. Managed settings still apply. Claude's file tools, hooks and MCP
+servers run outside the Bash sandbox; see the
+[sandbox scope](https://code.claude.com/docs/en/sandboxing#what-runs-outside-the-sandbox).
+
+Before and after every verifier call, including failed calls, the conductor
+records the main checkout's HEAD SHA and symbolic target plus sorted
+`git for-each-ref` names, object IDs and symbolic targets. A HEAD or ref change,
+or an inability to audit them, stops the run with BLOCK and a clear reason;
+fallback reviewers cannot override it. This catches commits and branch/tag
+changes that leave worktree file bytes unchanged, alongside the existing file
+and protected-storage audits.
 
 Adapters capture `finalMessage` while streaming stdout, separately from the
 4 KiB diagnostic tails. Claude supplies its JSON result text; Codex supplies the
@@ -190,20 +240,48 @@ are also recorded as inferences.
 
 ## Limits and results
 
-| Option                | Default                   | Meaning                                                                                                  |
-| --------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `--budget-tokens <n>` | `100000`                  | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
-| `--max-rounds <n>`    | `2`                       | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
-| `--agents <module>`   | `AGENTHEAD_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
-| `--json`              | off                       | Print one JSON summary with attempts, usage and ledger status.                                           |
+| Option                    | Default                   | Meaning                                                                                                  |
+| ------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `--budget-tokens <n>`     | `100000`                  | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
+| `--plan-timeout <s>`      | `300`                     | Whole seconds per planner call; overrides routing configuration.                                         |
+| `--implement-timeout <s>` | `300`                     | Whole seconds per implementer call.                                                                      |
+| `--verify-timeout <s>`    | `900`                     | Whole seconds per verifier call.                                                                         |
+| `--pricing <file>`        | none                      | Model-keyed USD per million token rates for estimated cost.                                              |
+| `--max-rounds <n>`        | `2`                       | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
+| `--agents <module>`       | `AGENTHEAD_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
+| `--json`                  | off                       | Print one JSON summary with attempts, usage and ledger status.                                           |
 
 Before dispatch, the conductor checks whether the estimated prompt fits the
-remaining budget. After each call it counts reported input and output tokens.
+remaining budget. After each call, budget consumption is
+`inputTokens - cachedTokens + outputTokens`: cache reads do not consume the
+budget, while newly written cache input does. Reasoning is already included in
+output and is never counted twice. This lets large cached coding contexts fit
+within the default budget. Summary `tokensUsed` reports this budget consumption;
+`attempts[].tokens` still reports total input plus output, and `attempts[].usage`
+retains input, output, cache reads, cache writes and optional reasoning fields.
 Missing or invalid usage is estimated using core's byte-based token counter
 over the prompt, final message and stderr tail, and the summary labels estimates.
 A call can exceed the remaining budget: the shared adapter request has no hard
 token-cap field. No subsequent call starts once the budget is exhausted.
 Estimates and output tails cannot provide a hard bound on unreported usage.
+
+Supply `--pricing pricing.json` to include a numeric `cost` in the JSON summary
+(and estimated USD in text output). It uses the same model-keyed pricing format
+as [benchmarks](benchmarks.md): `input`, `output`, `cached`, and optional
+`cacheWrite` rates in USD per million tokens. For example:
+
+```json
+{
+  "my-model": { "input": 2, "output": 8, "cached": 0.2, "cacheWrite": 2.5 }
+}
+```
+
+Programmatic dependencies or an agent module may supply `pricing` directly.
+Cost sums every attempted call, including failures, at its routed model's rates;
+cache subsets and reasoning are not charged twice. It is an API-equivalent
+estimate, not a subscription invoice; estimated token usage may undercount tool
+traffic. `cost` is omitted if no table is supplied or any attempted model lacks
+rates, so partial prices never appear as a full-run total.
 
 The summary includes a generated ledger task ID, status, stop reason, changed
 files, fix rounds, token count and agent attempts. Exit 0 means SHIP. BLOCK,

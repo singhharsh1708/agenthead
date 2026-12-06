@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadRoutingConfig } from "@agenthead/core";
+import {
+  loadRoutingConfig,
+  parsePricingTable,
+  type RoutingRole,
+} from "@agenthead/core";
 import {
   DEFAULT_BUDGET_TOKENS,
   DEFAULT_MAX_ROUNDS,
@@ -69,6 +74,7 @@ export async function loadAgents(
     agents: module.agents,
     routingConfig: module.routingConfig,
     routeTask: module.routeTask,
+    pricing: module.pricing,
   };
 }
 
@@ -105,6 +111,10 @@ export async function conductorRun(
     "budget-tokens": { type: "string" },
     "max-rounds": { type: "string" },
     agents: { type: "string" },
+    pricing: { type: "string" },
+    "plan-timeout": { type: "string" },
+    "implement-timeout": { type: "string" },
+    "verify-timeout": { type: "string" },
   });
   const [task, ...extra] = positionals;
   if (!task?.trim() || extra.length)
@@ -127,10 +137,24 @@ export async function conductorRun(
   const dependencies: RunDependencies = path
     ? await loadAgents(path, ctx.cwd)
     : await nativeAgents(ctx.cwd);
+  const roleTimeoutsMs: Partial<Record<RoutingRole, number>> = {};
+  for (const role of ["plan", "implement", "verify"] as const) {
+    const flag = `${role}-timeout` as const;
+    if (values[flag] !== undefined) {
+      const ms = integer(values[flag], 0, `--${flag}`, 1) * 1000;
+      if (ms >= 2 ** 31)
+        throw new UsageError(`--${flag} must be below 2147483.648 seconds`);
+      roleTimeoutsMs[role] = ms;
+    }
+  }
+  if (values.pricing)
+    dependencies.pricing = parsePricingTable(
+      JSON.parse(readFileSync(resolve(ctx.cwd, values.pricing), "utf8")),
+    );
   const store = openStore(ctx);
   try {
     const summary = await runTask(
-      { task, cwd: ctx.cwd, budgetTokens, maxRounds },
+      { task, cwd: ctx.cwd, budgetTokens, maxRounds, roleTimeoutsMs },
       { ...dependencies, store },
     );
     emit(
@@ -141,6 +165,9 @@ export async function conductorRun(
         `${summary.status.toUpperCase()}: ${summary.reason}`,
         `Task: ${summary.taskId}`,
         `Fix rounds: ${summary.fixRounds}/${maxRounds}; tokens: ${summary.tokensUsed}/${summary.budgetTokens}${summary.estimatedUsage ? " (includes estimates)" : ""}`,
+        ...(summary.cost === undefined
+          ? []
+          : [`Estimated cost (USD): ${summary.cost}`]),
         `Changed files: ${summary.changedFiles.join(", ") || "none"}`,
         `Agents: ${summary.attempts.map((a) => `${a.role}=${a.agent}/${a.model}`).join(", ") || "none"}`,
         `Ledger: ${summary.ledger.verified ? "verified" : "unverified"}; inspect with agenthead ledger show --task ${summary.taskId}`,

@@ -1,3 +1,4 @@
+import { renderCheckLogs } from "./tasks.js";
 import type { Attempt, Configuration, RunConfig } from "./runner.js";
 import { withRunDefaults } from "./runner.js";
 import {
@@ -7,6 +8,8 @@ import {
 } from "./routing-config.js";
 
 export interface Metrics {
+  /** Total scoring command wall time, when recorded. */
+  checkWallTimeMs?: number;
   /** Conductor totals, present only for routed runs. */
   fixRounds?: number;
   rounds?: number;
@@ -107,6 +110,14 @@ function summarize(attempts: readonly Attempt[]): Metrics {
     : {};
   return {
     ...codexTelemetry,
+    ...(attempts.some((a) => a.checkWallTimeMs !== undefined)
+      ? {
+          checkWallTimeMs: attempts.reduce(
+            (sum, a) => sum + (a.checkWallTimeMs ?? 0),
+            0,
+          ),
+        }
+      : {}),
     ...(attempts.some((attempt) => attempt.packTokens !== undefined)
       ? {
           packTokens: attempts.reduce(
@@ -261,6 +272,7 @@ function cells(
   metrics: Metrics | TaskMetrics,
   codex = false,
   routed = false,
+  checkTiming = false,
 ): (string | number)[] {
   return [
     metrics.attempts,
@@ -290,6 +302,13 @@ function cells(
     metrics.recoveries,
     metrics.noopAttempts,
     seconds.format(metrics.wallTimeMs / 1000),
+    ...(checkTiming
+      ? [
+          metrics.checkWallTimeMs === undefined
+            ? "n/a"
+            : seconds.format(metrics.checkWallTimeMs / 1000),
+        ]
+      : []),
     metrics.packTokens ?? "n/a",
     metrics.commandCalls ?? "n/a",
     ...("passedAny" in metrics
@@ -309,6 +328,9 @@ function row(values: (string | number)[]): string {
 }
 
 export function renderMarkdown(report: Report): string {
+  const checkTiming = report.attempts.some(
+    (a) => a.checkWallTimeMs !== undefined,
+  );
   const routed = isRoutedAgent(report.config.agent);
   const codex = report.config.agent === "codex" || routed;
   const headings = [
@@ -331,6 +353,7 @@ export function renderMarkdown(report: Report): string {
     "Recoveries",
     "Noop attempts",
     "Wall time (s)",
+    ...(checkTiming ? ["Check wall time (s)"] : []),
     "Pack tokens",
     "Command calls",
     "Passed any",
@@ -367,16 +390,16 @@ export function renderMarkdown(report: Report): string {
       "Overall",
       "",
       "",
-      ...cells(report.summary.baseline, codex, routed),
-      ...cells(report.summary.agenthead, codex, routed),
+      ...cells(report.summary.baseline, codex, routed, checkTiming),
+      ...cells(report.summary.agenthead, codex, routed, checkTiming),
     ]),
     ...report.groups.map((group) =>
       row([
         "Group",
         group.group,
         "",
-        ...cells(group.baseline, codex, routed),
-        ...cells(group.agenthead, codex, routed),
+        ...cells(group.baseline, codex, routed, checkTiming),
+        ...cells(group.agenthead, codex, routed, checkTiming),
       ]),
     ),
     ...report.tasks.map((task) =>
@@ -384,8 +407,8 @@ export function renderMarkdown(report: Report): string {
         "Task",
         task.group,
         task.taskId,
-        ...cells(task.baseline, codex, routed),
-        ...cells(task.agenthead, codex, routed),
+        ...cells(task.baseline, codex, routed, checkTiming),
+        ...cells(task.agenthead, codex, routed, checkTiming),
       ]),
     ),
     "",
@@ -437,6 +460,14 @@ export function renderMarkdown(report: Report): string {
           ...errors,
           "",
         ]),
+    ...report.attempts.flatMap((a) =>
+      a.check
+        ? renderCheckLogs(
+            `Check ${a.taskId} / ${a.configuration} / repeat ${a.repeat}: ${a.check.outcome}, ${Math.round(a.checkWallTimeMs ?? a.check.wallTimeMs)} ms`,
+            a.check,
+          )
+        : [],
+    ),
   ].join("\n");
 }
 

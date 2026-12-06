@@ -15,7 +15,7 @@
       .button-lg           taller, for hero and closing actions
     a (default)          Green text, thin underline that firms up on hover.
     .badge               Small pill for a version or status. .badge-muted
-                         for neutral notes such as "Not in v0.1.0".
+                         for neutral status notes.
     kbd                  Key cap, for shortcuts.
     code                 Inline code; in .prose it gets a tinted chip.
     .highlight           Rouge code block (kramdown wraps fenced code in

@@ -13,7 +13,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { EvidenceStore, type RoutingRole } from "@agenthead/core";
+import {
+  EvidenceStore,
+  type RoutingRole,
+  type PricingTable,
+} from "@agenthead/core";
 import Database from "better-sqlite3";
 import type { AgentAdapter, RunOptions } from "./adapters.js";
 import { runTask, VERIFY_FINDINGS_BYTES } from "./run.js";
@@ -105,6 +109,97 @@ it("refuses self-verification by default even with a caller-supplied route", asy
   expect(calls).toHaveLength(0);
 });
 
+it.each([
+  "empty commit",
+  "create ref",
+  "delete ref",
+  "move ref",
+  "detach HEAD",
+  "throw after ref change",
+  "unreadable refs",
+])(
+  "BLOCKs main checkout Git metadata mutations during verification: %s",
+  async (kind) => {
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    git("tag", "existing");
+    const oldHead = git("rev-parse", "HEAD");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@localhost",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--allow-empty",
+      "-qm",
+      "second fixture",
+    );
+    const { adapter, calls } = fake();
+    const original = adapter.run.bind(adapter);
+    adapter.run = async (options) => {
+      const result = await original(options);
+      if (!options.prompt.startsWith("Independently")) return result;
+      if (kind === "empty commit")
+        git(
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@localhost",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "--allow-empty",
+          "-qm",
+          "verifier mutation",
+        );
+      else if (kind === "delete ref") git("tag", "-d", "existing");
+      else if (kind === "move ref")
+        git("update-ref", "refs/tags/existing", "HEAD");
+      else if (kind === "detach HEAD")
+        git("checkout", "--detach", "--quiet", "HEAD");
+      else if (kind === "unreadable refs")
+        await rm(join(cwd, ".git"), { recursive: true });
+      else git("update-ref", "refs/tags/verifier", oldHead);
+      if (kind === "throw after ref change")
+        throw new Error("verifier crashed");
+      return result;
+    };
+    const summary = await runTask(
+      { task: "Fix value", cwd },
+      {
+        adapters: [adapter],
+        routeTask: () =>
+          route().map((step) => ({
+            ...step,
+            fallbacks: [{ ...step, model: "fallback" }],
+          })),
+        routingConfig: {},
+        verificationMode: "self",
+      },
+    );
+    expect(summary.status).toBe("block");
+    expect(summary.reason).toContain("main checkout");
+    expect(summary.reason).toContain(
+      kind === "unreadable refs"
+        ? "Cannot audit"
+        : kind === "empty commit" || kind === "detach HEAD"
+          ? "HEAD"
+          : "refs",
+    );
+    expect(calls).toHaveLength(3);
+    expect(summary.attempts.at(-1)).toMatchObject({
+      verdict: "BLOCK",
+      changedFiles: [],
+      error: summary.reason,
+      ...(kind === "throw after ref change"
+        ? {}
+        : { reviewerVerdict: "SHIP", downgradeReason: summary.reason }),
+    });
+  },
+);
+
 it("explicit self-verification still makes a separate disposable call and records usage/verdicts", async () => {
   const { adapter, calls } = fake();
   const summary = await runTask(
@@ -118,7 +213,7 @@ it("explicit self-verification still makes a separate disposable call and record
   );
   expect(summary).toMatchObject({
     status: "ship",
-    tokensUsed: 30,
+    tokensUsed: 24,
     fixRounds: 0,
     estimatedUsage: false,
   });
@@ -608,3 +703,135 @@ it("dispatches case-insensitive inventory and routed adapter names", async () =>
   expect(summary.status).toBe("ship");
   expect(calls).toHaveLength(3);
 });
+
+it("excludes large cache reads from the budget while retaining all usage fields", async () => {
+  const { adapter } = fake();
+  const original = adapter.run.bind(adapter);
+  adapter.run = async (options) => ({
+    ...(await original(options)),
+    usage: {
+      inputTokens: 927_587,
+      cachedTokens: 920_000,
+      cacheWriteTokens: 100,
+      outputTokens: 20,
+      reasoningTokens: 5,
+    },
+  });
+  const summary = await runTask(
+    { task: "Fix value", cwd },
+    {
+      adapters: [adapter],
+      routeTask: route,
+      routingConfig: {},
+      verificationMode: "self",
+    },
+  );
+  expect(summary.status).toBe("ship");
+  expect(summary.tokensUsed).toBe(3 * (7587 + 20));
+  expect(summary.attempts).toHaveLength(3);
+  for (const attempt of summary.attempts) {
+    expect(attempt.tokens).toBe(927_607);
+    expect(attempt.usage).toEqual({
+      inputTokens: 927_587,
+      cachedTokens: 920_000,
+      cacheWriteTokens: 100,
+      outputTokens: 20,
+      reasoningTokens: 5,
+    });
+  }
+});
+
+it.each([undefined, { plan: 4100, implement: 5200, verify: 6300 }])(
+  "uses role timeouts from routing with per-role option overrides: %j",
+  async (overrides) => {
+    const { adapter, calls } = fake();
+    const summary = await runTask(
+      { task: "Fix value", cwd, roleTimeoutsMs: overrides },
+      {
+        adapters: [adapter],
+        routeTask: route,
+        routingConfig: {
+          roleTimeoutsMs: { plan: 1100, implement: 2200, verify: 3300 },
+        },
+        verificationMode: "self",
+      },
+    );
+    expect(summary.status).toBe("ship");
+    expect(calls.map((c) => c.timeoutMs)).toEqual(
+      overrides ? [4100, 5200, 6300] : [1100, 2200, 3300],
+    );
+    expect(calls.map((c) => c.allowBash)).toEqual([false, false, true]);
+  },
+);
+
+it("falls back immediately after a verifier timeout and skips it in later fix rounds", async () => {
+  const { adapter, calls } = fake();
+  const original = adapter.run.bind(adapter);
+  let reviews = 0;
+  adapter.run = async (options) => {
+    const result = await original(options);
+    if (options.model === "stalled")
+      return { ...result, timedOut: true, finalMessage: "" };
+    if (options.prompt.startsWith("Independently") && reviews++ === 0)
+      return { ...result, finalMessage: "Needs another fix.\nVERDICT: BLOCK" };
+    return result;
+  };
+  const summary = await runTask(
+    { task: "Fix value", cwd, roleTimeoutsMs: { verify: 17 } },
+    {
+      adapters: [adapter],
+      verificationMode: "self",
+      routingConfig: {},
+      routeTask: () =>
+        route().map((step) =>
+          step.role === "verify"
+            ? {
+                ...step,
+                model: "stalled",
+                fallbacks: [{ ...step, model: "backup" }],
+              }
+            : step,
+        ),
+    },
+  );
+  expect(summary.status).toBe("ship");
+  expect(summary.fixRounds).toBe(1);
+  const verifiers = calls.filter((c) => c.prompt.startsWith("Independently"));
+  expect(verifiers.map((c) => c.model)).toEqual([
+    "stalled",
+    "backup",
+    "backup",
+  ]);
+  expect(verifiers.every((c) => c.timeoutMs === 17)).toBe(true);
+  expect(summary.attempts.find((a) => a.model === "stalled")).toMatchObject({
+    error: "Agent timed out",
+    verdict: "BLOCK",
+  });
+});
+
+it.each([
+  undefined,
+  {},
+  { "same-model": { input: 2, output: 4, cached: 0.5, cacheWrite: 3 } },
+] as (PricingTable | undefined)[])(
+  "includes cost only with complete model pricing: %j",
+  async (pricing) => {
+    const { adapter } = fake();
+    const summary = await runTask(
+      { task: "Fix value", cwd },
+      {
+        adapters: [adapter],
+        routeTask: route,
+        routingConfig: {},
+        verificationMode: "self",
+        pricing,
+      },
+    );
+    if (pricing && "same-model" in pricing)
+      expect(summary.cost).toBeCloseTo(
+        (3 * (4 * 2 + 3 * 4 + 2 * 0.5 + 1 * 3)) / 1_000_000,
+        12,
+      );
+    else expect(summary).not.toHaveProperty("cost");
+  },
+);

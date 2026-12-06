@@ -1,7 +1,6 @@
 {
   "name": "@agenthead/conductor",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,10 +13,11 @@
   "files": [
     "dist",
     "THIRD_PARTY_NOTICES.md",
-    "LICENSE"
+    "LICENSE",
+    "README.md"
   ],
   "dependencies": {
-    "@agenthead/core": "0.1.0",
+    "@agenthead/core": "0.2.0",
     "@types/node": "^22.20.7"
   },
   "license": "Apache-2.0",
@@ -26,5 +26,24 @@
   },
   "scripts": {
     "prepack": "tsc -b --force && node ../../scripts/prepare-package.mjs"
-  }
+  },
+  "description": "Agent routing, independent verification and isolated parallel work for coding tasks.",
+  "keywords": [
+    "agenthead",
+    "orchestration",
+    "agent-routing",
+    "verification",
+    "coding-agents"
+  ],
+  "author": "Harsh Singh",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/singhharsh1708/agenthead.git",
+    "directory": "packages/conductor"
+  },
+  "homepage": "https://singhharsh1708.github.io/agenthead/",
+  "bugs": "https://github.com/singhharsh1708/agenthead/issues"
 }

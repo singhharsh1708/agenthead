@@ -60,3 +60,32 @@ it("preserves a real venv's packages in agent launchers and isolated scoring", a
     ).toBe("pytest venv-package");
   expect(await checkWorkspace(prepared.task, workspace)).toBe("passed");
 }, 15_000);
+
+it("does not require pytest for a Python check that uses only the standard library", async () => {
+  scratch = await mkdtemp(join(tmpdir(), "bench-python-stdlib-"));
+  const venv = join(scratch, "venv");
+  execFileSync("python3", ["-m", "venv", "--without-pip", venv]);
+  const python = join(venv, "bin/python3");
+  const workspace = join(scratch, "workspace");
+  await mkdir(workspace);
+  await writeFile(
+    join(workspace, "check.py"),
+    "import sys; assert sys.version_info.major == 3\n",
+  );
+  const task: Task = {
+    id: "stdlib",
+    group: "python",
+    prompt: "Test",
+    fixture: workspace,
+    check: [python, "-I", "-B", "check.py"],
+  };
+  const prepared = await pythonToolchain(task, workspace, join(scratch, "bin"));
+  expect(await checkWorkspace(prepared.task, workspace)).toBe("passed");
+  await expect(
+    pythonToolchain(
+      { ...task, check: [python, "-m", "pytest"] },
+      workspace,
+      join(scratch, "bin"),
+    ),
+  ).rejects.toThrow(/pytest installed.*venv.*PATH.*AGENTHEAD_BENCH_PYTHON/);
+}, 15_000);

@@ -259,11 +259,15 @@ no model SDK or new npm dependency is needed.
 
 For routed tasks whose hidden check directly invokes Python (`python`, `python3`
 or a versioned Python executable, including an absolute venv path), the harness
-preflights `import pytest` with `-I -B` before calling an agent for that attempt.
-It uses the hidden check's sanitized environment and PATH. A missing interpreter
-or pytest stops the run with setup guidance before that task's model calls.
-The bundled hidden Python checks use plain assertions and need no pytest
-themselves; routed agents also need pytest for their own verification.
+preflights every selected Python task with `-I -B` before **any attempt** starts,
+including non-Python tasks earlier in the selection. It uses the hidden check's
+sanitized environment and PATH, validates the interpreter, and also imports
+pytest when the check explicitly invokes `-m pytest`. Plain Python scripts,
+including the bundled assertion-based hidden checks, do not require pytest at
+preflight. Dependencies used indirectly by scripts remain the task author's
+responsibility; install pytest if the project's own verification uses it.
+A failed preflight exits immediately with a hint to put a venv's bin directory
+on PATH or set `AGENTHEAD_BENCH_PYTHON`, without recording a model attempt.
 
 Prepare the toolchain before starting a run; the harness installs nothing:
 
@@ -278,10 +282,10 @@ export AGENTHEAD_BENCH_PYTHON=/tmp/agenthead-bench-venv/bin/python3
 An explicit interpreter path in the task's check argv takes precedence over
 `AGENTHEAD_BENCH_PYTHON`. The harness pins hidden scoring to the selected
 interpreter, preserving the check's remaining arguments. Temporary `python` and
-`python3` launchers on PATH expose that same interpreter and its pytest to every
+`python3` launchers on PATH expose that same interpreter and its packages to every
 routed role, including disposable verification copies, in both context
 configurations. Launchers live outside the workspace and are removed with the
-attempt. Keep shared venvs outside the task set and fixture: hidden-check
+run. Keep shared venvs outside the task set and fixture: hidden-check
 environment filtering removes PATH entries pointing into those locations.
 Checks invoked through custom shell scripts or other wrappers must arrange
 their own matching toolchain. TypeScript and other non-Python checks keep their
@@ -323,8 +327,12 @@ without successes), success rate, total/mean wall time, implementation/review
 rounds and fix rounds. Wall time covers agent work and final scoring; per-call
 timing excludes conductor's snapshot/copy overhead. Stopped runs stay labelled
 and may have unequal sample counts. Default limits are 100,000 tokens and two
-fix rounds per attempt, a 1800-second conductor deadline (maximum 3600), and at most
+fix rounds per attempt (cache reads are excluded from the token budget), a
+1800-second conductor deadline (maximum 3600), and at most
 100 attempts per run across both context configurations. The deadline is shared across plan, implement, verify and all fix rounds.
+Each role call is also capped at 300 seconds for plan/implement or 900 seconds
+for verify, bounded by the remaining attempt deadline, so a stalled call can
+fall back before the whole attempt expires.
 Native Codex attempts retain their 300-second default and 600-second maximum.
 The existing check timeout remains separate. Estimated USD caps stop between attempts and can
 overshoot within one. `--stop-on-pass` is rejected for routed runs so scoring
@@ -365,21 +373,38 @@ variables, are stripped from commands and checks. Attempts copy base files and r
 `.git` before packing, so fix history and new hidden regression tests are not
 in the agent workspace. At check time, a fresh `0700` scoring directory under the
 cache fetches the fix into a separate repository. A check copy restores tracked
-test paths to base and applies the hash-verified test-only diff. Only the existing
-check's outcome returns. The scoring directory and all fix objects are deleted
+test paths to base and applies the hash-verified test-only diff. The outcome and capped, secret-filtered diagnostics return to the report only;
+agents receive only the outcome for tool-requested checks. The scoring directory and all fix objects are deleted
 before the next agent step. Scoring is serialized with agent commands and waits
 for native agent processes to exit, including turn-boundary checks.
 Repo checks support per-task `checkTimeout` up to 1800 seconds.
 
 ```sh
-npm run bench -- validate --tasks /path/to/repo-tasks --cache-dir /tmp/bench-cache
+npm run bench -- validate --tasks /path/to/repo-tasks --cache-dir /tmp/bench-cache --out validation.json
 ```
 
 `validate` makes no model calls. For every repo task it requires a failing check
-on base plus tests and a passing check on fix plus those tests, prints a table,
-and exits nonzero on failures, timeouts or integrity errors. Fixture tasks are
+on base plus tests and a passing check on fix plus those tests. It prints a
+progress line as each task completes, including invalid tasks, then a final
+table with check wall time and diagnostic tails. `--out <file>` also saves JSON,
+even when validation fails. It exits nonzero on failures, timeouts or integrity
+errors. Fixture tasks are
 skipped. Prepare dependencies and validate before spending model usage, and
 revalidate after changing pins, tests, checks or the runtime environment.
+
+Both validation and benchmark reports retain the last 4 KiB each of check stdout
+and stderr, after credential/secret filtering (`stdoutTail`, `stderrTail`). A cut
+first line is discarded to avoid exposing partial secrets; tails can be empty
+for long single-line output. Reports include diagnostics for passing checks,
+failures and timeouts. Validation records `baseCheck`, `fixCheck` and their total
+`checkWallTimeMs`; benchmark attempts record the final `check` and total
+`checkWallTimeMs`, including earlier tool-requested checks. Task/group/overall
+benchmark metrics sum this wall time. The command timer excludes workspace
+copying and cleanup. Hidden diagnostics are never fed to an agent.
+
+Early benchmark termination records the actual stop reason, including preflight,
+adapter and interruption errors. A budget message is used only when a budget
+actually stops execution; an unspecified stop is labelled as incomplete.
 
 Claude can use local language/build commands with the optional `--run-command`
 flag (disabled by default). The tool accepts argv, runs without a shell in the

@@ -21,7 +21,7 @@ const fs = require('node:fs');
 const readline = require('node:readline');
 const mode = process.argv[2];
 fs.writeFileSync('pid', String(process.pid));
-if (mode === 'version') { console.log('0.1.0'); process.exit(0); }
+if (mode === 'version') { console.log('0.2.0'); process.exit(0); }
 if (mode === 'bad-version') { console.log('secret bad version'); process.exit(0); }
 if (mode === 'exit') process.exit(1);
 if (mode === 'huge') process.stdout.write('x'.repeat(1024 * 1024 + 1));
@@ -33,7 +33,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (mode === 'bad') { console.log('not json'); return; }
   if (!request.id) return;
   const result = request.method === 'initialize'
-    ? { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'agenthead', version: mode === 'old' ? '0.0.0' : '0.1.0' } }
+    ? { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'agenthead', version: mode === 'old' ? '0.0.0' : '0.2.0' } }
     : { tools: mode === 'empty' ? [] : [{ name: 'pack' }, { name: 'search' }] };
   console.log(JSON.stringify({ jsonrpc: '2.0', id: request.id, ...(mode === 'error' ? {error: {code: -32603, message: 'private diagnostic credential'}} : {result}) }));
 });
@@ -86,7 +86,7 @@ it("reports spawn failures", async () => {
 });
 it("accepts only successful semantic-version output", async () => {
   expect(await probeProcess(launch("version"), root, "version", 2000)).toBe(
-    "0.1.0",
+    "0.2.0",
   );
   await expect(
     probeProcess(launch("bad-version"), root, "version", 2000),
@@ -104,7 +104,7 @@ it("resolves npm Windows shims without a shell and refuses arbitrary batch scrip
       bin: { "agenthead-mcp": "./dist/bin.js" },
     }),
   );
-  writeFileSync(join(packageRoot, "dist/bin.js"), "console.log('0.1.0');\n");
+  writeFileSync(join(packageRoot, "dist/bin.js"), "console.log('0.2.0');\n");
   const shim = join(root, "node_modules/.bin/agenthead-mcp.cmd");
   writeFileSync(
     shim,
@@ -117,7 +117,7 @@ it("resolves npm Windows shims without a shell and refuses arbitrary batch scrip
       "version",
       2000,
     ),
-  ).toBe("0.1.0");
+  ).toBe("0.2.0");
   writeFileSync(shim, "@echo off\nanything %*\n");
   await expect(
     probeProcess({ command: shim, args: [] }, root, "version", 2000),

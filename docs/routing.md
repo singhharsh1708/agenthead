@@ -77,6 +77,7 @@ the JSON path. If both formats exist, JSON takes precedence.
       "models": ["gpt-6.1-sol", "gpt-6.2-astra"]
     }
   ],
+  "roleTimeoutsMs": { "plan": 300000, "implement": 300000, "verify": 900000 },
   "profiles": {
     "coding": [{ "agent": "codex", "model": "gpt-6.1-sol", "effort": "high" }]
   },
@@ -90,7 +91,16 @@ the JSON path. If both formats exist, JSON takes precedence.
 }
 ```
 
-All sections are optional. A supplied profile list replaces that default list;
+All sections are optional. `roleTimeoutsMs` configures positive whole milliseconds
+per conductor call, keyed by `plan`, `implement` and/or `verify`, below 2^31.
+Omitted roles default to 300 seconds for plan/implement and 900 seconds for verify.
+`agenthead run --plan-timeout <seconds> --implement-timeout <seconds>
+--verify-timeout <seconds>` overrides the corresponding configured values.
+The router validates these settings; the conductor enforces them and immediately
+tries the next verifier after a timeout, skipping the timed-out pair for later
+fix rounds. See [conductor run](conductor-run.md) for programmatic precedence.
+
+A supplied profile list replaces that default list;
 omitted profiles retain their defaults. A class/role list is tried first, followed
 by the normal profile preferences. Classes are `question`, `bug_fix`, `feature`,
 `architecture`, `security_review`, `learning`, `refactor`; roles are `plan`,

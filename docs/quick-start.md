@@ -9,8 +9,6 @@ nav_order: 3
 serves one project. Use an absolute project path in client configuration so
 changing the client's working directory cannot select another store.
 
-> **On main, not in v0.1.0 yet.** `setup auto`, `doctor` and `security` ship in the next release; build from source to use them now.
-
 For automatic setup, run `agenthead setup auto --dry-run`, then
 `agenthead setup auto`. It detects installed clients, keeps backups, initializes
 and indexes the project, then prints [doctor](doctor.md) results. Run

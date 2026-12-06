@@ -33,8 +33,10 @@ export interface RunOptions {
   onProcess?: (event: AgentProcessEvent) => void;
   model?: string;
   effort?: string;
-  /** CLI-specific controls: Claude workspace-write allows edits, not Bash checks. */
+  /** CLI-specific controls; Bash approval is separate for Claude verification. */
   permissions?: "read-only" | "workspace-write";
+  /** Request sandboxed Bash in a disposable verification workspace; fail closed. */
+  allowBash?: boolean;
   timeoutMs?: number;
   /** Overrides the adapter's environment (process.env by default). */
   env?: Readonly<NodeJS.ProcessEnv>;
@@ -68,6 +70,59 @@ export interface AdapterOptions {
 
 const exec = promisify(execFile);
 export const DEFAULT_TIMEOUT_MS = 300_000;
+
+// Confirmed against Claude Code 2.1.328's installed settings schema and
+// https://code.claude.com/docs/en/settings-reference#sandbox.
+// Exclude user/project/local settings: their arrays otherwise merge, potentially
+// adding writable directories, excluded commands, or network destinations.
+const claudeVerifySettings = JSON.stringify({
+  sandbox: {
+    enabled: true,
+    failIfUnavailable: true,
+    autoAllowBashIfSandboxed: true,
+    allowUnsandboxedCommands: false,
+    filesystem: { disabled: false },
+    network: { allowedDomains: [], strictAllowlist: true },
+  },
+});
+const claudeVerifySettingsArgs = [
+  "--setting-sources",
+  "",
+  "--settings",
+  claudeVerifySettings,
+];
+
+async function claudeSandboxConfirmed(
+  binary: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  try {
+    // This local, model-free CLI command reports the effective policy, including
+    // managed overrides. Unknown commands, old schemas and missing backends fail
+    // closed. failIfUnavailable also gates startup of the actual verifier.
+    const probe = exec(
+      binary,
+      [...claudeVerifySettingsArgs, "sandbox", "status"],
+      { cwd, env, signal, timeout: 5000, maxBuffer: 64 * 1024 },
+    );
+    probe.child.stdin?.end();
+    const { stdout } = await probe;
+    const status = object(JSON.parse(stdout));
+    return (
+      status?.statusVersion === 3 &&
+      status.supported === true &&
+      status.enabled === true &&
+      status.unavailableReason === null &&
+      status.strictMode === true &&
+      status.filesystemPolicy === "strict" &&
+      status.autoAllowBashIfSandboxed === true
+    );
+  } catch {
+    return false;
+  }
+}
 
 async function gitStatus(
   cwd: string,
@@ -241,6 +296,9 @@ class NativeAdapter implements AgentAdapter {
             "--permission-mode",
             permissions === "workspace-write" ? "acceptEdits" : "plan",
             "--no-session-persistence",
+            ...(options.allowBash && permissions === "workspace-write"
+              ? claudeVerifySettingsArgs
+              : []),
           ]
         : permissions === "workspace-write"
           ? ["--force"]
@@ -271,7 +329,29 @@ class NativeAdapter implements AgentAdapter {
       this.kind === "codex" ? await readCodexCredentials(env) : [];
     let exitCode: number | null = null;
     let timedOut = false;
-    const argv = this.args(options);
+    const wantsSandboxedBash =
+      this.kind === "claude" &&
+      options.allowBash &&
+      options.permissions !== "read-only";
+    const sandboxConfirmed =
+      wantsSandboxedBash &&
+      (await claudeSandboxConfirmed(
+        this.binary,
+        options.cwd,
+        env,
+        options.signal,
+      ));
+    const argv = this.args(
+      wantsSandboxedBash && !sandboxConfirmed
+        ? { ...options, permissions: "read-only", allowBash: false }
+        : options,
+    );
+    if (wantsSandboxedBash && !sandboxConfirmed) {
+      argv.push("--disallowedTools", "Bash");
+      stderr.append(
+        "Claude sandbox could not be confirmed; using read-only verification with Bash denied.\n",
+      );
+    }
     options.onProcess?.({ phase: "started", binary: this.binary, argv });
     try {
       options.signal?.throwIfAborted();
