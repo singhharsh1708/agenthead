@@ -80,7 +80,8 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
       env: { ...env, GIT_TERMINAL_PROMPT: "0" },
       // In particular, cleanup must survive a second terminal/process-group
       // signal while the CLI waits for Git to remove its worktrees and refs.
-      detached: true,
+      // Windows children remain attached; tree termination uses taskkill /T.
+      detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
