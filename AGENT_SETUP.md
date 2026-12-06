@@ -5,7 +5,7 @@
 2. From the user's project, install the matching CLI and MCP packages:
 
    ```sh
-   npm install @agenthead/cli@0.2.0 @agenthead/mcp@0.2.0
+   npm install @agenthead/cli@0.3.0 @agenthead/mcp@0.3.0
    ```
 
    The CLI pulls in core, graph, conductor and security automatically. Put the
