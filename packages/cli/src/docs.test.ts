@@ -895,6 +895,25 @@ describe("launch pages", () => {
     }
   });
 
+  it("states the same limits on the home page, in the README and on the loses page", () => {
+    const landing = read(join(docs, "_includes/landing.html"));
+    const loses = page("where-agenthead-loses.md");
+    const readme = read(join(root, "README.md"));
+    for (const text of [landing, loses, readme])
+      for (const word of ["TypeScript, JavaScript and Python"])
+        expect(text.replace(/\s+/g, " ")).toContain(word);
+    expect(landing).toContain("where-agenthead-loses.html");
+    expect(readme).toContain("docs/where-agenthead-loses.md");
+    // Windows on Node 22: the loses page repeats the install page's statement.
+    expect(page("install.md").replace(/\s+/g, " ")).toContain(
+      "use Node 24 or 26 on Windows",
+    );
+    expect(loses.replace(/\s+/g, " ")).toContain("use Node 24 or 26");
+    // The loses page's headline numbers come from the committed README table.
+    for (const number of ["+58.9%", "+36.0%", "-44.5%", "-48.4%", "-11.9%"])
+      expect(readme + page("benchmarks.md")).toContain(number);
+  });
+
   it("links the new pages from the FAQ and the menus", () => {
     const faq = page("faq.md");
     expect(faq).toContain("where-agenthead-loses.md");

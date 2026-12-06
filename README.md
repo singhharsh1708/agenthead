@@ -150,6 +150,19 @@ attempts; over the eight tasks both sides passed, the saving is -44.5%. Reports:
 [Claude JSON](bench-results/2026-12-06-routed-claude/),
 [Benchmarks](docs/benchmarks.md).
 
+## Limits
+
+- **No model calls.** AgentHead selects, stores and recovers evidence; your agent
+  does the modelling. The conductor runs agents you have installed.
+- **Graph languages.** The code graph covers TypeScript, JavaScript and Python.
+- **Small-task benchmarks.** Ten small tasks; the pack effect is small and every
+  interval crosses zero; the Codex team was slower in wall time; large
+  repositories are unmeasured.
+- **Early development.** Version 0.2.0 is the first public release. Windows
+  results are advisory, and Windows on Node 22 needs a C++ toolchain.
+
+Every number and its report: [Where AgentHead loses](docs/where-agenthead-loses.md).
+
 ## Documentation
 
 - [What AgentHead is](docs/index.md) · [Install](docs/install.md) ·

@@ -173,6 +173,7 @@
       </p>
     </div>
     <ul class="hero-agents" aria-label="Works with">
+      <li class="hero-agents-label" aria-hidden="true">Works with</li>
       <li>
         <a href="{{ '/integrations/claude-code.html' | relative_url }}"
           >Claude Code</a
@@ -185,7 +186,13 @@
         <a href="{{ '/integrations/cursor.html' | relative_url }}">Cursor</a>
       </li>
       <li>
-        <a href="{{ '/integrations/generic.html' | relative_url }}">MCP</a>
+        <a href="{{ '/integrations/generic.html' | relative_url }}"
+          >Any MCP client</a
+        >
+      </li>
+      <li>
+        <a href="{{ '/integrations/devin.html' | relative_url }}">Devin</a
+        ><span class="badge badge-muted">experimental</span>
       </li>
     </ul>
   </div>
@@ -807,6 +814,52 @@ gitleaks: completed; 0 findings
   <p class="section-more">
     <a href="{{ '/benchmarks.html' | relative_url }}"
       >Full results, reproduction, and caveats</a
+    >
+  </p>
+</section>
+
+<section class="section" id="limits" aria-labelledby="limits-title">
+  <div class="section-head">
+    <h2 id="limits-title">Limits.</h2>
+    <p class="section-lead">
+      What AgentHead does not do, and where it has not been shown to help.
+    </p>
+  </div>
+  <div class="bench-notes">
+    <div class="bench-note">
+      <h3>No model calls</h3>
+      <p>
+        AgentHead selects, stores and recovers evidence; your agent does the
+        modelling. The conductor runs agents you have installed, and their
+        normal account usage applies.
+      </p>
+    </div>
+    <div class="bench-note">
+      <h3>Graph languages</h3>
+      <p>
+        The code graph covers TypeScript, JavaScript and Python. Other languages
+        still get packs and recovery, without graph ranking or outlines.
+      </p>
+    </div>
+    <div class="bench-note">
+      <h3>Small-task benchmarks</h3>
+      <p>
+        Ten small tasks. The pack effect is small and every interval crosses
+        zero. The Codex team was slower in wall time. Large repositories have
+        not been measured.
+      </p>
+    </div>
+    <div class="bench-note">
+      <h3>Early development</h3>
+      <p>
+        Version 0.2.0 is the first public release. Windows results are advisory,
+        and Windows on Node 22 needs a C++ toolchain.
+      </p>
+    </div>
+  </div>
+  <p class="section-more">
+    <a href="{{ '/where-agenthead-loses.html' | relative_url }}"
+      >Where AgentHead loses, with every number and its report</a
     >
   </p>
 </section>
