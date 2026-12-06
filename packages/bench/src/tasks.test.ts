@@ -1,4 +1,4 @@
-import { hangingTree } from "../../../test/helpers.js";
+import { hangingTree, waitForExit } from "../../../test/helpers.js";
 import { realpathSync } from "node:fs";
 import {
   access,
@@ -144,9 +144,7 @@ it("kills a hanging check and everything it started after the timeout", async ()
   expect(performance.now() - start).toBeLessThan(5000);
   const grandchild = Number(await readFile(pidFile, "utf8"));
   expect(grandchild).toBeGreaterThan(0);
-  expect(() => process.kill(grandchild, 0)).toThrow(
-    expect.objectContaining({ code: "ESRCH" }),
-  );
+  await waitForExit([grandchild]);
 });
 
 it.each([

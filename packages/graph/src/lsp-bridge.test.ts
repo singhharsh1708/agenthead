@@ -1,4 +1,8 @@
-import { executablePath, writeNodeLauncher } from "../../../test/helpers.js";
+import {
+  executablePath,
+  waitForExit,
+  writeNodeLauncher,
+} from "../../../test/helpers.js";
 import { symlinkSync } from "../../../test/helpers.js";
 import { spawnSync } from "node:child_process";
 import {
@@ -269,7 +273,7 @@ describe("LSP bridge", () => {
     });
     // One server served every query and exited on shutdown.
     expect(pids()).toHaveLength(1);
-    expect(alive(pids()[0]!)).toBe(false);
+    await waitForExit([pids()[0]!]);
   });
 
   it("starts a server per language family", async () => {

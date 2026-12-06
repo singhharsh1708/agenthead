@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { waitForExit } from "../../../test/helpers.js";
 import { probeProcess } from "./doctor-process.js";
 
 let root: string;
@@ -55,8 +56,7 @@ it("initializes, sends initialized, lists tools, and reaps the child", async () 
   expect(readFileSync(join(root, "requests"), "utf8")).toBe(
     "initialize\nnotifications/initialized\ntools/list\n",
   );
-  const pid = Number(readFileSync(join(root, "pid"), "utf8"));
-  expect(() => process.kill(pid, 0)).toThrow();
+  await waitForExit([Number(readFileSync(join(root, "pid"), "utf8"))]);
 });
 it.each(["bad", "error", "empty", "old", "exit", "huge"])(
   "rejects %s servers without disclosing their output",
@@ -70,9 +70,7 @@ it("times out and reaps an unresponsive server", async () => {
   await expect(probeProcess(launch("hang"), root, "mcp", 250)).rejects.toThrow(
     "timed out",
   );
-  expect(() =>
-    process.kill(Number(readFileSync(join(root, "pid"), "utf8")), 0),
-  ).toThrow();
+  await waitForExit([Number(readFileSync(join(root, "pid"), "utf8"))]);
 });
 it("reports spawn failures", async () => {
   await expect(
