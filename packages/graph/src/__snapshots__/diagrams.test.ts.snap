@@ -3,15 +3,15 @@
 exports[`diagram projections of the existing graph fixtures > renders deterministic Mermaid and SVG snapshots without changing data 1`] = `
 "flowchart LR
   subgraph g0["py/shop"]
-    n0["py/shop/__init__.py"]
-    n1["py/shop/app.py"]
-    n2["py/shop/helpers.py"]
+    n0["__init__.py"]
+    n1["app.py"]
+    n2["helpers.py"]
   end
   subgraph g1["ts"]
-    n3["ts/legacy.cjs"]
-    n4["ts/main.ts"]
-    n5["ts/math.ts"]
-    n6["ts/view.tsx"]
+    n3["legacy.cjs"]
+    n4["main.ts"]
+    n5["math.ts"]
+    n6["view.tsx"]
   end
   n0 -->|1| n2
   n1 -->|3| n2
@@ -22,48 +22,53 @@ exports[`diagram projections of the existing graph fixtures > renders determinis
 `;
 
 exports[`diagram projections of the existing graph fixtures > renders deterministic Mermaid and SVG snapshots without changing data 2`] = `
-"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1022 552" width="1022" height="552" role="img" aria-labelledby="diagram-title">
+"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1062 592" width="1062" height="592" role="img" aria-labelledby="diagram-title">
 <title id="diagram-title">AgentHead modules diagram</title>
 <desc>7 files; 7 resolved imports. Arrows point from importer to dependency; dotted lines contain symbols.</desc>
-<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker></defs>
-<style>text{font-family:ui-monospace,monospace;fill:#172033}.edge{fill:none;stroke:#64748b}.node rect{fill:#f1f5f9;stroke:#94a3b8}.node:hover rect,.node:focus rect{fill:#dbeafe;stroke:#2563eb}.group{font-size:11px;fill:#475569}</style>
-<rect width="100%" height="100%" fill="white"/>
-<path class="edge" d="M 310 230 C 341 230, 341 106, 372 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
-<text x="341" y="163" font-size="11">1</text>
-<path class="edge" d="M 310 106 C 341 106, 341 106, 372 106" stroke-width="3" marker-end="url(#arrow)"><title>import: 3</title></path>
-<text x="341" y="101" font-size="11">3</text>
-<path class="edge" d="M 310 354 C 511 354, 511 106, 712 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
-<text x="511" y="225" font-size="11">1</text>
-<path class="edge" d="M 650 230 C 681 230, 681 106, 712 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
-<text x="681" y="163" font-size="11">1</text>
-<path class="edge" d="M 310 478 C 341 478, 341 230, 372 230" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
-<text x="341" y="349" font-size="11">1</text>
-<g class="node" tabindex="0"><title>py/shop/__init__.py
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="arrow"/></marker></defs>
+<style>:root{color-scheme:dark light;--background:#0b0d10;--surface:#171d23;--mint:#9ee4ce;--text:#f5f7f8;--muted:#a5b4bf;--border:#394650}@media(prefers-color-scheme:light){:root{--background:#f5f7f8;--surface:#ffffff;--mint:#21765d;--text:#171d23;--muted:#465660;--border:#b6c7ce}}text{font-family:ui-monospace,monospace;fill:var(--text)}.background{fill:var(--background)}.edge{fill:none;stroke:var(--mint);stroke-opacity:.65}.arrow{fill:var(--mint)}.cluster-box{fill:var(--surface);fill-opacity:.35;stroke:var(--border)}.node rect{fill:var(--surface);stroke:var(--border)}.node:hover rect,.node:focus rect{stroke:var(--mint);stroke-width:2}.group{font-size:11px;fill:var(--mint)}.subtitle{fill:var(--muted)}</style>
+<rect class="background" width="100%" height="100%"/>
+<g class="directory"><title>py/shop</title><rect class="cluster-box" x="18" y="30" width="306" height="256" rx="12"/><text class="group" x="32" y="50">py/shop</text></g>
+<g class="directory"><title>py/shop</title><rect class="cluster-box" x="378" y="30" width="306" height="132" rx="12"/><text class="group" x="392" y="50">py/shop</text></g>
+<g class="directory"><title>ts</title><rect class="cluster-box" x="18" y="318" width="306" height="256" rx="12"/><text class="group" x="32" y="338">ts</text></g>
+<g class="directory"><title>ts</title><rect class="cluster-box" x="378" y="194" width="306" height="132" rx="12"/><text class="group" x="392" y="214">ts</text></g>
+<g class="directory"><title>ts</title><rect class="cluster-box" x="738" y="30" width="306" height="132" rx="12"/><text class="group" x="752" y="50">ts</text></g>
+<path class="edge" d="M 310 230 C 351 230, 351 106, 392 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="351" y="163" font-size="11">1</text>
+<path class="edge" d="M 310 106 C 351 106, 351 106, 392 106" stroke-width="3" marker-end="url(#arrow)"><title>import: 3</title></path>
+<text x="351" y="101" font-size="11">3</text>
+<path class="edge" d="M 310 394 C 531 394, 531 106, 752 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="531" y="245" font-size="11">1</text>
+<path class="edge" d="M 670 270 C 711 270, 711 106, 752 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="711" y="183" font-size="11">1</text>
+<path class="edge" d="M 310 518 C 351 518, 351 270, 392 270" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="351" y="389" font-size="11">1</text>
+<g class="node" tabindex="0"><title>__init__.py
 Directory: py/shop
-Files: py/shop/__init__.py</title><text class="group" x="32" y="180">py/shop</text><rect x="32" y="188" width="278" height="84" rx="8"/><text x="44" y="218" font-size="12">py/shop/__init__.py</text><text x="44" y="246" font-size="11">file · 1 file(s)</text></g>
-<g class="node" tabindex="0"><title>py/shop/app.py
+Files: py/shop/__init__.py</title><rect x="32" y="188" width="278" height="84" rx="8"/><text x="44" y="218" font-size="12">__init__.py</text><text class="subtitle" x="44" y="246" font-size="11">file · 1 file(s)</text></g>
+<g class="node" tabindex="0"><title>app.py
 Directory: py/shop
 Files: py/shop/app.py
-Exports: run</title><text class="group" x="32" y="56">py/shop</text><rect x="32" y="64" width="278" height="84" rx="8"/><text x="44" y="94" font-size="12">py/shop/app.py</text><text x="44" y="122" font-size="11">exports: run</text></g>
-<g class="node" tabindex="0"><title>py/shop/helpers.py
+Exports: run</title><rect x="32" y="64" width="278" height="84" rx="8"/><text x="44" y="94" font-size="12">app.py</text><text class="subtitle" x="44" y="122" font-size="11">exports: run</text></g>
+<g class="node" tabindex="0"><title>helpers.py
 Directory: py/shop
 Files: py/shop/helpers.py
-Exports: Counter, double</title><text class="group" x="372" y="56">py/shop</text><rect x="372" y="64" width="278" height="84" rx="8"/><text x="384" y="94" font-size="12">py/shop/helpers.py</text><text x="384" y="122" font-size="11">exports: Counter, double</text></g>
-<g class="node" tabindex="0"><title>ts/legacy.cjs
+Exports: Counter, double</title><rect x="392" y="64" width="278" height="84" rx="8"/><text x="404" y="94" font-size="12">helpers.py</text><text class="subtitle" x="404" y="122" font-size="11">exports: Counter, double</text></g>
+<g class="node" tabindex="0"><title>legacy.cjs
 Directory: ts
-Files: ts/legacy.cjs</title><text class="group" x="32" y="304">ts</text><rect x="32" y="312" width="278" height="84" rx="8"/><text x="44" y="342" font-size="12">ts/legacy.cjs</text><text x="44" y="370" font-size="11">file · 1 file(s)</text></g>
-<g class="node" tabindex="0"><title>ts/main.ts
+Files: ts/legacy.cjs</title><rect x="32" y="352" width="278" height="84" rx="8"/><text x="44" y="382" font-size="12">legacy.cjs</text><text class="subtitle" x="44" y="410" font-size="11">file · 1 file(s)</text></g>
+<g class="node" tabindex="0"><title>main.ts
 Directory: ts
 Files: ts/main.ts
-Exports: run</title><text class="group" x="372" y="180">ts</text><rect x="372" y="188" width="278" height="84" rx="8"/><text x="384" y="218" font-size="12">ts/main.ts</text><text x="384" y="246" font-size="11">exports: run</text></g>
-<g class="node" tabindex="0"><title>ts/math.ts
+Exports: run</title><rect x="392" y="228" width="278" height="84" rx="8"/><text x="404" y="258" font-size="12">main.ts</text><text class="subtitle" x="404" y="286" font-size="11">exports: run</text></g>
+<g class="node" tabindex="0"><title>math.ts
 Directory: ts
 Files: ts/math.ts
-Exports: Counter, Value, base, double</title><text class="group" x="712" y="56">ts</text><rect x="712" y="64" width="278" height="84" rx="8"/><text x="724" y="94" font-size="12">ts/math.ts</text><text x="724" y="122" font-size="11">exports: Counter, Value, base, d…</text></g>
-<g class="node" tabindex="0"><title>ts/view.tsx
+Exports: Counter, Value, base, double</title><rect x="752" y="64" width="278" height="84" rx="8"/><text x="764" y="94" font-size="12">math.ts</text><text class="subtitle" x="764" y="122" font-size="11">exports: Counter, Value, base, d…</text></g>
+<g class="node" tabindex="0"><title>view.tsx
 Directory: ts
 Files: ts/view.tsx
-Exports: View</title><text class="group" x="32" y="428">ts</text><rect x="32" y="436" width="278" height="84" rx="8"/><text x="44" y="466" font-size="12">ts/view.tsx</text><text x="44" y="494" font-size="11">exports: View</text></g>
+Exports: View</title><rect x="32" y="476" width="278" height="84" rx="8"/><text x="44" y="506" font-size="12">view.tsx</text><text class="subtitle" x="44" y="534" font-size="11">exports: View</text></g>
 </svg>
 "
 `;

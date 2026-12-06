@@ -102,6 +102,7 @@ export const help = `Usage: agenthead <command> [options]
       --format <mermaid|svg|html>         Render the existing code graph (default mermaid)
       --depth <n> --max-nodes <n>         Impact depth (default 2); cluster to node cap (default 80)
       --out <file> --evidence            Write a file; optionally annotate stored evidence counts
+      --symbols                         Include impact declarations within the node budget
   graph index                             Build or update the code graph in .agenthead/graph.db,
                                           which pack also uses for ranking
   definitions <file>:<line>:<column>      Where the symbol at a position is declared

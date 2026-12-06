@@ -128,14 +128,17 @@ data envelopes. See [defensive security](security-module.md).
 
 ## Architecture diagrams
 
-| Tool      | Input                                                                                  | Result                                                        |
-| --------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `diagram` | Required `kind`; impact also needs `target`. Optional `depth`, `maxNodes`, `evidence`. | Mermaid text and summary stats in an untrusted-data envelope. |
+| Tool      | Input                                                                                             | Result                                                        |
+| --------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `diagram` | Required `kind`; impact also needs `target`. Optional `depth`, `maxNodes`, `symbols`, `evidence`. | Mermaid text and summary stats in an untrusted-data envelope. |
 
 `diagram` requires `kind` (`modules`, `impact` or `overview`); `impact` also
 requires `target` (an exact project-relative path or symbol name). Optional
-`depth` (0–10,000, default 2), `maxNodes` (1–10,000, default 80), and `evidence`
-(boolean, default false) control the view. Extra fields are rejected.
+`depth` (0–10,000, default 2), `maxNodes` (1–10,000, default 80), `symbols`
+(boolean, default false), and `evidence` (boolean, default false) control the
+view. Symbols use remaining space after file clustering; impact anchors and
+direct neighbours stay separate even when they exceed the budget. Extra fields
+are rejected.
 
 It returns Mermaid flowchart text and summary statistics as `{ mermaid, stats }`,
 wrapped in the existing `STORED_EVIDENCE` untrusted-data envelope. It reads the

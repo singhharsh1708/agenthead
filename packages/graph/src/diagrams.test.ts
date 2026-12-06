@@ -37,7 +37,7 @@ describe("diagram projections of the existing graph fixtures", () => {
   it("groups modules and counts import statements, rather than bindings", () => {
     const view = buildDiagram(snapshot, { kind: "modules" });
     expect(view.nodes).toHaveLength(7);
-    expect(view.nodes.find((node) => node.label === "ts/main.ts")?.group).toBe(
+    expect(view.nodes.find((node) => node.label === "main.ts")?.group).toBe(
       "ts",
     );
     expect(
@@ -126,6 +126,7 @@ describe("diagram projections of the existing graph fixtures", () => {
       kind: "impact",
       target: "Counter.run",
       depth: 0,
+      symbols: true,
     });
     expect(files(symbol)).toEqual(["py/shop/helpers.py", "ts/math.ts"]);
     expect(
@@ -142,7 +143,19 @@ describe("diagram projections of the existing graph fixtures", () => {
       for (const kind of ["modules", "impact", "overview"] as const) {
         const options = { kind, target: "double", depth: 20, maxNodes };
         const view = buildDiagram(snapshot, options);
-        expect(view.nodes.length).toBeLessThanOrEqual(maxNodes);
+        if (kind === "impact") {
+          expect(
+            view.nodes
+              .filter((node) => node.distance! <= 1)
+              .every((node) => node.kind === "file"),
+          ).toBe(true);
+          expect(view.nodes.length).toBeLessThanOrEqual(
+            Math.max(
+              maxNodes,
+              view.nodes.filter((node) => node.distance! <= 1).length + 1,
+            ),
+          );
+        } else expect(view.nodes.length).toBeLessThanOrEqual(maxNodes);
         expect(files(view)).toEqual(snapshot.map((file) => file.file));
         const ids = new Set(view.nodes.map((node) => node.id));
         expect(
@@ -156,7 +169,7 @@ describe("diagram projections of the existing graph fixtures", () => {
     },
   );
 
-  it("clusters smaller directories before larger ones and is independent of entry ordering", () => {
+  it("clusters directory depths evenly across packages and is independent of entry ordering", () => {
     const view = buildDiagram(snapshot, { kind: "modules", maxNodes: 6 });
     expect(
       view.nodes
@@ -176,6 +189,188 @@ describe("diagram projections of the existing graph fixtures", () => {
     ).toEqual(
       buildDiagram(snapshot, { kind: "impact", target: "double", maxNodes: 3 }),
     );
+  });
+
+  it("collapses peer packages at the same directory depth together", () => {
+    const balanced = ["alpha", "beta"].flatMap((name) =>
+      Array.from({ length: 4 }, (_, i) => ({
+        ...snapshot[0]!,
+        file: `packages/${name}/src/file${i}.ts`,
+        symbols: [],
+        imports: [],
+      })),
+    );
+    const view = buildDiagram(balanced, { kind: "modules", maxNodes: 6 });
+    expect(
+      view.nodes.map((node) => ({
+        kind: node.kind,
+        group: node.group,
+        files: node.files.length,
+      })),
+    ).toEqual([
+      { kind: "cluster", group: "packages/alpha/src", files: 4 },
+      { kind: "cluster", group: "packages/beta/src", files: 4 },
+    ]);
+  });
+
+  it("folds declarations before clustering and keeps impact anchors and direct edges even below the cap", () => {
+    const heavy = structuredClone(snapshot);
+    const target = heavy.find((file) => file.file === "ts/math.ts")!;
+    const declaration = target.symbols[0]!;
+    target.symbols = Array.from({ length: 120 }, (_, i) => ({
+      ...declaration,
+      name: `symbol${i}`,
+      qualifiedName: `symbol${i}`,
+      line: i + 1,
+    }));
+    for (const options of [
+      {},
+      { maxNodes: 1 },
+      { maxNodes: 3, symbols: true },
+    ]) {
+      const view = buildDiagram(heavy, {
+        kind: "impact",
+        target: target.file,
+        ...options,
+      });
+      for (const file of ["ts/math.ts", "ts/main.ts", "ts/legacy.cjs"])
+        expect(
+          view.nodes.find((node) => node.id === `file:${file}`),
+        ).toMatchObject({ kind: "file", files: [file] });
+      expect(view.edges).toEqual(
+        expect.arrayContaining([
+          {
+            from: "file:ts/main.ts",
+            to: "file:ts/math.ts",
+            kind: "import",
+            weight: 1,
+          },
+          {
+            from: "file:ts/legacy.cjs",
+            to: "file:ts/math.ts",
+            kind: "import",
+            weight: 1,
+          },
+        ]),
+      );
+      expect(view.nodes.some((node) => node.kind === "symbol")).toBe(false);
+    }
+    const expanded = buildDiagram(heavy, {
+      kind: "impact",
+      target: target.file,
+      symbols: true,
+    });
+    expect(expanded.nodes).toHaveLength(80);
+    expect(expanded.edges.some((edge) => edge.kind === "contains")).toBe(true);
+  });
+
+  it("merges the least-connected, farthest impact groups first", () => {
+    const fixture = (file: string, targets: string[]): FileGraph => ({
+      ...snapshot[0]!,
+      file,
+      symbols: [],
+      imports: targets.map((target) => ({
+        ...snapshot.find((graph) => graph.imports.length)!.imports[0]!,
+        file,
+        target,
+      })),
+    });
+    const graphs = [
+      fixture("target.ts", ["near.ts"]),
+      fixture("near.ts", ["busy/a.ts", "busy/b.ts", "distant/a.ts"]),
+      fixture("busy/a.ts", ["busy/b.ts"]),
+      fixture("busy/b.ts", []),
+      fixture("distant/a.ts", ["distant/b.ts", "remote/a.ts"]),
+      fixture("distant/b.ts", []),
+      fixture("remote/a.ts", ["remote/b.ts"]),
+      fixture("remote/b.ts", []),
+    ];
+    const view = buildDiagram(graphs, {
+      kind: "impact",
+      target: "target.ts",
+      depth: 5,
+      maxNodes: 7,
+    });
+    expect(
+      view.nodes
+        .filter((node) => node.kind === "cluster")
+        .map((node) => node.group),
+    ).toEqual(["remote"]);
+    expect(files(view)).toEqual(graphs.map((graph) => graph.file).sort());
+    const tied = [
+      fixture("target.ts", ["near.ts"]),
+      fixture("near.ts", ["close/a.ts", "bridge.ts"]),
+      fixture("close/a.ts", ["close/b.ts"]),
+      fixture("close/b.ts", []),
+      fixture("bridge.ts", ["remote/a.ts"]),
+      fixture("remote/a.ts", ["remote/b.ts"]),
+      fixture("remote/b.ts", []),
+    ];
+    expect(
+      buildDiagram(tied, {
+        kind: "impact",
+        target: "target.ts",
+        depth: 4,
+        maxNodes: 6,
+      })
+        .nodes.filter((node) => node.kind === "cluster")
+        .map((node) => node.group),
+    ).toEqual(["remote"]);
+  });
+
+  it("places overview dependencies in layers and labels a directory box once", () => {
+    const chain = structuredClone(snapshot.slice(0, 3));
+    chain.forEach((graph, i) => {
+      graph.file = `packages/p${i}/index.ts`;
+      graph.imports =
+        i < 2
+          ? [
+              {
+                ...snapshot.find((graph) => graph.imports.length)!.imports[0]!,
+                file: graph.file,
+                target: `packages/p${i + 1}/index.ts`,
+              },
+            ]
+          : [];
+    });
+    const svg = renderSvg(buildDiagram(chain, { kind: "overview" }));
+    const columns = [
+      ...svg.matchAll(/<g class="node"[^]*?<rect x="(\d+)"/g),
+    ].map((match) => Number(match[1]));
+    expect(columns).toEqual([32, 392, 752]);
+    const siblings = chain.map((graph, i) => ({
+      ...graph,
+      file: `src/file${i}.ts`,
+      imports: [],
+    }));
+    const modules = renderSvg(buildDiagram(siblings, { kind: "modules" }));
+    expect(modules.match(/class="cluster-box"/g)).toHaveLength(1);
+    expect(modules.match(/class="group"/g)).toHaveLength(1);
+    expect(modules).toContain(">file0.ts</text>");
+    expect(modules).toContain("prefers-color-scheme:light");
+    for (const color of ["#0b0d10", "#171d23", "#9ee4ce", "#f5f7f8"])
+      expect(modules).toContain(color);
+  });
+
+  it("skips graph files excluded by the evidence store while preserving other annotations", () => {
+    const store = new EvidenceStore(project, {
+      excludedPaths: [/^ts\/math\.ts$/],
+    });
+    try {
+      const evidence = store.fileEvidenceCounts(
+        snapshot.map((graph) => graph.file),
+      );
+      expect(evidence).not.toHaveProperty("ts/math.ts");
+      expect(evidence["ts/main.ts"]).toEqual({
+        count: 0,
+        stale: 0,
+        latest: null,
+      });
+      const view = buildDiagram(snapshot, { kind: "modules", evidence });
+      expect(files(view)).toEqual(snapshot.map((graph) => graph.file));
+    } finally {
+      store.close();
+    }
   });
 
   it("keeps a cycle visible and its layout deterministic", () => {
@@ -239,7 +434,9 @@ describe("diagram projections of the existing graph fixtures", () => {
         maxNodes: 1,
         evidence,
       });
-      expect(view.nodes[0]?.evidence).toEqual(evidence["ts/math.ts"]);
+      expect(
+        view.nodes.find((node) => node.id === "file:ts/math.ts")?.evidence,
+      ).toEqual(evidence["ts/math.ts"]);
       store.markStale("ts/math.ts");
       expect(
         store.fileEvidenceCounts(["ts/math.ts"])["ts/math.ts"]?.stale,

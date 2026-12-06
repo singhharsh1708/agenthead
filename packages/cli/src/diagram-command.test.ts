@@ -108,7 +108,7 @@ it("includes optional core evidence annotations", async () => {
   expect(result.code).toBe(0);
   expect(
     JSON.parse(result.stdout).nodes.find(
-      (node: { label: string }) => node.label === "ts/math.ts",
+      (node: { label: string }) => node.label === "math.ts",
     ).evidence.count,
   ).toBe(1);
 });
@@ -132,4 +132,20 @@ it.each([
 it("reports a missing graph without creating a cache", async () => {
   expect((await invoke(["modules"])).code).toBe(1);
   expect(existsSync(join(project, ".agenthead"))).toBe(false);
+});
+
+it("includes impact declarations only with --symbols", async () => {
+  await index();
+  const collapsed = JSON.parse(
+    (await invoke(["impact", "ts/math.ts", "--json"])).stdout,
+  );
+  expect(
+    collapsed.nodes.every((node: { kind: string }) => node.kind === "file"),
+  ).toBe(true);
+  const expanded = JSON.parse(
+    (await invoke(["impact", "ts/math.ts", "--symbols", "--json"])).stdout,
+  );
+  expect(
+    expanded.nodes.some((node: { kind: string }) => node.kind === "symbol"),
+  ).toBe(true);
 });

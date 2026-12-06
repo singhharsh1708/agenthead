@@ -18,6 +18,7 @@ export function diagram(args: string[], ctx: Context): void {
     "max-nodes": { type: "string" },
     out: { type: "string" },
     evidence: { type: "boolean" },
+    symbols: { type: "boolean" },
   });
   const [kind, target] = positionals;
   if (
@@ -55,6 +56,7 @@ export function diagram(args: string[], ctx: Context): void {
         target,
         depth,
         maxNodes,
+        symbols: values.symbols,
         ...(store
           ? {
               evidence: store.fileEvidenceCounts(

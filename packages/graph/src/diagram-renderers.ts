@@ -68,7 +68,7 @@ interface Point {
   y: number;
 }
 /** Sugiyama-style: remove DFS back edges for ranking, longest-path layers,
- * then four barycenter sweeps within directory groups. Cycles remain visible. */
+ * then six barycenter sweeps within directory groups. Cycles remain visible. */
 function layout(view: DiagramView): Map<string, Point> {
   const outgoing = new Map(
     view.nodes.map((node) => [
@@ -101,6 +101,27 @@ function layout(view: DiagramView): Map<string, Point> {
     for (const target of outgoing.get(id) ?? [])
       if (position.get(target)! > position.get(id)!)
         rank.set(target, Math.max(rank.get(target)!, rank.get(id)! + 1));
+  if (view.kind === "overview") {
+    // Rank connected packages by dependency; pack isolated packages into the
+    // available columns so unresolved/independent packages do not form a tower.
+    const connected = new Set(
+      view.edges.flatMap((edge) => [edge.from, edge.to]),
+    );
+    const columns = Math.max(
+      1,
+      Math.ceil(Math.sqrt(view.nodes.length)),
+      ...[...rank.values()].map((value) => value + 1),
+    );
+    const counts = Array.from({ length: columns }, () => 0);
+    for (const node of view.nodes)
+      if (connected.has(node.id)) counts[rank.get(node.id)!]!++;
+    for (const node of view.nodes) {
+      if (connected.has(node.id)) continue;
+      const column = counts.indexOf(Math.min(...counts));
+      rank.set(node.id, column);
+      counts[column]!++;
+    }
+  }
   const layers: DiagramNode[][] = [];
   for (const node of view.nodes) (layers[rank.get(node.id)!] ??= []).push(node);
   const rows = new Map<string, number>();
@@ -109,7 +130,7 @@ function layout(view: DiagramView): Map<string, Point> {
       layer.forEach((node, index) => rows.set(node.id, index));
   };
   updateRows();
-  for (let sweep = 0; sweep < 4; sweep++) {
+  for (let sweep = 0; sweep < 6; sweep++) {
     const forward = sweep % 2 === 0;
     for (const layer of forward ? layers : [...layers].reverse()) {
       const barycenter = (id: string) => {
@@ -128,24 +149,36 @@ function layout(view: DiagramView): Map<string, Point> {
       const scores = new Map(
         layer.map((node) => [node.id, barycenter(node.id)]),
       );
+      const groupScores = new Map(
+        [...new Set(layer.map((node) => node.group))].map((group) => {
+          const members = layer.filter((node) => node.group === group);
+          return [
+            group,
+            members.reduce((sum, node) => sum + scores.get(node.id)!, 0) /
+              members.length,
+          ];
+        }),
+      );
       layer.sort((a, b) =>
-        a.group < b.group
-          ? -1
-          : a.group > b.group
-            ? 1
-            : scores.get(a.id)! - scores.get(b.id)! ||
-              position.get(a.id)! - position.get(b.id)!,
+        a.group !== b.group
+          ? groupScores.get(a.group)! - groupScores.get(b.group)! ||
+            (a.group < b.group ? -1 : 1)
+          : scores.get(a.id)! - scores.get(b.id)! ||
+            position.get(a.id)! - position.get(b.id)!,
       );
       updateRows();
     }
   }
   return new Map(
-    layers.flatMap((layer, column) =>
-      layer.map(
-        (node, row) =>
-          [node.id, { x: 32 + column * 340, y: 64 + row * 124 }] as const,
-      ),
-    ),
+    layers.flatMap((layer, column) => {
+      let y = 64;
+      return layer.map((node, row) => {
+        if (row && node.group !== layer[row - 1]!.group) y += 40;
+        const point = { x: 32 + column * 360, y };
+        y += 124;
+        return [node.id, point] as const;
+      });
+    }),
   );
 }
 
@@ -163,10 +196,31 @@ export function renderSvg(view: DiagramView): string {
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-labelledby="diagram-title">`,
     `<title id="diagram-title">AgentHead ${escape(view.kind)} diagram</title>`,
     `<desc>${escape(`${view.stats.representedFiles} files; ${view.stats.importCount} resolved imports. Arrows point from importer to dependency; dotted lines contain symbols.`)}</desc>`,
-    '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker></defs>',
-    "<style>text{font-family:ui-monospace,monospace;fill:#172033}.edge{fill:none;stroke:#64748b}.node rect{fill:#f1f5f9;stroke:#94a3b8}.node:hover rect,.node:focus rect{fill:#dbeafe;stroke:#2563eb}.group{font-size:11px;fill:#475569}</style>",
-    '<rect width="100%" height="100%" fill="white"/>',
+    '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="arrow"/></marker></defs>',
+    "<style>:root{color-scheme:dark light;--background:#0b0d10;--surface:#171d23;--mint:#9ee4ce;--text:#f5f7f8;--muted:#a5b4bf;--border:#394650}@media(prefers-color-scheme:light){:root{--background:#f5f7f8;--surface:#ffffff;--mint:#21765d;--text:#171d23;--muted:#465660;--border:#b6c7ce}}text{font-family:ui-monospace,monospace;fill:var(--text)}.background{fill:var(--background)}.edge{fill:none;stroke:var(--mint);stroke-opacity:.65}.arrow{fill:var(--mint)}.cluster-box{fill:var(--surface);fill-opacity:.35;stroke:var(--border)}.node rect{fill:var(--surface);stroke:var(--border)}.node:hover rect,.node:focus rect{stroke:var(--mint);stroke-width:2}.group{font-size:11px;fill:var(--mint)}.subtitle{fill:var(--muted)}</style>",
+    '<rect class="background" width="100%" height="100%"/>',
   ];
+  // One directory title per box, rather than a repeated path above each file.
+  // A directory spanning dependency layers gets a separate box in each layer.
+  if (view.kind !== "overview") {
+    const boxes = new Map<
+      string,
+      { group: string; x: number; minY: number; maxY: number }
+    >();
+    for (const node of view.nodes) {
+      const { x, y } = points.get(node.id)!;
+      const key = JSON.stringify([x, node.group]);
+      const box = boxes.get(key);
+      if (box) {
+        box.minY = Math.min(box.minY, y);
+        box.maxY = Math.max(box.maxY, y);
+      } else boxes.set(key, { group: node.group, x, minY: y, maxY: y });
+    }
+    for (const { group, x, minY, maxY } of boxes.values())
+      lines.push(
+        `<g class="directory"><title>${escape(group)}</title><rect class="cluster-box" x="${x - 14}" y="${minY - 34}" width="306" height="${maxY - minY + 132}" rx="12"/><text class="group" x="${x}" y="${minY - 14}">${escape(group.length > 44 ? "…" + group.slice(-41) : group)}</text></g>`,
+      );
+  }
   for (const edge of view.edges) {
     const from = points.get(edge.from)!;
     const to = points.get(edge.to)!;
@@ -193,7 +247,7 @@ export function renderSvg(view: DiagramView): string {
         ? `exports: ${node.exports.join(", ")}`
         : `${node.kind} · ${node.files.length} file(s)${node.distance === undefined ? "" : ` · depth ${node.distance}`}`;
     lines.push(
-      `<g class="node" tabindex="0"><title>${escape(details(node))}</title><text class="group" x="${x}" y="${y - 8}">${short(node.group)}</text><rect x="${x}" y="${y}" width="278" height="84" rx="8"/><text x="${x + 12}" y="${y + 30}" font-size="12">${short(node.label)}</text><text x="${x + 12}" y="${y + 58}" font-size="11">${short(subtitle)}</text></g>`,
+      `<g class="node" tabindex="0"><title>${escape(details(node))}</title><rect x="${x}" y="${y}" width="278" height="84" rx="8"/><text x="${x + 12}" y="${y + 30}" font-size="12">${short(node.label)}</text><text class="subtitle" x="${x + 12}" y="${y + 58}" font-size="11">${short(subtitle)}</text></g>`,
     );
   }
   lines.push("</svg>");
@@ -202,5 +256,5 @@ export function renderSvg(view: DiagramView): string {
 
 /** No scripts, fonts, images or stylesheets to fetch. SVG titles provide hover details. */
 export function renderHtml(view: DiagramView): string {
-  return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>AgentHead ${escape(view.kind)} diagram</title><style>body{margin:24px;font-family:system-ui;color:#172033}main{overflow:auto;border:1px solid #cbd5e1}svg{display:block}p{color:#475569}</style></head><body><h1>AgentHead ${escape(view.kind)}</h1><p>${view.stats.representedFiles} files · ${view.stats.nodes} nodes · ${view.stats.importCount} resolved imports. Hover or focus a node for details. Arrows point to dependencies.</p><main>${renderSvg(view).replace(' xmlns="http://www.w3.org/2000/svg"', "")}</main></body></html>\n`;
+  return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>AgentHead ${escape(view.kind)} diagram</title><style>body{margin:24px;font-family:system-ui;background:#0b0d10;color:#f5f7f8}main{overflow:auto;border:1px solid #394650}svg{display:block}p{color:#a5b4bf}@media(prefers-color-scheme:light){body{background:#f5f7f8;color:#171d23}p{color:#465660}}</style></head><body><h1>AgentHead ${escape(view.kind)}</h1><p>${view.stats.representedFiles} files · ${view.stats.nodes} nodes · ${view.stats.importCount} resolved imports. Hover or focus a node for details. Arrows point to dependencies.</p><main>${renderSvg(view).replace(' xmlns="http://www.w3.org/2000/svg"', "")}</main></body></html>\n`;
 }

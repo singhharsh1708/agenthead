@@ -557,18 +557,26 @@ export class EvidenceStore {
     );
     return this.db.transaction(() =>
       Object.fromEntries(
-        [...new Set(paths)].sort().map((path) => {
-          const relative = this.resolveSource(path).relativePath;
+        [...new Set(paths)].sort().flatMap((path) => {
+          let relative: string;
+          try {
+            relative = this.resolveSource(path).relativePath;
+          } catch (error) {
+            if (error instanceof ExcludedPathError) return [];
+            throw error;
+          }
           const counts = query.get(sourcePathKey(relative))!;
           return [
-            path,
-            {
-              ...counts,
-              latest:
-                counts.latest === null
-                  ? null
-                  : this.filter.redact(counts.latest),
-            },
+            [
+              path,
+              {
+                ...counts,
+                latest:
+                  counts.latest === null
+                    ? null
+                    : this.filter.redact(counts.latest),
+              },
+            ],
           ];
         }),
       ),

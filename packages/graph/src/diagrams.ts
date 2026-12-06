@@ -13,6 +13,8 @@ export interface DiagramOptions {
   target?: string;
   depth?: number;
   maxNodes?: number;
+  /** Add contained declarations after file clustering, within the remaining budget. */
+  symbols?: boolean;
   /** Detached metadata from EvidenceStore.fileEvidenceCounts. */
   evidence?: Readonly<Record<string, EvidenceAnnotation>>;
 }
@@ -145,7 +147,10 @@ export function buildDiagram(
     if (!node) {
       node = {
         id,
-        label: options.kind === "overview" ? top(graph.file) : graph.file,
+        label:
+          options.kind === "overview"
+            ? top(graph.file)
+            : graph.file.split("/").at(-1)!,
         kind: options.kind === "overview" ? "directory" : "file",
         group: options.kind === "overview" ? "." : directory(graph.file),
         files: [],
@@ -158,22 +163,8 @@ export function buildDiagram(
     }
     node.files.push(graph.file);
     node.exports.push(...cachedExports(graph));
-    if (options.kind === "impact") {
-      for (const symbol of graph.symbols) {
-        const symbolId = `symbol:${graph.file}:${symbol.line}:${symbol.column}:${symbol.qualifiedName}`;
-        nodes.push({
-          id: symbolId,
-          label: symbol.qualifiedName,
-          kind: "symbol",
-          group: directory(graph.file),
-          files: [graph.file],
-          exports: [],
-          distance: distances.get(graph.file)!,
-        });
-        rawEdges.push({ from: id, to: symbolId, kind: "contains", weight: 1 });
-      }
-    }
   }
+
   if (options.kind === "overview") {
     const names = new Map(
       graphs.map((graph) => [graph.file, new Set(cachedExports(graph))]),
@@ -215,34 +206,12 @@ export function buildDiagram(
     }
   const aliases = new Map(nodes.map((node) => [node.id, node.id]));
   const originalCount = nodes.length;
-  // Collapse the smallest sibling directory first; promote singleton directories
-  // toward their parent until a merge is possible. Every file stays represented.
-  while (nodes.length > cap) {
-    const groups = new Map<string, DiagramNode[]>();
-    for (const node of nodes) {
-      let group = node.group;
-      while (
-        !nodes.some(
-          (other) =>
-            other !== node &&
-            (other.group === group || other.group.startsWith(group + "/")),
-        ) &&
-        group !== "."
-      )
-        group = directory(group);
-      const members = groups.get(group) ?? [];
-      members.push(node);
-      groups.set(group, members);
-    }
-    const candidates = [...groups]
-      .filter(([, members]) => members.length > 1)
-      .sort(
-        (a, b) =>
-          new Set(a[1].flatMap((node) => node.files)).size -
-            new Set(b[1].flatMap((node) => node.files)).size ||
-          compare(a[0], b[0]),
-      );
-    const [group, members] = candidates[0] ?? [".", nodes];
+  // Symbols are folded into their file's cached exports before any clustering.
+  // Protect the impact anchors and their immediate imports/dependents even when
+  // they alone exceed the requested budget: the cap must not erase the question.
+  const protectedNode = (node: DiagramNode) =>
+    options.kind === "impact" && (node.distance ?? Infinity) <= 1;
+  const merge = (group: string, members: DiagramNode[]) => {
     const chosen = [...members].sort((a, b) => compare(a.id, b.id));
     const id = `cluster:${createHash("sha256")
       .update(JSON.stringify(chosen.map((node) => node.id)))
@@ -252,7 +221,7 @@ export function buildDiagram(
     );
     const cluster: DiagramNode = {
       id,
-      label: `${group} (${files.length} files)`,
+      label: `${files.length} files`,
       kind: "cluster",
       group,
       files,
@@ -262,9 +231,115 @@ export function buildDiagram(
       node.distance === undefined ? [] : [node.distance],
     );
     if (levels.length) cluster.distance = Math.min(...levels);
+    const ids = new Set(chosen.map((node) => node.id));
     for (const [key, value] of aliases)
-      if (chosen.some((node) => node.id === value)) aliases.set(key, id);
-    nodes = [...nodes.filter((node) => !chosen.includes(node)), cluster];
+      if (ids.has(value)) aliases.set(key, id);
+    nodes = [...nodes.filter((node) => !ids.has(node.id)), cluster];
+  };
+  const atDepth = (group: string, level: number) =>
+    level === 0 ? "." : group.split("/").slice(0, level).join("/");
+  if (options.kind !== "impact") {
+    // Apply each directory depth across the entire view before going shallower.
+    // This avoids expanding one package while collapsing all of its peers.
+    const deepest = Math.max(
+      0,
+      ...nodes.map((node) =>
+        node.group === "." ? 0 : node.group.split("/").length,
+      ),
+    );
+    for (let level = deepest; nodes.length > cap && level >= 0; level--) {
+      const groups = new Map<string, DiagramNode[]>();
+      for (const node of nodes) {
+        if (
+          level > 0 &&
+          (node.group === "." || node.group.split("/").length < level)
+        )
+          continue;
+        const group = atDepth(node.group, level);
+        groups.set(group, [...(groups.get(group) ?? []), node]);
+      }
+      for (const [group, members] of groups)
+        if (members.length > 1) merge(group, members);
+    }
+  } else {
+    const degree = new Map(nodes.map((node) => [node.id, new Set<string>()]));
+    for (const edge of rawEdges) {
+      degree.get(edge.from)!.add(edge.to);
+      degree.get(edge.to)!.add(edge.from);
+    }
+    while (nodes.length > cap) {
+      const groups = new Map<string, DiagramNode[]>();
+      for (const node of nodes.filter((node) => !protectedNode(node))) {
+        let group = node.group;
+        while (true) {
+          groups.set(group, [...(groups.get(group) ?? []), node]);
+          if (group === ".") break;
+          group = directory(group);
+        }
+      }
+      const connectivity = (members: DiagramNode[]) =>
+        members.reduce(
+          (sum, node) =>
+            sum +
+            [...aliases]
+              .filter(([, id]) => id === node.id)
+              .reduce((total, [id]) => total + (degree.get(id)?.size ?? 0), 0),
+          0,
+        );
+      const farthest = (members: DiagramNode[]) =>
+        Math.min(...members.map((node) => node.distance!));
+      const candidates = [...groups]
+        .filter(([, members]) => members.length > 1)
+        .sort(
+          (a, b) =>
+            connectivity(a[1]) - connectivity(b[1]) ||
+            farthest(b[1]) - farthest(a[1]) ||
+            b[0].split("/").length - a[0].split("/").length ||
+            compare(a[0], b[0]),
+        );
+      if (!candidates.length) break;
+      merge(...candidates[0]!);
+    }
+  }
+  const clusteredNodes = originalCount - nodes.length;
+  // Optional detail must never force a file (especially the target) to cluster.
+  if (options.kind === "impact" && options.symbols) {
+    const expanded = selected
+      .filter(
+        (graph) => aliases.get(`file:${graph.file}`) === `file:${graph.file}`,
+      )
+      .sort(
+        (a, b) =>
+          distances.get(a.file)! - distances.get(b.file)! ||
+          compare(a.file, b.file),
+      );
+    for (const graph of expanded) {
+      for (const symbol of [...graph.symbols].sort(
+        (a, b) =>
+          a.line - b.line ||
+          a.column - b.column ||
+          compare(a.qualifiedName, b.qualifiedName),
+      )) {
+        if (nodes.length >= cap) break;
+        const id = `symbol:${graph.file}:${symbol.line}:${symbol.column}:${symbol.qualifiedName}`;
+        nodes.push({
+          id,
+          label: symbol.qualifiedName,
+          kind: "symbol",
+          group: directory(graph.file),
+          files: [graph.file],
+          exports: [],
+          distance: distances.get(graph.file)!,
+        });
+        aliases.set(id, id);
+        rawEdges.push({
+          from: `file:${graph.file}`,
+          to: id,
+          kind: "contains",
+          weight: 1,
+        });
+      }
+    }
   }
   for (const node of nodes) {
     node.exports = [...new Set(node.exports)].sort(compare);
@@ -316,7 +391,7 @@ export function buildDiagram(
           sum + graph.imports.filter((entry) => !entry.target).length,
         0,
       ),
-      clusteredNodes: originalCount - nodes.length,
+      clusteredNodes,
     },
   };
 }

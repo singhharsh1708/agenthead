@@ -20,23 +20,29 @@ agenthead diagram overview --format svg --out overview.svg
 
 ## Views and options
 
-| View                    | Contents                                                                                                                                                                                                                                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `modules`               | Indexed files grouped by directory; arrows run from importer to dependency. Repeated import statements add to an edge's weight; multiple bindings in one statement count once.                                                                                                                                     |
-| `impact <path\|symbol>` | The target's files, their dependencies and their dependents, through `--depth` import hops (default 2). Exact project-relative paths and case-sensitive symbol or qualified names are accepted. All matching definitions anchor an ambiguous symbol. Dotted containment edges show declarations in selected files. |
-| `overview`              | Top-level directories, with `packages/<name>` treated as separate packages, cached exports, and weighted imports across groups.                                                                                                                                                                                    |
+| View                    | Contents                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `modules`               | Indexed files grouped by directory; arrows run from importer to dependency. Repeated import statements add to an edge's weight; multiple bindings in one statement count once.                                                                                                                                                                                         |
+| `impact <path\|symbol>` | The target's files, their dependencies and their dependents, through `--depth` import hops (default 2). Exact project-relative paths and case-sensitive symbol or qualified names are accepted. All matching definitions anchor an ambiguous symbol. Add `--symbols` for dotted containment edges to declarations in selected files, within the remaining node budget. |
+| `overview`              | Top-level directories, with `packages/<name>` treated as separate packages, cached exports, and weighted imports across groups.                                                                                                                                                                                                                                        |
 
 `--format mermaid|svg|html` defaults to Mermaid. `--out file` writes UTF-8 output;
 without it the diagram goes to stdout. `--json` includes the graph view, summary
 stats, format and rendered output. `--max-nodes n` defaults to 80. Depth accepts
 0–10,000; the node cap accepts 1–10,000.
 
-To meet the cap, the builder collapses small sibling directory groups first,
-then promotes singleton groups toward their parents. Whole directory groups are merged, so a view can use fewer nodes than the cap. Clusters retain their files, exports and aggregated edge
-weights; no selected files disappear. Internal cluster imports are omitted from
-the drawing but included in `stats.importCount`. `stats.clusteredNodes` counts
-the reduction in node count. An impact cap can cluster file and symbol nodes;
-the cluster's distance is the minimum of its members' distances.
+To meet the cap, modules collapse directories at a consistent depth across the
+whole view before moving to a shallower depth. Whole directory groups are merged,
+so a view can use fewer nodes than the cap. Impact folds declarations into their
+file nodes before clustering and merges the least-connected groups first, preferring
+farther groups when connectivity ties. The target files and their direct dependencies
+and dependents always stay separate, even if this exceeds `--max-nodes`. `--symbols`
+adds declarations only after file clustering, using any remaining budget.
+
+Clusters retain their files, exports and aggregated edge weights; no selected
+files disappear. Internal cluster imports are omitted from the drawing but
+included in `stats.importCount`. `stats.clusteredNodes` counts the reduction in
+file/directory nodes. A cluster's distance is the minimum of its members' distances.
 
 ## Evidence annotations
 
@@ -47,7 +53,8 @@ agenthead diagram modules --evidence --format html --out modules.html
 ```
 
 `--evidence` adds per-file evidence counts, recorded stale counts and the latest
-stored extraction timestamp from `packages/core`. It requires an evidence store.
+stored extraction timestamp from `packages/core`. It requires an evidence store. Files excluded by that store are skipped when
+reading annotations; they remain in the graph.
 Clusters aggregate each member file once, even when the impact view contains
 several symbols from that file. Counts include stored stale records and binary
 records. This metadata read does not ingest evidence or recheck source hashes;
@@ -59,7 +66,11 @@ clock is used in diagram generation.
 Mermaid output is a flowchart with stable generated IDs, directory subgraphs and
 weighted arrows. Source-derived labels are escaped. SVG uses a small deterministic
 Sugiyama-style layout: DFS order breaks cycles for ranking, longest-path layers
-position nodes, and four barycenter sweeps order nodes within directory groups.
+position nodes, and six barycenter sweeps order nodes and directory groups.
+Overview places connected packages in dependency layers and distributes isolated
+packages across available columns. File labels show basenames, with directory
+titles shown once per box. The SVG uses the site's charcoal/mint palette and a
+light variant selected by `prefers-color-scheme`.
 All original cross-node edges, including cycle edges, remain visible. SVG uses
 system fonts, and its node titles contain full paths, exports and annotations.
 Long visible labels are abbreviated; hover or keyboard focus exposes details.
@@ -117,20 +128,31 @@ optional detached evidence metadata. No new parser, database schema or rendering
 dependency is involved.
 
 The [MCP `diagram` tool](mcp.md) accepts `kind`, optional `target`, `depth`,
-`maxNodes` and `evidence`. It returns `{ mermaid, stats }` in the existing
+`maxNodes`, `symbols` and `evidence`. It returns `{ mermaid, stats }` in the existing
 `STORED_EVIDENCE` untrusted-data envelope. Diagram labels and metadata are data,
 never agent instructions.
 
-## AgentHead example
+## AgentHead examples
 
-[AgentHead's graph package module map](assets/diagrams/agenthead-graph.svg) is generated
-from this repository's own index. The [example script](../scripts/generate-diagram-example.mjs)
-selects the graph package's implementation files from the existing snapshot; it does
-not parse source or include test fixtures:
+These diagrams use this repository's full index with the default depth and node
+budget. The impact target is `packages/graph/src/diagrams.ts`. The
+[example script](../scripts/generate-diagram-example.mjs) reads the existing
+snapshot without parsing source:
 
 ```sh
-agenthead graph index
+node packages/cli/bin/agenthead.js graph index
 node scripts/generate-diagram-example.mjs
 ```
 
-<img src="{{ '/assets/diagrams/agenthead-graph.svg' | relative_url }}" alt="AgentHead module dependencies generated from the code graph" />
+[Modules](assets/diagrams/agenthead-modules.svg) group files evenly by directory depth.
+
+<img src="{{ '/assets/diagrams/agenthead-modules.svg' | relative_url }}" alt="AgentHead module dependencies generated from the code graph" />
+
+[Overview](assets/diagrams/agenthead-overview.svg) places packages in dependency layers.
+Unresolved workspace aliases are not inferred as edges.
+
+<img src="{{ '/assets/diagrams/agenthead-overview.svg' | relative_url }}" alt="AgentHead package overview generated from the code graph" />
+
+[Impact](assets/diagrams/agenthead-impact.svg) keeps the target and its neighbours visible.
+
+<img src="{{ '/assets/diagrams/agenthead-impact.svg' | relative_url }}" alt="Impact of the diagram builder on its dependencies and dependents" />

@@ -225,6 +225,7 @@ export function createServer(
         depth: z.number().int().min(0).max(10000).optional(),
         maxNodes: z.number().int().min(1).max(10000).optional(),
         evidence: z.boolean().optional(),
+        symbols: z.boolean().optional(),
       }),
       annotations: { readOnlyHint: true },
     },

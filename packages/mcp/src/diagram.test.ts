@@ -59,6 +59,14 @@ it("serves offline Mermaid and stats in the untrusted envelope, using the last i
       expect(data.stats.nodes).toBeLessThanOrEqual(3);
       expect(data.stats.representedFiles).toBe(kind === "impact" ? 1 : 7);
     }
+    const expanded = await call({
+      kind: "impact",
+      target: "ts/math.ts",
+      depth: 0,
+      symbols: true,
+    });
+    expect(expanded.result.isError).not.toBe(true);
+    expect(expanded.text).toContain("-.->");
     writeFileSync(join(project, "ts/math.ts"), "export const replacement = 1;");
     expect(
       (await call({ kind: "impact", target: "double" })).result.isError,
