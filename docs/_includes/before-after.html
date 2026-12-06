@@ -70,6 +70,7 @@ _data/before_after.yml, which holds the transcript of the run. {% endcomment %}
     That is {{ ba.after.fewer_tokens_percent }}% fewer tokens in the context for
     this one task, counted with AgentHead's own estimator, not a model
     tokenizer. The left side is an upper bound: an agent that opens every file.
+    An agent fixing this would likely also recover test/test.js (6,842 tokens).
     It is not a cost result: in the three cold-cache benchmark runs packs
     changed cost per success by −4% to −16% and every 95% interval crosses zero,
     and an early fixed-budget pilot cost 53% more.

@@ -13,17 +13,17 @@ comes from. Paths below are in the
 [repository](https://github.com/singhharsh1708/agenthead); the method and the
 full tables are on the [benchmarks page](benchmarks.md).
 
-| Where it loses                | The number                                                                                 | Source                                                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Packs: small, not significant | -4.0%, -15.9%, -7.3% cost per success; every 95% interval crosses zero                     | [`2026-12-05-cold/`](https://github.com/singhharsh1708/agenthead/tree/main/bench-results/2026-12-05-cold)            |
-| An early pilot                | +52.6% cost per success, +98.6% input tokens                                               | [`2026-12-05/pilot.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05/pilot.json) |
-| Small tasks only              | ten tasks of about 6,000 to 15,000 tokens; below 6,000 tokens the CLI prints no pack       | [Benchmarks](benchmarks.md#limitations), [issue #71](https://github.com/singhharsh1708/agenthead/issues/71)          |
-| Codex team routing: slower    | +58.9% wall time with baseline context, +36.0% with packs; 6 and 5 fix rounds against 4, 4 | [`2026-12-06-routed/`](https://github.com/singhharsh1708/agenthead/tree/main/bench-results/2026-12-06-routed)        |
-| Planner edits files           | 2 of 10 Claude single-model baseline attempts failed                                       | [issue #161](https://github.com/singhharsh1708/agenthead/issues/161)                                                 |
-| Verifier misses               | a real defect missed by both verifiers on NonlinearSolve.jl #1037                          | [issue #142](https://github.com/singhharsh1708/agenthead/issues/142)                                                 |
-| Windows on Node 22            | no prebuilt SQLite binary; needs a C++ toolchain, or use Node 24 or 26                     | [Install](install.md#platform-coverage), [issue #166](https://github.com/singhharsh1708/agenthead/issues/166)        |
-| Languages outside the graph   | graph, outlines and ranking signals cover TypeScript, JavaScript and Python only           | [Code graph](graph.md)                                                                                               |
-| A plain "be brief" prompt     | never benchmarked as its own arm                                                           | [issue #187](https://github.com/singhharsh1708/agenthead/issues/187)                                                 |
+| Where it loses                | The number                                                                                                      | Source                                                                                                               |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Packs: small, not significant | -4.0%, -15.9%, -7.3% cost per success; every 95% interval crosses zero                                          | [`2026-12-05-cold/`](https://github.com/singhharsh1708/agenthead/tree/main/bench-results/2026-12-05-cold)            |
+| An early pilot                | +52.6% cost per success, +98.6% input tokens                                                                    | [`2026-12-05/pilot.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05/pilot.json) |
+| Small tasks only              | ten tasks of about 6,000 to 15,000 tokens; below 6,000 tokens the CLI prints no pack                            | [Benchmarks](benchmarks.md#limitations), [issue #71](https://github.com/singhharsh1708/agenthead/issues/71)          |
+| Codex team routing: slower    | +58.9% wall time with baseline context, +36.0% with packs; 6 and 5 fix rounds against 4, 4                      | [`2026-12-06-routed/`](https://github.com/singhharsh1708/agenthead/tree/main/bench-results/2026-12-06-routed)        |
+| Planner edits files (fixed)   | 2 of 10 Claude single-model baseline attempts failed; planners are read-only since #198, not yet re-benchmarked | [issue #161](https://github.com/singhharsh1708/agenthead/issues/161)                                                 |
+| Verifier misses               | a real defect missed by both verifiers on NonlinearSolve.jl #1037                                               | [issue #142](https://github.com/singhharsh1708/agenthead/issues/142)                                                 |
+| Windows on Node 22            | no prebuilt SQLite binary; needs a C++ toolchain, or use Node 24 or 26                                          | [Install](install.md#platform-coverage), [issue #166](https://github.com/singhharsh1708/agenthead/issues/166)        |
+| Languages outside the graph   | graph, outlines and ranking signals cover TypeScript, JavaScript and Python only                                | [Code graph](graph.md)                                                                                               |
+| A plain "be brief" prompt     | never benchmarked as its own arm                                                                                | [issue #187](https://github.com/singhharsh1708/agenthead/issues/187)                                                 |
 
 ## The pack effect is small and not significant
 
@@ -84,7 +84,7 @@ be read-only. The conductor's guard did its job and stopped the attempt, but the
 attempt was wasted: the hidden check never ran, and the single model passed 18 of
 20 attempts instead of 20. Those failures count in its cost per success; over the
 eight tasks both sides passed in that context, the team's saving is -44.5% rather
-than -48.4%. The cause is open ([issue #161](https://github.com/singhharsh1708/agenthead/issues/161)),
+than -48.4%. This was measured in the 6 December run; planners have been read-only since [#198](https://github.com/singhharsh1708/agenthead/pull/198) (fixes [issue #161](https://github.com/singhharsh1708/agenthead/issues/161)), which has not yet been re-benchmarked,
 and a Codex planner has also exited with an empty plan once ([issue #129](https://github.com/singhharsh1708/agenthead/issues/129)).
 Source: [`single.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-06-routed-claude/single.json).
 
