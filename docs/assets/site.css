@@ -837,8 +837,7 @@ html:not(.js) .terminal .tab-panel + .tab-panel {
   margin-top: 1.4em;
 }
 
-.terminal .tok,
-.install-alt .tok {
+.terminal .tok {
   white-space: nowrap;
 }
 
@@ -1697,17 +1696,16 @@ html.menu-locked {
   background: var(--code-bg);
 }
 
-.install-alt {
-  margin-top: var(--space-2);
+.install .tab-panels {
+  margin-top: var(--space-4);
 }
 
-.install-alt summary {
-  display: inline-block;
+.install .install-note {
+  margin: var(--space-3) 0;
 }
 
-.install-alt pre {
-  margin: var(--space-2) 0 0;
-  white-space: pre-wrap;
+html:not(.js) .install .tab-panel + .tab-panel {
+  margin-top: var(--space-5);
 }
 
 /* The agents AgentHead works with, as a quiet row of links. */

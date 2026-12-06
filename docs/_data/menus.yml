@@ -25,7 +25,7 @@ docs:
     text: Connect your first agent
   - title: Install
     url: /install.html
-    text: Release tarballs or a build from source
+    text: npm, Homebrew or a build from source
   - title: CLI reference
     url: /cli.html
     text: Every agenthead command and its options
