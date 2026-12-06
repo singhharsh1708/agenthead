@@ -122,4 +122,6 @@ it.each([
     );
     expect(hits).toBeGreaterThanOrEqual(minimum);
   },
+  // Each case copies and indexes ten repositories; allow shared-runner contention.
+  30_000,
 );

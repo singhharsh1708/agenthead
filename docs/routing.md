@@ -115,7 +115,9 @@ The CLI assumes `claude-code` and `codex` are available unless `agents` replaces
 that inventory. This is a planning assumption, not executable or account
 detection. A status is `available` (the default), `unavailable` or `rate_limited`.
 Omitting `models` allows any configured model for that agent; an empty list allows
-none. Custom agents/models need both an inventory entry and a profile or class
+none. Optional inventory `roles` restricts an agent to the listed roles; omission
+allows every role and an empty list allows none. Devin never verifies, regardless
+of an inventory or preference override. Custom agents/models need both an inventory entry and a profile or class
 preference. Unknown fields, invalid values and duplicate inventory agents are
 rejected, including settings for classes other than the current task. The loader
 does not create files and refuses symlinks in the configuration path.
@@ -182,3 +184,61 @@ The security module reuses `security_review` for its remediation prompt and
 normal conductor dispatch. Existing class/role overrides apply; the strongest
 profile preference, independent verification and detailed security packing stay
 in force. No parallel routing policy is introduced. See [security module](security-module.md).
+
+## Learn preferences from benchmarks
+
+```sh
+agenthead route learn --from results/team.json --from results/codex.json --dry-run
+agenthead route learn --from results/team.json --tolerance 0.05 --min-samples 3
+agenthead route explain "Implement CSV export"
+```
+
+`--from` is repeatable and accepts benchmark report JSON, including routed
+`team`/`single` reports and nested `routed-team-vs-single` comparisons. Repeating
+the same resolved filename counts it once. Use distinct runs; supplying a
+comparison and its component reports counts those observations twice.
+The command prints one row per task class, role, agent, model and effort, with
+sample/success counts, success rate, total USD and USD per success. All failed
+calls contribute cost. Zero successes produces `n/a`, never a free option.
+Both baseline and AgentHead context configurations contribute observations.
+Costs retain the report's API-equivalent estimate basis.
+
+New benchmark attempts retain `taskClass` from the original task prompt, and new
+conductor calls retain their actual `effort`, including fallbacks. Older reports
+infer the class from `prompt`, when present, or the humanized `taskId`; a warning
+identifies this heuristic. Older routed calls get effort from the matching fixed
+`config.routing[role]` assignment. Unknown effort is skipped with a warning,
+never guessed. Missing or invalid costs are errors; call usage and the report's
+pricing table can supply a missing call cost. Ordinary attempts describe the
+`implement` role; routed calls describe all three roles. Routed attempt totals
+are not added to their call costs.
+
+Success means the benchmark's hidden check passed and the call had no error.
+Routed calls additionally require exit 0. Implementation calls preceding the
+last fix round count as failures, and verification calls require the conductor's
+final `SHIP` verdict. Planning is credited using downstream benchmark success.
+These are outcome associations, not isolated measurements of each role's quality.
+
+The minimum sample count defaults to 3. Among options meeting that count, the
+command finds the best success rate, keeps options within `--tolerance` (default
+0.05, an absolute five percentage points), then sorts by total cost divided by
+successes. Ties prefer higher success rate, more samples, then stable identity
+order. Options with zero successes are never suggested. Each qualifying class
+and role replaces that class/role preference list; other settings are preserved.
+Custom learned agents are added to the planning inventory without changing
+existing health/model restrictions. Verification preferences retain medium/high
+effort, exclude Devin, and go through the existing independent-verifier rule.
+Learning cannot disable that rule; an unsafe override is skipped by routing.
+
+The command writes the suggested `.agenthead/routing.json` and a companion
+`.agenthead/routing-learning.json` with counts, thresholds, report paths and a
+configuration hash. Review the suggestion before running agents. `--dry-run`
+prints it without creating directories or writing files. `--json` returns both
+metrics and the suggested configuration. No initialized evidence store is needed;
+configuration symlinks are refused.
+
+`route explain` uses the same classifier and router as `route`, prints each
+choice and fallbacks, then shows the learned rows for the selected task class
+and their source reports. If configuration changed since learning, it labels the
+evidence historical. Without learned evidence, it explains the configured/default
+policy. Both commands accept the normal size/risk hints and `--json`.

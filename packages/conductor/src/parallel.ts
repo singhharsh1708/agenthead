@@ -296,6 +296,7 @@ export async function runParallel(
           try {
             options.signal?.throwIfAborted();
             outcome.agentResult = await adapterFor(route.agent)!.run({
+              role: "implement",
               cwd: worktree,
               prompt: `${part.prompt}\n\nFile ownership: only change these repository-relative paths:\n${part.ownedPaths.join("\n")}\nDo not switch branches or edit the base worktree.`,
               model: route.model,

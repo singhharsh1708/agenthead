@@ -46,11 +46,13 @@ describe("agent discovery", () => {
       { id: "claude", status: "not-installed" },
       { id: "codex", status: "not-installed" },
       { id: "cursor", status: "not-installed" },
+      { id: "devin", status: "auth-missing" },
     ]);
     expect(agentRegistry.map((agent) => agent.create().name)).toEqual([
       "claude",
       "codex",
       "cursor",
+      "devin",
     ]);
   });
   it("detects installed binaries and auth file evidence without executing anything", async () => {
@@ -67,7 +69,9 @@ describe("agent discovery", () => {
     await auth(join(env.XDG_CONFIG_HOME, "cursor"), "cli-config.json", {
       apiKey: "offline",
     });
-    const result = await discoverAgents({ env });
+    const result = (await discoverAgents({ env })).filter(
+      (agent) => agent.id !== "devin",
+    );
     expect(
       result.every(
         (agent) =>
@@ -98,7 +102,7 @@ describe("agent discovery", () => {
       "{bad json",
     );
     expect((await discoverAgents({ env })).map(({ status }) => status)).toEqual(
-      ["auth-unknown", "login-required", "auth-unknown"],
+      ["auth-unknown", "login-required", "auth-unknown", "auth-missing"],
     );
     env.CLAUDE_CODE_OAUTH_TOKEN = "existing-login-token";
     env.CURSOR_API_KEY = "existing-user-key";
@@ -302,4 +306,18 @@ it("tries PATHEXT for dotted names unless their extension is already in PATHEXT"
   } finally {
     Object.defineProperty(process, "platform", platform);
   }
+});
+
+it("discovers Devin authentication offline without exposing the key", async () => {
+  expect(
+    (await discoverAgents({ env })).find((a) => a.id === "devin"),
+  ).toMatchObject({ status: "auth-missing", binary: null, loggedIn: false });
+  env.DEVIN_API_KEY = "devin-test-secret";
+  const result = await discoverAgents({ env });
+  expect(result.find((a) => a.id === "devin")).toMatchObject({
+    status: "available",
+    binary: null,
+    loggedIn: true,
+  });
+  expect(JSON.stringify(result)).not.toContain(env.DEVIN_API_KEY);
 });

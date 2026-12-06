@@ -189,3 +189,67 @@ describe("agenthead route", () => {
     );
   });
 });
+
+it("learns from multiple reports, previews without writes, and explains evidence with stale-config detection", async () => {
+  const report = {
+    config: { agent: "codex", model: "cheap", effort: "high" },
+    attempts: Array.from({ length: 3 }, (_, i) => ({
+      taskId: "add-export",
+      taskClass: "feature",
+      passed: i !== 2,
+      cost: 0.1,
+    })),
+  };
+  writeFileSync(join(project, "bench.json"), JSON.stringify(report));
+  writeFileSync(
+    join(project, "bench2.json"),
+    JSON.stringify({
+      ...report,
+      config: { ...report.config, model: "costly" },
+      attempts: report.attempts.map((a) => ({ ...a, cost: 1 })),
+    }),
+  );
+  const args = [
+    "route",
+    "learn",
+    "--from",
+    "bench.json",
+    "--from",
+    "bench2.json",
+    "--min-samples",
+    "3",
+  ];
+  const preview = await agenthead([...args, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stdout).toContain("USD/success");
+  expect(preview.stdout).toContain("66.7%");
+  expect(existsSync(join(project, ".agenthead"))).toBe(false);
+  const learned = await agenthead([...args, "--json"]);
+  expect(learned.code).toBe(0);
+  expect(
+    JSON.parse(learned.stdout).config.classes.feature.implement.map(
+      (r: { model: string }) => r.model,
+    ),
+  ).toEqual(["cheap", "costly"]);
+  expect(existsSync(join(project, ".agenthead", "agenthead.db"))).toBe(false);
+  const explanation = await agenthead(["route", "explain", "Add export"]);
+  expect(explanation.code).toBe(0);
+  expect(explanation.stdout).toContain("matches the current");
+  expect(explanation.stdout).toContain("Report:");
+  expect(explanation.stdout).toContain("bench2.json");
+  config({});
+  expect(
+    (await agenthead(["route", "explain", "Add export"])).stdout,
+  ).toContain("Historical evidence");
+});
+it("explains policy defaults with no data and rejects learning usage errors", async () => {
+  expect(
+    (await agenthead(["route", "explain", "Add export"])).stdout,
+  ).toContain("No learned evidence");
+  for (const args of [
+    ["route", "learn"],
+    ["route", "learn", "--from", "x", "--tolerance", "2"],
+    ["route", "learn", "--from", "x", "--min-samples", "0"],
+  ])
+    expect((await agenthead(args)).code).toBe(2);
+});

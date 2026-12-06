@@ -48,6 +48,7 @@ export {
   type RunTaskOptions,
   type RunDependencies,
   type RunSummary,
+  type AgentCooldown,
   type RunAttempt,
 } from "./run.js";
 
@@ -67,3 +68,11 @@ export {
   storageChanges,
 } from "./changes.js";
 export type { Snapshot } from "./changes.js";
+
+export { quotaFailure, type QuotaFailure } from "./quota.js";
+
+export {
+  DevinAgentAdapter,
+  type DevinAdapterOptions,
+  type DevinSession,
+} from "./devin.js";

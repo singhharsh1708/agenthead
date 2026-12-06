@@ -49,19 +49,24 @@ recheck matching file hashes and skip stale records. See
 ```sh
 agenthead route "Implement CSV export" [--size tiny|small|medium|large] [--risk low|medium|high]
 agenthead route "Review authentication security" --json
+agenthead route learn --from <bench-report.json> [--from <another.json>] [--tolerance 0.05] [--min-samples 3] [--dry-run]
+agenthead route explain "Implement CSV export"
 ```
 
 Explains agent, model and effort choices for planning, implementation and
 independent verification, with ordered fallbacks. Uses `.agenthead/routing.json`
 project overrides and caller-configured availability. Requires no initialized
 store and never runs an agent or calls a model. See [agent routing](routing.md)
-for defaults, configuration and fallback safety.
+for defaults, configuration, learning metrics and fallback safety. `route learn`
+writes suggested class/role preferences and their evidence; `--dry-run` writes
+nothing. `route explain` includes the benchmark data behind a learned preference.
 
 ## Conductor
 
 ```sh
 agenthead run "<task>" --budget-tokens 100000 --max-rounds 2
 agenthead run "<task>" --agents /path/to/local-agents.mjs
+agenthead run "<task>" --quota-cooldown 5 [--experimental-devin]
 ```
 
 Plans, implements and requests an independent SHIP/BLOCK review. BLOCK permits
@@ -131,8 +136,9 @@ agenthead agents
 agenthead agents --json
 ```
 
-List Claude Code, Codex CLI and Cursor CLI with their installed and local login
-status. No model call or agent subprocess is made. See [conductor](conductor.md)
+List Claude Code, Codex CLI, Cursor CLI and the experimental Devin API adapter
+with their local installation/authentication status. Devin reports `auth-missing`
+without `DEVIN_API_KEY`. No model call or agent subprocess is made. See [conductor](conductor.md)
 for status meanings, adapter commands and the library interface.
 
 ## Agent setup

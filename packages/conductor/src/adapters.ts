@@ -1,3 +1,4 @@
+import type { RoutingRole } from "@agenthead/core";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readCodexCredentials } from "./codex-auth.js";
@@ -28,6 +29,7 @@ export interface AgentProcessEvent {
 
 export interface RunOptions {
   prompt: string;
+  role?: RoutingRole;
   cwd: string;
   /** Optional audit hook for the actual native executable and argv. */
   onProcess?: (event: AgentProcessEvent) => void;
@@ -59,6 +61,7 @@ export interface RunResult {
 
 export interface AgentAdapter {
   readonly name: string;
+  readonly roles?: readonly RoutingRole[];
   run(options: RunOptions): Promise<RunResult>;
 }
 

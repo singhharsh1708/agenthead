@@ -49,6 +49,8 @@ export const help = `Usage: agenthead <command> [options]
   recover <handle>                        Print the original behind a recovery handle
   stats                                   Store size, records by kind, recoveries, tokens saved
   route "<task>" [--size <size>] [--risk <risk>]
+  route learn --from <report.json>... [--tolerance <0..1>] [--min-samples <n>] [--dry-run]
+  route explain "<task>"
                                           Explain plan, implement and independent verify choices
                                           and fallbacks. Sizes: tiny, small, medium, large;
                                           risks: low, medium, high. Uses .agenthead/routing.json
@@ -59,6 +61,8 @@ export const help = `Usage: agenthead <command> [options]
       --implement-timeout <seconds>       Per implementer call (default 300)
       --verify-timeout <seconds>          Per verifier call (default 900)
       --pricing <file>                    Model-keyed USD/million rates for estimated JSON cost
+      --quota-cooldown <minutes>          Agent cooldown after rate/quota errors (default 5)
+      --experimental-devin               Enable the Devin remote API adapter (DEVIN_API_KEY)
       --max-rounds <0|1|2>                Fix rounds after implementation (default 2)
       --agents <module>                   Override native adapters with a trusted local module;
                                           AGENTHEAD_AGENTS_MODULE also sets it. See docs/conductor-run.md.

@@ -117,3 +117,10 @@ export type {
 } from "./router.js";
 
 export * from "./pricing.js";
+
+export { benchObservations, learnRouting } from "./routing-learning.js";
+export type {
+  RoutingObservation,
+  LearningRow,
+  RoutingLearning,
+} from "./routing-learning.js";

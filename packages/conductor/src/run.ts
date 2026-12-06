@@ -1,3 +1,4 @@
+import { quotaFailure, type QuotaFailure } from "./quota.js";
 import { randomUUID } from "node:crypto";
 import {
   approximateTokenCounter,
@@ -49,6 +50,7 @@ export interface RunTaskOptions {
   maxRounds?: number;
   timeoutMs?: number;
   roleTimeoutsMs?: Partial<Record<RoutingRole, number>>;
+  quotaCooldownMinutes?: number;
 }
 
 export interface RunDependencies {
@@ -73,6 +75,9 @@ export interface RunAttempt {
   role: RoutingRole;
   agent: string;
   model: string;
+  effort?: RoutingChoice["effort"];
+  quotaFailure?: QuotaFailure;
+  cooldownUntil?: string;
   round: number;
   exitCode: number | null;
   tokens: number;
@@ -91,7 +96,16 @@ export interface RunAttempt {
   notes?: string[];
 }
 
+export interface AgentCooldown {
+  agent: string;
+  role: RoutingRole;
+  reason: QuotaFailure;
+  until: string;
+}
+
 export interface RunSummary {
+  /** Rate/quota failures, including expired cooldowns, in occurrence order. */
+  cooldowns: AgentCooldown[];
   taskId: string;
   status: "ship" | "block" | "budget" | "failed";
   reason: string;
@@ -141,6 +155,13 @@ export async function runTask(
   const budgetTokens = options.budgetTokens ?? DEFAULT_BUDGET_TOKENS;
   const maxRounds = options.maxRounds ?? DEFAULT_MAX_ROUNDS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const cooldownMinutes = options.quotaCooldownMinutes ?? 5;
+  whole(cooldownMinutes, 1, "quotaCooldownMinutes");
+  if (cooldownMinutes * 60_000 >= 2 ** 31)
+    throw new TypeError("quotaCooldownMinutes is too large");
+  const cooledUntil = new Map<string, number>();
+  const cooldowns: AgentCooldown[] = [];
+  const cooling = (agent: string) => (cooledUntil.get(agent) ?? 0) > Date.now();
   whole(budgetTokens, 1, "budgetTokens");
   whole(maxRounds, 0, "maxRounds");
   whole(timeoutMs, 1, "timeoutMs");
@@ -174,13 +195,23 @@ export async function runTask(
     dependencies.agents ??
     config.agents ??
     [...adapters.keys()].map((agent) => ({ agent }));
-  const agents = inventory.map((entry) => ({
-    ...entry,
-    agent: routingAgent(entry.agent),
-    status: adapters.has(routingAgent(entry.agent))
-      ? (entry.status ?? "available")
-      : ("unavailable" as const),
-  }));
+  const agents = inventory.map((entry) => {
+    const agent = routingAgent(entry.agent);
+    const capabilities = adapters.get(agent)?.roles;
+    const roles = capabilities
+      ? capabilities.filter(
+          (role) => !entry.roles || entry.roles.includes(role),
+        )
+      : entry.roles;
+    return {
+      ...entry,
+      agent,
+      ...(roles ? { roles } : {}),
+      status: adapters.has(agent)
+        ? (entry.status ?? "available")
+        : ("unavailable" as const),
+    };
+  });
   const live = new Set(
     agents
       .filter((entry) => !entry.status || entry.status === "available")
@@ -232,6 +263,7 @@ export async function runTask(
       });
     return {
       taskId,
+      cooldowns,
       status,
       reason: clean(reason),
       plan,
@@ -260,6 +292,9 @@ export async function runTask(
     return candidates("verify").some(
       (step) =>
         live.has(step.agent) &&
+        !cooling(step.agent) &&
+        step.agent !== "devin" &&
+        (adapters.get(step.agent)?.roles?.includes("verify") ?? true) &&
         (selfVerification ||
           ((!exclude || identity(step) !== identity(exclude)) &&
             !implementers.has(identity(step)) &&
@@ -282,6 +317,7 @@ export async function runTask(
       role: step.role,
       agent: step.agent,
       model: step.model,
+      effort: step.effort,
       round: fixRounds,
       exitCode: null,
       tokens: inputEstimate,
@@ -314,6 +350,7 @@ export async function runTask(
       }
       result = await adapter.run({
         prompt,
+        role: step.role,
         cwd: workspace?.cwd ?? cwd,
         model: step.model,
         effort: step.effort,
@@ -361,6 +398,8 @@ export async function runTask(
         );
         attempt.tokens += attempt.usage.outputTokens;
       }
+      const quota = quotaFailure(result);
+      if (quota) attempt.quotaFailure = quota;
       if (result.timedOut) {
         if (step.role === "verify") timedOutVerifiers.add(identity(step));
         throw new Error("Agent timed out");
@@ -370,6 +409,27 @@ export async function runTask(
           `Agent exited ${result.exitCode}: ${result.stderrTail}`,
         );
     } catch (error) {
+      const quota =
+        attempt.quotaFailure ??
+        quotaFailure({
+          exitCode: 1,
+          timedOut: result?.timedOut ?? false,
+          stderrTail: message(error),
+          stdoutTail: "",
+          finalMessage: "",
+        });
+      if (quota) attempt.quotaFailure = quota;
+      if (attempt.quotaFailure) {
+        const until = Date.now() + cooldownMinutes * 60_000;
+        cooledUntil.set(step.agent, until);
+        attempt.cooldownUntil = new Date(until).toISOString();
+        cooldowns.push({
+          agent: step.agent,
+          role: step.role,
+          reason: attempt.quotaFailure,
+          until: new Date(until).toISOString(),
+        });
+      }
       attempt.error = clean(message(error));
       if (step.role === "verify") attempt.verdict = "BLOCK";
       if (attempt.reviewerVerdict === "SHIP")
@@ -474,6 +534,19 @@ export async function runTask(
     const failures: string[] = [];
     for (const step of choices) {
       const adapter = adapters.get(step.agent);
+      if (cooling(step.agent)) {
+        failures.push(
+          `${step.agent} cooled down until ${new Date(cooledUntil.get(step.agent)!).toISOString()}`,
+        );
+        continue;
+      }
+      if (
+        (adapter?.roles && !adapter.roles.includes(role)) ||
+        (role === "verify" && step.agent === "devin")
+      ) {
+        failures.push(`${step.agent} does not support ${role}`);
+        continue;
+      }
       if (
         role === "verify" &&
         !selfVerification &&
