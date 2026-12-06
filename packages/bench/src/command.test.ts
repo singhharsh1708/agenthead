@@ -1,4 +1,4 @@
-import { symlink } from "../../../test/helpers.js";
+import { symlink, canonicalPath } from "../../../test/helpers.js";
 import { access, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -31,8 +31,9 @@ it("uses the attempt cwd and literal argv without invoking a shell", async () =>
     literal,
   ]);
   expect(result).toMatchObject({ exitCode: 0, reason: "exited" });
-  expect(JSON.parse(result.output)).toEqual([
-    await realpath(workspace),
+  const [cwd, ...args] = JSON.parse(result.output) as string[];
+  expect([canonicalPath(cwd!), ...args]).toEqual([
+    canonicalPath(await realpath(workspace)),
     literal,
   ]);
   await expect(access(join(workspace, "escaped"))).rejects.toThrow();

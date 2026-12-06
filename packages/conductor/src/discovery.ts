@@ -1,9 +1,9 @@
 import { DevinAgentAdapter } from "./devin.js";
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { access, readFile, stat } from "node:fs/promises";
+import { access, readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import {
   ClaudeAgentAdapter,
@@ -75,7 +75,14 @@ export async function findBinary(
   for (const candidate of binaryCandidates(binary, env, cwd)) {
     try {
       await access(candidate, constants.X_OK);
-      if ((await stat(candidate)).isFile()) return candidate;
+      if (!(await stat(candidate)).isFile()) continue;
+      if (process.platform !== "win32") return candidate;
+      // PATHEXT commonly uses uppercase extensions, but report the file's own
+      // spelling rather than the case-insensitive lookup spelling.
+      const name = (await readdir(dirname(candidate))).find(
+        (name) => name.toLowerCase() === basename(candidate).toLowerCase(),
+      );
+      if (name) return join(dirname(candidate), name);
     } catch {
       /* Keep searching PATH. */
     }

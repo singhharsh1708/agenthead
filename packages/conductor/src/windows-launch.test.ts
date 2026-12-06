@@ -1,3 +1,4 @@
+import { readStdin } from "../../../test/helpers.js";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -130,12 +131,22 @@ it.skipIf(process.platform !== "win32").each([".cmd", ".bat"])(
     const script = join(root, "echo args.cjs");
     await writeFile(
       script,
-      "process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify(process.argv.slice(2))));",
+      `(async () => { ${readStdin} console.log(JSON.stringify(process.argv.slice(2))); })().catch(error => { console.error(error); process.exitCode = 1; });`,
     );
     await writeFile(
       join(root, `agent${extension}`),
       `@"${process.execPath}" "${script}" %*\r\n`,
     );
+    // Keep this a general batch file: it must exercise cmd quoting, not the
+    // npm Node-shim bypass.
+    expect(
+      agentLaunch(
+        "agent",
+        [],
+        { ...process.env, PATH: root, PATHEXT: extension },
+        root,
+      ).command,
+    ).toMatch(/cmd\.exe$/i);
     const args = [
       "",
       "two words",

@@ -473,32 +473,39 @@ describe("LSP bridge", () => {
       join(project, "node_modules/.bin", name),
     );
     symlinkSync(join(project, "tools", name), join(directory, "links", name));
-    // Each entry would find a working server; one rule refuses each: a
-    // relative entry, a directory in the project, an executable in it.
-    vi.stubEnv(
-      "PATH",
-      [
-        relative(process.cwd(), join(directory, "bin")),
-        join(project, "node_modules/.bin"),
-        join(directory, "links"),
-      ].join(delimiter),
-    );
-    expect(await open({}).definitions(call)).toEqual(
-      fallback("unavailable", "definitions"),
-    );
-    // A directory named like the server is not the server.
-    const valid = [
-      join(directory, "missing"),
-      join(directory, "folder"),
-      join(directory, "bin"),
-    ];
-    vi.stubEnv("PATH", ["relative", ...valid].join(delimiter));
-    expect(await open({}).definitions(call)).toEqual({
-      source: "lsp",
-      locations: [],
-    });
-    // The server runs in the project root, so it gets no relative entries.
-    expect(received()[0]).toMatchObject({ path: valid.join(delimiter) });
+    // Keep the simulated caller on the fixture's drive. path.relative returns
+    // an absolute path between drives on Windows, which would be allowed.
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(directory);
+    try {
+      // Each entry would find a working server; one rule refuses each: a
+      // relative entry, a directory in the project, an executable in it.
+      vi.stubEnv(
+        "PATH",
+        [
+          relative(process.cwd(), join(directory, "bin")),
+          join(project, "node_modules/.bin"),
+          join(directory, "links"),
+        ].join(delimiter),
+      );
+      expect(await open({}).definitions(call)).toEqual(
+        fallback("unavailable", "definitions"),
+      );
+      // A directory named like the server is not the server.
+      const valid = [
+        join(directory, "missing"),
+        join(directory, "folder"),
+        join(directory, "bin"),
+      ];
+      vi.stubEnv("PATH", ["relative", ...valid].join(delimiter));
+      expect(await open({}).definitions(call)).toEqual({
+        source: "lsp",
+        locations: [],
+      });
+      // The server runs in the project root, so it gets no relative entries.
+      expect(received()[0]).toMatchObject({ path: valid.join(delimiter) });
+    } finally {
+      cwd.mockRestore();
+    }
   });
 
   it("falls back when the server does not start in time and stops its process group", async () => {

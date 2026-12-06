@@ -2,6 +2,7 @@ import {
   executablePath,
   writeNodeExecutable,
   readStdin,
+  canonicalPath,
 } from "../../../test/helpers.js";
 import { execFile } from "node:child_process";
 import {
@@ -273,7 +274,7 @@ describe("native adapters (fake binaries only)", () => {
     expect(call.prompt).toBe(
       "--help is prompt text\n" + "x".repeat(140 * 1024),
     );
-    expect(call.cwd).toBe(await realpath(cwd));
+    expect(canonicalPath(call.cwd)).toBe(canonicalPath(await realpath(cwd)));
     expect(call.env.CUSTOM).toBe("override");
     expect(result).toMatchObject({
       exitCode: 0,
@@ -585,41 +586,51 @@ describe("native adapters (fake binaries only)", () => {
     expect((await recordings()).args).toEqual(args);
   });
 
-  it("reports status changes and new untracked files, excluding untouched dirty paths", async () => {
-    const path = "line\nbreak.txt";
-    await writeFile(join(cwd, path), "original");
-    await git("add", path);
-    await git(
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@example.invalid",
-      "commit",
-      "-qm",
-      "path fixture",
-    );
-    await writeFile(join(cwd, "staged.txt"), "staged");
-    await git("add", "staged.txt");
-    await writeFile(join(cwd, path), "dirty before run");
-    await writeFile(join(cwd, "old-untracked.txt"), "already here");
-    await fake(`
+  // Win32 filenames cannot contain control characters, including a newline.
+  describe.each([" ", "\n"])(
+    "Git status with separator %j in filenames",
+    (separator) => {
+      it.skipIf(process.platform === "win32" && separator === "\n")(
+        "reports status changes and new untracked files, excluding untouched dirty paths",
+        async () => {
+          const path = `line${separator}break.txt`;
+          const newPath = `new/line${separator}break.txt`;
+          await writeFile(join(cwd, path), "original");
+          await git("add", path);
+          await git(
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "path fixture",
+          );
+          await writeFile(join(cwd, "staged.txt"), "staged");
+          await git("add", "staged.txt");
+          await writeFile(join(cwd, path), "dirty before run");
+          await writeFile(join(cwd, "old-untracked.txt"), "already here");
+          await fake(`
       fs.writeFileSync('tracked.txt', 'changed');
       fs.writeFileSync('staged.txt', 'also unstaged');
       fs.mkdirSync('new');
       fs.writeFileSync('new/untracked.txt', 'new');
-      fs.writeFileSync('new/line\\nbreak.txt', 'new');
+      fs.writeFileSync(${JSON.stringify(newPath)}, 'new');
     `);
-    const result = await new CommandAgentAdapter({
-      command: [binary],
-      env,
-    }).run({ prompt: "task", cwd });
-    expect(result.changedFiles).toEqual([
-      "new/line\nbreak.txt",
-      "new/untracked.txt",
-      "staged.txt",
-      "tracked.txt",
-    ]);
-  });
+          const result = await new CommandAgentAdapter({
+            command: [binary],
+            env,
+          }).run({ prompt: "task", cwd });
+          expect(result.changedFiles).toEqual([
+            newPath,
+            "new/untracked.txt",
+            "staged.txt",
+            "tracked.txt",
+          ]);
+        },
+      );
+    },
+  );
 
   it("reports paths that become clean or disappear and parses rename sources", async () => {
     await writeFile(join(cwd, "tracked.txt"), "dirty");
@@ -640,17 +651,25 @@ describe("native adapters (fake binaries only)", () => {
     ]);
   });
 
-  it.each(["new name.txt", "new\nname.txt"])(
-    "reports both paths of a new staged rename to %j",
-    async (destination) => {
-      await fake(
-        `require('node:child_process').execFileSync('git', ['mv', 'tracked.txt', ${JSON.stringify(destination)}]);`,
+  describe.each(["new name.txt", "new\nname.txt"])(
+    "staged rename to %j",
+    (destination) => {
+      // Newline names are valid on POSIX but unsupported by the Win32 filesystem.
+      it.skipIf(process.platform === "win32" && destination.includes("\n"))(
+        "reports both paths of a new staged rename",
+        async () => {
+          await fake(
+            `require('node:child_process').execFileSync('git', ['mv', 'tracked.txt', ${JSON.stringify(destination)}]);`,
+          );
+          const result = await new CommandAgentAdapter({
+            command: [binary],
+            env,
+          }).run({ prompt: "task", cwd });
+          expect(result.changedFiles).toEqual(
+            [destination, "tracked.txt"].sort(),
+          );
+        },
       );
-      const result = await new CommandAgentAdapter({
-        command: [binary],
-        env,
-      }).run({ prompt: "task", cwd });
-      expect(result.changedFiles).toEqual([destination, "tracked.txt"].sort());
     },
   );
 

@@ -4,10 +4,19 @@ import {
   chmodSync,
   writeFileSync,
   statSync,
+  realpathSync,
   symlinkSync as fsSymlinkSync,
 } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
+/** Canonicalize Windows 8.3 aliases as well as symlinks before comparing paths. */
+export const canonicalPath = (path: string) =>
+  process.platform === "win32" ? realpathSync.native(path) : path;
+
+/** Portable spelling for comparisons that explicitly expect slash-separated paths. */
+export const slashPath = (path: string) =>
+  process.platform === "win32" ? path.replaceAll("\\", "/") : path;
 
 export const executablePath = (path: string) =>
   process.platform === "win32" ? `${path}.cmd` : path;
@@ -19,7 +28,7 @@ export function writeNodeExecutable(path: string, body: string): void {
     writeFileSync(script, body);
     writeFileSync(
       path,
-      `@echo off\r\n"${process.execPath}" "%dp0%\\${basename(script)}" %*\r\n`,
+      `@echo off\r\n@set "dp0=%~dp0"\r\n"${process.execPath}" "%dp0%\\${basename(script)}" %*\r\n`,
     );
   } else {
     writeFileSync(path, `#!${process.execPath}\n${body}`);
