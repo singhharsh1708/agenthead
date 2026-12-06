@@ -2,6 +2,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  adaptiveBudget,
+  classifyTask,
   DEFAULT_ROUTING_AGENTS,
   DEFAULT_ROUTING_PROFILES,
   routeTask,
@@ -655,5 +657,46 @@ describe("figure data", () => {
         `${author!.agent}/${author!.model}`,
       );
     }
+  });
+
+  it("keeps the playground's route and context tabs to the shipped defaults", () => {
+    const html = read(join(docs, "_includes/playground.html")).replace(
+      /\s+/g,
+      " ",
+    );
+    // Route: the roles and agents agenthead route prints for the task.
+    const task = html.match(/agenthead route "([^"]+)"/)?.[1];
+    expect(task).toBeDefined();
+    const shown = [
+      ...html.matchAll(/<dt>([^<]+)<\/dt> <dd>([^<]+)<\/dd>/g),
+    ].map((match) => `${match[1]}: ${match[2]}`);
+    const roles = {
+      plan: "Planner",
+      implement: "Implementer",
+      verify: "Independent reviewer",
+    };
+    const agents: Record<string, string> = {
+      "claude-code": "Claude Code",
+      codex: "Codex",
+    };
+    expect(shown).toEqual(
+      routeTask({
+        task: task!,
+        taskClass: classifyTask(task!).class,
+        agents: DEFAULT_ROUTING_AGENTS,
+      }).map(({ role, agent }) => `${roles[role]}: ${agents[agent]}`),
+    );
+    // Context: the packed size is the default budget for the original size.
+    const tokens = (label: string) =>
+      Number(
+        html
+          .match(
+            new RegExp(`${label} ?</span ?> ?<span[^>]*>([\\d,]+) tokens`),
+          )?.[1]
+          ?.replaceAll(",", ""),
+      );
+    const original = tokens("Original context");
+    expect(original).toBeGreaterThan(0);
+    expect(tokens("Packed context")).toBe(adaptiveBudget(original));
   });
 });

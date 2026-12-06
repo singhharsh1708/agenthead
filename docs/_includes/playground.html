@@ -1,0 +1,179 @@
+{% comment %} Hero playground: one task through context, route, run and verify,
+as tabs (site.js adds the tab keys; without JS the four states are shown one
+after another). A simulated demo with example values and no model calls. The
+route tab names the agents of the default policy, and the context tab packs to
+the default budget, adaptiveBudget(48,000) = 2,400; docs.test.ts checks both. {%
+endcomment %}
+<section class="playground" aria-labelledby="playground-title">
+  <div class="playground-frame tabs" data-tabs>
+    <div class="playground-head">
+      <h2 class="playground-title" id="playground-title">
+        AgentHead Playground
+      </h2>
+      <p class="playground-label">Simulated demo</p>
+    </div>
+    <div class="playground-tabs" role="tablist" aria-label="Playground steps">
+      <button
+        class="playground-tab"
+        type="button"
+        role="tab"
+        id="pg-tab-context"
+        aria-selected="true"
+        aria-controls="pg-context"
+      >
+        Context
+      </button>
+      <button
+        class="playground-tab"
+        type="button"
+        role="tab"
+        id="pg-tab-route"
+        aria-selected="false"
+        aria-controls="pg-route"
+        tabindex="-1"
+      >
+        Route
+      </button>
+      <button
+        class="playground-tab"
+        type="button"
+        role="tab"
+        id="pg-tab-run"
+        aria-selected="false"
+        aria-controls="pg-run"
+        tabindex="-1"
+      >
+        Run
+      </button>
+      <button
+        class="playground-tab"
+        type="button"
+        role="tab"
+        id="pg-tab-verify"
+        aria-selected="false"
+        aria-controls="pg-verify"
+        tabindex="-1"
+      >
+        Verify
+      </button>
+    </div>
+    <div class="tab-panels">
+      <div
+        class="tab-panel playground-panel is-active"
+        role="tabpanel"
+        id="pg-context"
+        aria-labelledby="pg-tab-context"
+        tabindex="0"
+      >
+        <p class="tab-panel-title pg-step">Context</p>
+        <h3 class="pg-title">Pack project evidence</h3>
+        <div class="pg-meters">
+          <div class="pg-meter">
+            <p class="pg-meter-label">
+              <span>Original context</span
+              ><span class="pg-meter-value">48,000 tokens</span>
+            </p>
+            <span class="pg-meter-bar" aria-hidden="true"
+              ><span style="--w: 100%"></span
+            ></span>
+          </div>
+          <div class="pg-meter">
+            <p class="pg-meter-label">
+              <span>Packed context</span
+              ><span class="pg-meter-value">2,400 tokens</span>
+            </p>
+            <span class="pg-meter-bar" aria-hidden="true"
+              ><span style="--w: 5%"></span
+            ></span>
+          </div>
+        </div>
+        <p class="pg-note">Omitted evidence remains recoverable.</p>
+      </div>
+      <div
+        class="tab-panel playground-panel"
+        role="tabpanel"
+        id="pg-route"
+        aria-labelledby="pg-tab-route"
+        tabindex="0"
+      >
+        <p class="tab-panel-title pg-step">Route</p>
+        <h3 class="pg-title">
+          <code
+            ><span class="prompt" aria-hidden="true">$ </span>agenthead route
+            "Implement CSV export"</code
+          >
+        </h3>
+        <dl class="pg-roles">
+          <div>
+            <dt>Planner</dt>
+            <dd>Claude Code</dd>
+          </div>
+          <div>
+            <dt>Implementer</dt>
+            <dd>Claude Code</dd>
+          </div>
+          <div>
+            <dt>Independent reviewer</dt>
+            <dd>Codex</dd>
+          </div>
+        </dl>
+      </div>
+      <div
+        class="tab-panel playground-panel"
+        role="tabpanel"
+        id="pg-run"
+        aria-labelledby="pg-tab-run"
+        tabindex="0"
+      >
+        <p class="tab-panel-title pg-step">Run</p>
+        <h3 class="pg-title">
+          <code
+            ><span class="prompt" aria-hidden="true">$ </span>agenthead run
+            "Implement CSV export"</code
+          >
+        </h3>
+        <ol class="pg-steps">
+          <li><span class="pg-n" aria-hidden="true">01</span>Plan generated</li>
+          <li>
+            <span class="pg-n" aria-hidden="true">02</span>Implementation
+            completed
+          </li>
+          <li class="is-block">
+            <span class="pg-n" aria-hidden="true">03</span>BLOCK: reviewer
+            requested changes
+          </li>
+          <li>
+            <span class="pg-n" aria-hidden="true">04</span>Fix applied; fresh
+            review requested
+          </li>
+        </ol>
+      </div>
+      <div
+        class="tab-panel playground-panel"
+        role="tabpanel"
+        id="pg-verify"
+        aria-labelledby="pg-tab-verify"
+        tabindex="0"
+      >
+        <p class="tab-panel-title pg-step">Verify</p>
+        <h3 class="pg-title">Independent review and executed checks</h3>
+        <ul class="pg-checks">
+          <li>SHIP: independent review completed</li>
+          <li>Executed test suite: exit 0</li>
+          <li>Ledger: verified after passing executed checks</li>
+        </ul>
+        <p class="pg-aside">SHIP alone does not verify the ledger.</p>
+      </div>
+    </div>
+  </div>
+  <p class="playground-caption">
+    Example values, not measurements; nothing runs and no model is called. The
+    route tab names the agents the default policy picks for this task, and the
+    context tab packs to the default budget, one token in twenty of the
+    evidence. The reviewer's SHIP leaves the ledger unverified until executed
+    checks pass after the last change.
+    <a href="{{ '/conductor-run.html' | relative_url }}"
+      >Read the run protocol</a
+    >.
+  </p>
+</section>

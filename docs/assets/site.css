@@ -1737,6 +1737,263 @@ html.menu-locked {
   max-width: 52rem;
 }
 
+/* Playground: one task through context, route, run and verify. A frame of
+   the page colour holds a title row, four equal tabs and a filled panel. The
+   tabs are [data-tabs]; panels share a grid cell, so the frame keeps the
+   tallest panel's height on every screen. */
+.playground {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.playground-frame {
+  padding: var(--space-6);
+  border: 1px solid var(--frame-soft);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+}
+
+.playground-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-6);
+  margin-bottom: var(--space-5);
+}
+
+.playground-title {
+  margin: 0;
+  font-size: 1.4375rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.playground-label {
+  margin: 0;
+  color: var(--green);
+  font: 700 var(--text-2xs) / 1 var(--font-sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.playground-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.625rem;
+  margin-bottom: var(--space-4);
+}
+
+.playground-tab {
+  height: 2.5rem;
+  padding: 0 var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--fill);
+  color: var(--chip-text);
+  font: 700 0.9375rem / 1 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.playground-tab:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* Selected: a mint fill, and on light a dark mint edge as well, so the
+   state does not rest on a change of hue alone. */
+.playground-tab[aria-selected="true"] {
+  border-color: var(--tab-on-edge);
+  background: var(--tab-on);
+  color: var(--on-mint);
+}
+
+.playground-panel {
+  padding: var(--space-5);
+  border: 1px solid var(--frame-soft);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.playground .tab-panel:focus-visible {
+  outline-offset: 2px;
+}
+
+/* Phones hide inactive panels elsewhere; here they keep their cell. */
+.js .playground .tab-panel:not(.is-active) {
+  display: block;
+}
+
+html:not(.js) .playground .tab-panel + .tab-panel {
+  margin-top: var(--space-4);
+}
+
+.pg-step {
+  margin: 0 0 var(--space-2);
+  color: var(--green);
+  font: 700 var(--text-2xs) / 1 var(--font-sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pg-title {
+  margin: 0 0 var(--space-5);
+  font-size: 1.3125rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.pg-title code {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.pg-title .prompt {
+  color: var(--muted);
+}
+
+.pg-meters {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.pg-meter-label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  margin: 0 0 var(--space-2);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.pg-meter-value {
+  color: var(--chip-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.pg-meter-bar {
+  display: block;
+  height: 0.8125rem;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--track);
+}
+
+.pg-meter-bar > span {
+  display: block;
+  width: var(--w);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--bar);
+}
+
+.pg-note {
+  margin: var(--space-8) 0 0;
+  color: var(--green);
+  font-size: var(--text-base);
+}
+
+.pg-roles {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0;
+}
+
+.pg-roles > div {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(max-content, 1fr);
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.pg-roles dd {
+  margin: 0;
+  color: var(--green);
+  font-weight: 700;
+}
+
+.pg-steps,
+.pg-checks {
+  display: grid;
+  margin: 0;
+  padding: 0 0 0 var(--space-1);
+  color: var(--green);
+  font-size: var(--text-md);
+  line-height: 1.35;
+  list-style: none;
+}
+
+.pg-steps {
+  gap: var(--space-4);
+}
+
+.pg-checks {
+  gap: var(--space-6);
+}
+
+.pg-steps li {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.pg-n {
+  flex: none;
+  min-width: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pg-steps .is-block {
+  color: var(--warn);
+}
+
+.pg-aside {
+  margin: var(--space-6) 0 0 var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.playground-caption {
+  max-width: 52rem;
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+/* Phones: two rows of tabs and tighter padding. */
+@media (max-width: 639px) {
+  .playground-frame,
+  .playground-panel {
+    padding: var(--space-4);
+  }
+
+  .playground-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .pg-title {
+    font-size: var(--text-lg);
+  }
+
+  .pg-roles > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
 .section {
   padding-top: var(--space-24);
 }
