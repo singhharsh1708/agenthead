@@ -29,6 +29,13 @@ The npm workspaces are `core` (evidence, packing, ledger and memory), `cli`,
 `mcp`, `graph`, `conductor` (native agent adapters), and `bench`. Tests use fake
 agents or mocked API clients and do not require a model key. Python 3 is needed
 for the bundled Python task checks.
+`npm ci` uses better-sqlite3's bundled prebuild, so no C++ toolchain is needed.
+The root `package.json` denies its install script through `allowScripts`,
+because a lockfile install would otherwise compile it
+([#166](https://github.com/singhharsh1708/agenthead/issues/166)). npm 10, which
+ships with Node 22, ignores `allowScripts`; there, run `npm ci --ignore-scripts`
+instead.
+
 For a local harness dry run with no API calls:
 
 ```sh
@@ -56,8 +63,8 @@ Run `npm ci` first. CI preserves the following checks:
 The test job checks tarball installs, SQLite, graph WASM and MCP stdio offline.
 It also runs the packed CLI's `doctor --json` in a fresh temporary Git repo,
 accepting diagnostic exit codes 0, 1 and 2 while requiring schema version 1 and
-structured checks. Windows entries report failures without blocking while
-[issue #70](https://github.com/singhharsh1708/agenthead/issues/70) is open.
+structured checks. It also fails if better-sqlite3 was compiled instead of
+using its bundled prebuild. Every OS and Node combination is required.
 The matrix runs every test; real LSP and Windows benchmark sandbox support are
 tracked separately in [Install](install.md#platform-coverage).
 

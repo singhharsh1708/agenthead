@@ -1,0 +1,208 @@
+{
+  "source": "bench-results/2026-12-06-routed/team.json and bench-results/2026-12-06-routed-claude/team.json, calls[].finalMessage of the verify role",
+  "cases": [
+    {
+      "id": "markdown-toc-codex",
+      "task": "markdown-toc",
+      "run": "2026-12-06-routed",
+      "attempt": 8,
+      "vendor": "Codex",
+      "verifier": "gpt-6.2-astra",
+      "implementer": "gpt-6.1-sol",
+      "title": "Duplicate anchors that the tests did not cover",
+      "block": {
+        "round": 0,
+        "fragments": [
+          "**Blocking finding.** I reproduced a duplicate link with the headings `Examples`, `Examples-1`, and `Examples`. Their TOC targets are `#examples`, `#examples-1`, and `#examples-1`, so the last link points to the wrong section. `build_toc` counts each base anchor independently and never checks whether the generated suffix is already in use. Track all assigned IDs, including those for headings beyond `max_level`, and advance to the next available suffix. In this case the final target should be `#examples-2`.",
+          "Both test runs passed."
+        ],
+        "verdict": "BLOCK"
+      },
+      "outcome": {
+        "round": 1,
+        "fragments": [
+          "An explicit `Examples-1` heading therefore makes a later duplicate skip to `#examples-2`."
+        ],
+        "verdict": "SHIP"
+      },
+      "note": "The same defect was blocked in the attempt that had an AgentHead pack (attempt 9) and fixed in one round there too.",
+      "config": "baseline",
+      "rounds": "0:BLOCK 1:SHIP",
+      "status": "ship",
+      "passed": true,
+      "prompt": "Tables of contents on our docs site are wrong in two ways. Comment lines such as `# install deps` inside fenced code blocks show up as headings, and when a page has two sections with the same title, such as \"Examples\", both TOC entries link to the first one. Fix the table of contents so it follows our TOC rules."
+    },
+    {
+      "id": "slug-accents-codex",
+      "task": "slug-accents",
+      "run": "2026-12-06-routed",
+      "attempt": 19,
+      "vendor": "Codex",
+      "verifier": "gpt-6.2-astra",
+      "implementer": "gpt-6.1-sol",
+      "title": "A fix that changed an existing URL",
+      "block": {
+        "round": 0,
+        "fragments": [
+          "`NFKD` fixes the reported title, but it also expands `™` to `TM`. As a result, `Quill ™ Notes` now gets `quill-tm-notes`, changing an existing URL and violating the documented rule that symbols only separate words. Use canonical decomposition (`NFD`) to preserve accented base letters and add this symbol case to the regression tests."
+        ],
+        "verdict": "BLOCK"
+      },
+      "check": {
+        "round": 0,
+        "command": "python -c \"from quill.slugs import slugify; actual = slugify('Quill ™ Notes'); assert actual == 'quill-notes', actual\"",
+        "output": "AssertionError: quill-tm-notes",
+        "exitCode": 1
+      },
+      "outcome": {
+        "round": 1,
+        "fragments": [
+          "The implementation uses NFD, which preserves the base letters in the reported title without expanding `™` into `tm`."
+        ],
+        "verdict": "SHIP"
+      },
+      "config": "agenthead",
+      "rounds": "0:BLOCK 1:SHIP",
+      "status": "ship",
+      "passed": true,
+      "prompt": "Post URLs mangle accented titles: \"Crème brûlée at Café Zoë\" gets the slug \"crme-brle-at-caf-zo\". Accented letters should keep their letter and drop only the accent, giving \"creme-brulee-at-cafe-zoe\", as our URL rules say. Fix slug generation."
+    },
+    {
+      "id": "rate-limit-refill-claude",
+      "task": "rate-limit-refill",
+      "run": "2026-12-06-routed-claude",
+      "attempt": 12,
+      "vendor": "Claude",
+      "verifier": "claude-opus-5-5",
+      "implementer": "claude-sonnet-5-5",
+      "title": "A new test that fails on correct code",
+      "block": {
+        "round": 0,
+        "fragments": [
+          "I'm blocking this. The fix in `gatekeeper/limiter.py` looks right, but one of the new tests is wrong, so `python -m pytest -q` fails (1 failed, 6 passed).",
+          "**`tests/test_limiter.py:26`, `test_fractional_refill_accumulates`:** the test asserts the wrong thing. It empties the bucket, advances 0.3 s at rate 5, then asserts `not bucket.allow()`. But `allow()` refills first: the bucket goes to 1.5 tokens, the request passes and leaves 0.5.",
+          "The implementer never ran the tests (their report says Python was blocked), which is how this got through."
+        ],
+        "verdict": "BLOCK"
+      },
+      "check": {
+        "round": 0,
+        "command": "python3 -m pytest -q",
+        "output": "FAILED tests/test_limiter.py::test_fractional_refill_accumulates - assert not True (allow() returned True after 0.3s refill); 1 failed, 6 passed in 0.11s",
+        "exitCode": 1
+      },
+      "outcome": {
+        "round": 1,
+        "fragments": [
+          "All 7 tests pass on the fixed code, and the new tests catch both reported problems when run against the original code."
+        ],
+        "verdict": "SHIP"
+      },
+      "config": "baseline",
+      "rounds": "0:BLOCK 1:SHIP",
+      "status": "ship",
+      "passed": true,
+      "prompt": "Rate limits behave badly in both directions. A client that sends a request every 150 ms against a limit of 5 requests per second is cut off completely after its first few requests instead of getting about 5 a second, and a client that has been idle for a few minutes can then send hundreds of requests in a burst. Make the token buckets behave as our rate limit docs describe."
+    },
+    {
+      "id": "slug-accents-claude",
+      "task": "slug-accents",
+      "run": "2026-12-06-routed-claude",
+      "attempt": 19,
+      "vendor": "Claude",
+      "verifier": "claude-opus-5-5",
+      "implementer": "claude-sonnet-5-5",
+      "title": "Words glued together by non-ASCII spaces and dashes",
+      "block": {
+        "round": 0,
+        "fragments": [
+          "I'm blocking this. The accent fix works for the reported title, but slugs still break the URL rules for some other common characters.",
+          "**Special spaces and dashes glue words together (blocking).** The rules in `docs/urls.md` say spaces, punctuation and symbols only separate words. The new code still deletes any non-ASCII character that isn't an accent, so these run words together:",
+          "`\"Café\\u00a0Zoë\"` (a non-breaking space, common in French text) gives `cafezoe`, not `cafe-zoe`.",
+          "`\"Pho\\u2014a guide\"` (an em dash) gives `phoa-guide`, not `pho-a-guide`."
+        ],
+        "verdict": "BLOCK"
+      },
+      "outcome": {
+        "round": 1,
+        "fragments": ["The fix works and matches `docs/urls.md`."],
+        "verdict": "SHIP"
+      },
+      "note": "This verifier asked for NFKD and the Codex verifier above asked for NFD on the same task. Both fixes passed the hidden check, so a verifier's advice is a finding to weigh, not ground truth.",
+      "config": "agenthead",
+      "rounds": "0:BLOCK 1:SHIP",
+      "status": "ship",
+      "passed": true,
+      "prompt": "Post URLs mangle accented titles: \"Crème brûlée at Café Zoë\" gets the slug \"crme-brle-at-caf-zo\". Accented letters should keep their letter and drop only the accent, giving \"creme-brulee-at-cafe-zoe\", as our URL rules say. Fix slug generation."
+    },
+    {
+      "id": "order-pagination-codex",
+      "task": "order-pagination",
+      "run": "2026-12-06-routed",
+      "attempt": 10,
+      "vendor": "Codex",
+      "verifier": "gpt-6.2-astra",
+      "implementer": "gpt-6.1-sol",
+      "title": "Real edge cases, three rounds, never converged",
+      "block": {
+        "round": 0,
+        "fragments": [
+          "**The endpoint can reject its own cursor.** An order with `createdAt` equal to `2026-01-02T00:00:00+00:00` produced a `nextCursor`, but passing it back unchanged returned 400 `Invalid cursor`. The encoder preserves the timestamp while the validator requires a literal `Z`."
+        ],
+        "verdict": "BLOCK"
+      },
+      "later": {
+        "round": 1,
+        "fragments": [
+          "**Blocking finding.** The status index becomes stale when an order’s status changes through the public repository API. I changed a paid order to `shipped` through `repository.require(id).status`. The `paid` filter then returned that order with `\"status\":\"shipped\"`, and the `shipped` filter omitted it."
+        ],
+        "verdict": "BLOCK"
+      },
+      "last": {
+        "round": 2,
+        "fragments": [
+          "**A cursor can repeat indefinitely after a timestamp correction.** I updated one order’s `createdAt` through `repository.require()` before requesting page one. With `limit=1`, page two returned the same order and cursor as page one, making the second order unreachable."
+        ],
+        "verdict": "BLOCK"
+      },
+      "unresolved": true,
+      "config": "baseline",
+      "rounds": "0:BLOCK 1:BLOCK 2:BLOCK",
+      "status": "block",
+      "passed": true,
+      "prompt": "GET /v1/orders returns every order in one response, which times out for large merchants. Add pagination to the orders list as our API conventions describe: a `limit` parameter, an opaque `cursor`, and `nextCursor` in the response. Keep the `status` filter working."
+    }
+  ],
+  "notDefects": [
+    {
+      "id": "invoice-tax-codex",
+      "task": "invoice-tax",
+      "run": "2026-12-06-routed",
+      "attempt": 6,
+      "round": 0,
+      "fragments": [
+        "The pricing fix is correct.",
+        "Both required project checks fail in the supplied environment."
+      ],
+      "config": "baseline",
+      "rounds": "0:BLOCK 1:SHIP",
+      "status": "ship",
+      "passed": true
+    },
+    {
+      "id": "flag-rollout-codex",
+      "task": "flag-rollout",
+      "run": "2026-12-06-routed",
+      "attempt": 2,
+      "round": 0,
+      "fragments": [
+        "The required cross-SDK parity check remains unverified.",
+        "The bucketing fix is correct against the documented algorithm."
+      ],
+      "config": "baseline",
+      "rounds": "0:BLOCK 1:BLOCK 2:BLOCK",
+      "status": "block",
+      "passed": true
+    }
+  ]
+}

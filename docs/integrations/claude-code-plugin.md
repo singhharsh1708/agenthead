@@ -34,6 +34,10 @@ claude plugin marketplace add singhharsh1708/agenthead
 claude plugin install --scope project agenthead@agenthead-local
 ```
 
+Inside a Claude Code session the same two steps are `/plugin marketplace add
+singhharsh1708/agenthead` and `/plugin install agenthead@agenthead-local`. The
+marketplace is named `agenthead-local`, so `agenthead@agenthead` is not found.
+
 For an offline/local checkout, use its absolute path instead of the GitHub name
 in `marketplace add`. Remote marketplace installation needs network access;
 AgentHead itself operates locally.

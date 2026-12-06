@@ -1,4 +1,5 @@
 import { requirePython3 } from "../../../test/capabilities.js";
+import { holdDeadline } from "../../../test/deadline.js";
 import { hangingTree } from "../../../test/helpers.js";
 import { realpathSync } from "node:fs";
 import {
@@ -15,9 +16,15 @@ import { tmpdir } from "node:os";
 import { delimiter, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EvidenceStore } from "@agenthead/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareContext } from "./context.js";
-import { checkWorkspace, digestTree, loadTasks, type Task } from "./tasks.js";
+import {
+  checkWorkspace,
+  digestTree,
+  killActiveChecks,
+  loadTasks,
+  type Task,
+} from "./tasks.js";
 
 const bundled = fileURLToPath(new URL("../tasks/dry-run/", import.meta.url));
 let scratch: string;
@@ -140,14 +147,30 @@ it("kills a hanging check and everything it started after the timeout", async ()
     fixture: scratch,
     check: hangingTree(pidFile),
   };
-  const start = performance.now();
-  expect(await checkWorkspace(task, scratch, 400)).toBe("timeout");
-  expect(performance.now() - start).toBeLessThan(5000);
-  const grandchild = Number(await readFile(pidFile, "utf8"));
-  expect(grandchild).toBeGreaterThan(0);
-  expect(() => process.kill(grandchild, 0)).toThrow(
-    expect.objectContaining({ code: "ESRCH" }),
-  );
+  const deadline = holdDeadline(400);
+  const running = checkWorkspace(task, scratch, 400);
+  try {
+    let grandchild = 0;
+    await vi.waitFor(
+      async () => {
+        grandchild = Number(await readFile(pidFile, "utf8"));
+        expect(grandchild).toBeGreaterThan(0);
+        expect(() => process.kill(grandchild, 0)).not.toThrow();
+      },
+      { timeout: 10_000 },
+    );
+    deadline.fire();
+    expect(await running).toBe("timeout");
+    await vi.waitFor(() =>
+      expect(() => process.kill(grandchild, 0)).toThrow(
+        expect.objectContaining({ code: "ESRCH" }),
+      ),
+    );
+  } finally {
+    deadline.restore();
+    killActiveChecks();
+    await running;
+  }
 });
 
 it.each([

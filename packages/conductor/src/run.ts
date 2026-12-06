@@ -35,7 +35,7 @@ import { responseText } from "./response.js";
 import { messageTail, scrubFinalMessage } from "./output.js";
 import { verificationWorkspace } from "./verification-workspace.js";
 
-export const DEFAULT_BUDGET_TOKENS = 100_000;
+export const DEFAULT_BUDGET_TOKENS = 2_000_000;
 export const DEFAULT_VERIFY_TIMEOUT_MS = 900_000;
 /** Verify findings kept per attempt; bench results store every attempt. */
 export const VERIFY_FINDINGS_BYTES = 8 * 1024;
@@ -305,13 +305,20 @@ export async function runTask(
     );
   }
 
+  const budgetExceeded = (step: RunStep) =>
+    new BudgetStop(
+      `Token budget exceeded by ${step.role} call (${step.agent}/${step.model}, round ${fixRounds}): ${tokensUsed}/${budgetTokens} counted tokens; raise it with --budget-tokens ${Math.max(budgetTokens * 2, tokensUsed + 1)}`,
+    );
+
   async function dispatch(
     step: RunStep,
     prompt: string,
   ): Promise<{ result: RunResult; attempt: RunAttempt }> {
     const inputEstimate = approximateTokenCounter.count(prompt);
     if (tokensUsed + inputEstimate >= budgetTokens)
-      throw new BudgetStop("Token budget reached before the next agent run");
+      throw new BudgetStop(
+        `Token budget reached before ${step.role} call (${step.agent}/${step.model}, round ${fixRounds}); raise it with --budget-tokens ${budgetTokens * 2}`,
+      );
     const adapter = adapters.get(step.agent)!;
     const before = snapshot(cwd);
     trustedLedger = store.taskStatus(taskId);
@@ -623,12 +630,11 @@ export async function runTask(
             produced_by: step.agent,
             text: `${review.verdict}: ${review.findings}`,
           });
-          if (tokensUsed > budgetTokens)
-            throw new BudgetStop("Token budget exceeded by the last agent run");
+          if (tokensUsed > budgetTokens) throw budgetExceeded(step);
           return { step, result, review };
         }
-        if (tokensUsed > budgetTokens)
-          throw new BudgetStop("Token budget exceeded by the last agent run");
+        if (role === "plan") plan = clean(responseText(result.finalMessage));
+        if (tokensUsed > budgetTokens) throw budgetExceeded(step);
         if (role === "plan" && !responseText(result.finalMessage).trim())
           throw new Error("Planner returned an empty plan");
         return { step, result };
@@ -648,6 +654,7 @@ export async function runTask(
               attempt.downgradeReason = attempt.error;
           }
         }
+        if (tokensUsed > budgetTokens) throw budgetExceeded(step);
         failures.push(`${step.agent}: ${message(error)}`);
         store.ledgerAdd({
           kind: "inference",

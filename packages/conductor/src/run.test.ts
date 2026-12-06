@@ -1144,3 +1144,44 @@ it("preserves the real error when every verifier is cooling down after a blocked
     2,
   );
 });
+
+it.each([undefined, 100_000, 300_000])(
+  "handles native cache-write overhead with budget %s and identifies the exceeding call",
+  async (budgetTokens) => {
+    const { adapter, calls } = fake();
+    const original = adapter.run.bind(adapter);
+    adapter.run = async (options) => ({
+      ...(await original(options)),
+      usage: {
+        inputTokens: 900_000,
+        cachedTokens: 680_000,
+        cacheWriteTokens: 210_000,
+        outputTokens: 22_000,
+      },
+    });
+    const summary = await runTask(
+      { task: "Fix value", cwd, budgetTokens },
+      {
+        adapters: [adapter],
+        routeTask: route,
+        routingConfig: {},
+        verificationMode: "self",
+      },
+    );
+    expect(summary.budgetTokens).toBe(budgetTokens ?? 2_000_000);
+    expect(summary.plan).not.toBe("");
+    if (budgetTokens === undefined) {
+      expect(summary.status).toBe("ship");
+      expect(summary.tokensUsed).toBe(3 * 242_000);
+      expect(calls).toHaveLength(3);
+    } else {
+      expect(summary.status).toBe("budget");
+      expect(summary.reason).toContain(
+        budgetTokens === 100_000 ? "plan call" : "implement call",
+      );
+      expect(summary.reason).toContain("--budget-tokens");
+      expect(summary.reason).toContain("round 0");
+      expect(calls).toHaveLength(budgetTokens === 100_000 ? 1 : 2);
+    }
+  },
+);

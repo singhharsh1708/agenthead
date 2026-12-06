@@ -43,6 +43,11 @@ The header's GitHub link shows the star count from `site.github.stargazers_count
 which GitHub's Pages build fills in at build time; the link omits the count when
 it is missing. The site never calls the GitHub API for it.
 
+`llms.txt` and `llms-full.txt` are generated from the pages by
+`node scripts/generate-llms.mjs` and committed, because the Pages build runs
+Jekyll only. Run it after adding or editing a page; CI runs it with `--check` and
+fails when a page is missing from `llms.txt` or either file is stale.
+
 The figures are inline SVG drawn at build time, with no charting library. The
 interval plot and the cost and wall-time bars read `_data/intervals.yml`; the
 routed team figure reads `_data/routed.yml`; the routing figure reads

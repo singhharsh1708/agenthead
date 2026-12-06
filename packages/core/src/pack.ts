@@ -322,7 +322,7 @@ function editContextFirst(entries: readonly Candidate[]): Candidate[] {
   return [...entries].sort((a, b) => priority(a) - priority(b));
 }
 
-/** Fallback for reserved targets without a syntax outline: a window around task matches. */
+/** A recoverable window around task matches for reserved source files and documents. */
 function sourceExcerpt(
   entry: Candidate,
   taskWords: Set<string>,
@@ -349,7 +349,20 @@ function sourceExcerpt(
   const render = (from: number, to: number) =>
     `[Source excerpt: lines ${from + 1}-${to} of ${lines.length}; recover for full file]\n${lines.slice(from, to).join("\n")}`;
   let view = render(start, end);
-  if (counter.count(view, kind) > limit) return "";
+  if (counter.count(view, kind) > limit) {
+    if (entry.record.kind !== "doc") return "";
+    const points = [...lines[center]!];
+    const partial = (count: number) =>
+      `[Document excerpt: partial line ${center + 1} of ${lines.length}; recover for full text]\n${points.slice(0, count).join("")}`;
+    let low = 0,
+      high = points.length;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (counter.count(partial(middle), kind) <= limit) low = middle;
+      else high = middle - 1;
+    }
+    return low > 0 ? partial(low) : "";
+  }
   // Grow on both sides, retaining original line order and source text.
   while (start > 0 || end < lines.length) {
     let grew = false;
@@ -714,7 +727,10 @@ export function buildPack({
           view = outline;
           tokens = outlineTokens;
         }
-      } else if (reserved.includes(entry) && tokens > available) {
+      } else if (
+        (reserved.includes(entry) || entry.record.kind === "doc") &&
+        tokens > available
+      ) {
         const fallback = sourceExcerpt(entry, taskWords, available, counter);
         if (fallback) {
           view = fallback;
