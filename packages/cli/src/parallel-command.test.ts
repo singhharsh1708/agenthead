@@ -92,7 +92,11 @@ afterEach(() =>
 it("registers agenthead parallel and runs a three-part JSON plan with a fake executable", async () => {
   const handlers = signals.map((signal) => process.listeners(signal));
   const result = await agenthead(["parallel", planFile, "--json"]);
-  expect(result.code).toBe(0);
+  // Print the report and stderr if this fails, so a CI-only failure shows why (#163).
+  expect(
+    result.code,
+    `stdout: ${result.stdout}\nstderr: ${result.stderr}`,
+  ).toBe(0);
   expect(result.stderr).toBe("");
   expect(JSON.parse(result.stdout)).toMatchObject({
     status: "merged",
