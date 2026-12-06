@@ -32,7 +32,15 @@ account.
 
 ## Quick start
 
-Requires Node 22, 24 or 26. Install from npm:
+**Claude Code plugin.** With the executables on your `PATH` (the npm command
+below), two commands in Claude Code from your project root:
+
+```text
+/plugin marketplace add singhharsh1708/agenthead
+/plugin install agenthead@agenthead-local
+```
+
+**Everything else.** Requires Node 22, 24 or 26. Install from npm:
 
 ```sh
 npm install --global @agenthead/cli @agenthead/mcp
