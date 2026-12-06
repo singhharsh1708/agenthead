@@ -9,7 +9,7 @@
   Component reference (class, then use):
 
     .button              Link or button with a fill. Add one of
-      .button-primary      green fill; the main action in a section
+      .button-primary      mint fill, dark text; the main action
       .button-secondary    outlined; the second action
       .button-ghost        no frame until hover; a third, quieter action
       .button-lg           taller, for hero and closing actions
@@ -42,46 +42,65 @@
 :root {
   color-scheme: light dark;
 
-  /* Colour. Every text pair meets WCAG AA in both themes. */
-  --paper: light-dark(#f5f6f3, #0e140f);
-  --surface: light-dark(#fbfcf9, #131a13);
-  --code-bg: light-dark(#ebeee7, #151d15);
-  --hover: light-dark(#eceee8, #1a221a);
-  --soft: light-dark(#e2e9dd, #1b2a19);
-  --ink: light-dark(#1c231b, #e4e9de);
-  --muted: light-dark(#596256, #9da895);
-  --line: light-dark(#dadfd4, #232c22);
-  --line-strong: light-dark(#bfc6b8, #364234);
-  --grid: light-dark(#e3e6de, #1d261c);
-  --green: light-dark(#3c5937, #9cc48f);
-  --green-hover: light-dark(#2b4227, #b9d9ad);
-  --green-line: light-dark(rgb(60 89 55 / 0.38), rgb(156 196 143 / 0.42));
-  --on-green: light-dark(#ffffff, #0e140f);
-  --warn: light-dark(#7a5300, #e2c06f);
-  --warn-soft: light-dark(#f4ecd8, #29230f);
+  /* Colour: charcoal, a cool off-white and a mint accent (canvas #0b0d10,
+     surface #171d23, accent #9ee4ce, light #f5f7f8). --green is the accent:
+     dark mint for text on light, mint on dark. Every text pair meets WCAG AA
+     in both themes. */
+  --paper: light-dark(#f5f7f8, #0b0d10);
+  --surface: light-dark(#ffffff, #171d23);
+  /* Filled chips: menu items, tabs and the rows of the phone menu. */
+  --fill: light-dark(#e5eaed, #171d23);
+  --code-bg: light-dark(#eaeef0, #12171c);
+  --hover: light-dark(#dde3e7, #1f262e);
+  --soft: light-dark(#dcf2ea, #18332e);
+  --ink: light-dark(#10151b, #edf2f5);
+  --muted: light-dark(#52636b, #a1adb7);
+  --line: light-dark(#d3dbdf, #2b333c);
+  --line-strong: light-dark(#b4bfc5, #35404a);
+  --grid: light-dark(#e1e6e9, #1a2027);
+  --green: light-dark(#286b59, #9ee4ce);
+  --green-hover: light-dark(#1d5547, #c3f0e2);
+  --green-line: light-dark(rgb(40 107 89 / 0.38), rgb(158 228 206 / 0.42));
+  /* Mint fills keep dark text in both themes: primary buttons and the
+     selected playground tab (paler on light, with a dark mint edge). */
+  --mint: #9ee4ce;
+  --mint-hover: light-dark(#86d7bd, #bdeedf);
+  --on-mint: #0b0d10;
+  --tab-on: light-dark(#c7eee2, #9ee4ce);
+  --tab-on-edge: light-dark(#286b59, #9ee4ce);
+  /* Text on filled chips: ink on light, muted on dark. */
+  --chip-text: light-dark(#10151b, #a1adb7);
+  /* Outlines of the header bar and its menus, and of the playground. */
+  --frame: #35404a;
+  --frame-soft: light-dark(#ccd5da, #35404a);
+  /* Meter bars in the playground. */
+  --bar: light-dark(#438a77, #9ee4ce);
+  --track: light-dark(#d7e0e3, #35404a);
+  --warn: light-dark(#7a5300, #eab86d);
+  --warn-soft: light-dark(#f4ecd8, #2a2214);
   --danger: light-dark(#a3392b, #f0a090);
   --danger-soft: light-dark(#f6e3de, #2d1915);
   /* Omitted items in the pack drawing; dashed outlines carry the meaning. */
-  --faint: light-dark(#c9cfc2, #56634f);
-  --selection: light-dark(#d3dccd, #2b3d28);
+  --faint: light-dark(#c3ccd1, #4f5b66);
+  --selection: light-dark(#cdeee3, #1f3f37);
   --focus: var(--green);
-  --shadow-color: light-dark(rgb(28 35 27 / 0.16), rgb(0 0 0 / 0.55));
+  --shadow-color: light-dark(rgb(16 21 27 / 0.14), rgb(0 0 0 / 0.6));
 
   /* The terminal and chart tooltips stay dark in both themes. */
-  --term-bg: light-dark(#182017, #080c08);
-  --term-line: light-dark(#2d382b, #232c21);
-  --term-text: #e3e9dc;
-  --term-muted: #a2ad9a;
-  --term-green: #a3cc95;
-  --term-amber: #e0bf72;
-  --term-red: #ee9a89;
+  --term-bg: light-dark(#171d23, #0b0d10);
+  --term-line: light-dark(#35404a, #2b333c);
+  --term-text: #edf2f5;
+  --term-muted: #a1adb7;
+  --term-green: #9ee4ce;
+  --term-amber: #eab86d;
+  --term-red: #f0a090;
 
   /* Syntax colours for Rouge tokens. */
-  --syn-keyword: light-dark(#3c5937, #a8d09a);
-  --syn-string: light-dark(#79531c, #dcc58d);
-  --syn-name: light-dark(#2f5f6f, #8cc4d1);
+  --syn-keyword: light-dark(#286b59, #9ee4ce);
+  --syn-string: light-dark(#7d5418, #e3c48d);
+  --syn-name: light-dark(#2b5f7a, #8cc4e0);
   --syn-number: light-dark(#8a3f5f, #e6a9bd);
-  --syn-comment: light-dark(#5f685c, #8e9a87);
+  --syn-comment: light-dark(#56656d, #8d99a3);
 
   /* Type: one grotesque family; mono only for code. */
   --font-sans:
@@ -401,8 +420,8 @@ summary:hover {
   height: 2.5rem;
   padding: 0 var(--space-4);
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  font: 500 var(--text-sm) / 1 var(--font-sans);
+  border-radius: var(--radius-md);
+  font: 600 var(--text-sm) / 1 var(--font-sans);
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -424,13 +443,13 @@ summary:hover {
 }
 
 .button-primary {
-  background: var(--green);
-  color: var(--on-green);
+  background: var(--mint);
+  color: var(--on-mint);
 }
 
 .button-primary:hover {
-  background: var(--green-hover);
-  color: var(--on-green);
+  background: var(--mint-hover);
+  color: var(--on-mint);
 }
 
 .button-secondary {

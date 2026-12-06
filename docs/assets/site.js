@@ -9,7 +9,7 @@
   const root = document.documentElement;
   const toggle = document.querySelector(".theme-toggle");
   const dark = media("(prefers-color-scheme: dark)");
-  const colors = { light: "#f5f6f3", dark: "#0e140f" };
+  const colors = { light: "#f5f7f8", dark: "#0b0d10" };
   const saved = () => {
     try {
       const value = globalThis.localStorage.getItem("agenthead-theme");
