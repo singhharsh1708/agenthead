@@ -11,7 +11,7 @@ explicit decisions and tasks between agents.
 
 It ships as a TypeScript library, the `agenthead` CLI, and the `agenthead-mcp` stdio
 server. It is in early development. Version 0.2.0 is the first public npm release;
-[install from npm](install.md), use release tarballs or build from source.
+[install](install.md) with npm or Homebrew, or build from source.
 
 AgentHead needs no API key or subscription and makes no model calls. Your agent
 (Claude Code on any plan or API account, Codex, Cursor or any MCP client) uses its
