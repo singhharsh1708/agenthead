@@ -19,6 +19,9 @@ import { createInterface } from "node:readline";
 import { clearTimeout, setTimeout } from "node:timers";
 import { fileURLToPath, URL } from "node:url";
 
+// Windows CI runners are slower to spawn Node and run npm.
+const smokeTimeoutMs = process.platform === "win32" ? 300_000 : 60_000;
+
 const root = fileURLToPath(new URL("../", import.meta.url));
 const temp = realpathSync.native(
   mkdtempSync(join(tmpdir(), "agenthead-pack-")),
@@ -71,7 +74,7 @@ function run(command, args, cwd = project) {
     cwd,
     env,
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: smokeTimeoutMs,
     maxBuffer: 10 * 1024 * 1024,
   });
 }
@@ -517,7 +520,7 @@ graph.close();
       cwd: project,
       env,
       encoding: "utf8",
-      timeout: 60_000,
+      timeout: smokeTimeoutMs,
     },
   );
   assert.ok(
@@ -540,7 +543,7 @@ graph.close();
       cwd: doctorRepo,
       env,
       encoding: "utf8",
-      timeout: 60_000,
+      timeout: smokeTimeoutMs,
     },
   );
   assert.equal(smoke.error, undefined);
