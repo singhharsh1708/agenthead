@@ -5166,6 +5166,10 @@ For a local harness dry run with no API calls:
 npm run bench -- run --tasks packages/bench/tasks/dry-run --agent fake --fake-recover --repeats 3 --out report.json
 ```
 
+Locally, tests that need `python3` are skipped when it cannot run, and on
+Windows tests that create symlinks are skipped without Developer Mode or an
+elevated shell. CI never skips them.
+
 ## CI checks
 
 Run `npm ci` first. CI preserves the following checks:
