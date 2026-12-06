@@ -253,9 +253,49 @@ high) and
 [single.json](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/routing/single.json)
 (`gpt-6.2-astra` high for every role). Routing JSON contains `plan`, `implement`
 and `verify` targets with `agent`, `model` and `effort`. These fixed assignments
-have no implicit model fallback. The CLI uses the existing Codex login, with
-fresh ephemeral processes and isolated login-only homes for every role;
-no model SDK or new npm dependency is needed.
+have no implicit model fallback. Routing also accepts `agent: "claude-code"`
+with Claude models and efforts, for example:
+
+```json
+{
+  "plan": {
+    "agent": "claude-code",
+    "model": "claude-haiku-5-5",
+    "effort": "low"
+  },
+  "implement": {
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-5",
+    "effort": "high"
+  },
+  "verify": {
+    "agent": "claude-code",
+    "model": "claude-opus-5-5",
+    "effort": "high"
+  }
+}
+```
+
+Mixed teams work too: a Claude plan/implementation can use a Codex verifier.
+For a Claude single-model control, set all roles to the same Claude agent/model;
+verifier effort must remain medium or high. Authenticate the CLIs used by the
+route. Codex retains its existing file-backed login with fresh ephemeral
+processes and isolated login-only homes for every role. Claude Code retains
+native authentication but uses a fresh UUID session per call with session
+persistence disabled. User, project and local settings are excluded with
+`--setting-sources ""`; strict MCP configuration excludes inherited servers.
+Baseline has no MCP servers; AgentHead gets the same pack and recovery store
+as the Codex path, including noops. Claude verification uses conductor's
+fail-closed sandbox settings and policy probe, falling back to read-only with
+Bash denied if the sandbox cannot be confirmed. Binary overrides are
+`AGENTHEAD_BENCH_CLAUDE_BIN`, `AGENTHEAD_BENCH_CODEX_BIN` and
+`AGENTHEAD_BENCH_MCP_BIN`; no model SDK or new npm dependency is needed.
+
+The required `--pricing` file must cover every routed model, including Claude
+models. Claude's separately reported input, cache-read and cache-creation
+tokens are normalized before costing with those rates (`cacheWrite` prices
+cache creation). Neither the native CLI's dollar total nor the separate
+`--agent claude` API benchmark's built-in prices determine routed costs.
 
 For routed tasks whose hidden check directly invokes Python (`python`, `python3`
 or a versioned Python executable, including an absolute venv path), the harness
