@@ -85,21 +85,34 @@ suggestive, not yet proven. The tasks are small; Claude Sonnet 5.5 and Codex
 
 ## Results
 
-Routed team vs a single model, Codex only. The team plans and implements with
-`gpt-6.1-sol` and is reviewed by `gpt-6.2-astra`; the single model is
-`gpt-6.2-astra` in every role. All 40 attempts passed.
+Routed team vs a single model, in two separate runs. Codex: the team plans and
+implements with `gpt-6.1-sol` and is reviewed by `gpt-6.2-astra`; the single model
+is `gpt-6.2-astra` in every role; all 40 attempts passed. Claude: the team plans
+with Haiku 5.5, implements with Sonnet 5.5 and is reviewed by Opus 5.5; the single
+model is Opus 5.5 in every role; the team passed 20 of 20 attempts and the single
+model 18 of 20 (two baseline-context attempts failed because the conductor
+rejected the plan agent for modifying files).
 
-| Comparison                | Cost per success | 95% interval     | Wall time |
-| ------------------------- | ---------------- | ---------------- | --------- |
-| Team vs single, baseline  | -36.4%           | -46.1% to -22.7% | +58.9%    |
-| Team vs single, AgentHead | -39.5%           | -58.0% to -20.4% | +36.0%    |
-| AgentHead packs, team     | -6.8%            | -30.2% to +14.4% | -13.6%    |
-| AgentHead packs, single   | -2.0%            | -10.3% to +10.4% | +0.9%     |
+| Comparison                        | Cost per success | 95% interval     | Wall time |
+| --------------------------------- | ---------------- | ---------------- | --------- |
+| Codex, team vs single, baseline   | -36.4%           | -46.1% to -22.7% | +58.9%    |
+| Codex, team vs single, AgentHead  | -39.5%           | -58.0% to -20.4% | +36.0%    |
+| Codex, AgentHead packs, team      | -6.8%            | -30.2% to +14.4% | -13.6%    |
+| Codex, AgentHead packs, single    | -2.0%            | -10.3% to +10.4% | +0.9%     |
+| Claude, team vs single, baseline  | -48.4%           | -59.5% to -37.7% | -13.6%    |
+| Claude, team vs single, AgentHead | -44.6%           | -52.7% to -31.7% | -29.0%    |
+| Claude, AgentHead packs, team     | -5.3%            | -21.9% to +10.9% | -12.9%    |
+| Claude, AgentHead packs, single   | -11.9%           | -33.4% to +10.0% | +6.0%     |
 
-The team was cheaper per success and slower. The effect of AgentHead's packs is
-small and not significant. Method: 10 small tasks, 1 repeat, Codex routing, costs
-estimated from a price table. They are not invoices. Reports:
-[JSON](bench-results/2026-12-06-routed/), [Benchmarks](docs/benchmarks.md).
+The team was cheaper per success in both runs, slower with Codex and faster with
+Claude. The effect of AgentHead's packs is small and not significant: all four
+pack intervals cross zero. Method: 10 small tasks, 1 repeat per run, costs
+estimated from a price table (Anthropic's public list prices for Claude). They are
+not invoices. The Claude single model's baseline cost includes its two failed
+attempts; over the eight tasks both sides passed, the saving is -44.5%. Reports:
+[Codex JSON](bench-results/2026-12-06-routed/),
+[Claude JSON](bench-results/2026-12-06-routed-claude/),
+[Benchmarks](docs/benchmarks.md).
 
 ## Documentation
 

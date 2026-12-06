@@ -1,0 +1,17 @@
+{
+  "plan": {
+    "agent": "claude-code",
+    "model": "claude-opus-5-5",
+    "effort": "high"
+  },
+  "implement": {
+    "agent": "claude-code",
+    "model": "claude-opus-5-5",
+    "effort": "high"
+  },
+  "verify": {
+    "agent": "claude-code",
+    "model": "claude-opus-5-5",
+    "effort": "high"
+  }
+}

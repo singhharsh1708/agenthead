@@ -28,7 +28,7 @@ assign groups = "team,packs" | split: "," %}
       <p class="plot-label">
         <a
           href="https://github.com/{{ site.repository }}/blob/main/bench-results/{{ run.source }}"
-          >{{ run.name }}</a
+          >{{ run.vendor }}: {{ run.name }}</a
         >
         <span
           >{{ run.label_a }} ${{ run.cost_a }} vs {{ run.label_b | downcase }}
@@ -68,7 +68,7 @@ assign groups = "team,packs" | split: "," %}
           <circle class="plot-point" cx="{{ point }}%" cy="50%" r="6" />
         </svg>
         <div class="plot-tip" style="--x: {{ point }}%" aria-hidden="true">
-          <strong>{{ run.name }}</strong>
+          <strong>{{ run.vendor }}: {{ run.name }}</strong>
           <span></span><span>{{ run.label_b }}</span
           ><span>{{ run.label_a }}</span> <span>Cost per success</span
           ><span>${{ run.cost_b }}</span><span>${{ run.cost_a }}</span>
@@ -97,13 +97,21 @@ assign groups = "team,packs" | split: "," %}
   </div>
   <figcaption>
     Points show the change in estimated cost per success; bars show 95%
-    intervals. The two team intervals exclude zero; the two pack intervals cross
-    it. Ten small tasks, one repeat, Codex only: for the team,
-    <code>gpt-6.1-sol</code> plans (low effort) and implements (high) and
-    <code>gpt-6.2-astra</code> verifies; the single model,
-    <code>gpt-6.2-astra</code>, does every role. Costs are API-equivalent
-    estimates from the price table in each report, not bills. All 40 attempts
-    passed with no verifier downgrades; the team took 36–59% longer. Raw JSON:
+    intervals. The four team intervals exclude zero; the four pack intervals
+    cross it. Two separate runs, each on ten small tasks with one repeat. Codex:
+    the team has <code>gpt-6.1-sol</code> plan (low effort) and implement (high)
+    and <code>gpt-6.2-astra</code> verify; the single model,
+    <code>gpt-6.2-astra</code>, does every role. Claude: the team has
+    <code>claude-haiku-5-5</code> plan (low),
+    <code>claude-sonnet-5-5</code> implement (high) and
+    <code>claude-opus-5-5</code> verify (high); the single model,
+    <code>claude-opus-5-5</code>, does every role. Costs are API-equivalent
+    estimates from the price table in each report, not bills. All 40 Codex
+    attempts passed with no verifier downgrades, and the Codex team took 36–59%
+    longer. All 20 Claude team attempts passed; 18 of 20 single attempts did,
+    because in two baseline-context attempts the conductor rejected the plan
+    agent for modifying files; those failures count in the single model's cost.
+    The Claude team took 14–29% less wall time. Raw JSON, Codex:
     <a
       href="https://github.com/{{ site.repository }}/blob/main/bench-results/2026-12-06-routed/team.json"
       >team</a
@@ -114,6 +122,18 @@ assign groups = "team,packs" | split: "," %}
     >,
     <a
       href="https://github.com/{{ site.repository }}/blob/main/bench-results/2026-12-06-routed/comparison.json"
+      >comparison</a
+    >; Claude:
+    <a
+      href="https://github.com/{{ site.repository }}/blob/main/bench-results/2026-12-06-routed-claude/team.json"
+      >team</a
+    >,
+    <a
+      href="https://github.com/{{ site.repository }}/blob/main/bench-results/2026-12-06-routed-claude/single.json"
+      >single</a
+    >,
+    <a
+      href="https://github.com/{{ site.repository }}/blob/main/bench-results/2026-12-06-routed-claude/comparison.json"
       >comparison</a
     >.
   </figcaption>
@@ -141,8 +161,9 @@ assign groups = "team,packs" | split: "," %}
           0 | downcase %} {% assign rest = run.name | slice: 1, run.name.size %}
           <tr>
             <th scope="row">
-              {% if run.group == "team" %}Team vs single{% else %}AgentHead
-              packs vs baseline{% endif %}, {{ first }}{{ rest }}
+              {{ run.vendor }}: {% if run.group == "team" %}team vs single{%
+              else %}AgentHead packs vs baseline{% endif %}, {{ first }}{{ rest
+              }}
             </th>
             <td>{{ run.label_a }} ${{ run.cost_a }}</td>
             <td>{{ run.label_b }} ${{ run.cost_b }}</td>
