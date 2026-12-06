@@ -134,6 +134,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
                 "task",
                 "links",
                 "graph",
+                "diagram",
                 "setup",
                 "hook",
               ].includes(args[0]!) ||
@@ -320,6 +321,18 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
             }),
           );
           call(["graph", "index"]);
+          for (const kind of ["modules", "impact", "overview"]) {
+            const data = JSON.parse(
+              call([
+                "diagram",
+                kind,
+                ...(kind === "impact" ? ["answer", "--depth", "0"] : []),
+                "--evidence",
+              ]),
+            );
+            expect(data.output).toMatch(/^flowchart LR/);
+            expect(data.stats.representedFiles).toBeGreaterThan(0);
+          }
           for (const command of ["definitions", "references"])
             expect(JSON.parse(call([command, "main.ts:2:1"]))).toMatchObject({
               source: "graph",
@@ -405,6 +418,14 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
               ids: [record.id],
             });
             await tool("stats");
+            expect(
+              unenvelope(
+                await tool("diagram", { kind: "modules", evidence: true }),
+              ),
+            ).toMatchObject({
+              mermaid: expect.stringMatching(/^flowchart LR/),
+              stats: { representedFiles: expect.any(Number) },
+            });
             await tool("security_scope");
             await tool("security_show", { id: "unknown" });
             await tool("security_findings");

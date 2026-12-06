@@ -217,3 +217,45 @@ describe("routing learning", () => {
     expect(() => learnRouting([], { minSamples: 0 })).toThrow();
   });
 });
+
+it.each([true, false])(
+  "scores verifier agreement with passed=%s and skips self-reviews",
+  (passed) => {
+    const call = {
+      agent: "reviewer",
+      model: "m",
+      effort: "high",
+      cost: 1,
+      exitCode: 0,
+    };
+    const report = {
+      config: {},
+      attempts: [
+        {
+          taskId: "task",
+          taskClass: "feature",
+          passed,
+          conductor: {
+            calls: [
+              { ...call, agent: "author", role: "implement", round: 0 },
+              { ...call, role: "verify", verdict: "SHIP" },
+              { ...call, role: "verify", verdict: "BLOCK" },
+            ],
+          },
+        },
+      ],
+    };
+    const observations = benchObservations(report, "report").observations;
+    expect(observations.map((o) => o.success)).toEqual([
+      passed,
+      passed,
+      !passed,
+    ]);
+    report.attempts[0]!.conductor.calls[0]!.agent = "REVIEWER";
+    const self = benchObservations(report, "single").observations;
+    expect(self.map((o) => o.role)).toEqual(["implement"]);
+    expect(
+      learnRouting(self, { minSamples: 1 }).config.classes?.feature?.verify,
+    ).toBeUndefined();
+  },
+);

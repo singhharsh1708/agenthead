@@ -60,8 +60,11 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
 
   --agent fake|claude|codex|team|single
                                        fake is offline (default); claude uses the API;
-                                       codex/team/single use a local Codex CLI login
+                                       codex uses a local Codex CLI login;
+                                       team/single route local codex or claude-code CLIs
   --routing <file>                     Fixed plan/implement/verify JSON targets (team/single)
+                                       Each target sets agent, model and effort; Claude models:
+                                       claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5
   --budget-tokens <n>                  Conductor token budget (default 100000)
   --max-rounds <n>                     Conductor fix rounds, 0 to 2 (default 2)
   --tasks <dir>                        Task set (default: the bundled dry-run tasks for
@@ -70,7 +73,7 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
   --model <name>                       Model (default fake, or claude-sonnet-5-5 for claude)
   --effort <name>                      Codex reasoning effort (required with --agent codex)
   --pricing <file>                     JSON rates in USD per million tokens (required for
-                                       codex/team/single estimates; Claude prices are built in)
+                                       codex/team/single estimates; only --agent claude has built-in prices)
   --max-attempts <count>               Native agent total attempt cap (default and hard maximum 100)
   --attempt-timeout <seconds>          Wall-time per attempt: codex default 300, maximum 600;
                                        team/single default 1800, maximum 3600 (whole conductor run)
@@ -100,6 +103,9 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
 Each task/repeat runs baseline and agenthead (core buildPack). The fake gets raw
 context in baseline; Claude and Codex start from the prompt alone and explore.
 The side-by-side Markdown table is written to stdout.
+Routed Claude calls use fresh non-persistent sessions without user/project settings
+or inherited MCP servers. Override its binary with AGENTHEAD_BENCH_CLAUDE_BIN;
+AGENTHEAD_BENCH_CODEX_BIN and AGENTHEAD_BENCH_MCP_BIN also apply.
 `;
 
 export interface CliOptions {

@@ -240,18 +240,48 @@ the existing `AgentAdapter` interface.
 
 `--agent team` and `--agent single` run every task through conductor's
 `runTask`: plan, implement, then a fresh verification call, with up to two fix
-rounds. The CLI ships a Codex executor using the existing file-backed login;
-it uses no model SDK. **Real commands below consume your subscription usage.**
-Tests inject fake conductor adapters and never call real agents or model APIs:
+rounds. The CLI ships conductor's Codex and Claude Code adapters, using native
+authentication; it uses no model SDK. **Real commands below consume your agent usage.**
+Tests use injected adapters and fake native binaries; they never call real agents or model APIs:
 
 ```sh
-npm test -- packages/bench/src/routed.test.ts packages/bench/src/routed-docs.test.ts
+npm test -- packages/bench/src/routed.test.ts packages/bench/src/routed-native.test.ts packages/bench/src/routed-docs.test.ts
 ```
 
 Pass `--routing <file>` with exactly three role targets. This benchmark format
 fixes the assignments for every task; it is distinct from core's project
 `.agenthead/routing.json` profiles/classes format. Targets use core's existing
 validation (`agent`, `model`, `effort`); verifier effort must be medium or high.
+Use `agent: "claude-code"` for Claude Code, including `claude-haiku-5-5`,
+`claude-sonnet-5-5` and `claude-opus-5-5`. For example, a Claude team routing file is:
+
+```json
+{
+  "plan": {
+    "agent": "claude-code",
+    "model": "claude-haiku-5-5",
+    "effort": "low"
+  },
+  "implement": {
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-5",
+    "effort": "high"
+  },
+  "verify": {
+    "agent": "claude-code",
+    "model": "claude-opus-5-5",
+    "effort": "high"
+  }
+}
+```
+
+Mixed routing also works: replace `verify` with
+`{"agent":"codex","model":"gpt-6.2-astra","effort":"high"}` to verify Claude work
+with Codex. For a Claude single-model control, give all three roles the same
+Claude agent/model, with medium or high verifier effort. Authenticate each CLI
+used by your routing before running the benchmark. `--agent claude` remains the
+separate Messages API benchmark; Claude Code is selected through routing JSON.
+
 The shipped files are:
 
 | File                                                     | Plan                        | Implement                   | Verify                      |
@@ -269,20 +299,30 @@ control in conductor; normal conductor runs and core routing still enforce
 independent verification. Both modes use the same plan/review prompts, limits
 and fix loop.
 
-Each role starts a new ephemeral Codex process and login-only `CODEX_HOME`.
+Each Codex role starts a new ephemeral process and login-only `CODEX_HOME`.
 Personal config, sessions and skills are not copied. Rotated credentials are
 preserved before deleting the copy, including on failure and interruption.
-The existing binary overrides `AGENTHEAD_BENCH_CODEX_BIN` and
-`AGENTHEAD_BENCH_MCP_BIN` apply. Baseline has no MCP registration; AgentHead gets the
+Each Claude role starts a new process with a fresh UUID session and
+`--no-session-persistence`, retaining native login/API-key authentication.
+`--setting-sources ""` excludes user, project and local settings, and
+`--strict-mcp-config` restricts MCP to the explicit benchmark configuration.
+Claude verification uses conductor's sandbox settings and policy probe; if
+the sandbox cannot be confirmed, it falls back to read-only with Bash denied.
+No unrestricted Bash permission is added.
+The binary overrides `AGENTHEAD_BENCH_CODEX_BIN`, `AGENTHEAD_BENCH_CLAUDE_BIN`
+and `AGENTHEAD_BENCH_MCP_BIN` apply. Baseline has no MCP registration; AgentHead gets the
 same initial pack and MCP recovery store as the existing Codex benchmark,
 including noops. Fixture `.codex` configuration is rejected. Temporary Git
 metadata replaces any fixture metadata so conductor can snapshot changes and
 create disposable reviews. All evidence remains outside the agent workspace.
 
 First build and expose `agenthead-mcp` as in "Running Codex". Create a single
-`codex-prices.json` containing **both** model IDs, in the model-keyed format
+`codex-prices.json` containing **every routed** model ID, in the model-keyed format
 under "Estimated API-equivalent cost"; record the applicable pricing source
-and date alongside it. There are no assumed current prices. Then run the
+and date alongside it. Claude Code usage includes uncached input, cache reads,
+cache writes and output; costs use your `--pricing` rates, including `cacheWrite`
+for cache creation. The native CLI's reported dollar total and the API adapter's
+built-in Claude prices are not used. There are no assumed current prices. Then run the
 coding tasks, using identical flags and the same task set on both sides:
 
 ```sh
@@ -363,7 +403,8 @@ or large-repository results.
 Library callers use `new RoutedAgentAdapter("team" | "single", adapters?)`
 with `RunConfig.routing`, `pricing`, `budgetTokens` and `maxRounds`. The optional
 adapters implement conductor's `AgentAdapter` interface (for custom agents or
-offline tests). The CLI uses Codex only. `buildRoutedComparison(team, single)`,
+offline tests). The CLI supports Codex and Claude Code, including mixed routes.
+`buildRoutedComparison(team, single)`,
 `renderRoutedComparison` and the shared `serializeReport` produce comparison
 artifacts without executing agents.
 

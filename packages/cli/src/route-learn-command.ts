@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  copyFileSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -15,7 +17,13 @@ import {
   type RoutingConfig,
   type RoutingLearning,
 } from "@agenthead/core";
-import { emit, parse, UsageError, type Context } from "./context.js";
+import {
+  CommandError,
+  emit,
+  parse,
+  UsageError,
+  type Context,
+} from "./context.js";
 
 export const learningFile = join(".agenthead", "routing-learning.json");
 export const configHash = (config: RoutingConfig) =>
@@ -79,16 +87,29 @@ export async function routeLearn(args: string[], ctx: Context): Promise<void> {
     throw new UsageError("--tolerance must be between 0 and 1");
   if (!Number.isSafeInteger(minSamples) || minSamples < 1)
     throw new UsageError("--min-samples must be a positive integer");
-  const reports = [
-    ...new Set(values.from.map((path) => resolve(ctx.cwd, path))),
-  ].map((path) =>
-    benchObservations(JSON.parse(readFileSync(path, "utf8")), path),
-  );
+  const reports: ReturnType<typeof benchObservations>[] = [];
+  const warnings: string[] = [];
+  for (const path of new Set(
+    values.from.map((path) => resolve(ctx.cwd, path)),
+  )) {
+    try {
+      reports.push(
+        benchObservations(JSON.parse(readFileSync(path, "utf8")), path),
+      );
+    } catch (error) {
+      const warning = `Warning: skipped ${path}: ${error instanceof Error ? error.message : String(error)}`;
+      warnings.push(warning);
+      ctx.stderr.write(warning + "\n");
+    }
+  }
+  if (!reports.length) throw new CommandError("No valid --from reports");
   const data = learnRouting(
     reports.flatMap((report) => report.observations),
     { tolerance, minSamples, config: loadRoutingConfig(ctx.cwd) },
   );
-  data.warnings = [...new Set(reports.flatMap((report) => report.warnings))];
+  data.warnings = [
+    ...new Set([...warnings, ...reports.flatMap((report) => report.warnings)]),
+  ];
   const evidence = { ...data, configHash: configHash(data.config) };
   if (!values["dry-run"]) {
     const boundary = new WorkspaceBoundary(ctx.cwd);
@@ -97,8 +118,12 @@ export async function routeLearn(args: string[], ctx: Context): Promise<void> {
       join(".agenthead", "routing.json"),
     );
     const evidencePath = boundary.resolveStorage(learningFile);
+    const backupPath = boundary.resolveStorage(
+      join(".agenthead", "routing.json.bak"),
+    );
     mkdirSync(dirname(configPath), { recursive: true });
     writeJson(evidencePath, evidence);
+    if (existsSync(configPath)) copyFileSync(configPath, backupPath);
     writeJson(configPath, data.config);
   }
   emit(

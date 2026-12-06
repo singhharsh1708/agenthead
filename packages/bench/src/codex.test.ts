@@ -88,6 +88,8 @@ beforeEach(async () => {
     AGENTHEAD_BENCH_MCP_BIN: join(root, "agenthead mcp"),
     OPENAI_API_KEY: "must-not-reach-child",
     ANTHROPIC_API_KEY: "must-not-reach-child",
+    DEVIN_API_KEY: "must-not-reach-child",
+    CURSOR_API_KEY: "must-not-reach-child",
     TMPDIR: root,
   };
   config = {
@@ -118,7 +120,7 @@ async function fake(body: string) {
   await chmod(binary, 0o755);
 }
 const solve = `fs.copyFileSync('input.txt', 'answer.txt');\n`;
-const record = `fs.appendFileSync(${JSON.stringify("RECORD")}, JSON.stringify({args: process.argv.slice(2), cwd: process.cwd(), stdin: prompt, home: process.env.CODEX_HOME, files: fs.readdirSync(process.env.CODEX_HOME), auth: fs.readFileSync(process.env.CODEX_HOME + '/auth.json', 'utf8'), key: process.env.OPENAI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY}) + '\\n');\n`;
+const record = `fs.appendFileSync(${JSON.stringify("RECORD")}, JSON.stringify({args: process.argv.slice(2), cwd: process.cwd(), stdin: prompt, home: process.env.CODEX_HOME, files: fs.readdirSync(process.env.CODEX_HOME), auth: fs.readFileSync(process.env.CODEX_HOME + '/auth.json', 'utf8'), key: process.env.OPENAI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY, devin: process.env.DEVIN_API_KEY, cursor: process.env.CURSOR_API_KEY}) + '\\n');\n`;
 async function recordings() {
   return (await readFile(join(root, "record"), "utf8"))
     .trim()
@@ -134,6 +136,8 @@ async function recordings() {
           auth: string;
           key?: string;
           anthropic?: string;
+          devin?: string;
+          cursor?: string;
         },
     );
 }
@@ -226,6 +230,8 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       expect(call.auth).toBe('{"fake":"offline-login"}');
       expect(call.key).toBeUndefined();
       expect(call.anthropic).toBeUndefined();
+      expect(call.devin).toBeUndefined();
+      expect(call.cursor).toBeUndefined();
       expect(call.cwd).toMatch(
         /agenthead-workspaces-.*\/attempt-.*\/workspace$/,
       );

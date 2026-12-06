@@ -12,7 +12,9 @@ type Edges = Map<string, Set<string>>;
 export function createGraphSignals(
   snapshot: readonly FileGraph[],
   normalize: (file: string) => string,
-): GraphSignals {
+): GraphSignals & {
+  dependentDistance(from: readonly string[], to: string): number | undefined;
+} {
   const byFile = new Map(snapshot.map((graph) => [graph.file, graph]));
   const dependencies: Edges = new Map(
     snapshot.map(({ file }) => [file, new Set()]),
@@ -76,7 +78,18 @@ export function createGraphSignals(
 
   // buildPack asks about many candidates from the same roots. Traverse once.
   const distances = new WeakMap<readonly string[], Map<string, number>>();
+  const reverseDistances = new WeakMap<
+    readonly string[],
+    Map<string, number>
+  >();
   return {
+    dependentDistance(from, to) {
+      const file = knownFile(to);
+      if (!file) return undefined;
+      if (!reverseDistances.has(from))
+        reverseDistances.set(from, walk(dependents, from));
+      return reverseDistances.get(from)!.get(file);
+    },
     outline(file, hash) {
       const path = knownFile(file);
       const graph = path ? byFile.get(path) : undefined;

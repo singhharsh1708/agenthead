@@ -11,3 +11,13 @@ export type {
   Reference,
   SymbolDefinition,
 } from "./types.js";
+export { buildDiagram, diagramLimit } from "./diagrams.js";
+export type {
+  DiagramKind,
+  DiagramOptions,
+  DiagramNode,
+  DiagramEdge,
+  DiagramView,
+  EvidenceAnnotation,
+} from "./diagrams.js";
+export { renderMermaid, renderSvg, renderHtml } from "./diagram-renderers.js";

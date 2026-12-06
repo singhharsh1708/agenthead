@@ -127,6 +127,23 @@ export function benchObservations(
             : record(fixed, `${at}.routing.${role}`);
         const agent = conductor ? call.agent : config.agent;
         const model = conductor ? call.model : config.model;
+        // Self-reviews from single-agent benchmarks are not independent evidence.
+        if (
+          role === "verify" &&
+          calls.some((raw) => {
+            const author = record(raw, at);
+            return (
+              author.role === "implement" &&
+              typeof author.agent === "string" &&
+              typeof agent === "string" &&
+              agentId(author.agent) === agentId(agent) &&
+              typeof author.model === "string" &&
+              typeof model === "string" &&
+              author.model.toLowerCase() === model.toLowerCase()
+            );
+          })
+        )
+          continue;
         // Older conductor calls lacked effort; fixed bench routing supplies it.
         const effort =
           call.effort ??
@@ -159,11 +176,12 @@ export function benchObservations(
           cost,
           source: label,
           success:
-            attempt.passed &&
             !call.error &&
+            (role === "verify"
+              ? call.verdict === (attempt.passed ? "SHIP" : "BLOCK")
+              : attempt.passed) &&
             (!conductor ||
               (call.exitCode === 0 &&
-                (role !== "verify" || call.verdict === "SHIP") &&
                 (role !== "implement" || call.round === lastRound))),
         });
       }

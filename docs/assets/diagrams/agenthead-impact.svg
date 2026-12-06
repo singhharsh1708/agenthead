@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2142 676" width="2142" height="676" role="img" aria-labelledby="diagram-title">
+<title id="diagram-title">AgentHead impact diagram</title>
+<desc>10 files; 13 resolved imports. Arrows point from importer to dependency; dotted lines contain symbols.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="arrow"/></marker></defs>
+<style>:root{color-scheme:dark light;--background:#0b0d10;--surface:#171d23;--mint:#9ee4ce;--text:#f5f7f8;--muted:#a5b4bf;--border:#394650}@media(prefers-color-scheme:light){:root{--background:#f5f7f8;--surface:#ffffff;--mint:#21765d;--text:#171d23;--muted:#465660;--border:#b6c7ce}}text{font-family:ui-monospace,monospace;fill:var(--text)}.background{fill:var(--background)}.edge{fill:none;stroke:var(--mint);stroke-opacity:.65}.arrow{fill:var(--mint)}.cluster-box{fill:var(--surface);fill-opacity:.35;stroke:var(--border)}.node rect{fill:var(--surface);stroke:var(--border)}.node:hover rect,.node:focus rect{stroke:var(--mint);stroke-width:2}.group{font-size:11px;fill:var(--mint)}.subtitle{fill:var(--muted)}</style>
+<rect class="background" width="100%" height="100%"/>
+<g class="directory"><title>packages/graph/src</title><rect class="cluster-box" x="738" y="30" width="306" height="132" rx="12"/><text class="group" x="752" y="50">packages/graph/src</text></g>
+<g class="directory"><title>packages/graph/src</title><rect class="cluster-box" x="18" y="30" width="306" height="628" rx="12"/><text class="group" x="32" y="50">packages/graph/src</text></g>
+<g class="directory"><title>packages/graph/src</title><rect class="cluster-box" x="1098" y="30" width="306" height="132" rx="12"/><text class="group" x="1112" y="50">packages/graph/src</text></g>
+<g class="directory"><title>packages/graph/src</title><rect class="cluster-box" x="1458" y="30" width="306" height="132" rx="12"/><text class="group" x="1472" y="50">packages/graph/src</text></g>
+<g class="directory"><title>packages/graph/src</title><rect class="cluster-box" x="378" y="30" width="306" height="132" rx="12"/><text class="group" x="392" y="50">packages/graph/src</text></g>
+<g class="directory"><title>packages/graph/src</title><rect class="cluster-box" x="1818" y="30" width="306" height="132" rx="12"/><text class="group" x="1832" y="50">packages/graph/src</text></g>
+<path class="edge" d="M 1030 106 C 1071 106, 1071 106, 1112 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="1071" y="101" font-size="11">1</text>
+<path class="edge" d="M 310 602 C 351 602, 351 106, 392 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="351" y="349" font-size="11">1</text>
+<path class="edge" d="M 1390 106 C 1431 106, 1431 106, 1472 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="1431" y="101" font-size="11">1</text>
+<path class="edge" d="M 1390 106 C 1611 106, 1611 106, 1832 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="1611" y="101" font-size="11">1</text>
+<path class="edge" d="M 310 478 C 351 478, 351 106, 392 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="351" y="287" font-size="11">1</text>
+<path class="edge" d="M 1750 106 C 1791 106, 1791 106, 1832 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="1791" y="101" font-size="11">1</text>
+<path class="edge" d="M 310 354 C 351 354, 351 106, 392 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="351" y="225" font-size="11">1</text>
+<path class="edge" d="M 670 106 C 711 106, 711 106, 752 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="711" y="101" font-size="11">1</text>
+<path class="edge" d="M 670 106 C 891 106, 891 106, 1112 106" stroke-width="2" marker-end="url(#arrow)"><title>import: 2</title></path>
+<text x="891" y="101" font-size="11">2</text>
+<path class="edge" d="M 670 106 C 1251 106, 1251 106, 1832 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="1251" y="101" font-size="11">1</text>
+<path class="edge" d="M 310 230 C 351 230, 351 106, 392 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="351" y="163" font-size="11">1</text>
+<path class="edge" d="M 310 106 C 351 106, 351 106, 392 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="351" y="101" font-size="11">1</text>
+<g class="node" tabindex="0"><title>diagram-renderers.ts
+Directory: packages/graph/src
+Files: packages/graph/src/diagram-renderers.ts
+Exports: renderHtml, renderMermaid, renderSvg
+Dependency distance: 1</title><rect x="752" y="64" width="278" height="84" rx="8"/><text x="764" y="94" font-size="12">diagram-renderers.ts</text><text class="subtitle" x="764" y="122" font-size="11">exports: renderHtml, renderMerma…</text></g>
+<g class="node" tabindex="0"><title>diagrams.test.ts
+Directory: packages/graph/src
+Files: packages/graph/src/diagrams.test.ts
+Dependency distance: 2</title><rect x="32" y="560" width="278" height="84" rx="8"/><text x="44" y="590" font-size="12">diagrams.test.ts</text><text class="subtitle" x="44" y="618" font-size="11">file · 1 file(s) · depth 2</text></g>
+<g class="node" tabindex="0"><title>diagrams.ts
+Directory: packages/graph/src
+Files: packages/graph/src/diagrams.ts
+Exports: DiagramEdge, DiagramKind, DiagramNode, DiagramOptions, DiagramView, EvidenceAnnotation, buildDiagram, diagramLimit
+Dependency distance: 0</title><rect x="1112" y="64" width="278" height="84" rx="8"/><text x="1124" y="94" font-size="12">diagrams.ts</text><text class="subtitle" x="1124" y="122" font-size="11">exports: DiagramEdge, DiagramKin…</text></g>
+<g class="node" tabindex="0"><title>graph-signals.test.ts
+Directory: packages/graph/src
+Files: packages/graph/src/graph-signals.test.ts
+Dependency distance: 2</title><rect x="32" y="436" width="278" height="84" rx="8"/><text x="44" y="466" font-size="12">graph-signals.test.ts</text><text class="subtitle" x="44" y="494" font-size="11">file · 1 file(s) · depth 2</text></g>
+<g class="node" tabindex="0"><title>graph-signals.ts
+Directory: packages/graph/src
+Files: packages/graph/src/graph-signals.ts
+Exports: createGraphSignals
+Dependency distance: 1</title><rect x="1472" y="64" width="278" height="84" rx="8"/><text x="1484" y="94" font-size="12">graph-signals.ts</text><text class="subtitle" x="1484" y="122" font-size="11">exports: createGraphSignals</text></g>
+<g class="node" tabindex="0"><title>graph-store.test.ts
+Directory: packages/graph/src
+Files: packages/graph/src/graph-store.test.ts
+Dependency distance: 2</title><rect x="32" y="312" width="278" height="84" rx="8"/><text x="44" y="342" font-size="12">graph-store.test.ts</text><text class="subtitle" x="44" y="370" font-size="11">file · 1 file(s) · depth 2</text></g>
+<g class="node" tabindex="0"><title>index.ts
+Directory: packages/graph/src
+Files: packages/graph/src/index.ts
+Exports: Call, DiagramEdge, DiagramKind, DiagramNode, DiagramOptions, DiagramView, EvidenceAnnotation, FileGraph, GraphStore, Import, IndexReport, Language, LoadGraphSignalsOptions, Location, Reference, SymbolDefinition, buildDiagram, diagramLimit, loadGraphSignals, renderHtml, renderMermaid, renderSvg
+Dependency distance: 1</title><rect x="392" y="64" width="278" height="84" rx="8"/><text x="404" y="94" font-size="12">index.ts</text><text class="subtitle" x="404" y="122" font-size="11">exports: Call, DiagramEdge, Diag…</text></g>
+<g class="node" tabindex="0"><title>lsp-bridge.test.ts
+Directory: packages/graph/src
+Files: packages/graph/src/lsp-bridge.test.ts
+Dependency distance: 2</title><rect x="32" y="188" width="278" height="84" rx="8"/><text x="44" y="218" font-size="12">lsp-bridge.test.ts</text><text class="subtitle" x="44" y="246" font-size="11">file · 1 file(s) · depth 2</text></g>
+<g class="node" tabindex="0"><title>outlines.test.ts
+Directory: packages/graph/src
+Files: packages/graph/src/outlines.test.ts
+Dependency distance: 2</title><rect x="32" y="64" width="278" height="84" rx="8"/><text x="44" y="94" font-size="12">outlines.test.ts</text><text class="subtitle" x="44" y="122" font-size="11">file · 1 file(s) · depth 2</text></g>
+<g class="node" tabindex="0"><title>types.ts
+Directory: packages/graph/src
+Files: packages/graph/src/types.ts
+Exports: Call, FileGraph, Import, IndexReport, Language, Location, Reference, SymbolDefinition
+Dependency distance: 1</title><rect x="1832" y="64" width="278" height="84" rx="8"/><text x="1844" y="94" font-size="12">types.ts</text><text class="subtitle" x="1844" y="122" font-size="11">exports: Call, FileGraph, Import…</text></g>
+</svg>

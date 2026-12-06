@@ -4,6 +4,9 @@ product:
   - title: Context packs
     url: /packing.html
     text: Budgeted, recoverable evidence
+  - title: Architecture diagrams
+    url: /diagrams.html
+    text: Offline views of the code graph
   - title: Routing
     url: /routing.html
     text: Select agents and effort
@@ -25,7 +28,7 @@ docs:
     text: Connect your first agent
   - title: Install
     url: /install.html
-    text: Release tarballs or a build from source
+    text: npm, Homebrew or a build from source
   - title: CLI reference
     url: /cli.html
     text: Every agenthead command and its options

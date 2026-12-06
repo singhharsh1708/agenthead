@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -252,4 +253,61 @@ it("explains policy defaults with no data and rejects learning usage errors", as
     ["route", "learn", "--from", "x", "--min-samples", "0"],
   ])
     expect((await agenthead(args)).code).toBe(2);
+});
+
+it("skips bad input files with warnings, fails when all are bad, and backs up routing config", async () => {
+  writeFileSync(join(project, "bad.json"), "{");
+  writeFileSync(join(project, "invalid.json"), JSON.stringify({ config: {} }));
+  writeFileSync(
+    join(project, "good.json"),
+    JSON.stringify({
+      config: { agent: "codex", model: "m", effort: "high" },
+      attempts: [
+        { taskId: "feature", taskClass: "feature", passed: true, cost: 1 },
+      ],
+    }),
+  );
+  config({ roleTimeoutsMs: { verify: 12345 } });
+  const configPath = join(project, ".agenthead", "routing.json");
+  const original = readFileSync(configPath, "utf8");
+  const args = [
+    "route",
+    "learn",
+    "--from",
+    "missing.json",
+    "--from",
+    "bad.json",
+    "--from",
+    "invalid.json",
+  ];
+  const bad = await agenthead(args);
+  expect(bad.code).toBe(1);
+  expect(bad.stderr).toContain("No valid --from reports");
+  expect(readFileSync(configPath, "utf8")).toBe(original);
+  const preview = await agenthead([
+    ...args,
+    "--from",
+    "good.json",
+    "--dry-run",
+  ]);
+  expect(preview.code).toBe(0);
+  expect(preview.stderr).toContain("Warning: skipped");
+  expect(existsSync(configPath + ".bak")).toBe(false);
+  const result = await agenthead([
+    ...args,
+    "--from",
+    "good.json",
+    "--min-samples",
+    "1",
+    "--json",
+  ]);
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("missing.json");
+  expect(result.stderr).toContain("bad.json");
+  expect(result.stderr).toContain("invalid.json");
+  expect(JSON.parse(result.stdout).warnings).toHaveLength(3);
+  expect(readFileSync(configPath + ".bak", "utf8")).toBe(original);
+  expect(
+    JSON.parse(readFileSync(configPath, "utf8")).classes.feature.implement,
+  ).toHaveLength(1);
 });

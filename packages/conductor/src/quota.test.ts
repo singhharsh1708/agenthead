@@ -32,7 +32,7 @@ it.each([
       const binary = join(cwd, "fake-cli");
       await writeFile(
         binary,
-        `#!${process.execPath}\nprocess.stdin.resume(); process.stdin.on('end', () => { process.${Adapter === CodexAgentAdapter ? "stderr" : "stdout"}.write(${JSON.stringify(diagnostic)}); process.exit(1); });`,
+        `#!${process.execPath}\nprocess.stdin.resume(); process.stdin.on('end', () => { process.stderr.write(${JSON.stringify(diagnostic)}); process.exit(1); });`,
       );
       await chmod(binary, 0o755);
       const result = await new Adapter({
@@ -46,7 +46,7 @@ it.each([
     }
   },
 );
-it("uses explicit HTTP-style exit codes and leaves ordinary errors, successes and timeouts alone", () => {
+it("requires diagnostics even for HTTP-style exit codes and leaves successes and timeouts alone", () => {
   const base = {
     exitCode: 1,
     timedOut: false,
@@ -55,12 +55,49 @@ it("uses explicit HTTP-style exit codes and leaves ordinary errors, successes an
     finalMessage: "",
   };
   expect(quotaFailure(base)).toBeUndefined();
-  expect(quotaFailure({ ...base, exitCode: 429 })).toBe("rate-limit");
-  expect(quotaFailure({ ...base, exitCode: 402 })).toBe("quota");
+  expect(quotaFailure({ ...base, exitCode: 429 })).toBeUndefined();
+  expect(quotaFailure({ ...base, exitCode: 402 })).toBeUndefined();
   expect(
     quotaFailure({ ...base, exitCode: 0, stderrTail: "rate limit" }),
   ).toBeUndefined();
   expect(
     quotaFailure({ ...base, timedOut: true, stderrTail: "quota exceeded" }),
   ).toBeUndefined();
+});
+
+it.each([
+  "FAIL src/rateLimiter.test.ts > rate limiting returns 429",
+  "Implemented the rate-limited queue; tests fail: TypeError",
+  "expected Too Many Requests response but got 200",
+  "test: throws when no credits remain in wallet",
+  "FAIL rateLimiter.test.ts returns 429",
+])("ignores agent-written quota mentions: %s", (text) => {
+  for (const channel of ["stdoutTail", "finalMessage", "stderrTail"] as const) {
+    expect(
+      quotaFailure({
+        exitCode: 1,
+        timedOut: false,
+        stdoutTail: "",
+        stderrTail: "",
+        finalMessage: "",
+        [channel]: text,
+      }),
+    ).toBeUndefined();
+  }
+});
+it.each([
+  ["Devin HTTP 429", "rate-limit"],
+  ["Devin HTTP 402", "quota"],
+  ["Error: no credits remain", "quota"],
+  ["Error: Too Many Requests", "rate-limit"],
+])("accepts adapter and provider errors: %s", (stderrTail, expected) => {
+  expect(
+    quotaFailure({
+      exitCode: 1,
+      timedOut: false,
+      stdoutTail: "",
+      finalMessage: "",
+      stderrTail,
+    }),
+  ).toBe(expected);
 });

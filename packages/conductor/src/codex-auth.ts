@@ -89,6 +89,8 @@ export async function copyCodexAuth(
     "OPENAI_API_KEY",
     "CODEX_API_KEY",
     "ANTHROPIC_API_KEY",
+    "DEVIN_API_KEY",
+    "CURSOR_API_KEY",
     "PWD",
     "OLDPWD",
     "INIT_CWD",

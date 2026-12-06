@@ -370,7 +370,7 @@ export function checkEnvironment(
   for (const [name, value] of Object.entries(process.env)) {
     if (
       value === undefined ||
-      /^(ANTHROPIC_API_KEY|OPENAI_API_KEY|CODEX_API_KEY|CODEX_HOME)$/.test(
+      /^(ANTHROPIC_API_KEY|OPENAI_API_KEY|CODEX_API_KEY|DEVIN_API_KEY|CURSOR_API_KEY|CODEX_HOME)$/.test(
         name,
       ) ||
       /^(PWD|OLDPWD|INIT_CWD|_|TMPDIR|TMP|TEMP)$/.test(name) ||

@@ -324,6 +324,8 @@ class NativeAdapter implements AgentAdapter {
     )
       throw new RangeError("timeoutMs must be a positive integer below 2^31");
     const env = { ...this.#env, ...options.env };
+    delete env.DEVIN_API_KEY;
+    if (this.kind !== "cursor") delete env.CURSOR_API_KEY;
     const stdout = new OutputTail();
     const stderr = new OutputTail();
     const reader = new UsageReader(this.kind);

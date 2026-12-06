@@ -43,6 +43,9 @@ brief; detailed explains findings, tradeoffs or teaching steps as the task needs
   instead only when the server runs with `AGENTHEAD_LSP=on`, which is off by
   default because a language server can run project code. Each result says
   which source answered.
+- **Architecture diagrams**: `diagram` returns Mermaid and summary stats from
+  the last indexed code graph, with optional evidence counts. It runs offline
+  without model calls. Refresh the graph with agenthead graph index first.
 - **Worth keeping and not yet stored**: `ingest` it with its source. With the
   AgentHead hooks installed, complete Bash output is stored for you; output that
   Claude Code cut short is not.

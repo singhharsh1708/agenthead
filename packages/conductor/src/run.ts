@@ -159,9 +159,11 @@ export async function runTask(
   whole(cooldownMinutes, 1, "quotaCooldownMinutes");
   if (cooldownMinutes * 60_000 >= 2 ** 31)
     throw new TypeError("quotaCooldownMinutes is too large");
-  const cooledUntil = new Map<string, number>();
+  const cooledUntil = new Map<string, { until: number; error: string }>();
+  const cooldownKey = (step: RunStep) => `${step.role}:${step.agent}`;
   const cooldowns: AgentCooldown[] = [];
-  const cooling = (agent: string) => (cooledUntil.get(agent) ?? 0) > Date.now();
+  const cooling = (step: RunStep) =>
+    (cooledUntil.get(cooldownKey(step))?.until ?? 0) > Date.now();
   whole(budgetTokens, 1, "budgetTokens");
   whole(maxRounds, 0, "maxRounds");
   whole(timeoutMs, 1, "timeoutMs");
@@ -288,11 +290,12 @@ export async function runTask(
     };
   }
 
+  // Cooldowns gate dispatch, not structural independence: a temporary limit must
+  // not prevent implementation or hide a verifier failure behind availability.
   function canVerify(exclude?: RunStep): boolean {
     return candidates("verify").some(
       (step) =>
         live.has(step.agent) &&
-        !cooling(step.agent) &&
         step.agent !== "devin" &&
         (adapters.get(step.agent)?.roles?.includes("verify") ?? true) &&
         (selfVerification ||
@@ -411,17 +414,21 @@ export async function runTask(
     } catch (error) {
       const quota =
         attempt.quotaFailure ??
-        quotaFailure({
-          exitCode: 1,
-          timedOut: result?.timedOut ?? false,
-          stderrTail: message(error),
-          stdoutTail: "",
-          finalMessage: "",
-        });
+        (!result &&
+          quotaFailure({
+            exitCode: 1,
+            timedOut: false,
+            stderrTail: message(error),
+            stdoutTail: "",
+            finalMessage: "",
+          }));
       if (quota) attempt.quotaFailure = quota;
       if (attempt.quotaFailure) {
         const until = Date.now() + cooldownMinutes * 60_000;
-        cooledUntil.set(step.agent, until);
+        cooledUntil.set(cooldownKey(step), {
+          until,
+          error: clean(message(error)),
+        });
         attempt.cooldownUntil = new Date(until).toISOString();
         cooldowns.push({
           agent: step.agent,
@@ -534,9 +541,10 @@ export async function runTask(
     const failures: string[] = [];
     for (const step of choices) {
       const adapter = adapters.get(step.agent);
-      if (cooling(step.agent)) {
+      if (cooling(step)) {
+        const cooldown = cooledUntil.get(cooldownKey(step))!;
         failures.push(
-          `${step.agent} cooled down until ${new Date(cooledUntil.get(step.agent)!).toISOString()}`,
+          `${step.agent} cooled down until ${new Date(cooldown.until).toISOString()}: ${cooldown.error}`,
         );
         continue;
       }

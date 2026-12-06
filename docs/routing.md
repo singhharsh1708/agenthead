@@ -196,7 +196,9 @@ agenthead route explain "Implement CSV export"
 `--from` is repeatable and accepts benchmark report JSON, including routed
 `team`/`single` reports and nested `routed-team-vs-single` comparisons. Repeating
 the same resolved filename counts it once. Use distinct runs; supplying a
-comparison and its component reports counts those observations twice.
+comparison and its component reports counts those observations twice. Unreadable
+or invalid files print a warning and are skipped; the command fails if all inputs
+are invalid.
 The command prints one row per task class, role, agent, model and effort, with
 sample/success counts, success rate, total USD and USD per success. All failed
 calls contribute cost. Zero successes produces `n/a`, never a free option.
@@ -213,10 +215,13 @@ pricing table can supply a missing call cost. Ordinary attempts describe the
 `implement` role; routed calls describe all three roles. Routed attempt totals
 are not added to their call costs.
 
-Success means the benchmark's hidden check passed and the call had no error.
-Routed calls additionally require exit 0. Implementation calls preceding the
-last fix round count as failures, and verification calls require the conductor's
-final `SHIP` verdict. Planning is credited using downstream benchmark success.
+Implementation and planning success require the benchmark's hidden check to pass
+and the call to have no error. Routed calls additionally require exit 0.
+Implementation calls preceding the last fix round count as failures. Verification
+success means the final verdict agrees with the hidden check: `SHIP` on passed
+attempts and `BLOCK` on failed attempts. Self-reviews where the verifier and
+implementer have the same agent/model identity are skipped.
+Planning is credited using downstream benchmark success.
 These are outcome associations, not isolated measurements of each role's quality.
 
 The minimum sample count defaults to 3. Among options meeting that count, the
@@ -232,7 +237,8 @@ Learning cannot disable that rule; an unsafe override is skipped by routing.
 
 The command writes the suggested `.agenthead/routing.json` and a companion
 `.agenthead/routing-learning.json` with counts, thresholds, report paths and a
-configuration hash. Review the suggestion before running agents. `--dry-run`
+configuration hash. Before replacing existing routing config, it copies the file
+to `.agenthead/routing.json.bak`. Review the suggestion before running agents. `--dry-run`
 prints it without creating directories or writing files. `--json` returns both
 metrics and the suggested configuration. No initialized evidence store is needed;
 configuration symlinks are refused.

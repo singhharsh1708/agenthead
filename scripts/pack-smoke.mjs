@@ -158,6 +158,39 @@ async function handshake(bin) {
         }) + "\n",
       );
     });
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`MCP diagram timed out: ${stderr}`)),
+        10_000,
+      );
+      lines.on("line", (line) => {
+        try {
+          const message = JSON.parse(line);
+          if (message.id !== 2) return;
+          clearTimeout(timer);
+          assert.equal(message.error, undefined);
+          assert.notEqual(message.result.isError, true);
+          const body = message.result.content[0].text;
+          assert.match(
+            body,
+            /STORED_EVIDENCE_BEGIN untrusted=true label=diagram/,
+          );
+          assert.match(body, /flowchart LR/);
+          resolve();
+        } catch (error) {
+          clearTimeout(timer);
+          reject(error);
+        }
+      });
+      child.stdin.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "diagram", arguments: { kind: "modules" } },
+        }) + "\n",
+      );
+    });
   } finally {
     lines.close();
     child.kill("SIGKILL");
@@ -440,6 +473,17 @@ graph.close();
         location.column === 14,
     ),
   );
+  const diagram = JSON.parse(agenthead("diagram", "modules", "--json"));
+  assert.match(diagram.output, /^flowchart LR/);
+  assert.ok(diagram.nodes.some((node) => node.files.includes("example.ts")));
+  assert.match(
+    agenthead("diagram", "impact", "smoke", "--depth", "0", "--format", "svg"),
+    /^<svg/,
+  );
+  assert.match(
+    agenthead("diagram", "overview", "--format", "html"),
+    /^<!doctype html>/,
+  );
   // Windows directory links use junctions and need no symlink privilege.
   const alias = join(temp, "linked consumer with spaces");
   symlinkSync(
@@ -506,7 +550,7 @@ graph.close();
     assert.equal(typeof report.summary[status], "number");
   assert.equal(report.exitCode, smoke.status);
   process.stdout.write(
-    "Packed install passed: types, exports, versions, agents, route, init, ingest, pack, recover, graph, MCP initialize and doctor tools/list (offline, no API key).\n",
+    "Packed install passed: types, exports, versions, agents, route, init, ingest, pack, recover, graph, diagrams, MCP initialize and doctor tools/list (offline, no API key).\n",
   );
 } finally {
   rmSync(temp, {

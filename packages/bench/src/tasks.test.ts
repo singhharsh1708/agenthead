@@ -148,30 +148,34 @@ it("kills a hanging check and everything it started after the timeout", async ()
   );
 });
 
-it.each(["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME"])(
-  "runs checks without %s in their environment",
-  async (name) => {
-    const saved = process.env[name];
-    process.env[name] = "test-not-for-checks";
-    try {
-      const task: Task = {
-        id: "env",
-        group: "text",
-        prompt: "",
-        fixture: scratch,
-        check: [
-          "node",
-          "-e",
-          `process.exitCode = ${JSON.stringify(name)} in process.env || !process.env.PATH ? 1 : 0`,
-        ],
-      };
-      expect(await checkWorkspace(task, scratch)).toBe("passed");
-    } finally {
-      if (saved === undefined) delete process.env[name];
-      else process.env[name] = saved;
-    }
-  },
-);
+it.each([
+  "ANTHROPIC_API_KEY",
+  "OPENAI_API_KEY",
+  "CODEX_API_KEY",
+  "DEVIN_API_KEY",
+  "CURSOR_API_KEY",
+  "CODEX_HOME",
+])("runs checks without %s in their environment", async (name) => {
+  const saved = process.env[name];
+  process.env[name] = "test-not-for-checks";
+  try {
+    const task: Task = {
+      id: "env",
+      group: "text",
+      prompt: "",
+      fixture: scratch,
+      check: [
+        "node",
+        "-e",
+        `process.exitCode = ${JSON.stringify(name)} in process.env || !process.env.PATH ? 1 : 0`,
+      ],
+    };
+    expect(await checkWorkspace(task, scratch)).toBe("passed");
+  } finally {
+    if (saved === undefined) delete process.env[name];
+    else process.env[name] = saved;
+  }
+});
 
 describe("coding tasks", () => {
   const coding = fileURLToPath(new URL("../tasks/coding/", import.meta.url));

@@ -859,3 +859,26 @@ it("never emits a bare Bash allow for any Claude permission or verification opti
       );
     }
 });
+
+it.each([ClaudeAgentAdapter, CodexAgentAdapter, CursorAgentAdapter])(
+  "strips unrelated provider keys from %s child environments, including overrides",
+  async (Adapter) => {
+    await fake(record);
+    env.DEVIN_API_KEY = "parent-devin-secret";
+    env.CURSOR_API_KEY = "parent-cursor-secret";
+    await new Adapter({ binary, env }).run({
+      cwd,
+      prompt: "task",
+      env: {
+        DEVIN_API_KEY: "override-devin-secret",
+        CURSOR_API_KEY: "override-cursor-secret",
+      },
+    });
+    const child = (await recordings()).env;
+    expect(child.DEVIN_API_KEY).toBeUndefined();
+    expect(child.CURSOR_API_KEY).toBe(
+      Adapter === CursorAgentAdapter ? "override-cursor-secret" : undefined,
+    );
+    expect(env.DEVIN_API_KEY).toBe("parent-devin-secret");
+  },
+);

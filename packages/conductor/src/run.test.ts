@@ -837,7 +837,7 @@ it.each([
 );
 
 it.each(["plan", "implement", "verify"] as const)(
-  "cools down quota-limited agents across roles and models after %s failure",
+  "cools down quota-limited agents across models in the same role after %s failure",
   async (failedRole) => {
     const calls: string[] = [];
     const adapters = ["limited", "author", "reviewer"].map(
@@ -851,8 +851,8 @@ it.each(["plan", "implement", "verify"] as const)(
               exitCode: 1,
               changedFiles: [],
               finalMessage: "",
-              stdoutTail: '{"error":"usage_limit_reached"}',
-              stderrTail: "",
+              stdoutTail: "",
+              stderrTail: '{"error":"usage_limit_reached"}',
               timedOut: false,
             };
           if (role === "implement")
@@ -941,8 +941,8 @@ it("expires cooldowns within run state and never lets Devin verify via an inject
             exitCode: 1,
             changedFiles: [],
             finalMessage: "",
-            stdoutTail: "rate limit exceeded",
-            stderrTail: "",
+            stdoutTail: "",
+            stderrTail: "rate limit exceeded",
             timedOut: false,
           };
         if (options.role === "plan") now += 61_000;
@@ -993,4 +993,147 @@ it("expires cooldowns within run state and never lets Devin verify via an inject
   } finally {
     vi.restoreAllMocks();
   }
+});
+
+it.each([false, true])(
+  "a planner cooldown preserves verification in other roles (verifier fails=%s)",
+  async (verifierFails) => {
+    const calls: string[] = [];
+    const adapters = ["limited", "author", "reviewer"].map(
+      (name): AgentAdapter => ({
+        name,
+        async run(options) {
+          const role = options.role!;
+          calls.push(`${name}:${role}`);
+          if (name === "limited" && role === "plan")
+            throw new Error("Devin HTTP 429");
+          if (name === "limited" && role === "verify" && verifierFails)
+            throw new Error("review service unavailable");
+          if (role === "implement")
+            await writeFile(join(options.cwd, "value.txt"), "fixed");
+          return {
+            exitCode: 0,
+            usage,
+            changedFiles: [],
+            stdoutTail: "",
+            stderrTail: "",
+            timedOut: false,
+            finalMessage:
+              role === "verify"
+                ? 'Checked the value.\nCHECK: {"command":"check","exitCode":0,"output":"pass"}\nVERDICT: SHIP'
+                : "plan",
+          };
+        },
+      }),
+    );
+    const summary = await runTask(
+      { task: "Fix value", cwd },
+      {
+        adapters,
+        routingConfig: {},
+        routeTask: () =>
+          (["plan", "implement", "verify"] as const).map((role) => ({
+            role,
+            agent: role === "implement" ? "author" : "limited",
+            model: role,
+            effort: "high",
+            reason: "test",
+            fallbacks:
+              role === "plan"
+                ? [
+                    {
+                      agent: "author",
+                      model: "plan",
+                      effort: "high",
+                      reason: "test",
+                    },
+                  ]
+                : role === "verify" && verifierFails
+                  ? [
+                      {
+                        agent: "reviewer",
+                        model: "review",
+                        effort: "high",
+                        reason: "test",
+                      },
+                    ]
+                  : [],
+          })),
+      },
+    );
+    expect(summary.status, summary.reason).toBe("ship");
+    expect(calls).toContain("author:implement");
+    expect(calls).toContain("limited:verify");
+    if (verifierFails) expect(calls).toContain("reviewer:verify");
+    expect(summary.cooldowns).toHaveLength(1);
+    expect(summary.cooldowns[0]!.role).toBe("plan");
+  },
+);
+
+it("preserves the real error when every verifier is cooling down after a blocked round", async () => {
+  let checks = 0;
+  const adapters = ["author", "limited", "reviewer"].map(
+    (name): AgentAdapter => ({
+      name,
+      async run(options) {
+        if (name === "limited") throw new Error("Devin HTTP 429");
+        if (name === "reviewer") {
+          if (checks++) throw new Error("review backend crashed");
+          return {
+            exitCode: 0,
+            usage,
+            changedFiles: [],
+            stdoutTail: "",
+            stderrTail: "",
+            timedOut: false,
+            finalMessage: "Needs fixing\nVERDICT: BLOCK",
+          };
+        }
+        if (options.role === "implement")
+          await writeFile(join(options.cwd, "value.txt"), `fixed ${checks}`);
+        return {
+          exitCode: 0,
+          usage,
+          changedFiles: [],
+          stdoutTail: "",
+          stderrTail: "",
+          timedOut: false,
+          finalMessage: "plan",
+        };
+      },
+    }),
+  );
+  const summary = await runTask(
+    { task: "Fix value", cwd },
+    {
+      adapters,
+      routingConfig: {},
+      routeTask: () =>
+        (["plan", "implement", "verify"] as const).map((role) => ({
+          role,
+          agent: role === "verify" ? "limited" : "author",
+          model: role,
+          effort: "high",
+          reason: "test",
+          fallbacks:
+            role === "verify"
+              ? [
+                  {
+                    agent: "reviewer",
+                    model: "review",
+                    effort: "high",
+                    reason: "test",
+                  },
+                ]
+              : [],
+        })),
+    },
+  );
+  expect(summary.status).toBe("failed");
+  expect(summary.reason).toContain("Devin HTTP 429");
+  expect(summary.reason).toContain("review backend crashed");
+  expect(summary.reason).not.toContain("no independent verifier");
+  expect(summary.attempts.filter((a) => a.role === "implement")).toHaveLength(
+    2,
+  );
 });

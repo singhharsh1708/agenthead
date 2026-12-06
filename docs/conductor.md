@@ -206,11 +206,12 @@ remote repository limits.
 ## Quota-aware fallback
 
 When an adapter fails with a recognized rate-limit or quota diagnostic, the
-conductor cools down the whole agent across all models and roles for five minutes,
+conductor cools down the agent across all models in the failing role for five minutes,
 then immediately tries the next routed preference. Claude limit/reset and credit
 balance errors, Codex `usage_limit_reached`/429 errors, and Cursor usage-limit or
-`RESOURCE_EXHAUSTED` errors are recognized. Exit 1 alone is an ordinary failure;
-HTTP-style exit codes 429 and 402 indicate rate and quota errors respectively.
+`RESOURCE_EXHAUSTED` errors are recognized from provider/CLI error lines in stderr
+or the adapter's own error text. Agent-written stdout and final messages are not
+quota evidence. Exit codes alone, including 429 and 402, do not establish a quota failure.
 Timeouts are handled by the existing timeout policy.
 
 Use `agenthead run "<task>" --quota-cooldown 10` or programmatic
@@ -222,5 +223,6 @@ sleep waiting for recovery. Exhausted eligible fallbacks stop the run.
 Run JSON includes `cooldowns` entries with agent, role, reason and ISO `until`.
 The failed attempt and ledger inference record `quotaFailure` and `cooldownUntil`;
 text summaries print the cooldown events. Failed or partially successful authors
-remain excluded from verification even after their cooldown expires. An agent
-cooling down cannot serve as the required available independent verifier.
+remain excluded from verification even after their cooldown expires. A cooldown affects new calls in the same role only; it does not remove a
+structurally independent verifier or prevent fallback to another verifier.
+When fallbacks fail, the summary retains the original errors.
