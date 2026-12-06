@@ -506,6 +506,33 @@ export class EvidenceStore {
     return this.match(phrases.join(" "));
   }
 
+  /** Shared CLI/MCP task matching: Unicode words, any-word relevance, no FTS operators. */
+  searchTask(task: string, limit = 20): EvidenceRecord[] {
+    const stop = new Set(
+      "the and for with that this from into are was not but you how why what explain".split(
+        " ",
+      ),
+    );
+    const terms = [
+      ...new Set(task.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []),
+    ]
+      .filter((word) => word.length > 1 && !stop.has(word))
+      .slice(0, 24);
+    const query = terms.map((word) => `"${word}"`).join(" OR ");
+    let records = this.searchRaw(query);
+    for (const path of new Set(
+      records.flatMap((r) => (r.source.type === "file" ? [r.source.path] : [])),
+    )) {
+      try {
+        this.markStale(path);
+      } catch {
+        /* Unavailable sources keep their recorded freshness. */
+      }
+    }
+    records = this.searchRaw(query);
+    return records.slice(0, limit);
+  }
+
   /** Like `search`, but takes raw FTS5 syntax. Throws `InvalidQueryError` if it does not parse. */
   searchRaw(fts5Query: string): EvidenceRecord[] {
     // SQLite would silently ignore everything after a NUL, so refuse it up front.
@@ -535,13 +562,19 @@ export class EvidenceStore {
   private match(query: string): EvidenceRecord[] {
     if (!query.trim()) return [];
     return this.db
-      .prepare<[string], EvidenceRow>(
+      .prepare<[string, string], EvidenceRow>(
         `
-          SELECT ${columns} FROM evidence_fts
-          JOIN evidence ON evidence.rowid = evidence_fts.rowid
-          WHERE evidence_fts MATCH ? ORDER BY rank, evidence.rowid`,
+          SELECT ${columns} FROM evidence
+          JOIN (
+            SELECT rowid, min(rank) AS relevance FROM (
+              SELECT rowid, rank FROM evidence_fts WHERE evidence_fts MATCH ?
+              UNION ALL
+              SELECT rowid, rank FROM evidence_paths_fts WHERE evidence_paths_fts MATCH ?
+            ) GROUP BY rowid
+          ) AS matches ON evidence.rowid = matches.rowid
+          ORDER BY matches.relevance, evidence.rowid`,
       )
-      .all(query)
+      .all(query, query)
       .map((row) => this.decode(row));
   }
 

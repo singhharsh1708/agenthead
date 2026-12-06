@@ -200,3 +200,16 @@ invokes an agent or model, and removes its temporary files. CI runs this check
 after the usual five gates.
 
 Continue with the [quick start](quick-start.md).
+
+Setup adds `.agenthead/` to the project's `.gitignore` (creating it if needed),
+keeps existing rules and writes no duplicate entry. Claude Code setup also merges
+`mcp__agenthead__*` into project tool permissions so `claude -p` can use the tools.
+Codex setup checks project trust read-only and prints the next step when needed;
+`agenthead setup codex --global` offers a user-config alternative only with
+confirmation (`--global --yes` supplies explicit consent for scripts).
+
+To uninstall integrations, run `agenthead setup auto --remove`. A terminal prompts
+before deleting local evidence; noninteractive runs retain `.agenthead/` and
+print a cleanup command. Use `agenthead setup auto --remove --purge` to explicitly
+delete the store, or add `--dry-run` to preview removal. Clean removal exits 0
+without running doctor against the integrations it removed.

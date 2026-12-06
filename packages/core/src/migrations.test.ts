@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { opaqueId } from "./evidence-id.js";
 import { migrate } from "./migrations.js";
 
-const latest = 7;
+const latest = 8;
 
 describe("evidence database migrations", () => {
   let directory: string;
@@ -82,13 +82,44 @@ describe("evidence database migrations", () => {
     ]);
   });
 
+  it("backfills filename search for existing stores without changing content", () => {
+    db.exec(
+      readFileSync(
+        new URL("./fixtures/schema-v1.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    db.exec(`INSERT INTO evidence (id, kind, content, content_hash, source, extracted_at, provenance, produced_by, task_id)
+      VALUES ('readme', 'doc', 'Merge defaults', 'digest', '{"type":"file","path":"docs/README.md","start_line":1,"end_line":1}', '2026-01-01T00:00:00Z', 'observed', 'test', 'task');`);
+    const before = db.prepare("SELECT * FROM evidence").all();
+    migrate(db);
+    expect(
+      db
+        .prepare(
+          "SELECT rowid FROM evidence_paths_fts WHERE evidence_paths_fts MATCH ?",
+        )
+        .all('"README"'),
+    ).toEqual([{ rowid: 1 }]);
+    expect(db.prepare("SELECT * FROM evidence").all()).toEqual(before);
+    migrate(db);
+    expect(
+      db
+        .prepare(
+          "SELECT rowid FROM evidence_paths_fts WHERE evidence_paths_fts MATCH ?",
+        )
+        .all('"README.md"'),
+    ).toEqual([{ rowid: 1 }]);
+  });
+
   it("adds the ledger and project memory to a version 2 database without touching its records", () => {
     migrate(db);
     db.exec(`
       DROP TABLE memory_links; DROP TABLE memory_tasks; DROP TABLE memory_decisions;
       DROP TABLE ledger_claim_checks; DROP TABLE ledger;
     `);
-    db.exec("DROP TABLE security_findings; DROP TABLE security_audit");
+    db.exec(
+      "DROP TABLE security_findings; DROP TABLE security_audit; DROP TRIGGER evidence_index_path; DROP TABLE evidence_paths_fts",
+    );
     db.pragma("user_version = 2");
     db.prepare(
       "INSERT INTO recovery_log (handle, compressor, task_id, timestamp) VALUES (?, ?, ?, ?)",
@@ -108,7 +139,9 @@ describe("evidence database migrations", () => {
     db.exec(
       "DROP TABLE memory_links; DROP TABLE memory_tasks; DROP TABLE memory_decisions",
     );
-    db.exec("DROP TABLE security_findings; DROP TABLE security_audit");
+    db.exec(
+      "DROP TABLE security_findings; DROP TABLE security_audit; DROP TRIGGER evidence_index_path; DROP TABLE evidence_paths_fts",
+    );
     db.pragma("user_version = 3");
     db.exec(`
       INSERT INTO evidence (

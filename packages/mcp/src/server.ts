@@ -431,7 +431,7 @@ export function createServer(
           const record = store.get(id);
           if (!record) throw new Error("Evidence record does not exist");
           return record;
-        }) ?? store.searchRaw(anyWordQuery(task)).slice(0, limit);
+        }) ?? store.searchTask(task, limit);
       const result = packContext(
         store,
         { task, candidates, budget, includeEditContext },
@@ -651,15 +651,6 @@ export function createServer(
     store.close();
   };
   return { server, store, close };
-}
-
-/** Search is all-words; a task sentence needs any-word, ranked by relevance. */
-function anyWordQuery(task: string): string {
-  const words = new Set(task.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu));
-  return [...words]
-    .slice(0, 30)
-    .map((word) => `"${word}"`)
-    .join(" OR ");
 }
 
 function isUtf8Text(bytes: Buffer): boolean {

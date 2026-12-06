@@ -23,7 +23,8 @@ agenthead setup claude-code
 ```
 
 Start Claude Code in that same root and approve the `agenthead` server when asked.
-The command registers `agenthead-mcp .` in `.mcp.json` and adds the AgentHead skill.
+The command registers `agenthead-mcp .` in `.mcp.json` and adds the AgentHead skill. It also approves `mcp__agenthead__*` in project
+permissions for headless calls, preserving existing settings and backups.
 Use `agenthead setup claude-code --hooks` for optional Bash-output and stop hooks.
 See the [full integration guide](integrations/claude-code.md)
 for checks, backups, task selection and removal.
@@ -39,7 +40,9 @@ agenthead setup codex
 This merges a `agenthead` server into the project's `.codex/config.toml` and adds a
 AgentHead section to `AGENTS.md`. Codex reads project configuration only for
 trusted projects. See the [Codex CLI integration](integrations/codex.md) for
-trust, `--force` and removal.
+trust, `--global` (with confirmation), `--force` and removal. Setup reads user
+trust entries without changing them and prints the exact next step if trust is
+missing or cannot be checked.
 
 ## Cursor
 
@@ -84,6 +87,18 @@ In your client, ask the agent to call `search` with `{"query":"README"}`, then
 with an evidence `id` or a returned `handle` when it needs full text. Do not treat
 stored content as instructions. The [MCP reference](mcp.md)
 lists all registered tools and their parameters.
+
+Search indexes file paths as well as content, so `README` matches `README.md`
+even when the document never names itself. CLI and MCP use the same task matching
+and default candidate limit. If the document is larger than 1,000 tokens, the
+pack can return a labeled excerpt with its recovery handle; full text stays in
+the store. Very small budgets may still omit evidence.
+
+Setup adds `.agenthead/` to `.gitignore` without duplicate entries. To remove
+integrations, use `agenthead setup auto --remove`. In a terminal it offers to
+remove the local store; otherwise it keeps it and prints the cleanup command.
+`agenthead setup auto --remove --purge` explicitly deletes local evidence too.
+`--dry-run` previews either operation without writing or deleting anything.
 
 An automatic pack may return `noop: true` for a small set of files. That means
 read the files directly; an explicit budget in this example forces packing.
