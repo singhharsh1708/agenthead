@@ -159,7 +159,7 @@ attempts; over the eight tasks both sides passed, the saving is -44.5%. Reports:
   interval crosses zero; the Codex team was slower in wall time; large
   repositories are unmeasured.
 - **Early development.** Version 0.2.0 is the first public release. Windows
-  results are advisory, and Windows on Node 22 needs a C++ toolchain.
+  CI is required on Linux, macOS and Windows with Node 22, 24 and 26.
 
 Every number and its report: [Where AgentHead loses](docs/where-agenthead-loses.md).
 

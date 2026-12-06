@@ -21,7 +21,7 @@ full tables are on the [benchmarks page](benchmarks.md).
 | Codex team routing: slower    | +58.9% wall time with baseline context, +36.0% with packs; 6 and 5 fix rounds against 4, 4                      | [`2026-12-06-routed/`](https://github.com/singhharsh1708/agenthead/tree/main/bench-results/2026-12-06-routed)        |
 | Planner edits files (fixed)   | 2 of 10 Claude single-model baseline attempts failed; planners are read-only since #198, not yet re-benchmarked | [issue #161](https://github.com/singhharsh1708/agenthead/issues/161)                                                 |
 | Verifier misses               | a real defect missed by both verifiers on NonlinearSolve.jl #1037                                               | [issue #142](https://github.com/singhharsh1708/agenthead/issues/142)                                                 |
-| Windows on Node 22            | no prebuilt SQLite binary; needs a C++ toolchain, or use Node 24 or 26                                          | [Install](install.md#platform-coverage), [issue #166](https://github.com/singhharsh1708/agenthead/issues/166)        |
+| Windows on Node 22 (fixed)    | needed a C++ toolchain; fixed in #167, no toolchain needed on any Node version                                  | [Install](install.md#platform-coverage), [issue #166](https://github.com/singhharsh1708/agenthead/issues/166)        |
 | Languages outside the graph   | graph, outlines and ranking signals cover TypeScript, JavaScript and Python only                                | [Code graph](graph.md)                                                                                               |
 | A plain "be brief" prompt     | never benchmarked as its own arm                                                                                | [issue #187](https://github.com/singhharsh1708/agenthead/issues/187)                                                 |
 
@@ -114,17 +114,18 @@ rounds can fail to converge. In the Codex routed run, three team attempts ended 
 [verifier catches](verifier-catches.md) page lists real catches next to these
 cases.
 
-## Windows on Node 22 needs a compiler
+## Windows processes are less tested (Node 22 compiler issue fixed)
 
-On Windows with Node 22, the native SQLite dependency (`better-sqlite3`) may have
-no prebuilt binary and needs a working C++ build toolchain; use Node 24 or 26
-instead ([platform coverage](install.md#platform-coverage)). Windows results are
-advisory, and the benchmark sandbox and routed Python launchers use POSIX
-process behavior that is unverified on Windows. The CI side of this is
-[issue #166](https://github.com/singhharsh1708/agenthead/issues/166): `npm ci`
-compiles `better-sqlite3` instead of using its prebuild, and Windows CI on Node 22
-fails every run because npm 10 does not recognise the runner's Visual Studio. A
-flaky Windows test is tracked in [issue #163](https://github.com/singhharsh1708/agenthead/issues/163).
+Windows on Node 22 used to need a C++ toolchain for the native SQLite
+dependency (`better-sqlite3`). Since
+[#167](https://github.com/singhharsh1708/agenthead/pull/167) it uses the bundled
+prebuild, so installing from npm needs no C++ toolchain on any Node version, and
+Windows CI is required on Node 22, 24 and 26
+([platform coverage](install.md#platform-coverage),
+[issue #166](https://github.com/singhharsh1708/agenthead/issues/166)). What
+remains: the benchmark sandbox and routed Python launchers use POSIX process
+behavior that is unverified on Windows. A flaky Windows test is tracked in
+[issue #163](https://github.com/singhharsh1708/agenthead/issues/163).
 
 ## Languages outside the graph
 
