@@ -274,6 +274,34 @@ Source: https://singhharsh1708.github.io/agenthead/quick-start.html
 
 # Quick start
 
+## One command
+
+Requires Node 22, 24 or 26. In your project root:
+
+```sh
+npx -p @agenthead/cli -p @agenthead/mcp agenthead start
+```
+
+This supplies both the CLI and MCP server in npm's cache. It detects installed
+Claude Code, Codex and Cursor clients, previews every configuration file,
+instruction file, backup, database and possible SQLite sidecar, and asks
+`Apply these changes? (y/N)`. Only approval (or an explicit `--yes`) allows
+writes. It runs automatic setup, initializes and indexes the project, then
+prints [doctor](https://singhharsh1708.github.io/agenthead/doctor.html) results and next steps. Non-TTY runs require `--yes`;
+`--dry-run` previews without prompting or writing.
+
+`npx @agenthead/cli start` resolves the CLI bin too, but does not install MCP;
+use it only when `agenthead-mcp` is already on PATH. The two-package form above
+supplies MCP and start saves its absolute executable path in new client configs,
+so they work after npx exits. Rerun start if npm's cache is removed. For lasting
+`agenthead` and `agenthead-mcp` commands on PATH, [install both binaries](https://singhharsh1708.github.io/agenthead/install.html)
+globally with npm or Homebrew and run `agenthead start`. The per-client commands
+below assume those permanent binaries are installed.
+
+One MCP server serves one project. Run setup from that project root. Run
+`agenthead doctor --fix` to repeat safe repairs, or use
+`agenthead setup auto --dry-run` and `agenthead setup auto` for manual setup.
+
 ## Claude Code plugin: two commands
 
 The plugin starts the `agenthead-mcp` executable, so put it on your `PATH` once:
@@ -295,19 +323,27 @@ command. Pick project scope when asked. Claude Code then lists
 `plugin:agenthead:agenthead` as connected in `claude mcp list`. In a terminal the
 same two steps are `claude plugin marketplace add singhharsh1708/agenthead` and
 `claude plugin install --scope project agenthead@agenthead-local`. See the
-[plugin guide](https://singhharsh1708.github.io/agenthead/integrations/claude-code-plugin.html) for scope and removal. The rest
-of this page covers the other clients and the project-level Claude Code setup.
+[plugin guide](https://singhharsh1708.github.io/agenthead/integrations/claude-code-plugin.html) for scope and removal.
 
-## Other setup
+## Undo
 
-[Install both binaries](https://singhharsh1708.github.io/agenthead/install.html) first. One MCP server
-serves one project. Use an absolute project path in client configuration so
-changing the client's working directory cannot select another store.
+From the project root, remove owned client entries before deleting the local
+store or uninstalling binaries. Unrelated client settings survive; original
+`.bak` files remain available for manual restoration. Deleting `.agenthead`
+removes this project's evidence, memory and code index.
 
-For automatic setup, run `agenthead setup auto --dry-run`, then
-`agenthead setup auto`. It detects installed clients, keeps backups, initializes
-and indexes the project, then prints [doctor](https://singhharsh1708.github.io/agenthead/doctor.html) results. Run
-`agenthead doctor --fix` to repeat safe repairs.
+```sh
+npx -p @agenthead/cli -p @agenthead/mcp agenthead setup auto --remove
+rm -rf .agenthead
+# If installed globally with npm:
+npm uninstall --global @agenthead/cli @agenthead/mcp
+# If installed with Homebrew instead:
+brew uninstall agenthead
+```
+
+For a permanent installation, `agenthead setup auto --remove` is equivalent.
+Repeat the project cleanup in each checkout you configured. npm's cached npx
+packages do not constitute a global installation.
 
 ## Claude Code
 
@@ -2605,6 +2641,37 @@ for every check. It exits 0 for all ok, 1 for failures, 2 for warnings only.
 agenthead doctor [--fix] [--json]
 ```
 
+## Start
+
+```sh
+npx -p @agenthead/cli -p @agenthead/mcp agenthead start
+agenthead start [--yes] [--dry-run] [--json]
+```
+
+Start reuses discovery and `setup auto` to configure installed Claude Code,
+Codex and Cursor clients, initialize `.agenthead/`, index code and run doctor.
+Before any writes it lists client files, original backups, both databases and
+possible SQLite sidecars. Storage repairs are previewed conservatively without
+opening SQLite; doctor skips repairs that are already satisfied. A TTY on stdin and stdout prompts
+`Apply these changes? (y/N)`; only `y` or `yes` followed by Enter approves.
+Declining or EOF cancels without writing. Without both TTYs, `--yes` is required.
+`--dry-run` works in either environment without approval and never writes.
+Malformed client plans stop before any changes. A plan that changes while you
+review it requires a new start invocation.
+
+The CLI package has a single `agenthead` bin, so `npx @agenthead/cli start`
+resolves it, but the CLI does not depend on the MCP package. The two-package
+npx command supplies both binaries. Start refuses to apply when MCP is missing
+and pins its absolute executable path in owned client configs so they can launch
+it after npx exits. Clearing npm's cache may require rerunning `start`; a global
+npm or Homebrew installation provides permanent binaries on PATH.
+
+`--json` emits newline-delimited objects: a `phase: "preview"` object before
+approval/writes, followed by `phase: "complete"` (including doctor results and
+next steps) or `phase: "cancelled"`. The prompt goes to stderr. Completion uses
+doctor's exit codes: 0 for all ok, 1 for failures, 2 for warnings only; declining
+exits 0. Non-TTY refusal is a usage error (2).
+
 ## Evidence
 
 | Command                                              | Behavior                                                     |
@@ -2754,6 +2821,21 @@ merges the MCP tool allow rule; Codex setup reports missing project trust.
 `--global --yes` for explicit noninteractive consent.
 All individual setup targets also support `--dry-run`. Backups retain their
 original contents across repeated setup, repair and removal.
+
+To undo setup and delete this project's local data:
+
+```sh
+npx -p @agenthead/cli -p @agenthead/mcp agenthead setup auto --remove
+rm -rf .agenthead
+npm uninstall --global @agenthead/cli @agenthead/mcp # npm installation
+# Or, for a Homebrew installation:
+brew uninstall agenthead
+```
+
+With a permanent CLI, `agenthead setup auto --remove` is equivalent.
+Removal also recognizes direct absolute MCP paths saved by start. It preserves
+unrelated configuration and original backups; `.agenthead/` contains local
+evidence, project memory and the graph index, so delete it only to discard those.
 
 ## Claude Code hooks
 

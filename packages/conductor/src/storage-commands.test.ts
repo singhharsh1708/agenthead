@@ -358,6 +358,9 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
           expect(
             JSON.parse(call(["setup", "auto", "--dry-run"], "", [0, 2])).dryRun,
           ).toBe(true);
+          expect(
+            JSON.parse(call(["start", "--dry-run"], "", [0, 2])).phase,
+          ).toBe("preview");
           // The outer harness need not install either binary on PATH. Doctor
           // must still return a complete report, including actionable failures.
           const diagnosed = JSON.parse(call(["doctor"], "", [0, 1, 2]));

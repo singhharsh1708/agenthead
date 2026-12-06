@@ -21,6 +21,37 @@ for every check. It exits 0 for all ok, 1 for failures, 2 for warnings only.
 agenthead doctor [--fix] [--json]
 ```
 
+## Start
+
+```sh
+npx -p @agenthead/cli -p @agenthead/mcp agenthead start
+agenthead start [--yes] [--dry-run] [--json]
+```
+
+Start reuses discovery and `setup auto` to configure installed Claude Code,
+Codex and Cursor clients, initialize `.agenthead/`, index code and run doctor.
+Before any writes it lists client files, original backups, both databases and
+possible SQLite sidecars. Storage repairs are previewed conservatively without
+opening SQLite; doctor skips repairs that are already satisfied. A TTY on stdin and stdout prompts
+`Apply these changes? (y/N)`; only `y` or `yes` followed by Enter approves.
+Declining or EOF cancels without writing. Without both TTYs, `--yes` is required.
+`--dry-run` works in either environment without approval and never writes.
+Malformed client plans stop before any changes. A plan that changes while you
+review it requires a new start invocation.
+
+The CLI package has a single `agenthead` bin, so `npx @agenthead/cli start`
+resolves it, but the CLI does not depend on the MCP package. The two-package
+npx command supplies both binaries. Start refuses to apply when MCP is missing
+and pins its absolute executable path in owned client configs so they can launch
+it after npx exits. Clearing npm's cache may require rerunning `start`; a global
+npm or Homebrew installation provides permanent binaries on PATH.
+
+`--json` emits newline-delimited objects: a `phase: "preview"` object before
+approval/writes, followed by `phase: "complete"` (including doctor results and
+next steps) or `phase: "cancelled"`. The prompt goes to stderr. Completion uses
+doctor's exit codes: 0 for all ok, 1 for failures, 2 for warnings only; declining
+exits 0. Non-TTY refusal is a usage error (2).
+
 ## Evidence
 
 | Command                                              | Behavior                                                     |
@@ -170,6 +201,21 @@ merges the MCP tool allow rule; Codex setup reports missing project trust.
 `--global --yes` for explicit noninteractive consent.
 All individual setup targets also support `--dry-run`. Backups retain their
 original contents across repeated setup, repair and removal.
+
+To undo setup and delete this project's local data:
+
+```sh
+npx -p @agenthead/cli -p @agenthead/mcp agenthead setup auto --remove
+rm -rf .agenthead
+npm uninstall --global @agenthead/cli @agenthead/mcp # npm installation
+# Or, for a Homebrew installation:
+brew uninstall agenthead
+```
+
+With a permanent CLI, `agenthead setup auto --remove` is equivalent.
+Removal also recognizes direct absolute MCP paths saved by start. It preserves
+unrelated configuration and original backups; `.agenthead/` contains local
+evidence, project memory and the graph index, so delete it only to discard those.
 
 ## Claude Code hooks
 

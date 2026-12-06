@@ -14,9 +14,11 @@ import { parallel } from "./parallel-command.js";
 import { doctor } from "./doctor-command.js";
 import { diagram } from "./diagram-command.js";
 import { version } from "./version.js";
+import { start } from "./start-command.js";
 
 export const help = `Usage: agenthead <command> [options]
 
+  start [--yes] [--dry-run]                Preview detected clients and storage, confirm, then set up and run doctor
   security scope init | show              Initialize or view defensive security scope
   security scan                           Run installed static security scanners (--tools a,b)
   security findings                       List recorded findings (--severity high)
@@ -145,6 +147,7 @@ AgentHead runs locally and needs no API key. Only the real-agent benchmark needs
 `;
 
 const commands = {
+  start,
   agents,
   security,
   doctor,
