@@ -4,12 +4,18 @@
   const media = (query) => globalThis.matchMedia(query);
 
   // Theme: the <head> script has already set data-theme (saved choice, else
-  // the system's). The toggle flips it and saves the choice; until a choice
-  // is saved, a change of the system theme is followed.
+  // the system's). The Theme button steps through system, the other theme,
+  // this theme by choice, and back to system, so the first press always
+  // changes the colours; its name ends with the setting ("Theme: system").
+  // Until a choice is saved, a change of the system theme is followed.
   const root = document.documentElement;
   const toggle = document.querySelector(".theme-toggle");
+  const state = toggle?.querySelector(".theme-state");
   const dark = media("(prefers-color-scheme: dark)");
-  const colors = { light: "#f5f6f3", dark: "#0e140f" };
+  const colors = { light: "#f5f7f8", dark: "#0b0d10" };
+  const metas = [...document.querySelectorAll('meta[name="theme-color"]')].map(
+    (meta) => [meta, meta.media, meta.content],
+  );
   const saved = () => {
     try {
       const value = globalThis.localStorage.getItem("agenthead-theme");
@@ -18,27 +24,39 @@
       return null;
     }
   };
-  const applyTheme = (theme) => {
+  const system = () => (dark.matches ? "dark" : "light");
+  let choice = saved();
+  const applyTheme = () => {
+    const theme = choice ?? system();
     root.dataset.theme = theme;
-    toggle?.setAttribute("aria-pressed", String(theme === "dark"));
-    // An explicit choice also sets the browser chrome colour.
-    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
-      meta.removeAttribute("media");
-      meta.content = colors[theme];
+    if (state) state.textContent = `: ${choice ?? "system"}`;
+    // A choice also sets the browser chrome colour; system restores the
+    // media-matched pair from <head>.
+    for (const [meta, mediaText, content] of metas) {
+      if (choice) {
+        meta.removeAttribute("media");
+        meta.content = colors[theme];
+      } else {
+        meta.media = mediaText;
+        meta.content = content;
+      }
     }
   };
-  applyTheme(saved() ?? (dark.matches ? "dark" : "light"));
+  applyTheme();
   dark.addEventListener("change", () => {
-    if (!saved()) applyTheme(dark.matches ? "dark" : "light");
+    if (!choice) applyTheme();
   });
   globalThis.addEventListener("storage", (event) => {
-    if (event.key === "agenthead-theme")
-      applyTheme(saved() ?? (dark.matches ? "dark" : "light"));
+    if (event.key !== "agenthead-theme") return;
+    choice = saved();
+    applyTheme();
   });
   if (toggle) {
     let fade;
     toggle.addEventListener("click", () => {
-      const theme = root.dataset.theme === "dark" ? "light" : "dark";
+      const current = system();
+      const other = current === "dark" ? "light" : "dark";
+      choice = choice === null ? other : choice === current ? null : current;
       root.classList.add("theme-fade");
       globalThis.clearTimeout(fade);
       fade = globalThis.setTimeout(
@@ -46,11 +64,12 @@
         300,
       );
       try {
-        globalThis.localStorage.setItem("agenthead-theme", theme);
+        if (choice) globalThis.localStorage.setItem("agenthead-theme", choice);
+        else globalThis.localStorage.removeItem("agenthead-theme");
       } catch {
         // Storage can be blocked; the choice then lasts for this page only.
       }
-      applyTheme(theme);
+      applyTheme();
     });
   }
 
@@ -68,7 +87,8 @@
   // toggles; ArrowDown opens and moves into the panel; arrows, Home and End
   // move between links; Escape closes and returns to the button. Focus is
   // not trapped: tabbing out closes the panel. With a fine pointer on a wide
-  // screen the panels also open on hover.
+  // screen the panels also open on hover. In the phone sheet they expand in
+  // place, each on its own, and stay open until toggled or the sheet closes.
   const items = [...document.querySelectorAll(".nav-item.has-menu")];
   const links = (item) => [...item.querySelectorAll(".nav-panel a")];
   const setOpen = (item, open) => {
@@ -91,7 +111,7 @@
         return;
       }
       const open = !item.classList.contains("is-open");
-      closeAll(item);
+      if (!narrowHeader.matches) closeAll(item);
       setOpen(item, open);
     });
     item.addEventListener("pointerenter", () => {
@@ -122,9 +142,11 @@
         End: list.at(-1),
       }[event.key];
       if (event.key === "Escape" && item.classList.contains("is-open")) {
+        // The first Escape closes the menu; the next one closes the sheet.
         setOpen(item, false);
         trigger.focus();
         event.preventDefault();
+        event.stopPropagation();
       } else if (event.target === trigger && event.key === "ArrowDown") {
         closeAll(item);
         setOpen(item, true);
@@ -135,6 +157,7 @@
         event.preventDefault();
       } else if (
         event.target === trigger &&
+        !narrowHeader.matches &&
         (event.key === "ArrowRight" || event.key === "ArrowLeft")
       ) {
         // Move between the top-level entries of the bar.
@@ -148,11 +171,13 @@
       }
     });
     item.addEventListener("focusout", (event) => {
-      if (!item.contains(event.relatedTarget)) setOpen(item, false);
+      if (!narrowHeader.matches && !item.contains(event.relatedTarget))
+        setOpen(item, false);
     });
   }
   document.addEventListener("click", (event) => {
-    if (!event.target.closest?.(".nav-item.has-menu")) closeAll();
+    if (!narrowHeader.matches && !event.target.closest?.(".nav-item.has-menu"))
+      closeAll();
   });
 
   // Phones: the menu button opens a full-screen sheet. Escape, a link or a
@@ -160,6 +185,7 @@
   const menuButton = document.querySelector(".menu-button");
   const sheet = document.getElementById("site-menu");
   const setSheet = (open) => {
+    if (!open) closeAll();
     header?.classList.toggle("menu-open", open);
     root.classList.toggle("menu-locked", open);
     menuButton?.setAttribute("aria-expanded", String(open));

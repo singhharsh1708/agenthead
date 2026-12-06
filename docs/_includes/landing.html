@@ -6,6 +6,7 @@
       ><span class="badge">v0.2.0</span
       ><span>Now on npm: CLI, MCP and security</span></a
     >
+    <p class="hero-eyebrow">Open source / Local first / Apache-2.0</p>
     <h1 class="hero-title" id="hero-title">
       Focused context and a second pair of eyes for your coding agents.
     </h1>
@@ -70,28 +71,50 @@
         </p>
       </details>
     </div>
+    <ul class="hero-agents" aria-label="Works with">
+      <li>
+        <a href="{{ '/integrations/claude-code.html' | relative_url }}"
+          >Claude Code</a
+        >
+      </li>
+      <li>
+        <a href="{{ '/integrations/codex.html' | relative_url }}">Codex</a>
+      </li>
+      <li>
+        <a href="{{ '/integrations/cursor.html' | relative_url }}">Cursor</a>
+      </li>
+      <li>
+        <a href="{{ '/integrations/generic.html' | relative_url }}">MCP</a>
+      </li>
+    </ul>
   </div>
-  <ul class="hero-facts" aria-label="Project principles">
-    <li>
-      <strong>Open source</strong><span>Apache-2.0 and free to use.</span>
-    </li>
-    <li>
-      <strong>Evidence stays local</strong
-      ><span>SQLite and blobs in <code>.agenthead/</code>, per project.</span>
-    </li>
-    <li>
-      <strong>No extra API key</strong
-      ><span
-        >AgentHead makes no model calls; your agents use their own
-        accounts.</span
-      >
-    </li>
-    <li>
-      <strong>Speaks MCP</strong
-      ><span>A stdio server for Claude Code, Codex, Cursor or any client.</span>
-    </li>
-  </ul>
-  {% include terminal-demo.html %}
+  <svg
+    class="hero-hub"
+    viewBox="0 0 272 161"
+    role="img"
+    aria-labelledby="hero-hub-title"
+  >
+    <title id="hero-hub-title">
+      AgentHead at the centre of context, memory, execution and review
+    </title>
+    <path
+      class="hub-edge"
+      d="M76.5 15.5 136.5 80.5M76.5 145.5 136.5 80.5M195.5 15.5 136.5 80.5M195.5 145.5 136.5 80.5"
+    />
+    <rect class="hub-node" x="0.5" y="0.5" width="76" height="30" rx="8" />
+    <text x="10.5" y="19.5">Context</text>
+    <rect class="hub-node" x="195.5" y="0.5" width="76" height="30" rx="8" />
+    <text x="205.5" y="19.5">Execute</text>
+    <rect class="hub-node" x="0.5" y="130.5" width="76" height="30" rx="8" />
+    <text x="10.5" y="149.5">Memory</text>
+    <rect class="hub-node" x="195.5" y="130.5" width="76" height="30" rx="8" />
+    <text x="205.5" y="149.5">Review</text>
+    <rect class="hub-core" x="98.5" y="56.5" width="76" height="48" rx="8" />
+    <text class="hub-core-label" x="136.5" y="84.5" text-anchor="middle">
+      AgentHead
+    </text>
+  </svg>
+  {% include playground.html %}
 </section>
 
 <section class="section" id="architecture" aria-labelledby="architecture-title">
@@ -618,10 +641,13 @@ gitleaks: completed; 0 findings
       model, and AgentHead packs against baseline context.
     </p>
   </div>
-  <h3 class="bench-lead">
-    A routed team cost an estimated <span class="nowrap">36–40%</span> less per
-    success than one model.
-  </h3>
+  <div class="bench-stat">
+    <p class="bench-stat-figure" aria-hidden="true">36–40%</p>
+    <h3 class="bench-lead">
+      A routed team cost an estimated <span class="nowrap">36–40%</span> less
+      per success than one model.
+    </h3>
+  </div>
   {% include routed-plot.html %}
   <h3 class="bench-lead">
     AgentHead packs: small savings, not yet statistically significant.
