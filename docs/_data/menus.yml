@@ -35,6 +35,9 @@ docs:
   - title: MCP tools
     url: /mcp.html
     text: The stdio server's tools and their inputs
+  - title: Where AgentHead loses
+    url: /where-agenthead-loses.html
+    text: Every known loss, with its number
 integrations:
   - title: Claude Code
     url: /integrations/claude-code.html

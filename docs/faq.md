@@ -65,7 +65,8 @@ for field limits and known false positives.
 No. That is one warm-repeat aggregate from one model on ten small tasks. Most of
 the measured saving comes from caching across repeats; first cold attempts were
 only 1.3% cheaper with a confidence interval crossing zero. The pilot was more
-expensive. See [benchmarks](benchmarks.md).
+expensive. See [benchmarks](benchmarks.md) and
+[where AgentHead loses](where-agenthead-loses.md).
 
 ## Can I enable language servers on an untrusted repository?
 

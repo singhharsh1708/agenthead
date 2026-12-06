@@ -89,7 +89,8 @@ gave -15.9%), but every cost interval still crosses zero: the saving is
 suggestive, not yet proven. The tasks are small; Claude Sonnet 5.5 and Codex
 `gpt-6.1-sol` (est. -5.9%, interval also crossing zero) have been measured. Method, raw reports, earlier runs and limitations:
 [Benchmarks](docs/benchmarks.md) and
-[bench-results](bench-results/README.md).
+[bench-results](bench-results/README.md). Where AgentHead loses, with every
+number and its report: [Where AgentHead loses](docs/where-agenthead-loses.md).
 
 ## Results
 
@@ -125,7 +126,8 @@ attempts; over the eight tasks both sides passed, the saving is -44.5%. Reports:
 ## Documentation
 
 - [What AgentHead is](docs/index.md) · [Install](docs/install.md) ·
-  [Quick start](docs/quick-start.md) · [FAQ](docs/faq.md)
+  [Quick start](docs/quick-start.md) · [FAQ](docs/faq.md) ·
+  [Where AgentHead loses](docs/where-agenthead-loses.md)
 - Reference: [CLI](docs/cli.md) · [MCP tools](docs/mcp.md) · [Doctor](docs/doctor.md)
 - How it works: [Packing](docs/packing.md) · [Recovery](docs/recovery.md) ·
   [Verification ledger](docs/ledger.md) · [Project memory](docs/memory.md) ·
