@@ -2441,6 +2441,34 @@ html:not(.js) .integration + .integration {
   font-weight: 500;
 }
 
+/* The headline result as a figure beside its sentence; the sentence carries
+   the number for screen readers. */
+.bench-stat {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3) var(--space-12);
+  margin-bottom: var(--space-6);
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid var(--frame-soft);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+}
+
+.bench-stat-figure {
+  margin: 0;
+  color: var(--green);
+  font-size: clamp(2.75rem, 2rem + 2.5vw, 3.75rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.bench-stat .bench-lead {
+  margin: 0;
+}
+
 .interval-figure + .bench-lead {
   margin-top: var(--space-12);
 }
@@ -4378,6 +4406,11 @@ td.num {
 
   .bench-notes {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bench-stat {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-5);
   }
 
   .company {
