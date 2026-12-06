@@ -1,3 +1,4 @@
+import { DevinAgentAdapter } from "./devin.js";
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access, readFile, readdir, stat } from "node:fs/promises";
@@ -33,6 +34,12 @@ export const agentRegistry = [
     binary: "cursor-agent",
     create: () => new CursorAgentAdapter(),
   },
+  {
+    id: "devin",
+    name: "Devin (experimental API)",
+    binary: "",
+    create: () => new DevinAgentAdapter(),
+  },
 ] as const satisfies readonly {
   id: string;
   name: string;
@@ -47,7 +54,12 @@ export interface AgentStatus {
   installed: boolean;
   /** Local credentials or CLI auth status; null when login cannot be determined. */
   loggedIn: boolean | null;
-  status: "available" | "not-installed" | "login-required" | "auth-unknown";
+  status:
+    | "available"
+    | "not-installed"
+    | "login-required"
+    | "auth-unknown"
+    | "auth-missing";
 }
 export interface DiscoveryOptions {
   env?: Readonly<NodeJS.ProcessEnv>;
@@ -141,6 +153,17 @@ export async function discoverAgents({
   const home = env.HOME || env.USERPROFILE || homedir();
   return Promise.all(
     agentRegistry.map(async (agent): Promise<AgentStatus> => {
+      if (agent.id === "devin") {
+        const loggedIn = !!env.DEVIN_API_KEY?.trim();
+        return {
+          id: agent.id,
+          name: agent.name,
+          binary: null,
+          installed: true,
+          loggedIn,
+          status: loggedIn ? "available" : "auth-missing",
+        };
+      }
       const binary = await findBinary(agent.binary, env, cwd);
       if (!binary)
         return {

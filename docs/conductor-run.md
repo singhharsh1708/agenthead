@@ -298,3 +298,7 @@ The end-to-end tests invoke the built CLI with fake local adapters, real tempora
 Git worktrees and a local executable check. They cover SHIP, BLOCK/fix/SHIP,
 budget stops, fix limits, unavailable and failed agents, review fallback and
 verifier independence. They call no real agents or model APIs.
+
+Rate-limit/quota failures use a run-local agent cooldown (default five minutes),
+configurable with `--quota-cooldown <minutes>`. See [quota-aware fallback](conductor.md#quota-aware-fallback).
+`--experimental-devin` enables the optional [Devin API adapter](integrations/devin.md).

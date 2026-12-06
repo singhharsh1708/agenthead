@@ -21,6 +21,8 @@ export interface AvailableAgent {
   status?: "available" | "unavailable" | "rate_limited";
   /** Omission allows every configured model for this agent; [] allows none. */
   models?: readonly string[];
+  /** Supported execution roles; omission permits every role. */
+  roles?: readonly RoutingRole[];
 }
 
 export interface RoutingConfig {
@@ -145,7 +147,7 @@ function validateAgents(value: unknown, path: string): void {
   for (const [index, item] of value.entries()) {
     const at = `${path}[${index}]`;
     const entry = record(item, at);
-    keys(entry, ["agent", "status", "models"], at);
+    keys(entry, ["agent", "status", "models", "roles"], at);
     nonblank(entry.agent, `${at}.agent`);
     if (seen.has((entry.agent as string).toLowerCase()))
       throw new TypeError(`${at}.agent: duplicate agent`);
@@ -156,6 +158,11 @@ function validateAgents(value: unknown, path: string): void {
         ["available", "unavailable", "rate_limited"],
         `${at}.status`,
       );
+    }
+    if (Object.hasOwn(entry, "roles")) {
+      if (!Array.isArray(entry.roles))
+        throw new TypeError(`${at}.roles must be an array`);
+      entry.roles.forEach((role, i) => oneOf(role, roles, `${at}.roles[${i}]`));
     }
     if (Object.hasOwn(entry, "models")) {
       if (!Array.isArray(entry.models))
@@ -335,6 +342,8 @@ function candidates(
       );
       if (
         !agent ||
+        (agent.roles && !agent.roles.includes(role)) ||
+        (role === "verify" && target.agent.toLowerCase() === "devin") ||
         (agent.status && agent.status !== "available") ||
         (agent.models &&
           !agent.models.some(

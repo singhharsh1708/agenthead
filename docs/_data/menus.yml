@@ -44,5 +44,7 @@ integrations:
     url: /integrations/codex.html
   - title: Cursor
     url: /integrations/cursor.html
+  - title: Devin (experimental)
+    url: /integrations/devin.html
   - title: Any MCP client
     url: /integrations/generic.html

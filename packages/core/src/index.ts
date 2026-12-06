@@ -118,6 +118,12 @@ export type {
 
 export * from "./pricing.js";
 
+export { benchObservations, learnRouting } from "./routing-learning.js";
+export type {
+  RoutingObservation,
+  LearningRow,
+  RoutingLearning,
+} from "./routing-learning.js";
 export { agentLaunch, quoteBatchArgument } from "./windows-launch.js";
 export { binaryCandidates } from "./binary-candidates.js";
 

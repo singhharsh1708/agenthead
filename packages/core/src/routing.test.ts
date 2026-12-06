@@ -555,3 +555,30 @@ it("accepts per-role timeouts and rejects invalid or unknown role deadlines", ()
   ])
     expect(() => validateRoutingConfig({ roleTimeoutsMs })).toThrow();
 });
+
+it("enforces inventory role restrictions and never routes Devin for verification", () => {
+  const config: RoutingConfig = {
+    classes: {
+      feature: {
+        plan: [{ agent: "devin", model: "devin", effort: "high" }],
+        implement: [{ agent: "devin", model: "devin", effort: "high" }],
+        verify: [{ agent: "devin", model: "other", effort: "high" }],
+      },
+    },
+  };
+  const plan = routeTask(
+    input("Add export", {
+      agents: [{ agent: "devin", roles: ["plan"] }, ...DEFAULT_ROUTING_AGENTS],
+    }),
+    config,
+  );
+  expect(plan[0]?.agent).toBe("devin");
+  expect(
+    [plan[1]!, ...plan[1]!.fallbacks, plan[2]!, ...plan[2]!.fallbacks].some(
+      (step) => step.agent === "devin",
+    ),
+  ).toBe(false);
+  expect(() =>
+    validateRoutingConfig({ agents: [{ agent: "devin", roles: ["review"] }] }),
+  ).toThrow(/roles/);
+});

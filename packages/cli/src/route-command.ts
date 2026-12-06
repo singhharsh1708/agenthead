@@ -1,4 +1,9 @@
 import {
+  routeLearn,
+  readLearning,
+  learningTable,
+} from "./route-learn-command.js";
+import {
   classifyTask,
   DEFAULT_ROUTING_AGENTS,
   loadRoutingConfig,
@@ -9,7 +14,9 @@ import {
 import { emit, parse, UsageError, type Context } from "./context.js";
 
 export async function route(args: string[], ctx: Context): Promise<void> {
-  const { values, positionals } = parse(args, {
+  if (args[0] === "learn") return routeLearn(args.slice(1), ctx);
+  const explain = args[0] === "explain";
+  const { values, positionals } = parse(explain ? args.slice(1) : args, {
     size: { type: "string" },
     risk: { type: "string" },
   });
@@ -61,6 +68,36 @@ export async function route(args: string[], ctx: Context): Promise<void> {
       );
     }
   }
+  const learning = explain ? readLearning(ctx.cwd, config) : undefined;
+  if (explain) {
+    if (!learning)
+      lines.push(
+        "No learned evidence; choices use the policy and project preferences above.",
+      );
+    else {
+      lines.push(
+        learning.current
+          ? "Learned evidence matches the current routing configuration."
+          : "Historical evidence: routing.json has changed since learning; these data may no longer drive choices.",
+      );
+      const data = {
+        ...learning,
+        rows: learning.rows.filter(
+          (row) => row.taskClass === classification.class,
+        ),
+      };
+      lines.push(
+        `Tolerance: ${learning.tolerance}; minimum samples: ${learning.minSamples}.`,
+        learningTable(data),
+      );
+      lines.push(
+        ...[...new Set(data.rows.flatMap((row) => row.sources))].map(
+          (source) => `Report: ${source}`,
+        ),
+      );
+      lines.push(...learning.warnings);
+    }
+  }
   emit(
     ctx,
     values.json,
@@ -72,6 +109,7 @@ export async function route(args: string[], ctx: Context): Promise<void> {
       risk: values.risk ?? null,
       source,
       plan,
+      ...(explain ? { learning: learning ?? null } : {}),
     },
     lines.join("\n"),
   );

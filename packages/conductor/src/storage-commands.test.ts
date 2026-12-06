@@ -88,6 +88,10 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
       join(tools, "agents.mjs"),
     );
     await writeFile(join(tools, "config.json"), "{}");
+    await writeFile(
+      join(tools, "bench.json"),
+      JSON.stringify({ config: {}, attempts: [] }),
+    );
     const parallelPlan = join(tools, "parallel.json");
     await writeFile(
       parallelPlan,
@@ -122,17 +126,19 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
             CLAUDE_PROJECT_DIR: options.cwd,
           };
           const call = (args: string[], input = "", acceptedCodes = [0]) => {
-            const grouped = [
-              "ledger",
-              "security",
-              "decision",
-              "task",
-              "links",
-              "graph",
-              "diagram",
-              "setup",
-              "hook",
-            ].includes(args[0]!);
+            const grouped =
+              [
+                "ledger",
+                "security",
+                "decision",
+                "task",
+                "links",
+                "graph",
+                "diagram",
+                "setup",
+                "hook",
+              ].includes(args[0]!) ||
+              (args[0] === "route" && ["learn", "explain"].includes(args[1]!));
             cliCalls.add(args.slice(0, grouped ? 2 : 1).join(" "));
             const result = spawnSync(
               process.execPath,
@@ -176,6 +182,14 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
           call(["stats"]);
           call(["agents"]);
           call(["route", "Fix a parser"]);
+          call(["route", "explain", "Fix a parser"]);
+          call([
+            "route",
+            "learn",
+            "--from",
+            join(tools, "bench.json"),
+            "--dry-run",
+          ]);
           call(["security", "scope", "init"]);
           call(["security", "scope", "show"]);
           call(["security", "scan"]);

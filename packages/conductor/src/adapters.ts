@@ -1,3 +1,4 @@
+import type { RoutingRole } from "@agenthead/core";
 import { agentLaunch } from "./windows-launch.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -29,6 +30,7 @@ export interface AgentProcessEvent {
 
 export interface RunOptions {
   prompt: string;
+  role?: RoutingRole;
   cwd: string;
   /** Optional audit hook for the actual native executable and argv. */
   onProcess?: (event: AgentProcessEvent) => void;
@@ -60,6 +62,7 @@ export interface RunResult {
 
 export interface AgentAdapter {
   readonly name: string;
+  readonly roles?: readonly RoutingRole[];
   run(options: RunOptions): Promise<RunResult>;
 }
 
@@ -331,6 +334,8 @@ class NativeAdapter implements AgentAdapter {
     )
       throw new RangeError("timeoutMs must be a positive integer below 2^31");
     const env = { ...this.#env, ...options.env };
+    delete env.DEVIN_API_KEY;
+    if (this.kind !== "cursor") delete env.CURSOR_API_KEY;
     const stdout = new OutputTail();
     const stderr = new OutputTail();
     const reader = new UsageReader(this.kind);
