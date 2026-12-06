@@ -4586,20 +4586,11 @@ td.num {
   }
 }
 
-/* The toggle adds .theme-fade for a moment, so only a switch (not page
-   load) eases the colours. */
-@media (prefers-reduced-motion: no-preference) {
-  .theme-fade,
-  .theme-fade *,
-  .theme-fade ::before,
-  .theme-fade ::after {
-    transition:
-      background-color 0.2s linear,
-      color 0.2s linear,
-      border-color 0.2s linear,
-      fill 0.2s linear,
-      stroke 0.2s linear;
-  }
+/* Theme switches cross-fade the whole page via the View Transitions API. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.25s;
+  animation-timing-function: ease;
 }
 
 @media (prefers-reduced-motion: reduce) {

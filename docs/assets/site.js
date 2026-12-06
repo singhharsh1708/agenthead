@@ -52,24 +52,24 @@
     applyTheme();
   });
   if (toggle) {
-    let fade;
+    const reduce = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
     toggle.addEventListener("click", () => {
       const current = system();
       const other = current === "dark" ? "light" : "dark";
       choice = choice === null ? other : choice === current ? null : current;
-      root.classList.add("theme-fade");
-      globalThis.clearTimeout(fade);
-      fade = globalThis.setTimeout(
-        () => root.classList.remove("theme-fade"),
-        300,
-      );
       try {
         if (choice) globalThis.localStorage.setItem("agenthead-theme", choice);
         else globalThis.localStorage.removeItem("agenthead-theme");
       } catch {
         // Storage can be blocked; the choice then lasts for this page only.
       }
-      applyTheme();
+      // Cross-fade the whole page as one image, so every element changes
+      // together; without view transitions, switch instantly.
+      if (document.startViewTransition && !reduce?.matches) {
+        document.startViewTransition(() => applyTheme());
+      } else {
+        applyTheme();
+      }
     });
   }
 
