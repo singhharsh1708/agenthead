@@ -375,3 +375,12 @@ npm run build
 The root project references include this package; the shared typecheck and test
 patterns include its source and tests. To run just graph tests after building:
 `npx vitest run packages/graph/src`.
+
+## Architecture diagrams
+
+`buildDiagram(graph.snapshot(), { kind: "modules", maxNodes: 80 })` returns a
+pure, deterministic view. Other kinds are `overview` and `impact` (with `target`
+and optional `depth`). Render the same view with `renderMermaid`, `renderSvg` or
+`renderHtml`. Optional `evidence` metadata comes from core's
+`EvidenceStore.fileEvidenceCounts(paths)`. See
+[architecture diagrams](../../docs/diagrams.md) for CLI/MCP usage and limits.

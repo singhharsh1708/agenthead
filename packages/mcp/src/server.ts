@@ -20,7 +20,12 @@ import {
   scannerTools,
   severities,
 } from "@agenthead/security";
-import { GraphStore, loadGraphSignals } from "@agenthead/graph";
+import {
+  buildDiagram,
+  renderMermaid,
+  GraphStore,
+  loadGraphSignals,
+} from "@agenthead/graph";
 import {
   LspBridge,
   type LspBridgeOptions,
@@ -207,6 +212,43 @@ export function createServer(
         "Project memory keeps explicit decisions and tasks that every agent on the project can read; never put credentials or model reasoning in them. " +
         "links_citing and links_stale relate memory to the evidence it links.",
     },
+  );
+
+  server.registerTool(
+    "diagram",
+    {
+      description:
+        "Render the last indexed code graph as Mermaid plus summary stats, offline. Run agenthead graph index to refresh. Impact uses syntactic file dependency distance; symbols are contained declarations.",
+      inputSchema: z.strictObject({
+        kind: z.enum(["modules", "impact", "overview"]),
+        target: z.string().min(1).max(4096).optional(),
+        depth: z.number().int().min(0).max(10000).optional(),
+        maxNodes: z.number().int().min(1).max(10000).optional(),
+        evidence: z.boolean().optional(),
+        symbols: z.boolean().optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    guard((input) => {
+      const graph = new GraphStore(project, { readonly: true });
+      try {
+        const snapshot = graph.snapshot();
+        const view = buildDiagram(snapshot, {
+          ...input,
+          evidence: input.evidence
+            ? store.fileEvidenceCounts(snapshot.map((file) => file.file))
+            : undefined,
+        });
+        return text(
+          untrusted("diagram", {
+            mermaid: renderMermaid(view),
+            stats: view.stats,
+          }),
+        );
+      } finally {
+        graph.close();
+      }
+    }),
   );
 
   const security = new Security(project, store);

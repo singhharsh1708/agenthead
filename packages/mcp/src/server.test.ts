@@ -161,13 +161,14 @@ describe("agenthead-mcp over stdio", () => {
 
   describe("tool list", () => {
     use(shared);
-    it("lists the twenty tools, each with an object input schema", async () => {
+    it("lists the tools, each with an object input schema", async () => {
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([
         "decision_add",
         "decision_list",
         "decision_show",
         "definitions",
+        "diagram",
         "ingest",
         "ledger_record",
         "ledger_status",
