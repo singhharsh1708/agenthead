@@ -16,6 +16,9 @@ product:
   - title: Parallel workers
     url: /conductor-parallel.html
     text: Separate Git worktrees
+  - title: Verifier catches
+    url: /verifier-catches.html
+    text: Real BLOCKs from benchmark runs
   - title: Security module
     url: /security-module.html
     text: Scoped defensive scans

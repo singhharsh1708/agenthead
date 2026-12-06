@@ -2498,6 +2498,72 @@ html:not(.js) .integration + .integration {
   margin-top: var(--space-2);
 }
 
+/* Verifier teaser (landing page) */
+
+.catches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.catch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.catch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.catch-task {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.catch-who {
+  color: var(--muted);
+}
+
+.catch-quote {
+  margin: 0;
+  padding-left: var(--space-4);
+  border-left: 2px solid var(--green-line);
+  font-size: var(--text-sm);
+}
+
+.catch-quote p {
+  margin: 0;
+}
+
+.catch-outcome {
+  margin: auto 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 899px) {
+  .catches {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 639px) {
+  .catch {
+    padding: var(--space-4);
+  }
+}
+
 .bench-note li::marker {
   color: var(--muted);
 }

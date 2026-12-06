@@ -771,3 +771,110 @@ describe("figure data", () => {
     expect(tokens("Packed context")).toBe(adaptiveBudget(original));
   });
 });
+
+describe("launch pages", () => {
+  const data = (name: string) => JSON.parse(read(join(docs, "_data", name)));
+  const page = (name: string) => read(join(docs, name));
+
+  it("quotes verifier text exactly as the committed reports hold it", () => {
+    const { cases, notDefects } = data("verifier_catches.json");
+    const md = page("verifier-catches.md");
+    interface Call {
+      role: string;
+      verdict: string;
+      reviewerVerdict: string;
+      finalMessage: string;
+    }
+    interface Attempt {
+      taskId: string;
+      configuration: string;
+      conductor: { calls: Call[]; status: string; verification: string };
+    }
+    const reports: Record<string, { attempts: Attempt[] }> = {};
+    const verify = (run: string, attempt: number, round: number) => {
+      reports[run] ??= JSON.parse(
+        read(join(root, `bench-results/${run}/team.json`)),
+      );
+      const found = reports[run]!.attempts[attempt]!;
+      const calls = found.conductor.calls.filter(
+        (call) => call.role === "verify",
+      );
+      return { attempt: found, call: calls[round]! };
+    };
+    for (const entry of [...cases, ...notDefects]) {
+      const { attempt } = verify(entry.run, entry.attempt, 0);
+      expect(attempt.taskId, entry.id).toBe(entry.task);
+      expect(attempt.configuration, entry.id).toBe(entry.config);
+      const parts = [entry.block, entry.outcome, entry.later, entry.last, entry]
+        .filter((part) => part?.fragments)
+        .map((part) => part);
+      for (const part of parts) {
+        const { call } = verify(entry.run, entry.attempt, part.round);
+        for (const fragment of part.fragments as string[]) {
+          expect(call.finalMessage, `${entry.id} r${part.round}`).toContain(
+            fragment,
+          );
+          expect(md, entry.id).toContain(fragment);
+        }
+        if (part.verdict) expect(call.reviewerVerdict).toBe(part.verdict);
+      }
+      if (entry.check) {
+        const { call } = verify(entry.run, entry.attempt, entry.check.round);
+        const checks = (call.finalMessage as string)
+          .split("\n")
+          .filter((line) => line.startsWith("CHECK: "))
+          .map((line) => JSON.parse(line.slice(7)));
+        expect(
+          checks.some(
+            (check) =>
+              check.command === entry.check.command &&
+              check.output.includes(entry.check.output) &&
+              check.exitCode === entry.check.exitCode,
+          ),
+          entry.id,
+        ).toBe(true);
+      }
+    }
+    // Only independent (team) verifiers are counted, and the tally is recomputed.
+    for (const [vendor, run] of [
+      ["Codex", "2026-12-06-routed"],
+      ["Claude", "2026-12-06-routed-claude"],
+    ] as const) {
+      const { attempts } = JSON.parse(
+        read(join(root, `bench-results/${run}/team.json`)),
+      );
+      let withBlock = 0;
+      let verdicts = 0;
+      let shipped = 0;
+      let ended = 0;
+      for (const attempt of attempts) {
+        expect(attempt.conductor.verification).toBe("independent");
+        const blocks = attempt.conductor.calls.filter(
+          (call: { role: string; verdict: string }) =>
+            call.role === "verify" && call.verdict === "BLOCK",
+        ).length;
+        if (!blocks) continue;
+        withBlock++;
+        verdicts += blocks;
+        if (attempt.conductor.status === "ship") shipped++;
+        else ended++;
+      }
+      expect(md.replace(/\s+/g, " ")).toContain(
+        `| ${vendor} | ${attempts.length} | ${withBlock} | ${verdicts} | ${shipped} | ${ended} |`,
+      );
+    }
+  });
+
+  it("links the new pages from the FAQ and the menus", () => {
+    const faq = page("faq.md");
+    expect(faq).toContain("where-agenthead-loses.md");
+    expect(faq).toContain("comparison.md");
+    const menus = read(join(docs, "_data/menus.yml"));
+    for (const url of [
+      "/verifier-catches.html",
+      "/where-agenthead-loses.html",
+      "/comparison.html",
+    ])
+      expect(menus).toContain(`url: ${url}`);
+  });
+});

@@ -72,7 +72,8 @@ expensive. See [benchmarks](benchmarks.md) and
 
 They overlap in places and do different jobs. The
 [comparison](comparison.md) states what each one's own documentation says, with
-links, including where they do better.
+links, including where they do better. Real reviewer blocks from the benchmark
+runs are on [verifier catches](verifier-catches.md).
 
 ## Can I enable language servers on an untrusted repository?
 

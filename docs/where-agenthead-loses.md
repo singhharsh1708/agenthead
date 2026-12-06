@@ -110,7 +110,9 @@ and that verifier sandboxes and timeouts need to fit the project.
 
 Verifier blocks can also be about the environment, not the change, and review
 rounds can fail to converge. In the Codex routed run, three team attempts ended in
-`block` at the fix limit although the hidden check passed.
+`block` at the fix limit although the hidden check passed. The
+[verifier catches](verifier-catches.md) page lists real catches next to these
+cases.
 
 ## Windows on Node 22 needs a compiler
 
