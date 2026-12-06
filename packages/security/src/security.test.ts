@@ -305,7 +305,9 @@ describe("audit and approval", () => {
       findBinary: fakeBinary,
       runner: fixtureRunner,
     });
-    const result = await service.scan();
+    const result = await service.scan({
+      tools: ["semgrep", "gitleaks", "osv-scanner", "syft"],
+    });
     expect(result.tools.map((tool) => tool.status)).toEqual([
       "completed",
       "completed",

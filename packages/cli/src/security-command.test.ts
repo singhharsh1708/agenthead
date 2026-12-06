@@ -1,4 +1,11 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -354,5 +361,84 @@ it("refuses online scanner configuration even with an approval flag", async () =
     expect(result.stderr).toContain(
       "Online scanners are unavailable in phase 1",
     );
+  }
+});
+
+it("verifies a blob through an installed fake cosign, records facts and returns pass/fail/missing exit codes", async () => {
+  const binaries = mkdtempSync(join(tmpdir(), "agenthead-fake-cosign-"));
+  try {
+    await command(["scope", "init"]);
+    writeFileSync(join(root, "artifact.txt"), "fixture artifact");
+    writeFileSync(join(root, "bundle.json"), "{}");
+    mkdirSync(join(root, "security-sigstore"));
+    writeFileSync(join(root, "security-sigstore/trusted_root.json"), "{}");
+    const fake = join(binaries, "cosign");
+    writeFileSync(
+      fake,
+      `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const value = (flag) => args[args.indexOf(flag) + 1];
+const valid = args[0] === "verify-blob" && args.includes("--offline") &&
+  value("--certificate-identity") === "expected@example.test" &&
+  value("--certificate-oidc-issuer") === "https://issuer.example.test" &&
+  fs.readFileSync(value("--bundle"), "utf8") === "{}" &&
+  fs.readFileSync(value("--trusted-root"), "utf8") === "{}" &&
+  fs.readFileSync(args.at(-1), "utf8") === "fixture artifact";
+process.stderr.write(valid ? "Verified OK" : "verification failed");
+process.exit(valid ? 0 : 1);
+`,
+    );
+    chmodSync(fake, 0o700);
+    vi.stubEnv("PATH", binaries);
+    const args = [
+      "verify-artifact",
+      "artifact.txt",
+      "--bundle",
+      "bundle.json",
+      "--identity",
+      "expected@example.test",
+      "--issuer",
+      "https://issuer.example.test",
+    ];
+    const passed = await command(args);
+    expect(passed.code).toBe(0);
+    expect(JSON.parse(passed.stdout).signature.status).toBe("passed");
+    const failed = await command(
+      args.map((a) =>
+        a === "expected@example.test" ? "wrong@example.test" : a,
+      ),
+    );
+    expect(failed.code).toBe(1);
+    expect(JSON.parse(failed.stdout).signature.status).toBe("failed");
+    writeFileSync(join(root, "attestation.json"), "{}");
+    const provenance = await command([
+      ...args,
+      "--attestation",
+      "attestation.json",
+    ]);
+    expect(provenance.code).toBe(1);
+    expect(JSON.parse(provenance.stdout).provenance.status).toBe("failed");
+    expect((await command(["verify-artifact", "artifact.txt"])).code).toBe(2);
+    vi.stubEnv("PATH", "");
+    expect((await command(args)).code).toBe(2);
+    const store = new EvidenceStore(root);
+    try {
+      expect(
+        events(store).filter((e) => e.action === "artifact_verification"),
+      ).toHaveLength(4);
+      expect(
+        store
+          .ledgerEntries("security")
+          .some(
+            (e) =>
+              e.kind === "fact" && e.text?.includes("artifact_verification"),
+          ),
+      ).toBe(true);
+    } finally {
+      store.close();
+    }
+  } finally {
+    rmSync(binaries, { recursive: true, force: true });
   }
 });

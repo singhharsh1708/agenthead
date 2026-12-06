@@ -181,6 +181,21 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
           call(["security", "scan"]);
           call(["security", "findings"]);
           call(["security", "sbom"], "", [2]);
+          call(
+            [
+              "security",
+              "verify-artifact",
+              "main.ts",
+              "--bundle",
+              "cli.txt",
+              "--identity",
+              "fixture@example.invalid",
+              "--issuer",
+              "https://issuer.example.invalid",
+            ],
+            "",
+            [2],
+          );
           call(["security", "show", "missing-finding"], "", [2]);
           call(["security", "ingest", "missing.sarif"], "", [1]);
           call(

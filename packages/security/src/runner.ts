@@ -110,7 +110,9 @@ export function scanWorkspace(guard: ScopeGuard, targets: readonly string[]) {
             (part) =>
               part === ".git" ||
               part === "node_modules" ||
-              /^(?:\.semgrep|\.gitleaks|\.syft|osv-scanner\.toml)/.test(part),
+              /^(?:\.semgrep|\.gitleaks|\.syft|\.bandit|\.trivy|trivy\.ya?ml|osv-scanner\.toml)/.test(
+                part,
+              ),
           )
       )
         continue;
@@ -173,6 +175,14 @@ export function cleanEnv(home: string): NodeJS.ProcessEnv {
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_TERMINAL_PROMPT: "0",
+    GOPROXY: "off",
+    GOSUMDB: "off",
+    GOTOOLCHAIN: "local",
+    GOENV: "off",
+    GOWORK: "off",
+    GOCACHE: join(home, "go-build"),
+    GOPATH: join(home, "go"),
+    CGO_ENABLED: "0",
   };
 }
 export async function invoke(
