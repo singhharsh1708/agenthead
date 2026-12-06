@@ -35,8 +35,9 @@ jobs:
     name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
-    # Report Windows failures without blocking until proven green: https://github.com/singhharsh1708/agenthead/issues/70
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    # Windows on Node 22 stays advisory: better-sqlite3 has no prebuilt binary
+    # for it and the CI image cannot compile one. Node 24 and 26 are required.
+    continue-on-error: ${{ matrix.os == 'windows-latest' && matrix.node == 22 }}
     strategy:
       fail-fast: false
       matrix:
