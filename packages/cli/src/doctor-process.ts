@@ -8,6 +8,7 @@ export interface McpLaunch {
   command: string;
   args: string[];
   env?: NodeJS.ProcessEnv;
+  globalConfig?: boolean;
 }
 
 /** npm's Windows shims need cmd.exe; resolve their declared JS bin instead of using a shell. */

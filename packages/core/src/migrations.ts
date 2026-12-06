@@ -221,6 +221,21 @@ const migrations: Migration[] = [
         BEGIN SELECT RAISE(ABORT, 'security_findings is append-only'); END;
     `,
   },
+  {
+    version: 8,
+    sql: `
+      CREATE VIRTUAL TABLE evidence_paths_fts USING fts5(content, content='');
+      INSERT INTO evidence_paths_fts(rowid, content)
+        SELECT rowid, json_extract(source, '$.path') FROM evidence
+        WHERE json_extract(source, '$.type') = 'file';
+      CREATE TRIGGER evidence_index_path AFTER INSERT ON evidence
+        WHEN json_extract(NEW.source, '$.type') = 'file'
+        BEGIN
+          INSERT INTO evidence_paths_fts(rowid, content)
+            VALUES (NEW.rowid, json_extract(NEW.source, '$.path'));
+        END;
+    `,
+  },
 ];
 
 /**

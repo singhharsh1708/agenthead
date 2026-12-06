@@ -42,8 +42,8 @@ With `agenthead-mcp .` (or `AGENTHEAD_PROJECT=.`), discovery starts at the worki
 directory and uses the nearest `.agenthead/`, checking the first directory with a
 `.git` entry before stopping. This reaches a monorepo's root store without
 crossing a nested repository or worktree boundary. If no store is found, the
-working directory is used. It does not edit
-`~/.codex/config.toml`. You can commit the project config, but after copying,
+working directory is used. By default it only reads
+`~/.codex/config.toml` (or `$CODEX_HOME/config.toml`) to inspect trust. You can commit the project config, but after copying,
 moving or cloning the project, or creating a worktree, run
 `agenthead setup codex --force` to regenerate the absolute path. Plain setup keeps
 an entry pointing elsewhere and warns that Codex could read or write that
@@ -56,6 +56,39 @@ code navigation, memory and ledger tools. Your existing instructions stay as
 they are. This integration installs no hooks: the agent records evidence and
 verification explicitly. Start Codex in this trusted project, run
 `codex mcp list`, and check that `agenthead` is available.
+
+## Project trust and headless runs
+
+Codex ignores project `.codex/config.toml` in untrusted projects, including for
+`codex exec`. Setup checks the canonical project path against user-config
+`[projects."/absolute/path/to/project"]` entries and prints a one-line instruction
+when `trust_level = "trusted"` is absent or the config cannot be parsed. Open
+`codex` in that exact project directory and approve project trust, or add:
+
+```toml
+[projects."/absolute/path/to/project"]
+trust_level = "trusted"
+```
+
+This follows [Codex's configuration rules](https://learn.chatgpt.com/docs/config-file/config-advanced).
+Setup never changes trust entries. `doctor` warns when a project server would be
+ignored or trust cannot be established; a successful MCP probe alone does not
+prove Codex will load project config.
+
+Alternatively, write the server to user config explicitly:
+
+```sh
+agenthead setup codex --global           # asks for confirmation in a terminal
+agenthead setup codex --global --yes     # explicit consent for CI/non-TTY use
+agenthead setup codex --global --dry-run # preview without consent or writes
+agenthead setup codex --global --remove # also requires confirmation
+```
+
+The user-level server stays pinned to this project's absolute path and is visible
+in other Codex sessions. It uses the same conservative merge, first backup and
+conflict rules. Plain `--global` fails without a TTY; `--yes` supplies explicit
+consent. Global configuration is never modified by ordinary setup or auto setup.
+Setup also adds `.agenthead/` to project `.gitignore`, idempotently.
 
 ## Safe merging and removal
 

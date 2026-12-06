@@ -27,13 +27,14 @@ function git(...args: string[]): string {
     { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   ).trim();
 }
-const worker = `
+const worker = (beforeWrite = "") => `
   const fs = require('node:fs');
   const path = require('node:path');
   let prompt = '';
   process.stdin.on('data', chunk => prompt += chunk);
-  process.stdin.on('end', () => {
+  process.stdin.on('end', async () => {
     if (!prompt.includes('File ownership') || process.env.AGENTHEAD_MODEL !== 'fake-model' || process.env.AGENTHEAD_EFFORT !== 'low') process.exit(7);
+    ${beforeWrite}
     fs.writeFileSync(path.basename(process.cwd()) + '.txt', 'fake implementation');
   });
 `;
@@ -43,7 +44,7 @@ function plan(overrides: Record<string, unknown> = {}): void {
     JSON.stringify({
       model: "fake-model",
       effort: "low",
-      command: [process.execPath, "-e", worker],
+      command: [process.execPath, "-e", worker()],
       parts: ["a", "b", "c"].map((id) => ({
         id,
         prompt: `Implement ${id}`,
@@ -91,7 +92,37 @@ afterEach(() =>
 
 it("registers agenthead parallel and runs a three-part JSON plan with a fake executable", async () => {
   const handlers = signals.map((signal) => process.listeners(signal));
-  const result = await agenthead(["parallel", planFile, "--json"]);
+  const release = join(directory, "release-workers");
+  plan({
+    command: [
+      process.execPath,
+      "-e",
+      worker(`
+        fs.writeFileSync(path.join(${JSON.stringify(directory)}, path.basename(process.cwd()) + '.ready'), 'stdin received');
+        await new Promise(resolve => {
+          const timer = setInterval(() => {
+            if (fs.existsSync(${JSON.stringify(release)})) { clearInterval(timer); resolve(); }
+          }, 10);
+        });
+      `),
+    ],
+  });
+  const running = agenthead(["parallel", planFile, "--json"]);
+  let result: Awaited<typeof running>;
+  try {
+    await vi.waitFor(
+      () => {
+        for (const id of ["a", "b", "c"])
+          expect(readFileSync(join(directory, `${id}.ready`), "utf8")).toBe(
+            "stdin received",
+          );
+      },
+      { timeout: 10_000 },
+    );
+  } finally {
+    writeFileSync(release, "continue");
+    result = await running;
+  }
   // Print the report and stderr if this fails, so a CI-only failure shows why (#163).
   expect(
     result.code,
@@ -177,8 +208,9 @@ it.skipIf(process.platform === "win32").each([
     const releaseCleanup = join(directory, "release-cleanup");
     const gitCalls = join(directory, "git-calls.jsonl");
     const failedOnce = join(directory, "failed-once");
-    let env = process.env;
-    if (processGroup) {
+    const receivedSignals = join(directory, "signals.jsonl");
+    let env: NodeJS.ProcessEnv;
+    {
       const realGit = execFileSync("which", ["git"], {
         encoding: "utf8",
       }).trim();
@@ -196,7 +228,7 @@ it.skipIf(process.platform === "win32").each([
         const first = removing && !fs.existsSync(${JSON.stringify(cleanupStarted)});
         if (first) fs.writeFileSync(${JSON.stringify(cleanupStarted)}, JSON.stringify({ pid: process.pid }));
         const run = () => {
-          if (removing && (${cleanupFailure} || !fs.existsSync(${JSON.stringify(failedOnce)}))) {
+          if (removing && ${processGroup} && (${cleanupFailure} || !fs.existsSync(${JSON.stringify(failedOnce)}))) {
             fs.writeFileSync(${JSON.stringify(failedOnce)}, 'failed');
             process.stderr.write('injected cleanup removal failure\\n');
             process.exit(1);
@@ -217,8 +249,8 @@ it.skipIf(process.platform === "win32").each([
     const sleeper = `
       const fs = require('node:fs');
       const { spawn } = require('node:child_process');
-      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-      child.once('spawn', () => {
+      const child = spawn(process.execPath, ['-e', "process.send('ready'); setInterval(() => {}, 1000)"], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+      child.once('message', () => {
         fs.appendFileSync(${JSON.stringify(pidFile)}, JSON.stringify({ pid: process.pid, childPid: child.pid, cwd: process.cwd() }) + '\\n');
       });
       process.stdin.resume();
@@ -228,9 +260,20 @@ it.skipIf(process.platform === "win32").each([
     const child = spawn(
       process.execPath,
       [
-        fileURLToPath(new URL("../bin/agenthead.js", import.meta.url)),
-        "parallel",
-        planFile,
+        "--input-type=module",
+        "-e",
+        `
+        import fs from 'node:fs';
+        const emit = process.emit;
+        process.emit = function(event, ...args) {
+          const result = emit.call(this, event, ...args);
+          if (['SIGINT', 'SIGTERM'].includes(event))
+            fs.appendFileSync(${JSON.stringify(receivedSignals)}, JSON.stringify(event) + '\\n');
+          return result;
+        };
+        process.argv = [process.execPath, ${JSON.stringify(fileURLToPath(new URL("../bin/agenthead.js", import.meta.url)))}, 'parallel', ${JSON.stringify(planFile)}];
+        await import(${JSON.stringify(new URL("../bin/agenthead.js", import.meta.url).href)});
+      `,
       ],
       {
         cwd: repo,
@@ -249,7 +292,7 @@ it.skipIf(process.platform === "win32").each([
     const exited = new Promise<{ code: number | null; signal: string | null }>(
       (resolve, reject) => {
         child.once("error", reject);
-        child.once("exit", (code, signal) => resolve({ code, signal }));
+        child.once("close", (code, signal) => resolve({ code, signal }));
       },
     );
     const agents = (): { pid: number; childPid: number; cwd: string }[] =>
@@ -279,19 +322,26 @@ it.skipIf(process.platform === "win32").each([
       const send = (value: NodeJS.Signals) =>
         processGroup ? process.kill(-child.pid!, value) : child.kill(value);
       expect(send(signal)).toBe(true);
+      await vi.waitFor(() => expect(existsSync(cleanupStarted)).toBe(true), {
+        timeout: 10_000,
+      });
+      const cleanup = JSON.parse(readFileSync(cleanupStarted, "utf8"));
       if (repeat) {
-        if (processGroup) {
-          await vi.waitFor(() => expect(existsSync(cleanupStarted)).toBe(true));
-          const cleanup = JSON.parse(readFileSync(cleanupStarted, "utf8"));
-          expect(send(repeat)).toBe(true);
-          await new Promise((resolve) => setTimeout(resolve, 30));
-          expect(alive(cleanup.pid)).toBe(true);
-          writeFileSync(releaseCleanup, "continue");
-        } else {
-          await new Promise((resolve) => setTimeout(resolve, 5));
-          expect(send(repeat)).toBe(true);
-        }
+        expect(send(repeat)).toBe(true);
+        await vi.waitFor(
+          () => {
+            expect(
+              readFileSync(receivedSignals, "utf8")
+                .trim()
+                .split("\n")
+                .map((line) => JSON.parse(line)),
+            ).toEqual([signal, repeat]);
+          },
+          { timeout: 10_000 },
+        );
       }
+      expect(alive(cleanup.pid)).toBe(true);
+      writeFileSync(releaseCleanup, "continue");
       expect(await exited, output).toEqual({
         code: 128 + constants.signals[signal],
         signal: null,

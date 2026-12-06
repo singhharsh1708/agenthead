@@ -30,29 +30,91 @@ account.
 - **Shares project memory:** decisions and tasks any agent can read.
 - **Filters secrets** and stays inside the project directory.
 
+## The same task, with and without a pack
+
+A real run on [expressjs/cors](https://github.com/expressjs/cors) at `5317ebe`,
+with the published `@agenthead/cli` 0.2.0, for the task "When the origin option
+is a function and its callback returns false, the request continues with no CORS
+headers; add an option to answer 403 instead". No model was called.
+
+|                        | Without a pack             | With an AgentHead pack                    |
+| ---------------------- | -------------------------- | ----------------------------------------- |
+| Context the agent sees | all 8 files, 13,728 tokens | one excerpt of `lib/index.js`, 986 tokens |
+| Left out               | nothing                    | 7 files, each with a recovery handle      |
+
+Recovering `test/test.js`, which the pack left out, is byte-exact:
+
+```text
+$ agenthead recover sha256:d07e0796…:0:21892 > recovered.js
+$ cmp recovered.js test/test.js && echo byte-exact
+byte-exact
+```
+
+That is 93% fewer tokens in the context for this one task, counted with
+AgentHead's own estimator; the left side is an upper bound (an agent that opens
+every file) and it is not a cost result. In the benchmarks, packs changed cost
+per success by -4% to -16% in the three cold-cache runs, every 95% interval
+crosses zero, and an early fixed-budget pilot cost 53% more. Full transcript:
+[`docs/_data/before_after.yml`](docs/_data/before_after.yml).
+
 ## Quick start
 
-Requires Node 22, 24 or 26. Install from npm:
+Requires Node 22, 24 or 26. From your project, run:
+
+```sh
+npx -p @agenthead/cli -p @agenthead/mcp agenthead start
+```
+
+This installs both packages into npm's cache, detects installed coding agents,
+previews every client file, backup and local storage file, then asks
+`Apply these changes? (y/N)` before writing. Approval configures the clients,
+initializes `.agenthead/`, indexes code and runs [doctor](docs/doctor.md).
+Use `--dry-run` to preview only. Non-interactive runs require `--yes`.
+The launcher saves the MCP executable's absolute cache path so clients can start
+it after npx exits; rerun start if you clear that cache.
+
+`npx @agenthead/cli start` also resolves the CLI bin, but requires
+`agenthead-mcp` already on PATH; the two-package command above supplies it.
+
+**Claude Code plugin.** With the executables on your `PATH` (the npm command
+below), two commands in Claude Code from your project root:
+
+```text
+/plugin marketplace add singhharsh1708/agenthead
+/plugin install agenthead@agenthead-local
+```
+
+For permanent binaries on PATH, install globally and run the same launcher:
 
 ```sh
 npm install --global @agenthead/cli @agenthead/mcp
+agenthead start
 ```
 
 The CLI pulls in core, graph, conductor and security automatically. Release 0.2.0
-uses exact internal version pins. Alternatively, install with Homebrew:
+uses exact internal version pins. Homebrew is another permanent installation:
 
 ```sh
 brew install singhharsh1708/agenthead/agenthead
+agenthead start
 ```
 
-Homebrew installs the npm packages and needs Node, which it pulls in. See
-[Install](docs/install.md) for project-local, release tarball and source alternatives.
-Then, in your project:
+See [Install](docs/install.md) for project-local, release tarball and source
+alternatives, or hand [AGENT_SETUP.md](AGENT_SETUP.md) to your coding agent.
+`agenthead doctor --fix` repeats safe repairs.
 
-Run `agenthead setup auto --dry-run`, then `agenthead setup auto` to configure
-installed clients and verify the install. Use `agenthead doctor --fix` to repair
-safe issues. See [Doctor](docs/doctor.md), or hand [AGENT_SETUP.md](AGENT_SETUP.md)
-to your coding agent.
+Undo from the project root (removing `.agenthead` deletes local evidence,
+project memory and indexes). Setup removal preserves unrelated settings and
+keeps original `.bak` files for manual restoration:
+
+```sh
+npx -p @agenthead/cli -p @agenthead/mcp agenthead setup auto --remove
+rm -rf .agenthead
+# If installed globally with npm:
+npm uninstall --global @agenthead/cli @agenthead/mcp
+# If installed with Homebrew instead:
+brew uninstall agenthead
+```
 
 | Agent              | Setup                         | Guide                                             |
 | ------------------ | ----------------------------- | ------------------------------------------------- |
@@ -81,7 +143,8 @@ gave -15.9%), but every cost interval still crosses zero: the saving is
 suggestive, not yet proven. The tasks are small; Claude Sonnet 5.5 and Codex
 `gpt-6.1-sol` (est. -5.9%, interval also crossing zero) have been measured. Method, raw reports, earlier runs and limitations:
 [Benchmarks](docs/benchmarks.md) and
-[bench-results](bench-results/README.md).
+[bench-results](bench-results/README.md). Where AgentHead loses, with every
+number and its report: [Where AgentHead loses](docs/where-agenthead-loses.md).
 
 ## Results
 
@@ -114,10 +177,28 @@ attempts; over the eight tasks both sides passed, the saving is -44.5%. Reports:
 [Claude JSON](bench-results/2026-12-06-routed-claude/),
 [Benchmarks](docs/benchmarks.md).
 
+## Limits
+
+- **No model calls.** AgentHead selects, stores and recovers evidence; your agent
+  does the modelling. The conductor runs agents you have installed.
+- **Graph languages.** The code graph covers TypeScript, JavaScript and Python.
+- **Small-task benchmarks.** Ten small tasks; the pack effect is small and every
+  interval crosses zero; the Codex team was slower in wall time; large
+  repositories are unmeasured.
+- **Early development.** Version 0.2.0 is the first public release. Windows
+  CI is required on Linux, macOS and Windows with Node 22, 24 and 26.
+
+Every number and its report: [Where AgentHead loses](docs/where-agenthead-loses.md).
+
 ## Documentation
 
 - [What AgentHead is](docs/index.md) · [Install](docs/install.md) ·
-  [Quick start](docs/quick-start.md) · [FAQ](docs/faq.md)
+  [Quick start](docs/quick-start.md) · [FAQ](docs/faq.md) ·
+  [Comparison with similar tools](docs/comparison.md) ·
+  [Where AgentHead loses](docs/where-agenthead-loses.md) ·
+  [Verifier catches](docs/verifier-catches.md)
+- For agents: [llms.txt](https://singhharsh1708.github.io/agenthead/llms.txt) ·
+  [AGENT_SETUP.md](AGENT_SETUP.md) · [MCP tools](docs/mcp.md)
 - Reference: [CLI](docs/cli.md) · [MCP tools](docs/mcp.md) · [Doctor](docs/doctor.md)
 - How it works: [Packing](docs/packing.md) · [Recovery](docs/recovery.md) ·
   [Verification ledger](docs/ledger.md) · [Project memory](docs/memory.md) ·

@@ -16,6 +16,9 @@ product:
   - title: Parallel workers
     url: /conductor-parallel.html
     text: Separate Git worktrees
+  - title: Verifier catches
+    url: /verifier-catches.html
+    text: Real BLOCKs from benchmark runs
   - title: Security module
     url: /security-module.html
     text: Scoped defensive scans
@@ -35,6 +38,12 @@ docs:
   - title: MCP tools
     url: /mcp.html
     text: The stdio server's tools and their inputs
+  - title: Where AgentHead loses
+    url: /where-agenthead-loses.html
+    text: Every known loss, with its number
+  - title: Comparison
+    url: /comparison.html
+    text: Caveman, Understand Anything and others
 integrations:
   - title: Claude Code
     url: /integrations/claude-code.html
