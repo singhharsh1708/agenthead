@@ -129,6 +129,16 @@ function absolute(from, target) {
   return `${repo}/blob/main/${posix.normalize(posix.join("docs", posix.dirname(from), target))}`;
 }
 
+/** Apply each pattern until the text stops changing, so removals cannot reassemble a tag. */
+function stripUntilStable(text, patterns) {
+  let previous;
+  do {
+    previous = text;
+    for (const pattern of patterns) text = text.replace(pattern, "");
+  } while (text !== previous);
+  return text;
+}
+
 /** A page as plain Markdown: front matter, Liquid and HTML removed. */
 function flatten(path) {
   const { title, body } = split(path);
@@ -139,18 +149,17 @@ function flatten(path) {
     .map((line) => {
       if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
       if (fenced || /^\s*(```|~~~)/.test(line)) return line;
-      return line
+      line = line
         .replace(
           /\]\((?!https?:|mailto:|#|\/)([^)#\s]+)(#[^)\s]*)?\)/g,
           (_, target, hash = "") => `](${absolute(path, target)}${hash})`,
         )
         .replace(/<img[^>]*\balt="([^"]*)"[^>]*>/g, "[Image: $1]")
-        .replace(/<script[^>]*>[\s\S]*?<\/script>/g, "")
-        .replace(
-          /<\/?(?:div|p|span|section|details|summary|script)\b[^>]*>/g,
-          "",
-        )
         .replace(/\{\{[^}]*\}\}/g, "");
+      return stripUntilStable(line, [
+        /<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi,
+        /<\/?(?:div|p|span|section|details|summary|script)\b[^>]*>/gi,
+      ]);
     });
   return `# ${title}\n\nSource: ${pageUrl(path)}\n\n${lines
     .join("\n")
