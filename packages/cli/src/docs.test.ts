@@ -904,11 +904,10 @@ describe("launch pages", () => {
         expect(text.replace(/\s+/g, " ")).toContain(word);
     expect(landing).toContain("where-agenthead-loses.html");
     expect(readme).toContain("docs/where-agenthead-loses.md");
-    // Windows on Node 22: the loses page repeats the install page's statement.
-    expect(page("install.md").replace(/\s+/g, " ")).toContain(
-      "use Node 24 or 26 on Windows",
-    );
-    expect(loses.replace(/\s+/g, " ")).toContain("use Node 24 or 26");
+    // Windows: the loses page repeats the install page's statement.
+    const noToolchain = "needs no C++ toolchain on any Node version";
+    expect(page("install.md").replace(/\s+/g, " ")).toContain(noToolchain);
+    expect(loses.replace(/\s+/g, " ")).toContain(noToolchain);
     // The loses page's headline numbers come from the committed README table.
     for (const number of ["+58.9%", "+36.0%", "-44.5%", "-48.4%", "-11.9%"])
       expect(readme + page("benchmarks.md")).toContain(number);

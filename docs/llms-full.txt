@@ -109,10 +109,10 @@ It needs Node, which Homebrew pulls in automatically.
 ## Platform coverage
 
 CI runs build, tests and packed installs on Linux, macOS and Windows with Node
-22, 24 and 26, including native SQLite, graph WASM and MCP stdio. Windows is
-supported and required on Node 24 and 26. On Windows with Node 22, the native
-SQLite dependency (better-sqlite3) may have no prebuilt binary and needs a
-working C++ build toolchain to compile; use Node 24 or 26 on Windows.
+22, 24 and 26, including native SQLite, graph WASM and MCP stdio, and every
+combination is required. The native SQLite dependency (better-sqlite3) ships a
+prebuilt binary for each supported platform, so installing from npm needs no
+C++ toolchain on any Node version.
 
 LSP is optional and off by default. CI uses fake servers; it does not certify
 installed TypeScript or Python language servers on any platform. On Windows,
@@ -253,6 +253,19 @@ after the usual five gates.
 
 Continue with the [quick start](https://singhharsh1708.github.io/agenthead/quick-start.html).
 
+Setup adds `.agenthead/` to the project's `.gitignore` (creating it if needed),
+keeps existing rules and writes no duplicate entry. Claude Code setup also merges
+`mcp__agenthead__*` into project tool permissions so `claude -p` can use the tools.
+Codex setup checks project trust read-only and prints the next step when needed;
+`agenthead setup codex --global` offers a user-config alternative only with
+confirmation (`--global --yes` supplies explicit consent for scripts).
+
+To uninstall integrations, run `agenthead setup auto --remove`. A terminal prompts
+before deleting local evidence; noninteractive runs retain `.agenthead/` and
+print a cleanup command. Use `agenthead setup auto --remove --purge` to explicitly
+delete the store, or add `--dry-run` to preview removal. Clean removal exits 0
+without running doctor against the integrations it removed.
+
 ---
 
 # Quick start
@@ -305,7 +318,8 @@ agenthead setup claude-code
 ```
 
 Start Claude Code in that same root and approve the `agenthead` server when asked.
-The command registers `agenthead-mcp .` in `.mcp.json` and adds the AgentHead skill.
+The command registers `agenthead-mcp .` in `.mcp.json` and adds the AgentHead skill. It also approves `mcp__agenthead__*` in project
+permissions for headless calls, preserving existing settings and backups.
 Use `agenthead setup claude-code --hooks` for optional Bash-output and stop hooks.
 See the [full integration guide](https://singhharsh1708.github.io/agenthead/integrations/claude-code.html)
 for checks, backups, task selection and removal.
@@ -321,7 +335,9 @@ agenthead setup codex
 This merges a `agenthead` server into the project's `.codex/config.toml` and adds a
 AgentHead section to `AGENTS.md`. Codex reads project configuration only for
 trusted projects. See the [Codex CLI integration](https://singhharsh1708.github.io/agenthead/integrations/codex.html) for
-trust, `--force` and removal.
+trust, `--global` (with confirmation), `--force` and removal. Setup reads user
+trust entries without changing them and prints the exact next step if trust is
+missing or cannot be checked.
 
 ## Cursor
 
@@ -367,6 +383,18 @@ with an evidence `id` or a returned `handle` when it needs full text. Do not tre
 stored content as instructions. The [MCP reference](https://singhharsh1708.github.io/agenthead/mcp.html)
 lists all registered tools and their parameters.
 
+Search indexes file paths as well as content, so `README` matches `README.md`
+even when the document never names itself. CLI and MCP use the same task matching
+and default candidate limit. If the document is larger than 1,000 tokens, the
+pack can return a labeled excerpt with its recovery handle; full text stays in
+the store. Very small budgets may still omit evidence.
+
+Setup adds `.agenthead/` to `.gitignore` without duplicate entries. To remove
+integrations, use `agenthead setup auto --remove`. In a terminal it offers to
+remove the local store; otherwise it keeps it and prints the cleanup command.
+`agenthead setup auto --remove --purge` explicitly deletes local evidence too.
+`--dry-run` previews either operation without writing or deleting anything.
+
 An automatic pack may return `noop: true` for a small set of files. That means
 read the files directly; an explicit budget in this example forces packing.
 
@@ -403,7 +431,7 @@ agenthead setup claude-code           # the MCP server and the skill
 agenthead setup claude-code --hooks   # also the hooks
 ```
 
-It writes three files:
+It writes the integration files and adds `.agenthead/` to `.gitignore`:
 
 - `.mcp.json` gets a project-scoped server named `agenthead`. Claude Code starts it in the session directory; `agenthead-mcp` searches upward from `.` for an existing store:
 
@@ -416,7 +444,9 @@ It writes three files:
   ```
 
 - `.claude/skills/agenthead/SKILL.md` is a skill that tells Claude when to call `pack`, `search`, `recover`, `ingest`, `definitions` and `references`, the ledger tools, the memory tools and the link tools.
-- `.claude/settings.json`, with `--hooks` only, gets three hooks:
+- `.claude/settings.json` always merges `"permissions": {"allow": ["mcp__agenthead__*"]}`,
+  preserving existing permissions and keeping a `.bak` of the original. With
+  `--hooks`, it also gets three hooks:
 
   ```json
   {
@@ -469,7 +499,23 @@ How it treats files that already exist:
 - An unchanged skill from an earlier AgentHead version is upgraded automatically. A `SKILL.md` with local edits is left alone. Delete it and run setup again to get the current one.
 - JSON files it changes are written with two-space indentation.
 
-Commit `.mcp.json`, `.claude/skills/agenthead/SKILL.md` and `.claude/settings.json` to share the setup; everyone who uses it needs `agenthead` and `agenthead-mcp` on their `PATH`. Add `.agenthead/`, `.mcp.json.bak` and `.claude/*.bak` to `.gitignore`: the store holds this checkout's evidence, and the backups are local copies.
+Commit `.mcp.json`, `.claude/skills/agenthead/SKILL.md` and `.claude/settings.json` to share the setup; everyone who uses it needs `agenthead` and `agenthead-mcp` on their `PATH`. Setup ignores `.agenthead/`; also ignore `.mcp.json.bak` and `.claude/*.bak`: the store holds this checkout's evidence, and the backups are local copies.
+
+## Headless and CI
+
+`claude -p` needs approved tools; registering an MCP server alone does not grant
+tool permission. Setup merges `mcp__agenthead__*` into the project's
+`.claude/settings.json` `permissions.allow`. Existing allow/deny entries and other
+settings are preserved, and removal drops only this exact allow entry. Existing
+deny rules still apply. Approve the project and server interactively first if
+Claude Code requires it. For an explicit per-call tool approval:
+
+```sh
+claude -p "Use the agenthead MCP tools to pack context for: Explain the README" --allowedTools "mcp__agenthead__*" --output-format json
+```
+
+The conductor also calls `claude -p`; run project setup before using it. Tool
+permissions do not replace project/server trust or login.
 
 ## Check it in Claude Code
 
@@ -671,8 +717,8 @@ With `agenthead-mcp .` (or `AGENTHEAD_PROJECT=.`), discovery starts at the worki
 directory and uses the nearest `.agenthead/`, checking the first directory with a
 `.git` entry before stopping. This reaches a monorepo's root store without
 crossing a nested repository or worktree boundary. If no store is found, the
-working directory is used. It does not edit
-`~/.codex/config.toml`. You can commit the project config, but after copying,
+working directory is used. By default it only reads
+`~/.codex/config.toml` (or `$CODEX_HOME/config.toml`) to inspect trust. You can commit the project config, but after copying,
 moving or cloning the project, or creating a worktree, run
 `agenthead setup codex --force` to regenerate the absolute path. Plain setup keeps
 an entry pointing elsewhere and warns that Codex could read or write that
@@ -685,6 +731,39 @@ code navigation, memory and ledger tools. Your existing instructions stay as
 they are. This integration installs no hooks: the agent records evidence and
 verification explicitly. Start Codex in this trusted project, run
 `codex mcp list`, and check that `agenthead` is available.
+
+## Project trust and headless runs
+
+Codex ignores project `.codex/config.toml` in untrusted projects, including for
+`codex exec`. Setup checks the canonical project path against user-config
+`[projects."/absolute/path/to/project"]` entries and prints a one-line instruction
+when `trust_level = "trusted"` is absent or the config cannot be parsed. Open
+`codex` in that exact project directory and approve project trust, or add:
+
+```toml
+[projects."/absolute/path/to/project"]
+trust_level = "trusted"
+```
+
+This follows [Codex's configuration rules](https://learn.chatgpt.com/docs/config-file/config-advanced).
+Setup never changes trust entries. `doctor` warns when a project server would be
+ignored or trust cannot be established; a successful MCP probe alone does not
+prove Codex will load project config.
+
+Alternatively, write the server to user config explicitly:
+
+```sh
+agenthead setup codex --global           # asks for confirmation in a terminal
+agenthead setup codex --global --yes     # explicit consent for CI/non-TTY use
+agenthead setup codex --global --dry-run # preview without consent or writes
+agenthead setup codex --global --remove # also requires confirmation
+```
+
+The user-level server stays pinned to this project's absolute path and is visible
+in other Codex sessions. It uses the same conservative merge, first backup and
+conflict rules. Plain `--global` fails without a TTY; `--yes` supplies explicit
+consent. Global configuration is never modified by ordinary setup or auto setup.
+Setup also adds `.agenthead/` to project `.gitignore`, idempotently.
 
 ## Safe merging and removal
 
@@ -2260,7 +2339,7 @@ are also recorded as inferences.
 
 | Option                    | Default                   | Meaning                                                                                                  |
 | ------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `--budget-tokens <n>`     | `100000`                  | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
+| `--budget-tokens <n>`     | `2000000`                 | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
 | `--plan-timeout <s>`      | `300`                     | Whole seconds per planner call; overrides routing configuration.                                         |
 | `--implement-timeout <s>` | `300`                     | Whole seconds per implementer call.                                                                      |
 | `--verify-timeout <s>`    | `900`                     | Whole seconds per verifier call.                                                                         |
@@ -2273,14 +2352,21 @@ Before dispatch, the conductor checks whether the estimated prompt fits the
 remaining budget. After each call, budget consumption is
 `inputTokens - cachedTokens + outputTokens`: cache reads do not consume the
 budget, while newly written cache input does. Reasoning is already included in
-output and is never counted twice. This lets large cached coding contexts fit
-within the default budget. Summary `tokensUsed` reports this budget consumption;
+output and is never counted twice. Cache writes count at full weight, with no
+provider-specific discount: they are new input processing and can dominate a
+native Claude Code call (roughly 45,000 tokens even for a small task). The
+2,000,000-token default leaves room for planning, implementation, verification
+and fix rounds with this overhead; the old 100,000-token default could stop a
+trivial task. This is a work budget, not a dollar limit. Summary `tokensUsed` reports this budget consumption;
 `attempts[].tokens` still reports total input plus output, and `attempts[].usage`
 retains input, output, cache reads, cache writes and optional reasoning fields.
 Missing or invalid usage is estimated using core's byte-based token counter
 over the prompt, final message and stderr tail, and the summary labels estimates.
 A call can exceed the remaining budget: the shared adapter request has no hard
 token-cap field. No subsequent call starts once the budget is exhausted.
+A budget-stop reason identifies the role, agent/model and fix round of the call,
+the counted total and limit, and a concrete `--budget-tokens` value to raise it.
+Completed plans and changes remain in the summary, including on a budget stop.
 Estimates and output tails cannot provide a hard bound on unreported usage.
 
 Supply `--pricing pricing.json` to include a numeric `cost` in the JSON summary
@@ -2320,6 +2406,10 @@ verifier independence. They call no real agents or model APIs.
 Rate-limit/quota failures use a run-local agent cooldown (default five minutes),
 configurable with `--quota-cooldown <minutes>`. See [quota-aware fallback](https://singhharsh1708.github.io/agenthead/conductor.html#quota-aware-fallback).
 `--experimental-devin` enables the optional [Devin API adapter](https://singhharsh1708.github.io/agenthead/integrations/devin.html).
+
+Claude Code dispatches use `claude -p`, which needs approved MCP tools. Run
+`agenthead setup claude-code` first to merge `mcp__agenthead__*` into project
+permissions; see [headless use](https://singhharsh1708.github.io/agenthead/integrations/claude-code.html#headless-and-ci).
 
 ---
 
@@ -2639,10 +2729,10 @@ for status meanings, adapter commands and the library interface.
 
 ```text
 agenthead setup claude-code [--hooks] [--remove] [--dry-run]
-agenthead setup codex [--remove] [--force] [--dry-run]
+agenthead setup codex [--remove] [--global] [--yes] [--force] [--dry-run]
 agenthead setup cursor [--remove] [--dry-run]
 agenthead setup generic [--dry-run]
-agenthead setup auto [--dry-run] [--remove]
+agenthead setup auto [--dry-run] [--remove] [--purge]
 ```
 
 Setup registers the MCP server and agent instructions for
@@ -2656,7 +2746,12 @@ without writing files.
 `agenthead setup auto` detects installed clients, runs their setup, initializes
 and indexes the project, then runs doctor with safe repairs. `--dry-run` prints
 the planned files and commands without writes or MCP processes. `--remove`
-removes owned config for all supported clients and runs doctor without repairs.
+removes owned config for all supported clients and skips doctor. It offers to
+delete `.agenthead/` in a terminal; scripts retain it unless `--purge` is supplied.
+Clean removal exits 0. Setup adds `.agenthead/` to `.gitignore`. Claude Code setup
+merges the MCP tool allow rule; Codex setup reports missing project trust.
+`setup codex --global` writes user config only after confirmation; use
+`--global --yes` for explicit noninteractive consent.
 All individual setup targets also support `--dry-run`. Backups retain their
 original contents across repeated setup, repair and removal.
 
@@ -2798,8 +2893,14 @@ drains stderr without disclosing it, disables language servers, limits stdout to
 launch. Configured launches are checked too. Doctor accepts direct
 `agenthead-mcp` commands with one project argument and an optional string `env`
 map; custom wrappers or unsupported TOML need manual review. Codex uses setup's
-conservative TOML parser. Client approval, project trust, GUI-only installations,
-and model entitlements cannot be proved by local inspection. When environment and
+conservative TOML parser. For Codex project config, it reads user trust entries
+from `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`) without changing them.
+Absent trust or unsupported/unreadable TOML produces a `client.codex.config`
+warning with the exact project trust instruction, even if an MCP probe succeeds.
+A matching user-level server installed with confirmed `setup codex --global`
+does not require project-config trust.
+Client approval, GUI-only installations and model entitlements cannot be proved
+by local inspection. When environment and
 credential files do not establish a Claude Code login, discovery probes
 `claude auth status --json` with a 2-second timeout to check OS keychain logins;
 failure or timeout leaves login unknown. Routing uses the conductor's
@@ -2864,6 +2965,12 @@ for handing setup to a coding agent, and [CLI reference](https://singhharsh1708.
 
 The optional `security.tools` check lists installed Semgrep, Gitleaks, OSV-Scanner
 and Syft paths. It skips when none are found, never fails and runs no scanners.
+
+`agenthead setup auto --remove` removes integrations without running doctor against
+the removed configs; clean removal exits 0. It reports retained local evidence,
+offers to delete it in a TTY, and accepts `--purge` to delete `.agenthead/`
+explicitly in scripts. `--dry-run` never deletes evidence. Setup keeps the
+`.gitignore` entry to protect retained or future stores.
 
 ---
 
@@ -3559,7 +3666,7 @@ full tables are on the [benchmarks page](https://singhharsh1708.github.io/agenth
 | Codex team routing: slower    | +58.9% wall time with baseline context, +36.0% with packs; 6 and 5 fix rounds against 4, 4                      | [`2026-12-06-routed/`](https://github.com/singhharsh1708/agenthead/tree/main/bench-results/2026-12-06-routed)        |
 | Planner edits files (fixed)   | 2 of 10 Claude single-model baseline attempts failed; planners are read-only since #198, not yet re-benchmarked | [issue #161](https://github.com/singhharsh1708/agenthead/issues/161)                                                 |
 | Verifier misses               | a real defect missed by both verifiers on NonlinearSolve.jl #1037                                               | [issue #142](https://github.com/singhharsh1708/agenthead/issues/142)                                                 |
-| Windows on Node 22            | no prebuilt SQLite binary; needs a C++ toolchain, or use Node 24 or 26                                          | [Install](https://singhharsh1708.github.io/agenthead/install.html#platform-coverage), [issue #166](https://github.com/singhharsh1708/agenthead/issues/166)        |
+| Windows on Node 22 (fixed)    | needed a C++ toolchain; fixed in #167, no toolchain needed on any Node version                                  | [Install](https://singhharsh1708.github.io/agenthead/install.html#platform-coverage), [issue #166](https://github.com/singhharsh1708/agenthead/issues/166)        |
 | Languages outside the graph   | graph, outlines and ranking signals cover TypeScript, JavaScript and Python only                                | [Code graph](https://singhharsh1708.github.io/agenthead/graph.html)                                                                                               |
 | A plain "be brief" prompt     | never benchmarked as its own arm                                                                                | [issue #187](https://github.com/singhharsh1708/agenthead/issues/187)                                                 |
 
@@ -3652,17 +3759,18 @@ rounds can fail to converge. In the Codex routed run, three team attempts ended 
 [verifier catches](https://singhharsh1708.github.io/agenthead/verifier-catches.html) page lists real catches next to these
 cases.
 
-## Windows on Node 22 needs a compiler
+## Windows processes are less tested (Node 22 compiler issue fixed)
 
-On Windows with Node 22, the native SQLite dependency (`better-sqlite3`) may have
-no prebuilt binary and needs a working C++ build toolchain; use Node 24 or 26
-instead ([platform coverage](https://singhharsh1708.github.io/agenthead/install.html#platform-coverage)). Windows results are
-advisory, and the benchmark sandbox and routed Python launchers use POSIX
-process behavior that is unverified on Windows. The CI side of this is
-[issue #166](https://github.com/singhharsh1708/agenthead/issues/166): `npm ci`
-compiles `better-sqlite3` instead of using its prebuild, and Windows CI on Node 22
-fails every run because npm 10 does not recognise the runner's Visual Studio. A
-flaky Windows test is tracked in [issue #163](https://github.com/singhharsh1708/agenthead/issues/163).
+Windows on Node 22 used to need a C++ toolchain for the native SQLite
+dependency (`better-sqlite3`). Since
+[#167](https://github.com/singhharsh1708/agenthead/pull/167) it uses the bundled
+prebuild, so installing from npm needs no C++ toolchain on any Node version, and
+Windows CI is required on Node 22, 24 and 26
+([platform coverage](https://singhharsh1708.github.io/agenthead/install.html#platform-coverage),
+[issue #166](https://github.com/singhharsh1708/agenthead/issues/166)). What
+remains: the benchmark sandbox and routed Python launchers use POSIX process
+behavior that is unverified on Windows. A flaky Windows test is tracked in
+[issue #163](https://github.com/singhharsh1708/agenthead/issues/163).
 
 ## Languages outside the graph
 
@@ -4963,6 +5071,13 @@ The npm workspaces are `core` (evidence, packing, ledger and memory), `cli`,
 `mcp`, `graph`, `conductor` (native agent adapters), and `bench`. Tests use fake
 agents or mocked API clients and do not require a model key. Python 3 is needed
 for the bundled Python task checks.
+`npm ci` uses better-sqlite3's bundled prebuild, so no C++ toolchain is needed.
+The root `package.json` denies its install script through `allowScripts`,
+because a lockfile install would otherwise compile it
+([#166](https://github.com/singhharsh1708/agenthead/issues/166)). npm 10, which
+ships with Node 22, ignores `allowScripts`; there, run `npm ci --ignore-scripts`
+instead.
+
 For a local harness dry run with no API calls:
 
 ```sh
@@ -4986,8 +5101,8 @@ Run `npm ci` first. CI preserves the following checks:
 The test job checks tarball installs, SQLite, graph WASM and MCP stdio offline.
 It also runs the packed CLI's `doctor --json` in a fresh temporary Git repo,
 accepting diagnostic exit codes 0, 1 and 2 while requiring schema version 1 and
-structured checks. Windows entries report failures without blocking while
-[issue #70](https://github.com/singhharsh1708/agenthead/issues/70) is open.
+structured checks. It also fails if better-sqlite3 was compiled instead of
+using its bundled prebuild. Every OS and Node combination is required.
 The matrix runs every test; real LSP and Windows benchmark sandbox support are
 tracked separately in [Install](https://singhharsh1708.github.io/agenthead/install.html#platform-coverage).
 

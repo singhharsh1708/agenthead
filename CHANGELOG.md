@@ -21,7 +21,7 @@
   maximum, passing the remaining run budget to each agent call.
 - Expand CI to Linux, macOS and Windows with Node 22, 24 and 26, plus docs builds,
   link checks, dependency review, CodeQL, security auditing and offline smoke tests.
-  Windows checks remain advisory.
+  Windows checks remained advisory until #167.
 - Redesign and polish the documentation site with branding, search, navigation,
   data figures and reduced-motion support. Add company setup requests, contact
   email and sponsor links.
