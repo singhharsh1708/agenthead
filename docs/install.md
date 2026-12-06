@@ -23,10 +23,10 @@ agenthead-mcp --version
 
 This installs the `agenthead` and `agenthead-mcp` executables. The CLI pulls in
 `@agenthead/core`, `@agenthead/graph`, `@agenthead/conductor` and
-`@agenthead/security` automatically. All six packages share version `0.2.0`;
+`@agenthead/security` automatically. All six packages share version `0.3.0`;
 internal dependencies use that exact version. The benchmark stays source-only.
-To select this release explicitly, install `@agenthead/cli@0.2.0` and
-`@agenthead/mcp@0.2.0`.
+To select this release explicitly, install `@agenthead/cli@0.3.0` and
+`@agenthead/mcp@0.3.0`.
 
 Include npm's global binary directory in the `PATH` of your terminal and MCP
 client: `agenthead setup` writes the bare `agenthead-mcp` command into MCP configs.
@@ -74,8 +74,8 @@ isolation limits.
 
 ## Download the release
 
-Download the six `agenthead-*-0.2.0.tgz` files and `SHA256SUMS` from the
-[v0.2.0 release](https://github.com/singhharsh1708/agenthead/releases/tag/v0.2.0)
+Download the six `agenthead-*-0.3.0.tgz` files and `SHA256SUMS` from the
+[v0.3.0 release](https://github.com/singhharsh1708/agenthead/releases/tag/v0.3.0)
 into one directory, then check them:
 
 ```sh
@@ -114,7 +114,7 @@ Copy all six `.tgz` files to the machine where your agent or MCP client runs,
 then install them together:
 
 ```sh
-npm install --global /absolute/path/to/artifacts/agenthead-{core,graph,conductor,security,cli,mcp}-0.2.0.tgz
+npm install --global /absolute/path/to/artifacts/agenthead-{core,graph,conductor,security,cli,mcp}-0.3.0.tgz
 agenthead --help
 ```
 
@@ -122,7 +122,7 @@ The `{core,graph,conductor,security,cli,mcp}` list is brace expansion, which bas
 fish perform. PowerShell and cmd pass it through literally, so there name the six files:
 
 ```text
-npm install --global C:\path\to\artifacts\agenthead-core-0.2.0.tgz C:\path\to\artifacts\agenthead-graph-0.2.0.tgz C:\path\to\artifacts\agenthead-conductor-0.2.0.tgz C:\path\to\artifacts\agenthead-security-0.2.0.tgz C:\path\to\artifacts\agenthead-cli-0.2.0.tgz C:\path\to\artifacts\agenthead-mcp-0.2.0.tgz
+npm install --global C:\path\to\artifacts\agenthead-core-0.3.0.tgz C:\path\to\artifacts\agenthead-graph-0.3.0.tgz C:\path\to\artifacts\agenthead-conductor-0.3.0.tgz C:\path\to\artifacts\agenthead-security-0.3.0.tgz C:\path\to\artifacts\agenthead-cli-0.3.0.tgz C:\path\to\artifacts\agenthead-mcp-0.3.0.tgz
 ```
 
 This puts `agenthead` and `agenthead-mcp` in npm's global binary directory. Include that
@@ -142,7 +142,7 @@ For a project-local installation instead:
 
 ```sh
 cd /absolute/path/to/your/project
-npm install /absolute/path/to/artifacts/agenthead-{core,graph,conductor,security,cli,mcp}-0.2.0.tgz
+npm install /absolute/path/to/artifacts/agenthead-{core,graph,conductor,security,cli,mcp}-0.3.0.tgz
 ./node_modules/.bin/agenthead --help
 ```
 

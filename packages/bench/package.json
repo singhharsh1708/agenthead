@@ -1,6 +1,6 @@
 {
   "name": "@agenthead/bench",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -22,9 +22,9 @@
   ],
   "dependencies": {
     "@anthropic-ai/sdk": "1.17.0",
-    "@agenthead/core": "0.2.0",
-    "@agenthead/graph": "0.2.0",
-    "@agenthead/conductor": "0.2.0",
+    "@agenthead/core": "0.3.0",
+    "@agenthead/graph": "0.3.0",
+    "@agenthead/conductor": "0.3.0",
     "typescript": "6.0.3"
   },
   "engines": {

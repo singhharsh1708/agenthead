@@ -1,6 +1,6 @@
 {
   "name": "@agenthead/conductor",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -17,7 +17,7 @@
     "README.md"
   ],
   "dependencies": {
-    "@agenthead/core": "0.2.0",
+    "@agenthead/core": "0.3.0",
     "@types/node": "^22.20.7"
   },
   "license": "Apache-2.0",
