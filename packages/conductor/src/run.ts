@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
   approximateTokenCounter,
+  calculateCost,
+  validateRoutingConfig,
+  type PricingTable,
   classifyTask,
   EvidenceStore,
   loadRoutingConfig,
@@ -31,6 +34,7 @@ import { messageTail, scrubFinalMessage } from "./output.js";
 import { verificationWorkspace } from "./verification-workspace.js";
 
 export const DEFAULT_BUDGET_TOKENS = 100_000;
+export const DEFAULT_VERIFY_TIMEOUT_MS = 900_000;
 /** Verify findings kept per attempt; bench results store every attempt. */
 export const VERIFY_FINDINGS_BYTES = 8 * 1024;
 /** Fix rounds, after the initial implementation. Never more than two. */
@@ -43,10 +47,13 @@ export interface RunTaskOptions {
   budgetTokens?: number;
   maxRounds?: number;
   timeoutMs?: number;
+  roleTimeoutsMs?: Partial<Record<RoutingRole, number>>;
 }
 
 export interface RunDependencies {
   adapters: readonly AgentAdapter[];
+  /** Optional USD per million token rates, keyed by exact routed model. */
+  pricing?: Readonly<PricingTable>;
   /** Routing IDs and caller-supplied health/model constraints; no adapter probes. */
   agents?: readonly AvailableAgent[];
   routingConfig?: RoutingConfig;
@@ -90,7 +97,10 @@ export interface RunSummary {
   plan: string;
   findings: string;
   fixRounds: number;
+  /** Budget consumption: input minus cache reads, plus output. */
   tokensUsed: number;
+  /** Estimated API-equivalent USD; absent unless all attempted models have rates. */
+  cost?: number;
   budgetTokens: number;
   estimatedUsage: boolean;
   changedFiles: string[];
@@ -138,6 +148,18 @@ export async function runTask(
   const selfVerification = dependencies.verificationMode === "self";
   const routeTask = dependencies.routeTask ?? defaultRouteTask;
   const config = dependencies.routingConfig ?? loadRoutingConfig(cwd);
+  validateRoutingConfig(config);
+  validateRoutingConfig({ roleTimeoutsMs: options.roleTimeoutsMs ?? {} });
+  const roleTimeouts = Object.fromEntries(
+    (["plan", "implement", "verify"] as const).map((role) => [
+      role,
+      options.roleTimeoutsMs?.[role] ??
+        options.timeoutMs ??
+        config.roleTimeoutsMs?.[role] ??
+        (role === "verify" ? DEFAULT_VERIFY_TIMEOUT_MS : timeoutMs),
+    ]),
+  ) as Record<RoutingRole, number>;
+  const timedOutVerifiers = new Set<string>();
   const adapters = new Map(
     dependencies.adapters.map((adapter) => [
       routingAgent(adapter.name),
@@ -216,6 +238,16 @@ export async function runTask(
       tokensUsed,
       budgetTokens,
       estimatedUsage: attempts.some((a) => a.estimated),
+      ...(dependencies.pricing &&
+      attempts.every((a) => Object.hasOwn(dependencies.pricing!, a.model))
+        ? {
+            cost: attempts.reduce(
+              (sum, a) =>
+                sum + calculateCost(a.usage, dependencies.pricing![a.model]!),
+              0,
+            ),
+          }
+        : {}),
       changedFiles: [...changedFiles],
       attempts,
       ledger: storageFailure ? trustedLedger : store.taskStatus(taskId),
@@ -275,7 +307,8 @@ export async function runTask(
         model: step.model,
         effort: step.effort,
         permissions: step.role === "plan" ? "read-only" : "workspace-write",
-        timeoutMs,
+        allowBash: step.role === "verify",
+        timeoutMs: roleTimeouts[step.role],
         env: { AGENTHEAD_TASK: taskId },
       });
       if (typeof result?.finalMessage !== "string")
@@ -317,7 +350,10 @@ export async function runTask(
         );
         attempt.tokens += attempt.usage.outputTokens;
       }
-      if (result.timedOut) throw new Error("Agent timed out");
+      if (result.timedOut) {
+        if (step.role === "verify") timedOutVerifiers.add(identity(step));
+        throw new Error("Agent timed out");
+      }
       if (result.exitCode !== 0)
         throw new Error(
           `Agent exited ${result.exitCode}: ${result.stderrTail}`,
@@ -330,7 +366,8 @@ export async function runTask(
       failure = { error };
     }
     workspace?.dispose();
-    tokensUsed += attempt.tokens;
+    // Cache writes are new input; only cache reads are excluded.
+    tokensUsed += attempt.tokens - attempt.usage.cachedTokens;
     let protectedPaths: string[];
     try {
       protectedPaths = storageChanges(
@@ -386,7 +423,9 @@ export async function runTask(
     role: RoutingRole,
     prompt: string,
   ): Promise<{ step: RunStep; result: RunResult; review?: Review }> {
-    const choices = candidates(role);
+    const choices = candidates(role).filter(
+      (step) => role !== "verify" || !timedOutVerifiers.has(identity(step)),
+    );
     if (role === "implement" && implementer)
       choices.sort(
         (a, b) =>

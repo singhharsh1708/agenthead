@@ -733,3 +733,20 @@ describe("native adapters (fake binaries only)", () => {
       ).rejects.toThrow("timeoutMs");
   });
 });
+
+it("permits Claude Bash checks only when requested in a writable verification copy", async () => {
+  const adapter = new ClaudeAgentAdapter();
+  const base = { prompt: "Run project checks", cwd: "/tmp" };
+  expect(adapter.args({ ...base, allowBash: true })).toEqual(
+    expect.arrayContaining([
+      "--permission-mode",
+      "acceptEdits",
+      "--allowedTools",
+      "Bash",
+    ]),
+  );
+  expect(adapter.args(base)).not.toContain("--allowedTools");
+  expect(
+    adapter.args({ ...base, allowBash: true, permissions: "read-only" }),
+  ).not.toContain("--allowedTools");
+});

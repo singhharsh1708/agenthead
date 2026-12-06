@@ -386,7 +386,7 @@ describe("agenthead run end to end with fake adapters", () => {
         model: `${call.name}-model`,
         effort: call.role === "verify" ? "high" : "low",
         permissions: call.role === "plan" ? "read-only" : "workspace-write",
-        timeoutMs: 300_000,
+        timeoutMs: call.role === "verify" ? 900_000 : 300_000,
         env: { AGENTHEAD_TASK: summary.taskId },
       });
     const ledger = entries(summary.taskId);
@@ -638,3 +638,45 @@ describe("agenthead run end to end with fake adapters", () => {
     expect(JSON.parse(result.stderr)).toHaveProperty("error");
   });
 });
+
+it("applies timeout CLI flags per role over routing configuration", () => {
+  writeFileSync(
+    join(project, ".agenthead/routing.json"),
+    JSON.stringify({
+      roleTimeoutsMs: { plan: 1500, implement: 2500, verify: 3500 },
+    }),
+  );
+  const { calls, summary } = run({}, [
+    "--plan-timeout",
+    "4",
+    "--verify-timeout",
+    "1200",
+  ]);
+  expect(summary.status).toBe("ship");
+  expect(calls.map((call) => call.timeoutMs)).toEqual([4000, 2500, 1_200_000]);
+});
+
+it("prices run JSON from a supplied table and omits cost without complete prices", () => {
+  const prices = join(tools, "pricing.json");
+  writeFileSync(
+    prices,
+    JSON.stringify({
+      "worker-model": { input: 2, output: 4, cached: 1 },
+      "reviewer-model": { input: 10, output: 20, cached: 5 },
+    }),
+  );
+  expect(run({}, ["--pricing", prices]).summary.cost).toBeCloseTo(0.0021, 12);
+  writeFileSync(
+    prices,
+    JSON.stringify({ "worker-model": { input: 2, output: 4, cached: 1 } }),
+  );
+  expect(run({}, ["--pricing", prices]).summary).not.toHaveProperty("cost");
+});
+
+it.each(["--plan-timeout", "--implement-timeout", "--verify-timeout"])(
+  "rejects invalid %s values before dispatch",
+  (flag) => {
+    for (const value of ["0", "-1", "NaN", "1.5", "2147484"])
+      expect(invoke(["task", flag, value]).code).toBe(2);
+  },
+);

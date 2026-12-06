@@ -22,6 +22,7 @@ import {
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
+import { scrubOutputTail } from "@agenthead/conductor";
 import { killProcessGroup } from "./processes.js";
 import {
   applyHiddenTests,
@@ -59,6 +60,44 @@ export type Task = TaskFields &
 export const DEFAULT_CHECK_TIMEOUT_MS = 60_000;
 
 export type CheckOutcome = "passed" | "failed" | "timeout";
+
+export interface CheckReport {
+  outcome: CheckOutcome;
+  exitCode: number | null;
+  wallTimeMs: number;
+  /** Secret-filtered UTF-8 tails, each capped at 4 KiB. */
+  stdoutTail: string;
+  stderrTail: string;
+}
+
+/** Bound memory while streaming; scrub only after reassembling split secrets. */
+class CheckTail {
+  bytes = Buffer.alloc(0);
+  truncated = false;
+  append(chunk: Buffer): void {
+    const bytes = Buffer.concat([this.bytes, chunk]);
+    this.truncated ||= bytes.length > 4096;
+    this.bytes = bytes.subarray(-4096);
+  }
+  text(): string {
+    return scrubOutputTail(this.bytes, this.truncated, process.env);
+  }
+}
+
+export function renderCheckLogs(label: string, report: CheckReport): string[] {
+  return [
+    label,
+    "",
+    ...["stdoutTail", "stderrTail"].flatMap((key) => [
+      `${key}:`,
+      "",
+      ...report[key as "stdoutTail" | "stderrTail"]
+        .split("\n")
+        .map((line) => `    ${line}`),
+      "",
+    ]),
+  ];
+}
 
 function nonempty(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
@@ -356,6 +395,16 @@ export async function checkWorkspace(
   timeoutMs: number = task.checkTimeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
   privatePaths: readonly string[] = [],
 ): Promise<CheckOutcome> {
+  return (await checkWorkspaceReport(task, workspace, timeoutMs, privatePaths))
+    .outcome;
+}
+
+export async function checkWorkspaceReport(
+  task: Task,
+  workspace: string,
+  timeoutMs: number = task.checkTimeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
+  privatePaths: readonly string[] = [],
+): Promise<CheckReport> {
   if (!task.check[0]) throw new Error(`Task ${task.id} has no check command`);
   if (!task.directory && task.check.some((arg) => arg.includes("{taskDir}")))
     throw new Error(`Task ${task.id} uses {taskDir} without a directory`);
@@ -364,17 +413,22 @@ export async function checkWorkspace(
     const [command, ...args] = task.check.map((arg) =>
       copy.taskDir ? arg.replaceAll("{taskDir}", () => copy.taskDir!) : arg,
     );
-    // Only the outcome comes back: the check runs on, and writes to, a copy.
+    const start = performance.now();
+    const stdout = new CheckTail();
+    const stderr = new CheckTail();
+    // Diagnostics stay in reports, never in agent prompts. Checks write to a copy.
     const child = spawn(
       command === "node" ? process.execPath : command!,
       args,
       {
         cwd: copy.cwd,
         env: checkEnvironment(task, [...privatePaths, copy.root]),
-        stdio: "ignore",
+        stdio: ["ignore", "pipe", "pipe"],
         detached: true,
       },
     );
+    child.stdout.on("data", (chunk: Buffer) => stdout.append(chunk));
+    child.stderr.on("data", (chunk: Buffer) => stderr.append(chunk));
     activeChecks.add(child);
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -383,8 +437,13 @@ export async function checkWorkspace(
     }, timeoutMs);
     try {
       const [code] = await once(child, "close");
-      if (timedOut) return "timeout";
-      return code === 0 ? "passed" : "failed";
+      return {
+        outcome: timedOut ? "timeout" : code === 0 ? "passed" : "failed",
+        exitCode: code as number | null,
+        wallTimeMs: performance.now() - start,
+        stdoutTail: stdout.text(),
+        stderrTail: stderr.text(),
+      };
     } finally {
       clearTimeout(timer);
       killProcessGroup(child);

@@ -33,8 +33,10 @@ export interface RunOptions {
   onProcess?: (event: AgentProcessEvent) => void;
   model?: string;
   effort?: string;
-  /** CLI-specific controls: Claude workspace-write allows edits, not Bash checks. */
+  /** CLI-specific controls; Bash approval is separate for Claude verification. */
   permissions?: "read-only" | "workspace-write";
+  /** Allow Bash without prompts when verifying in a disposable workspace. */
+  allowBash?: boolean;
   timeoutMs?: number;
   /** Overrides the adapter's environment (process.env by default). */
   env?: Readonly<NodeJS.ProcessEnv>;
@@ -241,6 +243,9 @@ class NativeAdapter implements AgentAdapter {
             "--permission-mode",
             permissions === "workspace-write" ? "acceptEdits" : "plan",
             "--no-session-persistence",
+            ...(options.allowBash && permissions === "workspace-write"
+              ? ["--allowedTools", "Bash"]
+              : []),
           ]
         : permissions === "workspace-write"
           ? ["--force"]
