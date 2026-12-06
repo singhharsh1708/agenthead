@@ -1,0 +1,87 @@
+{% comment %} One real task with and without a pack. Every number comes from
+_data/before_after.yml, which holds the transcript of the run. {% endcomment %}
+{% assign ba = site.data.before_after %} {% assign top = ba.files | first %}
+<div class="ba">
+  <div class="ba-task">
+    <p class="ba-label">Task</p>
+    <p class="ba-task-text">“{{ ba.task }}”</p>
+    <p class="ba-meta">
+      <a href="{{ ba.source.repository_url }}">{{ ba.source.repository }}</a> at
+      <code>{{ ba.source.commit | slice: 0, 7 }}</code>, {{ ba.before.file_count
+      }} files ingested with the published <code>@agenthead/cli</code> 0.2.0.
+    </p>
+  </div>
+  <div class="ba-grid">
+    <section class="ba-side" aria-labelledby="ba-before-title">
+      <h3 id="ba-before-title">Without a pack</h3>
+      <p class="ba-total">
+        <strong>{{ ba.before.total_display }}</strong>
+        <span
+          >tokens if the agent reads all {{ ba.before.file_count }} files</span
+        >
+      </p>
+      <ul class="mini-pack ba-files">
+        {% for file in ba.files %}
+        <li class="mp-row">
+          <span class="ba-path">{{ file.path }}</span
+          ><i
+            class="mp-bar is-view"
+            style="--w: {{ file.tokens | times: 100 | divided_by: top.tokens }}%"
+          ></i
+          ><span class="mp-tag">{{ file.tokens }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    <section class="ba-side ba-after" aria-labelledby="ba-after-title">
+      <h3 id="ba-after-title">With an AgentHead pack</h3>
+      <p class="ba-total">
+        <strong>{{ ba.after.tokens_used }}</strong>
+        <span
+          >tokens: one excerpt, {{ ba.after.omitted_files }} files left out,
+          each with a recovery handle</span
+        >
+      </p>
+      <ul class="mini-pack ba-files">
+        {% for file in ba.files %}
+        <li class="mp-row{% if file.in_pack == 'omitted' %} is-gone{% endif %}">
+          <span class="ba-path">{{ file.path }}</span>{% if file.in_pack ==
+          'excerpt' %}<i
+            class="mp-bar is-pin"
+            style="--w: {{ ba.after.tokens_used | times: 100 | divided_by: top.tokens }}%"
+          ></i
+          ><span class="mp-tag">excerpt</span>{% else %}<i
+            class="mp-bar is-gone"
+            style="--w: {{ file.tokens | times: 100 | divided_by: top.tokens }}%"
+          ></i
+          ><span class="mp-tag">left out</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+  <div class="terminal ba-term">
+    <div class="terminal-head">
+      <p class="terminal-path">Recovering a file the pack left out</p>
+    </div>
+    <pre><code><span class="ln"><span class="prompt">$</span> <span class="cmd">agenthead recover</span> {{ ba.recovery.handle | slice: 0, 15 }}…:0:{{ ba.recovery.bytes }} &gt; recovered.js</span><span class="ln"><span class="prompt">$</span> <span class="cmd">cmp</span> recovered.js {{ ba.recovery.path }} &amp;&amp; echo byte-exact</span><span class="ln ok">byte-exact</span><span class="ln"><span class="prompt">$</span> <span class="cmd">shasum -a 256</span> recovered.js {{ ba.recovery.path }}</span><span class="ln dim">{{ ba.recovery.sha256 | slice: 0, 12 }}…{{ ba.recovery.sha256 | slice: -8, 8 }}  recovered.js</span><span class="ln dim">{{ ba.recovery.sha256 | slice: 0, 12 }}…{{ ba.recovery.sha256 | slice: -8, 8 }}  {{ ba.recovery.path }}</span></code></pre>
+  </div>
+  <p class="ba-caption">
+    That is {{ ba.after.fewer_tokens_percent }}% fewer tokens in the context for
+    this one task, counted with AgentHead's own estimator, not a model
+    tokenizer. The left side is an upper bound: an agent that opens every file.
+    It is not a cost result: in the three cold-cache benchmark runs packs
+    changed cost per success by −4% to −16% and every 95% interval crosses zero,
+    and an early fixed-budget pilot cost 53% more.
+    <a
+      href="https://github.com/{{ site.repository }}/blob/main/docs/_data/before_after.yml"
+      >Full transcript</a
+    >
+    ·
+    <a href="{{ '/benchmarks.html' | relative_url }}">Benchmarks</a>
+    ·
+    <a href="{{ '/where-agenthead-loses.html' | relative_url }}"
+      >Where AgentHead loses</a
+    >
+  </p>
+</div>

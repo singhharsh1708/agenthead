@@ -2498,6 +2498,130 @@ html:not(.js) .integration + .integration {
   margin-top: var(--space-2);
 }
 
+/* Before and after: one task with and without a pack (_includes/before-after.html) */
+
+.ba {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.ba-task,
+.ba-side {
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.ba-label {
+  margin: 0 0 var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ba-task-text {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.ba-meta {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.ba-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.ba-side h3 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-base);
+}
+
+.ba-after {
+  border-color: var(--green-line);
+}
+
+.ba-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  margin: 0 0 var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.ba-total strong {
+  color: var(--ink);
+  font-size: var(--text-3xl);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.ba-after .ba-total strong {
+  color: var(--green);
+}
+
+.ba-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ba-files .mp-row {
+  grid-template-columns: minmax(7rem, 10.5rem) minmax(0, 1fr) 4.5rem;
+}
+
+.ba-files .mp-tag {
+  text-align: right;
+}
+
+.ba-path {
+  overflow-wrap: anywhere;
+}
+
+.ba-term {
+  margin: 0;
+}
+
+.ba-caption {
+  max-width: 62rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 899px) {
+  .ba-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 639px) {
+  .ba-task,
+  .ba-side {
+    padding: var(--space-4);
+  }
+
+  .ba-term .terminal-path {
+    display: block;
+  }
+
+  .ba-files .mp-row {
+    grid-template-columns: minmax(6rem, 9rem) minmax(0, 1fr) 3.75rem;
+    gap: var(--space-2);
+  }
+}
+
 /* Verifier teaser (landing page) */
 
 .catches {

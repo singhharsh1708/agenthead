@@ -776,6 +776,36 @@ describe("launch pages", () => {
   const data = (name: string) => JSON.parse(read(join(docs, "_data", name)));
   const page = (name: string) => read(join(docs, name));
 
+  it("keeps the before/after block to its recorded transcript", () => {
+    const yml = read(join(docs, "_data/before_after.yml"));
+    const field = (name: string) =>
+      yml.match(new RegExp(`^ *${name}: "?([^"\n]+)"?$`, "m"))?.[1];
+    const tokens = [...yml.matchAll(/^ {4}tokens: (\d+)$/gm)].map((m) =>
+      Number(m[1]),
+    );
+    const total = Number(field("total_tokens"));
+    const used = Number(field("tokens_used"));
+    expect(tokens).toHaveLength(Number(field("file_count")));
+    expect(tokens.reduce((a, b) => a + b, 0)).toBe(total);
+    expect(field("total_display")).toBe(total.toLocaleString("en-US"));
+    expect(Number(field("fewer_tokens_percent"))).toBe(
+      Math.round((1 - used / total) * 100),
+    );
+    expect(Number(field("omitted_files"))).toBe(tokens.length - 1);
+    // The transcript repeats the numbers and shows the recovery matching.
+    expect(yml).toContain(`  ${String(total).padStart(6)} total`);
+    expect(yml).toContain(`Used ${used} of ${field("budget")} tokens`);
+    const sha = field("sha256")!;
+    expect(
+      yml.match(new RegExp(`${sha} (?:recovered\\.js|test/test\\.js)`, "g")),
+    ).toHaveLength(2);
+    expect(yml).toContain("byte-exact");
+    // Every claim on the page that restates a benchmark number matches the data.
+    const block = read(join(docs, "_includes/before-after.html"));
+    expect(block).toContain("−4% to −16%");
+    expect(block).toContain("53% more");
+  });
+
   it("quotes verifier text exactly as the committed reports hold it", () => {
     const { cases, notDefects } = data("verifier_catches.json");
     const md = page("verifier-catches.md");

@@ -30,6 +30,33 @@ account.
 - **Shares project memory:** decisions and tasks any agent can read.
 - **Filters secrets** and stays inside the project directory.
 
+## The same task, with and without a pack
+
+A real run on [expressjs/cors](https://github.com/expressjs/cors) at `5317ebe`,
+with the published `@agenthead/cli` 0.2.0, for the task "When the origin option
+is a function and its callback returns false, the request continues with no CORS
+headers; add an option to answer 403 instead". No model was called.
+
+|                        | Without a pack             | With an AgentHead pack                    |
+| ---------------------- | -------------------------- | ----------------------------------------- |
+| Context the agent sees | all 8 files, 13,728 tokens | one excerpt of `lib/index.js`, 986 tokens |
+| Left out               | nothing                    | 7 files, each with a recovery handle      |
+
+Recovering `test/test.js`, which the pack left out, is byte-exact:
+
+```text
+$ agenthead recover sha256:d07e0796…:0:21892 > recovered.js
+$ cmp recovered.js test/test.js && echo byte-exact
+byte-exact
+```
+
+That is 93% fewer tokens in the context for this one task, counted with
+AgentHead's own estimator; the left side is an upper bound (an agent that opens
+every file) and it is not a cost result. In the benchmarks, packs changed cost
+per success by -4% to -16% in the three cold-cache runs, every 95% interval
+crosses zero, and an early fixed-budget pilot cost 53% more. Full transcript:
+[`docs/_data/before_after.yml`](docs/_data/before_after.yml).
+
 ## Quick start
 
 **Claude Code plugin.** With the executables on your `PATH` (the npm command
