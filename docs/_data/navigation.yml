@@ -15,6 +15,7 @@
     - ledger.md
     - memory.md
     - graph.md
+    - diagrams.md
 - title: Conductor
   pages:
     - conductor.md

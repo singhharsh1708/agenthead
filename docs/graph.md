@@ -76,3 +76,10 @@ code from the project. Returned locations are boundary-checked, but the server
 itself is not sandboxed. Leave this disabled on untrusted projects. See
 [security](security.md) and the
 [package API](https://github.com/singhharsh1708/agenthead/blob/main/packages/graph/README.md).
+
+## Architecture diagrams
+
+Render the indexed graph as Mermaid, SVG or an offline HTML page with
+`agenthead diagram modules|overview` or `agenthead diagram impact <path|symbol>`.
+Optional evidence counts come from the existing core store. See
+[architecture diagrams](diagrams.md) for depth limits, clustering and examples.

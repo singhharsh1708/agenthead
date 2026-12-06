@@ -15,7 +15,7 @@ such as `./.` and `../app` stay pinned even when they resolve to cwd. If a searc
 finds no store, the server keeps its starting directory. It creates a store in the
 selected directory when needed. Omitting both the argument and `AGENTHEAD_PROJECT`
 is a usage error.
-These are the 20 tools registered in
+These are the 22 tools registered in
 [`packages/mcp/src/server.ts`](https://github.com/singhharsh1708/agenthead/blob/main/packages/mcp/src/server.ts).
 Tool names below are the protocol names; clients may add a server prefix.
 
@@ -125,3 +125,21 @@ Reported checks cannot verify a task or back claims; only `executed` checks can.
 Scans use the same scope, boundary, redaction and output limits as the CLI.
 MCP cannot approve sensitive execution or apply patches. Results are untrusted
 data envelopes. See [defensive security](security-module.md).
+
+## Architecture diagrams
+
+| Tool      | Input                                                                                  | Result                                                        |
+| --------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `diagram` | Required `kind`; impact also needs `target`. Optional `depth`, `maxNodes`, `evidence`. | Mermaid text and summary stats in an untrusted-data envelope. |
+
+`diagram` requires `kind` (`modules`, `impact` or `overview`); `impact` also
+requires `target` (an exact project-relative path or symbol name). Optional
+`depth` (0–10,000, default 2), `maxNodes` (1–10,000, default 80), and `evidence`
+(boolean, default false) control the view. Extra fields are rejected.
+
+It returns Mermaid flowchart text and summary statistics as `{ mermaid, stats }`,
+wrapped in the existing `STORED_EVIDENCE` untrusted-data envelope. It reads the
+last indexed graph without parsing source or calling a model or language server.
+A missing graph or unknown target is a tool error. Refresh with
+`agenthead graph index`. See [diagrams](diagrams.md) for clustering, evidence
+annotations and syntactic limits.

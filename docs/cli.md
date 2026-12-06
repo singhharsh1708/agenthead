@@ -213,3 +213,17 @@ that authorisation once, within 15 minutes of the request. A printed request ID
 alone is refused; execution and patch application require separate requests.
 See [security module](security-module.md)
 for the scope schema, tool installation, approvals and containment limits.
+
+## Architecture diagrams
+
+```sh
+agenthead diagram modules --format mermaid
+agenthead diagram impact GraphStore --depth 2 --max-nodes 40
+agenthead diagram overview --format html --out architecture.html --evidence
+```
+
+Views are `modules`, `impact <path|symbol>` and `overview`. Formats are `mermaid`
+(default), `svg` and `html`. `--depth` defaults to 2, `--max-nodes` to 80;
+`--out` writes a file, `--evidence` adds stored evidence metadata, and `--json`
+returns the view, statistics and rendered output. Diagrams read the last indexed
+graph; run `agenthead graph index` first. See [diagrams](diagrams.md).

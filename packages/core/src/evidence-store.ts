@@ -545,6 +545,36 @@ export class EvidenceStore {
       .map((row) => this.decode(row));
   }
 
+  /** Stored per-file metadata only; no source hashing, ingestion or freshness mutation. */
+  fileEvidenceCounts(
+    paths: readonly string[],
+  ): Record<string, { count: number; stale: number; latest: string | null }> {
+    const query = this.db.prepare<
+      [string],
+      { count: number; stale: number; latest: string | null }
+    >(
+      "SELECT COUNT(*) AS count, COALESCE(SUM(stale), 0) AS stale, MAX(extracted_at) AS latest FROM evidence WHERE source_path = ?",
+    );
+    return this.db.transaction(() =>
+      Object.fromEntries(
+        [...new Set(paths)].sort().map((path) => {
+          const relative = this.resolveSource(path).relativePath;
+          const counts = query.get(sourcePathKey(relative))!;
+          return [
+            path,
+            {
+              ...counts,
+              latest:
+                counts.latest === null
+                  ? null
+                  : this.filter.redact(counts.latest),
+            },
+          ];
+        }),
+      ),
+    )();
+  }
+
   /** Counts of stored evidence, in total, stale, and per kind. */
   stats(): { total: number; stale: number; byKind: Record<string, number> } {
     const rows = this.db

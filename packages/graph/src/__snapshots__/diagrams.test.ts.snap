@@ -1,0 +1,69 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`diagram projections of the existing graph fixtures > renders deterministic Mermaid and SVG snapshots without changing data 1`] = `
+"flowchart LR
+  subgraph g0["py/shop"]
+    n0["py/shop/__init__.py"]
+    n1["py/shop/app.py"]
+    n2["py/shop/helpers.py"]
+  end
+  subgraph g1["ts"]
+    n3["ts/legacy.cjs"]
+    n4["ts/main.ts"]
+    n5["ts/math.ts"]
+    n6["ts/view.tsx"]
+  end
+  n0 -->|1| n2
+  n1 -->|3| n2
+  n3 -->|1| n5
+  n4 -->|1| n5
+  n6 -->|1| n4
+"
+`;
+
+exports[`diagram projections of the existing graph fixtures > renders deterministic Mermaid and SVG snapshots without changing data 2`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1022 552" width="1022" height="552" role="img" aria-labelledby="diagram-title">
+<title id="diagram-title">AgentHead modules diagram</title>
+<desc>7 files; 7 resolved imports. Arrows point from importer to dependency; dotted lines contain symbols.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker></defs>
+<style>text{font-family:ui-monospace,monospace;fill:#172033}.edge{fill:none;stroke:#64748b}.node rect{fill:#f1f5f9;stroke:#94a3b8}.node:hover rect,.node:focus rect{fill:#dbeafe;stroke:#2563eb}.group{font-size:11px;fill:#475569}</style>
+<rect width="100%" height="100%" fill="white"/>
+<path class="edge" d="M 310 230 C 341 230, 341 106, 372 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="341" y="163" font-size="11">1</text>
+<path class="edge" d="M 310 106 C 341 106, 341 106, 372 106" stroke-width="3" marker-end="url(#arrow)"><title>import: 3</title></path>
+<text x="341" y="101" font-size="11">3</text>
+<path class="edge" d="M 310 354 C 511 354, 511 106, 712 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="511" y="225" font-size="11">1</text>
+<path class="edge" d="M 650 230 C 681 230, 681 106, 712 106" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="681" y="163" font-size="11">1</text>
+<path class="edge" d="M 310 478 C 341 478, 341 230, 372 230" stroke-width="1" marker-end="url(#arrow)"><title>import: 1</title></path>
+<text x="341" y="349" font-size="11">1</text>
+<g class="node" tabindex="0"><title>py/shop/__init__.py
+Directory: py/shop
+Files: py/shop/__init__.py</title><text class="group" x="32" y="180">py/shop</text><rect x="32" y="188" width="278" height="84" rx="8"/><text x="44" y="218" font-size="12">py/shop/__init__.py</text><text x="44" y="246" font-size="11">file · 1 file(s)</text></g>
+<g class="node" tabindex="0"><title>py/shop/app.py
+Directory: py/shop
+Files: py/shop/app.py
+Exports: run</title><text class="group" x="32" y="56">py/shop</text><rect x="32" y="64" width="278" height="84" rx="8"/><text x="44" y="94" font-size="12">py/shop/app.py</text><text x="44" y="122" font-size="11">exports: run</text></g>
+<g class="node" tabindex="0"><title>py/shop/helpers.py
+Directory: py/shop
+Files: py/shop/helpers.py
+Exports: Counter, double</title><text class="group" x="372" y="56">py/shop</text><rect x="372" y="64" width="278" height="84" rx="8"/><text x="384" y="94" font-size="12">py/shop/helpers.py</text><text x="384" y="122" font-size="11">exports: Counter, double</text></g>
+<g class="node" tabindex="0"><title>ts/legacy.cjs
+Directory: ts
+Files: ts/legacy.cjs</title><text class="group" x="32" y="304">ts</text><rect x="32" y="312" width="278" height="84" rx="8"/><text x="44" y="342" font-size="12">ts/legacy.cjs</text><text x="44" y="370" font-size="11">file · 1 file(s)</text></g>
+<g class="node" tabindex="0"><title>ts/main.ts
+Directory: ts
+Files: ts/main.ts
+Exports: run</title><text class="group" x="372" y="180">ts</text><rect x="372" y="188" width="278" height="84" rx="8"/><text x="384" y="218" font-size="12">ts/main.ts</text><text x="384" y="246" font-size="11">exports: run</text></g>
+<g class="node" tabindex="0"><title>ts/math.ts
+Directory: ts
+Files: ts/math.ts
+Exports: Counter, Value, base, double</title><text class="group" x="712" y="56">ts</text><rect x="712" y="64" width="278" height="84" rx="8"/><text x="724" y="94" font-size="12">ts/math.ts</text><text x="724" y="122" font-size="11">exports: Counter, Value, base, d…</text></g>
+<g class="node" tabindex="0"><title>ts/view.tsx
+Directory: ts
+Files: ts/view.tsx
+Exports: View</title><text class="group" x="32" y="428">ts</text><rect x="32" y="436" width="278" height="84" rx="8"/><text x="44" y="466" font-size="12">ts/view.tsx</text><text x="44" y="494" font-size="11">exports: View</text></g>
+</svg>
+"
+`;
