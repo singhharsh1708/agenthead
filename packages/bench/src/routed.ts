@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   CodexAgentAdapter,
+  ClaudeAgentAdapter,
   copyCodexAuth,
   executable,
   runTask,
@@ -10,6 +12,7 @@ import {
   DEFAULT_MAX_ROUNDS,
   type AgentAdapter as NativeAdapter,
   type RunAttempt,
+  type RunOptions,
   type RunSummary,
 } from "@agenthead/conductor";
 import { renderTaskPrompt } from "./agent-context.js";
@@ -91,6 +94,37 @@ function nativeCodex(): NativeAdapter {
   };
 }
 
+/** Keep native authentication, but never resume sessions or inherit settings/MCP. */
+function nativeClaude(): NativeAdapter {
+  const binary = executable(process.env.AGENTHEAD_BENCH_CLAUDE_BIN || "claude");
+  const mcp = executable(
+    process.env.AGENTHEAD_BENCH_MCP_BIN || "agenthead-mcp",
+  );
+  return new (class extends ClaudeAgentAdapter {
+    override args(options: RunOptions): string[] {
+      // super supplies model/effort, non-persistence and the conductor's
+      // fail-closed verifier sandbox settings (including its Bash fallback).
+      const args = super.args(options);
+      if (!args.includes("--setting-sources"))
+        args.push("--setting-sources", "");
+      const store = options.env?.AGENTHEAD_BENCH_STORE;
+      const agenthead = options.env?.AGENTHEAD_BENCH_CONTEXT === "agenthead";
+      args.push(
+        "--session-id",
+        randomUUID(),
+        "--strict-mcp-config",
+        "--mcp-config",
+        JSON.stringify({
+          mcpServers: agenthead
+            ? { agenthead: { command: mcp, args: [store] } }
+            : {},
+        }),
+      );
+      return args;
+    }
+  })({ binary });
+}
+
 export class RoutedAgentAdapter implements AgentAdapter {
   readonly #adapters: readonly NativeAdapter[];
   constructor(
@@ -98,8 +132,8 @@ export class RoutedAgentAdapter implements AgentAdapter {
     adapters?: readonly NativeAdapter[],
     readonly signal?: AbortSignal,
   ) {
-    // Codex is the shipped executor; library callers can inject other/fake adapters.
-    this.#adapters = adapters ?? [nativeCodex()];
+    // Library callers can still replace the native executors with other/fake adapters.
+    this.#adapters = adapters ?? [nativeCodex(), nativeClaude()];
   }
 
   async run(
