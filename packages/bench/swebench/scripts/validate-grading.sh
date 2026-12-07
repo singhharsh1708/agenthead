@@ -19,7 +19,7 @@ fi
 helper() { uv run --quiet --project "$here" python "$here/swebench_cli.py" "$@"; }
 
 start=$(date +%s)
-helper build "$@" --workers "${BUILD_WORKERS:-2}"
+helper build "$@"
 built=$(date +%s)
 helper validate "$@" --workers "${GRADE_WORKERS:-4}" --tag "${TAG:-validate}"
 end=$(date +%s)

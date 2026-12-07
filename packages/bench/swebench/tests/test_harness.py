@@ -1,4 +1,8 @@
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from agenthead_swebench import dataset, harness, validate
 
@@ -35,18 +39,10 @@ class ImageNameTest(unittest.TestCase):
 
 class PublicViewTest(unittest.TestCase):
     def test_agents_see_the_issue_and_nothing_from_the_evaluation(self):
-        view = dataset.public_view(ROW)
-        self.assertEqual(
-            set(view),
-            {"instance_id", "repo", "base_commit", "version", "difficulty", "problem_statement"},
-        )
-        for secret in ("patch", "test_patch", "FAIL_TO_PASS", "PASS_TO_PASS", "hints_text"):
+        view = dataset.strip(ROW | {"environment_setup_commit": "e" * 40, "image": "i"})
+        self.assertEqual(set(view), set(dataset.PUBLIC_FIELDS))
+        for secret in dataset.PRIVATE_FIELDS:
             self.assertNotIn(secret, view)
-
-    def test_the_private_view_adds_the_gold_patch_and_tests_only(self):
-        view = dataset.private_view(ROW)
-        self.assertEqual(view["patch"], "gold patch")
-        self.assertNotIn("hints_text", view)
 
 
 class ValidateTest(unittest.TestCase):
@@ -59,6 +55,52 @@ class ValidateTest(unittest.TestCase):
         self.assertEqual(validate.patch_for("empty", ROW), "")
         self.assertIn("+++ b/AGENTHEAD_NOOP.txt", validate.patch_for("touch", ROW))
         self.assertTrue(validate.NOOP_PATCH.endswith("\n"))
+
+
+class ExecContainerTest(unittest.TestCase):
+    """Killing the `docker run` client leaves the container running; it must be removed by name."""
+
+    def run_exec(self, side_effect):
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            if cmd[:2] == ["docker", "run"]:
+                return side_effect(cmd, kwargs)
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(harness, "image_exists", return_value=True), \
+                mock.patch.object(harness.subprocess, "run", fake_run):
+            code = harness.exec_in_image("a__a-1", "", ["true"], 5, Path(directory))
+        return code, calls
+
+    def timeout(self, cmd, kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    def test_a_timeout_removes_the_named_container(self):
+        code, calls = self.run_exec(self.timeout)
+        self.assertEqual(code, 124)
+        run = next(c for c in calls if c[:2] == ["docker", "run"])
+        name = run[run.index("--name") + 1]
+        self.assertTrue(name.startswith("agenthead-exec-"))
+        self.assertIn(["docker", "rm", "-f", name], calls)
+
+    def test_a_normal_exit_still_cleans_up_by_name(self):
+        code, calls = self.run_exec(lambda cmd, kwargs: subprocess.CompletedProcess(cmd, 3))
+        self.assertEqual(code, 3)
+        run = next(c for c in calls if c[:2] == ["docker", "run"])
+        name = run[run.index("--name") + 1]
+        self.assertIn(["docker", "rm", "-f", name], calls)
+        self.assertIn("--network", run)
+
+    def test_every_container_gets_its_own_name(self):
+        names = set()
+        for _ in range(3):
+            _, calls = self.run_exec(lambda cmd, kwargs: subprocess.CompletedProcess(cmd, 0))
+            run = next(c for c in calls if c[:2] == ["docker", "run"])
+            names.add(run[run.index("--name") + 1])
+        self.assertEqual(len(names), 3)
 
 
 if __name__ == "__main__":

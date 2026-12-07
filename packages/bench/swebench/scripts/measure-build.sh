@@ -13,7 +13,7 @@ disk() { colima ssh -- df -k /var/lib/docker | awk 'NR == 2 { print $3 }'; }
 printf 'instance seconds rx_mb disk_growth_mb image\n'
 for id in "$@"; do
   t0=$(date +%s); r0=$(rx); d0=$(disk)
-  uv run --quiet --project "$here" python "$here/swebench_cli.py" build "$id" --workers 1 >/dev/null
+  uv run --quiet --project "$here" python "$here/swebench_cli.py" build "$id" >/dev/null
   t1=$(date +%s); r1=$(rx); d1=$(disk)
   image=$(docker images --format '{{.Size}}' "swebench/sweb.eval.x86_64.$(printf %s "$id" | sed 's/__/_1776_/'):latest")
   printf '%s %s %s %s %s\n' "$id" $((t1 - t0)) $(((r1 - r0) / 1000000)) $(((d1 - d0) / 1024)) "$image"

@@ -1,3 +1,4 @@
+import os
 import subprocess
 import tempfile
 import unittest
@@ -17,29 +18,22 @@ class CollectPatchTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        # A stand-in for a mirror: a plain repository works as a --git-dir through .git.
-        source = root / "source"
-        source.mkdir()
-        run("init", "-q", cwd=source)
-        (source / "pkg").mkdir()
-        (source / "pkg" / "a.py").write_text("x = 1\n")
-        (source / "pkg" / "gone.py").write_text("old\n")
-        (source / "link.py").symlink_to("pkg/a.py")
-        run("add", "-A", cwd=source)
-        run("commit", "-qm", "base", cwd=source)
-        self.mirror = source / ".git"
-        self.base = repos.git("rev-parse", "HEAD", cwd=source).strip()
+        self.pristine = root / "pristine"
+        (self.pristine / "pkg").mkdir(parents=True)
+        (self.pristine / "pkg" / "a.py").write_text("x = 1\n")
+        (self.pristine / "pkg" / "gone.py").write_text("old\n")
+        (self.pristine / "pkg" / "run.sh").write_text("#!/bin/sh\n")
+        (self.pristine / "pkg" / "run.sh").chmod(0o755)
+        if os.name != "nt":
+            (self.pristine / "link.py").symlink_to("pkg/a.py")
         self.workspace = root / "workspace"
-        self.workspace.mkdir()
-        run("--git-dir", str(self.mirror), "--work-tree", str(self.workspace), "checkout", "-q", "-f", self.base, cwd=root)
-        self.root = root
-        self.source = source
+        subprocess.run(["cp", "-a", str(self.pristine), str(self.workspace)], check=True)
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def collect(self):
-        return repos.collect_patch(self.mirror, self.base, self.workspace)
+        return repos.collect_patch(self.pristine, self.workspace)
 
     def test_unchanged_workspace_gives_an_empty_patch(self):
         self.assertEqual(self.collect(), "")
@@ -68,12 +62,13 @@ class CollectPatchTest(unittest.TestCase):
         for junk in ("__pycache__", ".pytest_cache", ".agenthead"):
             self.assertNotIn(junk, patch)
 
+    @unittest.skipIf(os.name == "nt", "symbolic links need privileges on Windows")
     def test_a_followed_symlink_is_not_a_change(self):
         # The runner copies fixtures with links followed, so a link becomes a file.
         (self.workspace / "link.py").unlink()
         (self.workspace / "link.py").write_text("x = 1\n")
         self.assertEqual(self.collect(), "")
-        self.assertEqual(repos.symlink_paths(self.mirror, self.base), ["link.py"])
+        self.assertEqual(repos.symlink_paths(self.pristine), ["link.py"])
 
     def test_the_workspaces_own_git_directory_is_ignored(self):
         run("init", "-q", cwd=self.workspace)
@@ -82,15 +77,13 @@ class CollectPatchTest(unittest.TestCase):
         self.assertIn("+x = 3", patch)
         self.assertNotIn(".git/", patch)
 
-    def test_mirror_is_not_modified(self):
-        before = repos.git("--git-dir", str(self.mirror), "for-each-ref", cwd=self.root)
+    def test_the_pristine_export_and_workspace_are_left_alone(self):
         (self.workspace / "pkg" / "a.py").write_text("x = 9\n")
+        before = sorted(str(p) for p in self.pristine.rglob("*"))
         self.collect()
-        after = repos.git("--git-dir", str(self.mirror), "for-each-ref", cwd=self.root)
-        self.assertEqual(before, after)
-        self.assertFalse((self.mirror / "index.lock").exists())
-        status = repos.git("status", "--porcelain", cwd=self.source)
-        self.assertEqual(status.strip(), "")
+        self.assertEqual(sorted(str(p) for p in self.pristine.rglob("*")), before)
+        self.assertFalse((self.pristine / ".git").exists())
+        self.assertFalse((self.workspace / ".git").exists())
 
 
 if __name__ == "__main__":

@@ -1,9 +1,10 @@
-"""Repository checkouts for agents, and patch collection afterwards.
+"""Checkouts for agents, and patch collection afterwards.
 
-One bare, blobless mirror per repo is cloned once and reused. Each instance gets
-a worktree at its base commit (blobs are fetched on demand, only for that tree)
-and a plain `fixture` copy without any .git, which is what an agent works in.
-An agent must never see the mirror: it holds the fix commits.
+Nothing here keeps repository history. An instance's base commit is fetched on
+its own (`git fetch --depth 1 <commit>`) into a temporary git directory, its
+files are exported to `home/pristine/<id>`, and the git directory is deleted.
+The fix commit is never fetched, and no `.git` is left anywhere an agent could
+look. The pristine export is also the reference for the patch an agent made.
 """
 
 from __future__ import annotations
@@ -44,97 +45,90 @@ def git(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None) 
     return result.stdout
 
 
-def mirror_path(home: Path, repo: str) -> Path:
-    return home / "mirrors" / (repo.replace("/", "__") + ".git")
+def remote_url(repo: str) -> str:
+    """Where to fetch from. AGENTHEAD_SWEBENCH_REMOTE is a template with {repo}, for tests."""
+    return os.environ.get("AGENTHEAD_SWEBENCH_REMOTE", "https://github.com/{repo}.git").format(repo=repo)
 
 
-def ensure_mirror(home: Path, repo: str) -> Path:
-    """Clone the repo once as a bare, blobless mirror; later calls reuse it."""
-    path = mirror_path(home, repo)
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        git("clone", "--bare", "--filter=blob:none", f"https://github.com/{repo}.git", str(path))
-    return path
+def export_base(repo: str, commit: str, dest: Path) -> None:
+    """Files of `commit` in `dest`, fetched alone. No history, no git directory remains."""
+    with tempfile.TemporaryDirectory(prefix="swebench-fetch-") as scratch:
+        gitdir = Path(scratch) / "g"
+        git("init", "-q", "--bare", str(gitdir))
+        git("--git-dir", str(gitdir), "fetch", "-q", "--depth", "1", remote_url(repo), commit)
+        dest.mkdir(parents=True)
+        git("--git-dir", str(gitdir), "--work-tree", str(dest), "checkout", "-q", "-f", "FETCH_HEAD", cwd=dest)
+    if (dest / ".git").exists():
+        raise RuntimeError(f"{dest} has a .git after export")
 
 
-def ensure_commit(mirror: Path, commit: str) -> None:
-    try:
-        git("cat-file", "-e", f"{commit}^{{commit}}", cwd=mirror)
-    except RuntimeError:
-        git("fetch", "origin", commit, cwd=mirror)
-
-
-def symlink_paths(mirror: Path, commit: str) -> list[str]:
-    """Paths that are symbolic links in a commit.
+def symlink_paths(root: Path) -> list[str]:
+    """Relative paths of symbolic links under root.
 
     The benchmark runner copies fixtures with links followed, so an agent's
     workspace holds regular files there. Those must not show up as changes.
     """
-    listing = git("ls-tree", "-r", "-z", commit, cwd=mirror)
-    return [
-        entry.split("\t", 1)[1]
-        for entry in listing.split("\0")
-        if entry.startswith("120000 ")
-    ]
+    found = []
+    for directory, dirs, files in os.walk(root):
+        for name in [*dirs, *files]:
+            path = Path(directory) / name
+            if path.is_symlink():
+                found.append(str(path.relative_to(root)).replace(os.sep, "/"))
+    return sorted(found)
 
 
-def prepare(home: Path, work: Path, instance: dict) -> dict[str, str]:
-    """Worktree plus plain fixture for one instance; both at the base commit."""
-    instance_id, repo, commit = instance["instance_id"], instance["repo"], instance["base_commit"]
-    mirror = ensure_mirror(home, repo)
-    ensure_commit(mirror, commit)
-    root = work / instance_id
-    checkout, fixture = root / "checkout", root / "fixture"
-    if checkout.exists():
-        git("reset", "--hard", commit, cwd=checkout)
-        git("clean", "-fdxq", cwd=checkout)
-    else:
-        root.mkdir(parents=True, exist_ok=True)
-        git("worktree", "add", "--detach", str(checkout), commit, cwd=mirror)
+def pristine_path(home: Path, instance_id: str) -> Path:
+    return home / "pristine" / instance_id
+
+
+def prepare(home: Path, instance: dict) -> dict[str, str]:
+    """Pristine export (kept between runs) and a fresh plain fixture for one instance."""
+    instance_id = instance["instance_id"]
+    pristine = pristine_path(home, instance_id)
+    if not pristine.is_dir():
+        pristine.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            export_base(instance["repo"], instance["base_commit"], pristine)
+        except BaseException:
+            shutil.rmtree(pristine, ignore_errors=True)
+            raise
+    fixture = home / "work" / instance_id / "fixture"
     if fixture.exists():
         shutil.rmtree(fixture)
-    shutil.copytree(checkout, fixture, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+    fixture.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(pristine, fixture, symlinks=True)
     # A link to nothing cannot be followed when the runner copies the fixture.
-    for link in symlink_paths(mirror, commit):
+    for link in symlink_paths(fixture):
         path = fixture / link
-        if path.is_symlink() and not path.exists():
+        if not path.exists():
             path.unlink()
-    return {"checkout": str(checkout), "fixture": str(fixture), "mirror": str(mirror)}
+    return {"fixture": str(fixture), "pristine": str(pristine)}
 
 
-def remove(home: Path, work: Path, instance: dict) -> None:
-    root = work / instance["instance_id"]
-    mirror = mirror_path(home, instance["repo"])
-    if (root / "checkout").exists() and mirror.exists():
-        git("worktree", "remove", "--force", str(root / "checkout"), cwd=mirror)
-    shutil.rmtree(root, ignore_errors=True)
-    if mirror.exists():
-        git("worktree", "prune", cwd=mirror)
+def remove(home: Path, instance_id: str) -> None:
+    shutil.rmtree(home / "work" / instance_id, ignore_errors=True)
 
 
-def collect_patch(mirror: Path, base_commit: str, workspace: Path) -> str:
-    """What the workspace changed against the base commit, as a unified diff.
+def collect_patch(pristine: Path, workspace: Path) -> str:
+    """What the workspace changed against the pristine export, as a unified diff.
 
-    Uses a throwaway index, so neither the workspace's own .git (if any) nor the
-    mirror's refs and index are touched. Files that match JUNK, and paths that
-    were symbolic links at the base commit, are ignored.
+    Builds the base tree from the pristine files in a throwaway git directory,
+    then stages the workspace over it, so nothing in the workspace (including a
+    `.git` of its own) or the cache is touched. Files that match JUNK, and
+    paths that are symbolic links in the pristine export, are ignored.
     """
     with tempfile.TemporaryDirectory(prefix="swebench-index-") as scratch:
+        gitdir = Path(scratch) / "g"
+        git("init", "-q", "--bare", str(gitdir))
         env = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
-        base = ["--git-dir", str(mirror), "--work-tree", str(workspace)]
-        git(*base, "read-tree", base_commit, env=env)
+        quiet = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]
+        git("--git-dir", str(gitdir), "--work-tree", str(pristine), *quiet, "add", "--all", "--", ".", cwd=pristine, env=env)
+        tree = git("--git-dir", str(gitdir), "write-tree", env=env).strip()
         excludes = [f":(exclude,glob){pattern}" for pattern in JUNK]
-        excludes += [f":(exclude,literal){path}" for path in symlink_paths(mirror, base_commit)]
-        git(
-            *base,
-            "-c", "core.autocrlf=false",
-            "-c", "core.safecrlf=false",
-            "add", "--all", "--", ".", *excludes,
-            env=env,
-        )
+        excludes += [f":(exclude,literal){path}" for path in symlink_paths(pristine)]
+        git("--git-dir", str(gitdir), "--work-tree", str(workspace), *quiet, "add", "--all", "--", ".", *excludes, cwd=workspace, env=env)
         return git(
-            *base,
-            "-c", "core.quotepath=false",
-            "diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames", base_commit,
+            "--git-dir", str(gitdir), "-c", "core.quotepath=false",
+            "diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames", tree,
             env=env,
         )
