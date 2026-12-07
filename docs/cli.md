@@ -110,6 +110,7 @@ nothing. `route explain` includes the benchmark data behind a learned preference
 
 ```sh
 agenthead run "<task>" --budget-tokens 100000 --max-rounds 2
+agenthead run "<task>" --require-repro --repro-command "npx vitest run {file}"
 agenthead run "<task>" --agents /path/to/local-agents.mjs
 agenthead run "<task>" --quota-cooldown 5 [--experimental-devin]
 ```

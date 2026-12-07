@@ -714,3 +714,45 @@ it.each(["--plan-timeout", "--implement-timeout", "--verify-timeout"])(
       expect(invoke(["task", flag, value]).code).toBe(2);
   },
 );
+
+it.each([
+  [["task", "--require-repro"], "--repro-command"],
+  [["task", "--repro-command", "node {file}"], "--require-repro"],
+  [["task", "--allow-test-edits"], "--require-repro"],
+  [["task", "--require-repro", "--repro-command", "node check"], "{file}"],
+  [["task", "--require-repro", "--repro-command", "node '{file}"], "quote"],
+  [["task", "--assertion-pattern", "x"], "--require-repro"],
+  [
+    [
+      "task",
+      "--require-repro",
+      "--repro-command",
+      "node {file}",
+      "--assertion-pattern",
+      "(",
+    ],
+    "valid regex",
+  ],
+])("rejects repro flags %j before dispatch", (args, message) => {
+  const result = invoke(args);
+  expect(result.code).toBe(2);
+  expect(JSON.parse(result.stderr).error).toContain(message);
+});
+
+it("passes the repro flags to the conductor and blocks when no repro is written", () => {
+  // The fake verifier never writes a repro file, so every draft is invalid.
+  const { summary, calls } = run({}, [
+    "--require-repro",
+    "--repro-command",
+    'node "{file}"',
+    "--protected-tests",
+    "tests/**",
+  ]);
+  expect(summary.status).toBe("block");
+  expect(summary.reason).toMatch(/^repro_invalid: /);
+  expect(summary.repro).toMatchObject({
+    outcome: "repro_invalid",
+    regenerations: 3,
+  });
+  expect(calls.filter((call) => call.role === "implement")).toHaveLength(0);
+});

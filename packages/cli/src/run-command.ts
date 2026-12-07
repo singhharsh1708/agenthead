@@ -1,3 +1,4 @@
+import { constants } from "node:os";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,9 +13,11 @@ import {
   agentRegistry,
   discoverAgents,
   DevinAgentAdapter,
+  killActiveAgents,
   runTask,
   type AgentAdapter,
   type RunDependencies,
+  type RunTaskOptions,
 } from "@agenthead/conductor";
 import { localizeProject } from "@agenthead/graph";
 import {
@@ -42,6 +45,31 @@ function integer(
     throw new UsageError(`${name} must be a whole number >= ${minimum}`);
   }
   return parsed;
+}
+
+/** Split a command line into argv, honoring single and double quotes; no shell. */
+export function splitCommand(line: string, name: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let quote = "";
+  let started = false;
+  for (const char of line) {
+    if (quote) {
+      if (char === quote) quote = "";
+      else current += char;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      started = true;
+    } else if (/\s/.test(char)) {
+      if (started || current) parts.push(current);
+      current = "";
+      started = false;
+    } else current += char;
+  }
+  if (quote) throw new UsageError(`${name} has an unclosed quote`);
+  if (started || current) parts.push(current);
+  if (!parts.length) throw new UsageError(`${name} must not be empty`);
+  return parts;
 }
 
 /** Explicit module loading keeps test adapters and local agent CLIs interchangeable. */
@@ -128,6 +156,12 @@ export async function conductorRun(
     "implement-timeout": { type: "string" },
     "verify-timeout": { type: "string" },
     localize: { type: "string" },
+    "require-repro": { type: "boolean" },
+    "repro-command": { type: "string" },
+    "regression-command": { type: "string" },
+    "protected-tests": { type: "string", multiple: true },
+    "allow-test-edits": { type: "boolean" },
+    "assertion-pattern": { type: "string" },
   });
   if (values.localize !== undefined && values.localize !== "graph")
     throw new UsageError('--localize must be "graph"');
@@ -174,7 +208,60 @@ export async function conductorRun(
   );
   if (quotaCooldownMinutes * 60_000 >= 2 ** 31)
     throw new UsageError("--quota-cooldown is too large");
+  for (const flag of [
+    "repro-command",
+    "regression-command",
+    "protected-tests",
+    "allow-test-edits",
+    "assertion-pattern",
+  ] as const)
+    if (values[flag] !== undefined && !values["require-repro"])
+      throw new UsageError(`--${flag} requires --require-repro`);
+  let repro: RunTaskOptions["repro"];
+  if (values["require-repro"]) {
+    if (!values["repro-command"])
+      throw new UsageError(
+        '--require-repro needs --repro-command, for example --repro-command "npx vitest run {file}"',
+      );
+    const command = splitCommand(values["repro-command"], "--repro-command");
+    if (!command.some((part) => part.includes("{file}")))
+      throw new UsageError("--repro-command must contain {file}");
+    repro = {
+      command,
+      ...(values["regression-command"]
+        ? {
+            regressionCommand: splitCommand(
+              values["regression-command"],
+              "--regression-command",
+            ),
+          }
+        : {}),
+      ...(values["protected-tests"]
+        ? { protectedGlobs: values["protected-tests"] }
+        : {}),
+      ...(values["allow-test-edits"] ? { allowTestEdits: true } : {}),
+      ...(values["assertion-pattern"] === undefined
+        ? {}
+        : { assertionPattern: values["assertion-pattern"] }),
+    };
+    if (repro.assertionPattern !== undefined)
+      try {
+        new RegExp(repro.assertionPattern);
+      } catch {
+        throw new UsageError("--assertion-pattern must be a valid regex");
+      }
+  }
   const store = openStore(ctx);
+  // Agents and repro commands run in their own process groups, which a
+  // terminal's Ctrl-C does not reach: stop them before exiting.
+  const stop = (["SIGINT", "SIGTERM"] as const).map((signal) => {
+    const handler = () => {
+      killActiveAgents();
+      process.exit(128 + constants.signals[signal]);
+    };
+    process.on(signal, handler);
+    return [signal, handler] as const;
+  });
   try {
     const summary = await runTask(
       {
@@ -185,6 +272,7 @@ export async function conductorRun(
         roleTimeoutsMs,
         quotaCooldownMinutes,
         ...(values.localize ? { localize: "graph" as const } : {}),
+        ...(repro ? { repro } : {}),
       },
       {
         ...dependencies,
@@ -210,6 +298,11 @@ export async function conductorRun(
         ...(summary.cost === undefined
           ? []
           : [`Estimated cost (USD): ${summary.cost}`]),
+        ...(summary.repro
+          ? [
+              `Repro: ${summary.repro.outcome}; base exit ${summary.repro.base?.exitCode ?? "n/a"}, after exit ${summary.repro.after?.exitCode ?? "n/a"}; hash ${summary.repro.reproHash?.slice(0, 12) ?? "n/a"}`,
+            ]
+          : []),
         ...summary.cooldowns.map(
           (cooldown) =>
             `Cooldown: ${cooldown.agent} (${cooldown.reason}) until ${cooldown.until}`,
@@ -222,6 +315,7 @@ export async function conductorRun(
     );
     return summary.status === "ship" ? 0 : 1;
   } finally {
+    for (const [signal, handler] of stop) process.off(signal, handler);
     store.close();
   }
 }

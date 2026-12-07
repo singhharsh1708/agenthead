@@ -45,6 +45,7 @@ import {
   type PricingTable,
 } from "./pricing.js";
 import type { RoutedTelemetry } from "./routed.js";
+import type { ReproOptions } from "@agenthead/conductor";
 import { pythonToolchain } from "./python-toolchain.js";
 import {
   isRoutedAgent,
@@ -76,6 +77,8 @@ export interface RunConfig {
   readonly pricing?: Readonly<PricingTable>;
   readonly budgetTokens?: number;
   readonly maxRounds?: number;
+  /** Team runs only: require a repro test that fails on base and passes after. */
+  readonly repro?: ReproOptions;
   /** Attempt wall time: Codex defaults to 300s (max 600s), routed to 1800s (max 3600s). */
   readonly attemptTimeoutMs?: number;
   /** Codex total attempt cap, including both configurations; at most 100. */

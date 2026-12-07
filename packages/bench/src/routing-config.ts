@@ -48,6 +48,7 @@ export function validateRoutedConfig(config: {
   maxAttempts?: number;
   budgetTokens?: number;
   maxRounds?: number;
+  repro?: unknown;
   stopOnPass?: boolean;
   editTool?: boolean;
   prefixCache?: boolean;
@@ -83,6 +84,10 @@ export function validateRoutedConfig(config: {
       config.maxRounds > 2)
   )
     throw new Error("Max rounds must be an integer from 0 to 2");
+  if (config.repro !== undefined && config.agent !== "team")
+    throw new Error(
+      "A required repro needs --agent team: single verifies itself",
+    );
   if (
     config.stopOnPass ||
     config.editTool ||

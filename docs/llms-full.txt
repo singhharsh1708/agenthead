@@ -2422,6 +2422,119 @@ These fields are optional in `RunSummary.attempts` and JSON so older summaries
 remain readable. Routed benchmark JSON carries the same fields in
 `attempts[].conductor.calls[]`.
 
+## Require a reproduction test
+
+By default a task is done when an independent reviewer returns SHIP. A review can
+still be fooled by a check that would pass anyway, or by an implementer that
+weakened a test. `--require-repro` makes "done" stricter. It is off by default and
+changes nothing for runs that do not use it.
+
+```sh
+agenthead run "Fix the parser's empty-input case" \
+  --require-repro --repro-command "npx vitest run {file}" \
+  --regression-command "npm test"
+```
+
+With the flag on, the run does this:
+
+1. After planning, a verifier writes a reproduction test to
+   `.agenthead/verify/<task>/repro.<ext>`. It runs in the verifier's disposable
+   copy and the repro directory is collected from there. Exactly one `repro.*`
+   file is allowed; two or more make the draft invalid. The verifier must run on a
+   model that differs from the implementer's (`requireDistinctModel`, default
+   true, so two agents that share a model do not count as independent). Models
+   compare by family: `opus`, `claude-opus-5-5`,
+   `anthropic/claude-opus-5-5-20261101` and `claude-opus-5-5[1m]` are one model,
+   `claude-sonnet-*` another. Other models compare by lowercase id without a
+   provider prefix, `-latest` or a date. Implementation does not start if no such
+   verifier is available.
+2. The conductor runs `--repro-command` (argv, no shell; `{file}` is the repro's
+   path) on a clean copy of the project before any change. The task's repro
+   directory is removed from that copy first, so a stale repro from an earlier run
+   cannot affect the base suite. It must fail with an
+   assertion failure. A test that passes, times out, or fails on a syntax, import,
+   collection or setup error is recorded as `repro_invalid` and the verifier
+   writes another draft, up to two more times. After three invalid drafts the run
+   stops with `repro_invalid` and the implementer is never called.
+3. The implementer gets the repro source and the protected paths. Its own copy of
+   the repro is read-only evidence: the storage audit fails the run if it is
+   edited, and the conductor runs its own bytes anyway.
+4. After each implementation round the conductor copies the changed project,
+   restores the repro from its own bytes and runs it. If it still fails, the
+   output goes back to the implementer as a fix round (at most `--max-rounds`),
+   then the run stops with `repro_failed_after`. The independent review runs only
+   once the repro passes, and SHIP means the repro failed on base and passes now.
+5. With `--regression-command`, the suite also runs on the base copy and after the
+   change. A suite that passed on base and fails after stops the run with
+   `regression`. A suite that already failed on base is recorded but not compared.
+
+A failure counts as an assertion failure when the exit status is nonzero, no
+line of the output is a load or setup error, and some line is an assertion marker.
+Load errors are matched only on a line that starts with the error (after pytest's
+`E` gutter or `Error:`), so a path or an echoed `assert` line cannot trigger them:
+`SyntaxError`, `ReferenceError`, `ImportError`, `ModuleNotFoundError`, `NameError`,
+`AttributeError ... has no attribute`, `Cannot find module`, `ERR_MODULE_NOT_FOUND`,
+`ENOENT`, `Failed to resolve import`, TypeScript `error TS...`, and runner
+messages such as `No test files found`. Assertion markers are per framework:
+`AssertionError` (node:assert, unittest, vitest), pytest `E   assert ...`, jest and
+vitest `expect(received)`, Rust ``assertion `left ...` failed`` and
+`assertion failed`, and Go `--- FAIL:`. A load error wins over an assertion marker.
+`--assertion-pattern <regex>` (case-insensitive; write `--assertion-pattern=<regex>`
+if it starts with a dash) replaces the markers for other runners but not the load
+error check. A Go test that panics also prints `--- FAIL:` and is accepted. Node's test runner is recognised with its default spec reporter; with
+`--test-reporter=tap`, pass `--assertion-pattern ERR_ASSERTION`.
+
+**Protected tests.** Files that exist before an implementer call and match
+`--protected-tests` (repeatable; default `**/*.test.*`, `**/*.spec.*`, `**/test/**`,
+`**/tests/**`, `**/__tests__/**`, `**/test_*.py`, `**/*_test.py`, `**/*_test.go`)
+may not change. Only files that existed when the run started are protected: a test
+file an implementer created earlier in the same run may be edited. A modified,
+deleted or mode-changed protected file stops the run
+with status `block` and a reason starting `blocked_protected_edit`, naming the
+files, before any review or fallback. New test files are allowed. The conductor
+records each file's hash before and after in the ledger and does not roll the edit
+back. `--allow-test-edits` permits protected edits; each is still recorded in the
+ledger and listed in `repro.allowedProtectedEdits`.
+
+**`spec_conflict`.** If the repro contradicts the task so that no correct change
+can pass it, the implementer is told to change nothing and end its reply with a
+line `SPEC_CONFLICT: <why>`. The run then stops with `block` and a reason starting
+`spec_conflict`; no review runs.
+
+**Evidence.** The summary (and `--json`) gains a `repro` object: `outcome`
+(`verified`, `incomplete`, `repro_invalid`, `repro_failed_after`, `regression`,
+`blocked_protected_edit` or `spec_conflict`), `baseHead` (Git HEAD at the start),
+`baseDigest` and `afterDigest` (SHA-256 over the project files before and after
+the change; the change is not committed, so these stand in for an "after" SHA),
+`reproPath`, `reproHash`, the author's agent and model, the base and after exit
+codes, `regenerations`, and any protected edits. The repro stays in the project
+directory only when the run ends in SHIP. On any other ending (block, failed,
+budget) the conductor deletes `.agenthead/verify/<task>/` from your working tree;
+the repro remains in the ledger fact. The ledger gets `executed` checks
+for the repro on base (nonzero exit), the repro after the change and the suite
+runs, each with its output archived, plus a fact holding the repro's file contents
+and hashes. Because these checks are run by the conductor, a SHIP with a passing
+repro after the last change can make `ledger.verified` true. Verifier calls that
+write the repro show `purpose: "repro"` in `attempts`.
+
+**Where the commands run.** The repro and regression commands are not covered by
+the Claude verifier sandbox. The conductor runs them itself, as your user, with
+your user's file and network access, in disposable copies of the project, and the
+repro is code an agent wrote. Use `--require-repro` only on projects where you
+would already let an agent run checks. The conductor removes provider API keys
+(`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `CODEX_API_KEY`,
+`CURSOR_API_KEY`, `DEVIN_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`) from their
+environment and redacts environment credentials from their output; the rest of
+your environment is passed through. Commands run with no shell, in their own
+process group: a timeout (`timeoutMs`, default 300 s) kills the whole group,
+grandchildren included, and Ctrl-C or SIGTERM on `agenthead run` stops them
+before it exits. On Windows, PATH shims such as `npx` are resolved like agent
+binaries. `agenthead run` with `--require-repro` needs `--repro-command`; the
+other flags need `--require-repro`.
+Programmatic callers pass `repro: { command, regressionCommand, protectedGlobs,
+allowTestEdits, requireDistinctModel, timeoutMs, assertionPattern }` in
+`RunTaskOptions`. There is no routing-file key yet.
+
 ## Review protocol and ledger
 
 The review prompt requires concrete findings, command reports and exactly one
@@ -2487,17 +2600,23 @@ are also recorded as inferences.
 
 ## Limits and results
 
-| Option                    | Default                   | Meaning                                                                                                  |
-| ------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `--budget-tokens <n>`     | `2000000`                 | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
-| `--plan-timeout <s>`      | `300`                     | Whole seconds per planner call; overrides routing configuration.                                         |
-| `--implement-timeout <s>` | `300`                     | Whole seconds per implementer call.                                                                      |
-| `--verify-timeout <s>`    | `900`                     | Whole seconds per verifier call.                                                                         |
-| `--pricing <file>`        | none                      | Model-keyed USD per million token rates for estimated cost.                                              |
-| `--max-rounds <n>`        | `2`                       | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
-| `--localize graph`        | off                       | Give the planner ranked files, functions and lines from the code graph; the summary keeps them.          |
-| `--agents <module>`       | `AGENTHEAD_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
-| `--json`                  | off                       | Print one JSON summary with attempts, usage and ledger status.                                           |
+| Option                     | Default                   | Meaning                                                                                                  |
+| -------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `--budget-tokens <n>`      | `2000000`                 | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
+| `--plan-timeout <s>`       | `300`                     | Whole seconds per planner call; overrides routing configuration.                                         |
+| `--implement-timeout <s>`  | `300`                     | Whole seconds per implementer call.                                                                      |
+| `--verify-timeout <s>`     | `900`                     | Whole seconds per verifier call.                                                                         |
+| `--pricing <file>`         | none                      | Model-keyed USD per million token rates for estimated cost.                                              |
+| `--max-rounds <n>`         | `2`                       | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
+| `--localize graph`         | off                       | Give the planner ranked files, functions and lines from the code graph; the summary keeps them.          |
+| `--agents <module>`        | `AGENTHEAD_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
+| `--json`                   | off                       | Print one JSON summary with attempts, usage and ledger status.                                           |
+| `--require-repro`          | off                       | Require a different model's repro test that fails on base and passes after the change.                   |
+| `--repro-command <cmd>`    | none                      | Required with `--require-repro`: how to run the repro, `{file}` is its path (no shell).                  |
+| `--regression-command`     | none                      | Optional suite run on base and after; a pass on base must stay a pass.                                   |
+| `--protected-tests <glob>` | common test globs         | Test paths the implementer may not edit; repeatable.                                                     |
+| `--allow-test-edits`       | off                       | Permit protected edits; they are recorded as evidence.                                                   |
+| `--assertion-pattern`      | built-in markers          | Regex that replaces the assertion markers for the base-failure check.                                    |
 
 `--localize graph` reads the last indexed code graph and adds its ranked file,
 function and line candidates, with reasons, to the planner's prompt as a hint to
@@ -2853,6 +2972,7 @@ nothing. `route explain` includes the benchmark data behind a learned preference
 
 ```sh
 agenthead run "<task>" --budget-tokens 100000 --max-rounds 2
+agenthead run "<task>" --require-repro --repro-command "npx vitest run {file}"
 agenthead run "<task>" --agents /path/to/local-agents.mjs
 agenthead run "<task>" --quota-cooldown 5 [--experimental-devin]
 ```
@@ -3734,7 +3854,10 @@ traffic. Subscription costs are **estimated API equivalents, not invoices**.
 The comparison shows team and single side by side, overall and per task:
 cost per success (all spend including failures divided by successes; `n/a`
 without successes), success rate, total/mean wall time, implementation/review
-rounds and fix rounds. Wall time covers agent work and final scoring; per-call
+rounds and fix rounds, plus verified successes and cost per verified success
+(all spend divided by attempts that passed the hidden check and ended with a
+conductor SHIP; with `--repro-command` on a team run, the verifier's repro must
+also have failed on base and passed after the change). Wall time covers agent work and final scoring; per-call
 timing excludes conductor's snapshot/copy overhead. Stopped runs stay labelled
 and may have unequal sample counts. Default limits are 100,000 tokens and two
 fix rounds per attempt (cache reads are excluded from the token budget), a

@@ -355,6 +355,65 @@ describe("report JSON", () => {
     ).not.toHaveProperty("checksPassedWhileBlocked");
   });
 
+  it("reports verified successes and cost per verified success", () => {
+    const routedAttempt = (
+      cost: number,
+      passed: boolean,
+      status: RoutedTelemetry["status"],
+      repro?: "verified" | "repro_failed_after",
+    ): Attempt => ({
+      ...attempt("g", "t", 1, cost, passed),
+      conductor: {
+        status,
+        reason: "test",
+        rounds: 1,
+        fixRounds: 0,
+        tokensByRole: { plan: 0, implement: 0, verify: 0 },
+        estimatedUsage: false,
+        verification: "independent",
+        ...(repro
+          ? {
+              repro: {
+                outcome: repro,
+                baseHead: "head",
+                baseDigest: "digest",
+                regenerations: 0,
+              },
+            }
+          : {}),
+        calls: [],
+      },
+    });
+    const report = buildReport({ ...config, agent: "team" }, [
+      routedAttempt(1, true, "ship", "verified"),
+      // Hidden check passed, but the repro never passed after the change.
+      routedAttempt(2, true, "ship", "repro_failed_after"),
+      // Reviewer said SHIP, hidden check failed: a false done.
+      routedAttempt(3, false, "ship", "verified"),
+      routedAttempt(4, true, "block"),
+    ]);
+    const baseline = report.summary.baseline;
+    expect(baseline.successes).toBe(3);
+    expect(baseline.verifiedSuccesses).toBe(1);
+    expect(baseline.costPerVerifiedSuccess).toBe(10);
+    expect(baseline.costPerSuccess).toBeCloseTo(10 / 3);
+    const json = JSON.parse(serializeReport(report)) as typeof report;
+    expect(json.summary.baseline.costPerVerifiedSuccess).toBe(10);
+    const text = renderMarkdown(json);
+    expect(text).toContain("baseline Verified successes");
+    expect(text).toContain(
+      "baseline Estimated cost per verified success (USD)",
+    );
+    // No verified success: n/a. Unrouted runs have neither field.
+    const none = buildReport({ ...config, agent: "team" }, [
+      routedAttempt(1, true, "block"),
+    ]);
+    expect(none.summary.baseline.costPerVerifiedSuccess).toBe("n/a");
+    expect(
+      buildReport(config, [attempt("g", "t", 1, 1, true)]).summary.baseline,
+    ).not.toHaveProperty("verifiedSuccesses");
+  });
+
   it("rounds all configurations' cost fields to 12 significant digits and preserves counts", () => {
     const noisy = [
       attempt("g", "t", 1, 0.1 + 0.2, true),
