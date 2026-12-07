@@ -19,6 +19,7 @@ export {
   type DiscoveryOptions,
 } from "./discovery.js";
 export {
+  renderLocalization,
   renderPack,
   sentPack,
   renderTaskPrompt,

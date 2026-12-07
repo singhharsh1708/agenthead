@@ -509,6 +509,37 @@ attempt. Baseline/noop pack tokens are zero; task totals include repeats.
 For the manifest, exact patch-hash command, cache lifecycle and limits, see the
 [harness repo-task guide](https://github.com/singhharsh1708/agenthead/blob/main/packages/bench/README.md#repository-checkout-tasks).
 
+## Recall at a fixed pack size
+
+Pack quality is capped by whether the gold code reaches the pack. The bench
+package has an offline recall utility (`packages/bench/src/recall.ts`) that
+takes gold files, and optionally gold functions, and reports:
+
+- **Pack recall:** the share of gold files (and functions) the pack sends, in full or
+  as a view, at one fixed budget. `filesFull` counts full text only.
+- **Localization recall:** gold files at 1, 3 and 5 and gold functions at 5 and 10
+  within [graph localization](graph.md#localization)'s own ranking.
+
+It calls no model and costs nothing. On the ten coding fixtures, with each
+solution's files as the gold and a 500-token pack, in
+`packages/bench/src/recall.test.ts` (offline, deterministic):
+
+| Arm                             | Gold files in the pack | Gold files in full |
+| ------------------------------- | ---------------------: | -----------------: |
+| Current ranking                 |                    70% |                30% |
+| Ranking with `--localize graph` |                    80% |                30% |
+
+Localization's own file ranking holds the gold file at rank 1 in 40% of tasks,
+within the top 3 in 90% and within the top 5 in 100%. Ten tasks, one gold file
+each, is a smoke test, not a benchmark: one task is 10 points, and the boost weight
+was chosen on these same fixtures, so the gain is in-sample. At 800 tokens or
+more the two arms send the same gold files. The fixtures have no gold functions,
+so function recall is covered by unit tests only. The research benchmark in the
+[tracking issue](https://github.com/singhharsh1708/agenthead/issues/206)
+(100 SWE-bench tasks at an 8,000-token pack, then end-to-end resolve rate) has not
+been run, so this change does not show that localization raises recall on real
+repositories.
+
 ## Limitations
 
 - **Caching across repeats explains most of the earlier adaptive run's -11%.** The cold-repeat

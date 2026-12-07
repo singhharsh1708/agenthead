@@ -3,6 +3,7 @@ import { agents } from "./agents-command.js";
 import { UsageError, type Context } from "./context.js";
 import { ingest, init, pack, recover, stats } from "./commands.js";
 import { definitions, graph, references } from "./graph-command.js";
+import { localize } from "./localize-command.js";
 import { hook } from "./hook-command.js";
 import { ledger } from "./ledger-command.js";
 import { decision, links, task } from "./memory-command.js";
@@ -40,7 +41,7 @@ export const help = `Usage: agenthead <command> [options]
                                           Binary evidence is not searchable or packed;
                                           recover it by the returned handle.
       --kind <kind>                       Override the evidence kind
-  pack --task "<text>" [--budget <tokens>] [--edit-context] [--layout ranked|edges|descending] [--recite]
+  pack --task "<text>" [--budget <tokens>] [--edit-context] [--layout ranked|edges|descending] [--recite] [--localize graph]
                                           Print the evidence for a task within a token budget.
                                           The budget counts evidence text only, not the task,
                                           the headers or the omission notes. Without --budget,
@@ -57,6 +58,15 @@ export const help = `Usage: agenthead <command> [options]
                                           experimental A/B control: strict rank order,
                                           omissions last, task last. --recite then asks
                                           the agent to list the evidence items it will use.
+                                          --localize graph also ranks by the code graph's
+                                          file, function and line candidates (off by
+                                          default; --loc-files N, --loc-symbols N set how
+                                          many it keeps, 8 and 15). Without a graph, or
+                                          with a stale one, ranking is unchanged.
+  localize --task "<text>" [--loc-files <n>] [--loc-symbols <n>]
+                                          Ranked files, functions and lines for a task, from
+                                          the existing code graph; exits 1 if it is missing
+                                          or stale (run graph index)
   recover <handle>                        Print the original behind a recovery handle
   stats                                   Store size, records by kind, recoveries, tokens saved
   route "<task>" [--size <size>] [--risk <risk>]
@@ -75,6 +85,8 @@ export const help = `Usage: agenthead <command> [options]
       --quota-cooldown <minutes>          Agent cooldown after rate/quota errors (default 5)
       --experimental-devin               Enable the Devin remote API adapter (DEVIN_API_KEY)
       --max-rounds <0|1|2>                Fix rounds after implementation (default 2)
+      --localize graph                    Give the planner ranked files and functions from the
+                                          code graph (off by default; needs graph index)
       --agents <module>                   Override native adapters with a trusted local module;
                                           AGENTHEAD_AGENTS_MODULE also sets it. See docs/conductor-run.md.
       --require-repro                     Done needs a different model's repro test that fails
@@ -169,6 +181,7 @@ const commands = {
   init,
   ingest,
   pack,
+  localize,
   recover,
   stats,
   route,

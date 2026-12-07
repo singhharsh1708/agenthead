@@ -1810,6 +1810,96 @@ it("returns a bounded recoverable document excerpt when one prose line exceeds t
   );
 });
 
+describe("graph localization option", () => {
+  const candidates = ["a", "b", "c"].map((name) =>
+    source(`src/${name}.ts`, `export const ${name} = 1; // ${"x".repeat(60)}`),
+  );
+  const base = {
+    task: "Explain the helpers",
+    candidates,
+    budget: 170,
+    tokenCounter: chars,
+  };
+  const provider = (localize: GraphSignals["localize"]): GraphSignals => ({
+    resolveTaskFiles: () => [],
+    distance: () => undefined,
+    impacted: () => [],
+    localize,
+  });
+  const found = (...files: [string, number][]) => ({
+    files: files.map(([file, score]) => ({ file, score, reasons: ["seed"] })),
+    symbols: [],
+    lines: [],
+    stale: [],
+  });
+
+  it("is off by default: the provider is not asked and nothing is reported", () => {
+    const localize = vi.fn(() => found(["src/c.ts", 1]));
+    const pack = buildPack({ ...base, graphSignals: provider(localize) });
+    expect(localize).not.toHaveBeenCalled();
+    expect(pack.localization).toBeUndefined();
+  });
+
+  it("ranks candidates by their localization score and reports the result", () => {
+    const localize = vi.fn(() => found(["src/c.ts", 2], ["./src/b.ts", 1]));
+    const pack = buildPack({
+      ...base,
+      graphSignals: provider(localize),
+      localize: "graph",
+    });
+    expect(localize).toHaveBeenCalledWith(
+      "Explain the helpers",
+      expect.objectContaining({ files: 8, symbols: 15 }),
+    );
+    expect(included(pack.items).map((item) => item.id)).toEqual([
+      "src/c.ts",
+      "src/b.ts",
+    ]);
+    expect(pack.localization).toMatchObject({
+      mode: "graph",
+      status: "applied",
+      files: [{ file: "src/c.ts" }, { file: "./src/b.ts" }],
+    });
+  });
+
+  it.each([
+    ["no provider", undefined, "no_graph"],
+    ["a provider without localize", provider(undefined), "unavailable"],
+    ["nothing localized", provider(() => undefined), "unavailable"],
+    ["no files", provider(() => found()), "unavailable"],
+    [
+      "a stale graph",
+      provider(() => ({ ...found(), stale: ["src/a.ts"] })),
+      "stale",
+    ],
+    [
+      "a throwing provider",
+      provider(() => {
+        throw new Error("boom");
+      }),
+      "error",
+    ],
+    ["a bad score", provider(() => found(["src/c.ts", Number.NaN])), "error"],
+  ] as const)(
+    "falls back to graph-free ranking with %s",
+    (_, signals, reason) => {
+      const plain = buildPack({ ...base, graphSignals: signals });
+      const pack = buildPack({
+        ...base,
+        graphSignals: signals,
+        localize: "graph",
+      });
+      expect(pack.localization).toEqual({
+        mode: "graph",
+        status: "fallback",
+        reason,
+      });
+      expect(pack.items).toEqual(plain.items);
+      expect(pack.usedTokens).toBe(plain.usedTokens);
+    },
+  );
+});
+
 describe("pack layout", () => {
   // Importance follows task word matches, so the order is easy to read off.
   const words = ["alpha", "beta", "gamma", "delta", "epsilon"];

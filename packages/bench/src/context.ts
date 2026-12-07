@@ -8,6 +8,7 @@ import {
   type EvidenceRecord,
   type PackItem,
   type PackLayout,
+  type PackLocalize,
   type RecoveryHandle,
 } from "@agenthead/core";
 import { loadGraphSignals } from "@agenthead/graph";
@@ -95,6 +96,8 @@ export async function prepareContext(
   budget: number | "adaptive",
   sourcePrefix = "workspace/",
   layout: PackLayout = "ranked",
+  /** Rank with graph localization as well; off by default. */
+  localize?: PackLocalize,
 ) {
   const candidates = await collectEvidence(
     store,
@@ -110,6 +113,7 @@ export async function prepareContext(
           budget: budget === "adaptive" ? undefined : budget,
           store,
           layout,
+          localize,
           graphSignals: loadGraphSignals(workspace, {
             mapPath: (path) =>
               sourcePrefix && path.startsWith(sourcePrefix)

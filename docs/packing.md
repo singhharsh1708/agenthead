@@ -54,6 +54,18 @@ threshold, but must still save at least 16 tokens and fit the remaining budget.
 Pinned items lead; other selected evidence alternates between the start and end,
 with omissions in the middle.
 
+## Graph localization
+
+`agenthead pack --localize graph` (MCP `pack` with `localize: "graph"`, library
+`buildPack({ localize: "graph" })`) adds the code graph's localization score as a
+ranking feature for candidates that share no word with the task. It is off by
+default, and then packs are unchanged. The graph must have been indexed; with no
+graph, a stale one, or a provider error, ranking is unchanged and the pack's
+`localization` says `status: "fallback"` with a `reason`. When it applies, the pack
+reports the ranked files, symbols and lines with their reasons. It applies whenever the pack ranks: when evidence has to be cut, and for a pack
+that fits whole when `--layout` is `edges` or `descending`. It composes with
+layout: localization changes the ranking, and the layout orders the result. See [graph](graph.md#localization).
+
 ## Layout
 
 `--layout ranked|edges|descending` (MCP and library `layout`, bench `--pack-layout`) sets

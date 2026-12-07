@@ -361,6 +361,7 @@ are also recorded as inferences.
 | `--verify-timeout <s>`     | `900`                     | Whole seconds per verifier call.                                                                         |
 | `--pricing <file>`         | none                      | Model-keyed USD per million token rates for estimated cost.                                              |
 | `--max-rounds <n>`         | `2`                       | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
+| `--localize graph`         | off                       | Give the planner ranked files, functions and lines from the code graph; the summary keeps them.          |
 | `--agents <module>`        | `AGENTHEAD_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
 | `--json`                   | off                       | Print one JSON summary with attempts, usage and ledger status.                                           |
 | `--require-repro`          | off                       | Require a different model's repro test that fails on base and passes after the change.                   |
@@ -369,6 +370,14 @@ are also recorded as inferences.
 | `--protected-tests <glob>` | common test globs         | Test paths the implementer may not edit; repeatable.                                                     |
 | `--allow-test-edits`       | off                       | Permit protected edits; they are recorded as evidence.                                                   |
 | `--assertion-pattern`      | built-in markers          | Regex that replaces the assertion markers for the base-failure check.                                    |
+
+`--localize graph` reads the last indexed code graph and adds its ranked file,
+function and line candidates, with reasons, to the planner's prompt as a hint to
+confirm. Library callers set `localize: "graph"` in the run options and pass a
+`localize(task)` function in the dependencies. With no graph, a stale one or an
+error, the run is exactly as without the option, and the summary has no
+`localization`. The candidates are not added to the implementer's or verifier's
+prompt; they reach them only through the plan.
 
 Before dispatch, the conductor checks whether the estimated prompt fits the
 remaining budget. After each call, budget consumption is

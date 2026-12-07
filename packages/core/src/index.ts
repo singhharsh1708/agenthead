@@ -31,8 +31,23 @@ export type {
   NoopReason,
   OmittedPackItem,
   PackItem,
+  PackLocalize,
   PackPolicy,
 } from "./pack.js";
+export {
+  DEFAULT_LOCALIZE_FILES,
+  DEFAULT_LOCALIZE_HOPS,
+  DEFAULT_LOCALIZE_SYMBOLS,
+} from "./localize.js";
+export type {
+  FileCandidate,
+  LineCandidate,
+  Localization,
+  LocalizationFallback,
+  LocalizeOptions,
+  PackLocalization,
+  SymbolCandidate,
+} from "./localize.js";
 export {
   BlobCorruptedError,
   BlobNotFoundError,

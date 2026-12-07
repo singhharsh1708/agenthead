@@ -15,12 +15,13 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   EvidenceStore,
+  type Localization,
   type RoutingRole,
   type PricingTable,
 } from "@agenthead/core";
 import Database from "better-sqlite3";
 import type { AgentAdapter, RunOptions } from "./adapters.js";
-import { runTask, VERIFY_FINDINGS_BYTES } from "./run.js";
+import { runTask, VERIFY_FINDINGS_BYTES, type RunDependencies } from "./run.js";
 
 let cwd: string;
 beforeEach(async () => {
@@ -1182,6 +1183,100 @@ it.each([undefined, 100_000, 300_000])(
       expect(summary.reason).toContain("--budget-tokens");
       expect(summary.reason).toContain("round 0");
       expect(calls).toHaveLength(budgetTokens === 100_000 ? 1 : 2);
+    }
+  },
+);
+
+const localization: Localization = {
+  files: [
+    { file: "src/pricing.ts", score: 1, reasons: ["names `applyRounding`"] },
+    { file: "src/api.ts", score: 0.5, reasons: ["imports src/pricing.ts"] },
+  ],
+  symbols: [
+    {
+      file: "src/pricing.ts",
+      name: "applyRounding",
+      qualifiedName: "applyRounding",
+      kind: "function",
+      line: 3,
+      endLine: 9,
+      score: 4,
+      reasons: ["names `applyRounding`"],
+    },
+  ],
+  lines: [
+    {
+      file: "src/pricing.ts",
+      symbol: "applyRounding",
+      startLine: 5,
+      endLine: 6,
+      reasons: ["stack frame at line 5"],
+    },
+  ],
+  stale: [],
+};
+
+const localizeCases: [
+  string,
+  Pick<RunDependencies, "localize">,
+  "graph" | undefined,
+  boolean,
+][] = [
+  ["a provider", { localize: () => localization }, "graph", true],
+  ["the option off", { localize: () => localization }, undefined, false],
+  ["no provider", {}, "graph", false],
+  [
+    "a provider that finds nothing",
+    { localize: () => undefined },
+    "graph",
+    false,
+  ],
+  [
+    "a provider that throws",
+    {
+      localize: () => {
+        throw new Error("graph unreadable");
+      },
+    },
+    "graph",
+    false,
+  ],
+];
+
+it.each(localizeCases)(
+  "gives the planner graph candidates only when asked and available (%s)",
+  async (_, provider, option, expected) => {
+    const { adapter, calls } = fake();
+    const summary = await runTask(
+      { task: "Fix value", cwd, ...(option ? { localize: option } : {}) },
+      {
+        adapters: [adapter],
+        routeTask: route,
+        routingConfig: {},
+        verificationMode: "self",
+        ...provider,
+      },
+    );
+    expect(summary.status).toBe("ship");
+    const plan = calls.find((call) => call.prompt.startsWith("Plan"))!;
+    if (expected) {
+      expect(plan.prompt).toContain(
+        "Likely locations from AgentHead's code graph",
+      );
+      expect(plan.prompt).toContain("- src/pricing.ts (names `applyRounding`)");
+      expect(plan.prompt).toContain(
+        "- src/pricing.ts:3-9 applyRounding (names `applyRounding`)",
+      );
+      expect(plan.prompt).toContain(
+        "- src/pricing.ts:5-6 in applyRounding (stack frame at line 5)",
+      );
+      expect(summary.localization).toEqual(localization);
+    } else {
+      expect(plan.prompt).not.toContain("Likely locations");
+      expect(plan.prompt).toBe(
+        "Plan this task in the current project. Inspect files as needed; do not modify any files. Return a concise implementation plan and checks to run.\n\nTask:\nFix value",
+      );
+      expect(summary.localization).toBeUndefined();
     }
   },
 );

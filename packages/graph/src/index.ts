@@ -1,6 +1,8 @@
 export { GraphStore } from "./graph-store.js";
 export type { LoadGraphSignalsOptions } from "./load-signals.js";
 export { loadGraphSignals } from "./load-signals.js";
+export type { ProjectLocalization } from "./localize-project.js";
+export { localizeProject } from "./localize-project.js";
 export type {
   Call,
   FileGraph,

@@ -59,6 +59,69 @@ change roots and outline requests. Results remain canonical graph paths; normal
 boundary and exclusion checks still apply after mapping. Bench, MCP and CLI use
 this loader, with identity mapping by default.
 
+## Localization
+
+Pack quality is capped by whether the right code gets in at all, so the graph can
+also say where to look. Localization ranks files, then functions, then lines, from
+the last indexed graph. It is off unless asked for: `agenthead pack --localize graph`,
+the MCP `pack` option `localize: "graph"`, and `agenthead run --localize graph` for
+the planner. `agenthead localize --task "<text>" --json` and the MCP `localize` tool
+return the candidates without packing.
+
+1. **Files.** Seeds are files the task names, files whose symbol names or path words
+   match the task, files that use identifiers the task writes as code, and, in a
+   pack, files whose own text matches the task. Each seed spreads half its weight
+   to the files it imports and to the files that import it, two hops deep (a
+   truncated personalized PageRank over import and dependent edges). The top 8 are
+   kept (`--loc-files`).
+2. **Functions.** Symbols in those files score by name match to the task, by call
+   edges to and from matched symbols, and by mentions of task identifiers. The top
+   15 are kept (`--loc-symbols`).
+3. **Lines.** Inside the kept functions, spans that mention a task identifier or sit
+   on a stack frame (`file.ts:42`, `at f (file.ts:42:7)`,
+   `file:///abs/file.ts:42:7`, `File "x.py", line 42`) in the task are marked.
+
+Each candidate has a score and its reasons, such as `imported by src/api.ts` or
+`2 hops from src/pricing.ts`. Plain lowercase words in the task ("flag", "request")
+match symbol names as words only; camelCase, snake_case, dotted names, backticked
+names and `name()` calls count as exact identifiers. The same task and graph always
+give the same result: ties break by path, then line.
+
+In a pack, the file score is one more ranking feature, and it goes only to
+candidates whose text and path share no word with the task. The pack already ranks
+lexical matches, and on the bench's ten coding fixtures boosting them too lost
+recall at small budgets (see [benchmarks](benchmarks.md#recall-at-a-fixed-pack-size)).
+Localization rescues the files that ranking cannot see, such as a caller two imports
+away. It applies whenever the pack ranks: when evidence has to be cut, and for a pack
+that fits whole when `--layout` is `edges` or `descending`. A default-layout pack
+that fits whole, or a noop, reports no localization.
+
+The graph is a rebuildable hint, so every failure falls back to ordinary ranking:
+
+- No graph, or an unreadable one: `fallback`, reason `no_graph`.
+- A graph that cannot localize or has nothing for the task: reason `unavailable`.
+- A stale graph: reason `stale`. A pack compares the SHA-256 of each whole-file
+  `source` record (one that starts at line 1) with the hash the graph recorded.
+  Excerpts from a later line and records of other kinds, such as a security
+  finding with a file source, are not copies of the file and are ignored; a path
+  with several whole copies is fresh if any one matches. Files that match none
+  are not ranked, and when half or more of the checked files differ the graph is
+  not used. A partial record that starts at line 1 looks like a whole file, so
+  evidence that holds only such excerpts of a file can read as stale.
+  `agenthead localize` and the MCP `localize` tool hash the files on disk and report
+  `stale` the same way.
+- A provider error: reason `error`.
+
+Only the first 10,000 characters of the task are read, and at most 50 stack frames,
+so a pasted log cannot make localization slow. With a path mapper, as the bench
+uses, candidates are limited to files the caller holds evidence for, because the
+mapper cannot turn a graph path back into the caller's.
+
+Symbols are stored by name, not extent. A function is taken to run to the line
+before the next function at its depth or shallower, so line spans near the end of a
+function can be attributed to the one before it. Localization does not run tests,
+read source text, or rank by failing-versus-passing coverage.
+
 ## Optional language servers
 
 By default, navigation answers from the graph. For a trusted project, enabling

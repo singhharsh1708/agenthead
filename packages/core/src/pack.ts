@@ -16,6 +16,13 @@ import type {
   RecoveryHandle,
 } from "./evidence-store.js";
 import {
+  DEFAULT_LOCALIZE_FILES,
+  DEFAULT_LOCALIZE_SYMBOLS,
+  type Localization,
+  type LocalizeOptions,
+  type PackLocalization,
+} from "./localize.js";
+import {
   buildPositions,
   DEFAULT_PACK_LAYOUT,
   splitEdges,
@@ -71,7 +78,25 @@ export interface GraphSignals {
   impacted(files: readonly string[]): readonly string[];
   /** Cached syntax outline, only when its full-file hash matches the evidence bytes. */
   outline?(file: string, hash: string): string | undefined;
+  /**
+   * Ranked file, symbol and line candidates for the task, or undefined when the
+   * graph cannot say (nothing matched, or its entries are stale).
+   */
+  localize?(task: string, options?: LocalizeOptions): Localization | undefined;
 }
+
+/** Graph localization settings for `buildPack`; the string form uses the defaults. */
+export type PackLocalize =
+  "graph" | { mode: "graph"; files?: number; symbols?: number };
+
+/**
+ * Largest pack ranking bonus from localization, for the top-ranked file.
+ * It goes only to candidates whose text and path share no word with the task:
+ * the pack already ranks lexical matches, and localization is there to rescue
+ * the files that ranking cannot see. On the bench's ten coding fixtures,
+ * boosting lexical matches too cost recall at small budgets.
+ */
+const LOCALIZE_WEIGHT = 8;
 
 export interface BuildPackOptions {
   task: string;
@@ -87,6 +112,11 @@ export interface BuildPackOptions {
   changedFiles?: readonly string[];
   /** Lead with pinned failing tests and source files, including their exact recorded line ranges. */
   includeEditContext?: boolean;
+  /**
+   * Rank with graph localization as an extra feature. Off by default; without
+   * graphSignals, or when the graph cannot localize, ranking is unchanged.
+   */
+  localize?: PackLocalize;
   /**
    * Item order. "ranked" (default) is unchanged; "edges" also orders a pack
    * that fits whole, strongest evidence at the start and end; "descending" is
@@ -142,6 +172,12 @@ export interface ContextPack {
   candidateTokens: number;
   /** Tokens by which pinned evidence alone exceeds the budget. */
   pinnedOverflow: number;
+  /**
+   * Present when `localize` was requested and the pack was ranked: always for a
+   * pack that had to cut evidence, and for one that fits whole only with a
+   * non-default `layout`, which ranks it too.
+   */
+  localization?: PackLocalization;
   /** The layout the items were ordered with. */
   layout: PackLayout;
   /** Where each item sits, in item order; empty for a noop pack. */
@@ -477,6 +513,7 @@ export function buildPack({
   graphSignals,
   changedFiles,
   includeEditContext = false,
+  localize,
   layout = DEFAULT_PACK_LAYOUT,
 }: BuildPackOptions): ContextPack {
   const adaptive = requested === undefined;
@@ -493,6 +530,27 @@ export function buildPack({
     kindWeights: { ...retention, ...policy?.kindWeights },
   };
   validatePolicy(settings);
+  const localizeSettings =
+    localize === undefined
+      ? undefined
+      : {
+          files:
+            (typeof localize === "object" ? localize.files : undefined) ??
+            DEFAULT_LOCALIZE_FILES,
+          symbols:
+            (typeof localize === "object" ? localize.symbols : undefined) ??
+            DEFAULT_LOCALIZE_SYMBOLS,
+        };
+  if (
+    localizeSettings &&
+    ((localize !== "graph" &&
+      (typeof localize !== "object" || localize.mode !== "graph")) ||
+      !Number.isSafeInteger(localizeSettings.files) ||
+      localizeSettings.files < 1 ||
+      !Number.isSafeInteger(localizeSettings.symbols) ||
+      localizeSettings.symbols < 1)
+  )
+    throw new RangeError("Invalid localize option");
   const counter: TokenCounter = {
     count(text, kind) {
       const tokens = tokenCounter.count(text, kind);
@@ -633,6 +691,34 @@ export function buildPack({
       }
     }
 
+    let localization: PackLocalization | undefined;
+    if (localizeSettings) {
+      localization = localizeEntries(
+        graphSignals,
+        task,
+        entries,
+        changedFiles ?? [],
+        localizeSettings,
+      );
+      if (localization.status === "applied") {
+        const top = localization.files[0]?.score ?? 0;
+        const byPath = new Map(
+          localization.files.map((file) => [normalizePath(file.file), file]),
+        );
+        for (const entry of entries) {
+          if (entry.record.source.type !== "file") continue;
+          const found = byPath.get(normalizePath(entry.record.source.path));
+          if (!found || top <= 0) continue;
+          if (entry.relevance > 0 || entry.pathRelevance > 0) continue;
+          graphScores.set(
+            entry.record.id,
+            (graphScores.get(entry.record.id) ?? 0) +
+              (LOCALIZE_WEIGHT * found.score) / top,
+          );
+        }
+      }
+    }
+
     // Relative age avoids wall-clock dependence, even when timestamps are invalid.
     const newest = entries.reduce(
       (latest, entry) =>
@@ -682,7 +768,7 @@ export function buildPack({
       ...remaining.filter((entry) => !isFiller(entry)),
       ...remaining.filter(isFiller),
     ];
-    return { pinned, reserved, selectionOrder };
+    return { pinned, reserved, selectionOrder, localization };
   };
 
   // Everything fits: preserve input order unless edit context was requested.
@@ -691,12 +777,14 @@ export function buildPack({
       entries.filter((entry) => entry.pinned).map((entry) => entry.record.id),
     );
     let items: PackItem[];
+    let fitLocalization: PackLocalization | undefined;
     const ranks = new Map<string, number>();
     if (layout !== "ranked") {
       // Same contents, laid out as a cut pack would be: pinned first, then
       // the rest by importance, alternating between the two ends for edges
       // and strongest first for descending.
       const planned = plan();
+      fitLocalization = planned.localization;
       planned.selectionOrder.forEach((entry, index) =>
         ranks.set(entry.record.id, index + 1),
       );
@@ -726,12 +814,13 @@ export function buildPack({
       budget,
       candidateTokens: total,
       pinnedOverflow: 0,
+      ...(fitLocalization ? { localization: fitLocalization } : {}),
       layout,
       positions: buildPositions(items, pinnedIds, ranks),
     };
   }
 
-  const { pinned, reserved, selectionOrder } = plan();
+  const { pinned, reserved, selectionOrder, localization } = plan();
   const pinnedTokens = pinned.reduce((sum, entry) => sum + entry.tokens, 0);
   let usedTokens = pinnedTokens;
 
@@ -770,15 +859,10 @@ export function buildPack({
       let tokens = counter.count(view, kind);
       let outline: string | undefined;
       let excerpt = false;
-      if (
-        entry.record.kind === "source" &&
-        entry.record.source.type === "file"
-      ) {
+      const whole = wholeFileHash(entry);
+      if (whole) {
         try {
-          outline = graphSignals?.outline?.(
-            entry.record.source.path,
-            entry.hash,
-          );
+          outline = graphSignals?.outline?.(whole.path, whole.hash);
         } catch {
           // Optional graph views fail back to compression or a reserved excerpt.
         }
@@ -848,6 +932,7 @@ export function buildPack({
     budget,
     candidateTokens: total,
     pinnedOverflow: Math.max(0, pinnedTokens - budget),
+    ...(localization ? { localization } : {}),
     layout,
     positions: buildPositions(
       items,
@@ -857,4 +942,74 @@ export function buildPack({
       ),
     ),
   };
+}
+
+/**
+ * The path and SHA-256 of a candidate that holds a whole file: a `source`
+ * record from line 1. Excerpts from a later line and records of other kinds
+ * (a security finding with a file source, say) describe part of a file or
+ * something about it, so their hash says nothing about whether the graph still
+ * matches the file. Used for outlines and for localization's stale check.
+ */
+function wholeFileHash(
+  entry: Candidate,
+): { path: string; hash: string } | undefined {
+  const { record } = entry;
+  return record.kind === "source" &&
+    record.source.type === "file" &&
+    record.source.start_line === 1
+    ? { path: record.source.path, hash: entry.hash }
+    : undefined;
+}
+
+/** Ask the provider to localize; any failure is a fallback to graph-free ranking. */
+function localizeEntries(
+  signals: GraphSignals | undefined,
+  task: string,
+  entries: readonly Candidate[],
+  seedFiles: readonly string[],
+  settings: { files: number; symbols: number },
+): PackLocalization {
+  if (!signals)
+    return { mode: "graph", status: "fallback", reason: "no_graph" };
+  if (!signals.localize)
+    return { mode: "graph", status: "fallback", reason: "unavailable" };
+  try {
+    // Every whole-file copy counts, so an excerpt or a finding for the same
+    // path can neither hide a matching copy nor mark the graph stale.
+    const fileHashes: Record<string, string[]> = {};
+    for (const entry of entries) {
+      const whole = wholeFileHash(entry);
+      if (whole) (fileHashes[whole.path] ??= []).push(whole.hash);
+    }
+    // The graph holds names, not text; the pack's own match scores bring text in.
+    const seedScores: Record<string, number> = {};
+    for (const entry of entries) {
+      const score = 6 * entry.pathRelevance + 4 * entry.relevance;
+      if (entry.record.source.type === "file" && score > 0)
+        seedScores[entry.record.source.path] = score;
+    }
+    const found = signals.localize(task, {
+      files: settings.files,
+      symbols: settings.symbols,
+      seedFiles,
+      seedScores,
+      fileHashes,
+    });
+    if (!found)
+      return { mode: "graph", status: "fallback", reason: "unavailable" };
+    if (found.files.length === 0)
+      return {
+        mode: "graph",
+        status: "fallback",
+        reason: found.stale.length > 0 ? "stale" : "unavailable",
+      };
+    if (
+      found.files.some((file) => !Number.isFinite(file.score) || file.score < 0)
+    )
+      throw new RangeError("Localization scores must be nonnegative numbers");
+    return { mode: "graph", status: "applied", ...found };
+  } catch {
+    return { mode: "graph", status: "fallback", reason: "error" };
+  }
 }

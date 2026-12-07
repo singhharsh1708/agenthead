@@ -4,6 +4,7 @@ import {
   StoreSourceError,
   type GraphSignals,
 } from "@agenthead/core";
+import { localize } from "./localize.js";
 import type { FileGraph } from "./types.js";
 
 type Edges = Map<string, Set<string>>;
@@ -132,6 +133,13 @@ export function createGraphSignals(
     },
     impacted(files) {
       return [...walk(dependents, files).keys()].sort();
+    },
+    localize(task, options) {
+      return localize(
+        { snapshot, dependencies, dependents, knownFile },
+        task,
+        options,
+      );
     },
   };
 }

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Add graph localization: ranked file, function and line candidates from the
+  tree-sitter code graph, expanded two hops along import and dependent edges. It is
+  off by default. `agenthead pack --localize graph` and the MCP `pack` option
+  `localize: "graph"` use it as a ranking feature for evidence that shares no word
+  with the task; `agenthead localize --task "<text>" --json` and an MCP `localize`
+  tool return the candidates with reasons; `agenthead run --localize graph` gives
+  them to the planner. With no graph, a stale one or an error, ranking is unchanged.
+- Bench: add an offline recall utility for gold files and functions at a fixed pack
+  size. On the ten coding fixtures at 500 tokens, gold file recall in the pack rose
+  from 70% to 80%. That is an in-sample smoke test: the pack boost weight was
+  chosen on the same ten fixtures, and one task is 10 points. It is not evidence of
+  a gain on real repositories.
 - CLI: `agenthead run` now stops its agents and check commands on Ctrl-C or
   SIGTERM and exits with 128 + the signal number, instead of leaving them running.
 - Conductor: add an opt-in stricter "done" with `agenthead run --require-repro

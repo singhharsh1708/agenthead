@@ -6,6 +6,7 @@ import {
   type EvidenceStore,
   type GraphSignals,
   type PackLayout,
+  type PackLocalize,
 } from "@agenthead/core";
 
 export type { ContextPack, OmittedPackItem, PackItem } from "@agenthead/core";
@@ -26,6 +27,8 @@ export function packContext(
     includeEditContext?: boolean;
     /** Item order; the default "ranked" is unchanged. */
     layout?: PackLayout;
+    /** Rank with graph localization as well; off by default. */
+    localize?: PackLocalize;
   },
   graphSignals?: GraphSignals,
 ): ContextPack {

@@ -14,6 +14,7 @@ import {
   routeTask as defaultRouteTask,
   SecretFilter,
   type AvailableAgent,
+  type Localization,
   type RoutingChoice,
   type RoutingConfig,
   type RoutingDecision,
@@ -34,6 +35,7 @@ import {
   storageChanges,
 } from "./changes.js";
 import { parseReview, reviewerVerdict, type Review } from "./review.js";
+import { renderLocalization } from "./agent-context.js";
 import { responseText } from "./response.js";
 import { messageTail, scrubFinalMessage } from "./output.js";
 import { verificationWorkspace } from "./verification-workspace.js";
@@ -79,6 +81,12 @@ export interface RunTaskOptions {
   roleTimeoutsMs?: Partial<Record<RoutingRole, number>>;
   quotaCooldownMinutes?: number;
   /**
+   * "graph" gives the planner ranked file, function and line candidates from
+   * the code graph, through dependencies.localize. Off by default; with no
+   * provider, or when it finds nothing, the run is unchanged.
+   */
+  localize?: "graph";
+  /**
    * Opt in to a stricter "done": a different model's reproduction test must
    * fail on the base project and pass after the change, and protected test
    * files may not be edited. Absent means runs behave as before.
@@ -88,6 +96,8 @@ export interface RunTaskOptions {
 
 export interface RunDependencies {
   adapters: readonly AgentAdapter[];
+  /** Graph localization for a task, or undefined when the graph is missing or stale. */
+  localize?: (task: string) => Localization | undefined;
   /** Optional USD per million token rates, keyed by exact routed model. */
   pricing?: Readonly<PricingTable>;
   /** Routing IDs and caller-supplied health/model constraints; no adapter probes. */
@@ -158,6 +168,8 @@ export interface RunSummary {
   /** Present only when the run required a reproduction test. */
   repro?: ReproSummary;
   ledger: TaskStatus;
+  /** The graph candidates the planner was given; present only when they were. */
+  localization?: Localization;
 }
 
 class BudgetStop extends Error {}
@@ -325,6 +337,7 @@ export async function runTask(
   let fixRounds = 0;
   let plan = "";
   let findings = "";
+  let localization: Localization | undefined;
   let implementer: RunStep | undefined;
   let storageFailure = "";
   let trustedLedger = store.taskStatus(taskId);
@@ -370,6 +383,7 @@ export async function runTask(
       attempts,
       ...(reproState ? { repro: reproState } : {}),
       ledger: storageFailure ? trustedLedger : store.taskStatus(taskId),
+      ...(localization ? { localization } : {}),
     };
   }
 
@@ -1014,12 +1028,22 @@ export async function runTask(
         "No available implementer with a different agent/model verifier",
       );
     }
+    if (options.localize === "graph") {
+      try {
+        // The graph is a rebuildable hint: any failure leaves the run unchanged.
+        const found = dependencies.localize?.(task);
+        if (found?.files.length) localization = found;
+      } catch {
+        localization = undefined;
+      }
+    }
+    const locations = localization ? renderLocalization(localization) : "";
     plan = clean(
       responseText(
         (
           await execute(
             "plan",
-            `Plan this task in the current project. Inspect files as needed; do not modify any files. Return a concise implementation plan and checks to run.\n\nTask:\n${task}`,
+            `Plan this task in the current project. Inspect files as needed; do not modify any files. Return a concise implementation plan and checks to run.\n\nTask:\n${task}${locations ? `\n\n${locations}` : ""}`,
           )
         ).result.finalMessage,
       ),

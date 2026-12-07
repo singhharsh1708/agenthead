@@ -28,6 +28,7 @@ import {
   renderMermaid,
   GraphStore,
   loadGraphSignals,
+  localizeProject,
 } from "@agenthead/graph";
 import {
   LspBridge,
@@ -412,6 +413,7 @@ export function createServer(
         "Then read the files directly, or pass an explicit budget to disable the default noop rules. " +
         "If all candidates fit, every candidate is sent in full in input order, unless includeEditContext is requested. Otherwise, ranking and compression select evidence within the budget; only pinned evidence may overflow it. " +
         "includeEditContext puts pinned failing tests first, then pinned source files with source.path, source.start_line and source.end_line as likely edit locations. outputStyle is the router's requested response detail. " +
+        'localize: "graph" also ranks by graph localization (file, function and line candidates from the last indexed code graph, with locFiles and locSymbols limiting how many it keeps); the result is in localization, which says status fallback with a reason when the graph is missing or stale, and ranking is then unchanged. ' +
         'layout "descending" is an experimental control: strict rank order, omissions last, task last. layout "edges" orders every pack, even one that fits whole, with the strongest evidence at the start and end and the weakest in the middle. ' +
         'Both "edges" and "descending" add positions (each item\'s index, role and rank) and end the result with the task; recite adds an instruction to list the evidence items to use, as labelled. The default "ranked" is unchanged. ' +
         "Unrelated generic files are selected last when space is tight. Token estimates use one token per three UTF-8 bytes, about a third more tokens per byte for ASCII than the old four-character estimate.",
@@ -421,6 +423,9 @@ export function createServer(
         includeEditContext: z.boolean().optional(),
         layout: z.enum(PACK_LAYOUTS).optional(),
         recite: z.boolean().optional(),
+        localize: z.literal("graph").optional(),
+        locFiles: z.number().int().min(1).max(100).optional(),
+        locSymbols: z.number().int().min(1).max(200).optional(),
         ids: z.array(z.string().min(1).max(500)).max(200).optional(),
         limit: z
           .number()
@@ -433,7 +438,22 @@ export function createServer(
       annotations: { readOnlyHint: true },
     },
     guard(
-      ({ task, budget, ids, limit, includeEditContext, layout, recite }) => {
+      ({
+        task,
+        budget,
+        ids,
+        limit,
+        includeEditContext,
+        layout,
+        recite,
+        localize,
+        locFiles,
+        locSymbols,
+      }) => {
+        if (!localize && (locFiles !== undefined || locSymbols !== undefined))
+          throw new Error(
+            'locFiles and locSymbols need localize: "graph"; they are ignored without it',
+          );
         const candidates =
           ids?.map((id) => {
             const record = store.get(id);
@@ -442,7 +462,22 @@ export function createServer(
           }) ?? store.searchTask(task, limit);
         const result = packContext(
           store,
-          { task, candidates, budget, includeEditContext, layout },
+          {
+            task,
+            candidates,
+            budget,
+            includeEditContext,
+            layout,
+            ...(localize
+              ? {
+                  localize: {
+                    mode: localize,
+                    files: locFiles,
+                    symbols: locSymbols,
+                  },
+                }
+              : {}),
+          },
           loadGraphSignals(project),
         );
         const warning =
@@ -467,6 +502,32 @@ export function createServer(
             };
         return text(warning + untrusted("pack", body));
       },
+    ),
+  );
+
+  server.registerTool(
+    "localize",
+    {
+      description:
+        "Rank the files, functions and lines most likely to matter for a task, using the last indexed code graph (import and dependent edges, symbol names, call edges, task identifiers and stack frames). " +
+        "Each candidate has a score and reasons. Reads the existing graph and does not refresh it. When the graph is missing, stale or has nothing for the task, returns status fallback with a reason, and the agent should search normally.",
+      inputSchema: {
+        task: z.string().min(1).max(10_000),
+        locFiles: z.number().int().min(1).max(100).optional(),
+        locSymbols: z.number().int().min(1).max(200).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    guard(({ task, locFiles, locSymbols }) =>
+      text(
+        untrusted(
+          "localization",
+          localizeProject(project, task, {
+            files: locFiles,
+            symbols: locSymbols,
+          }),
+        ),
+      ),
     ),
   );
 

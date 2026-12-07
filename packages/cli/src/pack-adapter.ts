@@ -11,6 +11,7 @@ import {
   type GraphSignals,
   type PackLayout,
   type PackItem,
+  type PackLocalize,
   type TaskClass,
 } from "@agenthead/core";
 
@@ -42,6 +43,7 @@ export function packEvidence(
   graphSignals?: GraphSignals,
   includeEditContext = false,
   layout: PackLayout = "ranked",
+  localize?: PackLocalize,
 ): PackedEvidence {
   const candidates = records.filter((record) => isText(store, record));
   // The store is required: blob records cannot be read, or given durable handles, without it.
@@ -54,6 +56,7 @@ export function packEvidence(
     graphSignals,
     includeEditContext,
     layout,
+    localize,
   });
   const kinds = new Map(candidates.map((c) => [c.id, c.kind]));
   let savedTokens = 0;
