@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Conductor: add an opt-in stricter "done" with `agenthead run --require-repro
+--repro-command "<cmd {file}>"`. A verifier on a different model writes a
+  reproduction test that must fail with an assertion on the base project and pass
+  after the change (up to two regenerations of an invalid draft, a failing repro
+  goes back as a fix round), optionally with `--regression-command`. Edits to
+  protected test files (`--protected-tests`, `--allow-test-edits`) stop the run
+  with `blocked_protected_edit`, and an implementer can stop with `spec_conflict`.
+  The summary's `repro` object and the ledger record base-fail and after-pass.
+  Runs without the flag are unchanged.
+- Bench: report verified successes and cost per verified success next to cost per
+  success; `--repro-command` on team runs requires the repro to verify.
+
 ## 0.3.0 (2026-12-06)
 
 - Add `agenthead start`, a one-command setup run through npx. It previews every

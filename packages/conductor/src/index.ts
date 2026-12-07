@@ -52,6 +52,14 @@ export {
   type RunAttempt,
 } from "./run.js";
 
+export {
+  DEFAULT_PROTECTED_GLOBS,
+  MAX_REPRO_REGENERATIONS,
+  type ReproOptions,
+  type ReproOutcome,
+  type ReproSummary,
+} from "./repro.js";
+
 export { runParallel } from "./parallel.js";
 export type {
   ParallelPart,

@@ -397,7 +397,10 @@ traffic. Subscription costs are **estimated API equivalents, not invoices**.
 The comparison shows team and single side by side, overall and per task:
 cost per success (all spend including failures divided by successes; `n/a`
 without successes), success rate, total/mean wall time, implementation/review
-rounds and fix rounds. Wall time covers agent work and final scoring; per-call
+rounds and fix rounds, plus verified successes and cost per verified success
+(all spend divided by attempts that passed the hidden check and ended with a
+conductor SHIP; with `--repro-command` on a team run, the verifier's repro must
+also have failed on base and passed after the change). Wall time covers agent work and final scoring; per-call
 timing excludes conductor's snapshot/copy overhead. Stopped runs stay labelled
 and may have unequal sample counts. Default limits are 100,000 tokens and two
 fix rounds per attempt (cache reads are excluded from the token budget), a

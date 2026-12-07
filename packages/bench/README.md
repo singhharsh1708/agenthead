@@ -363,6 +363,11 @@ Request-level API telemetry remains empty for these native calls.
 
 `--budget-tokens` defaults to 100,000, across all roles and fixes, and
 `--max-rounds` defaults to 2 (range 0–2, excluding the initial round).
+`--repro-command "<cmd {file}>"` (team only) makes the conductor require a repro
+test from the verifier model that fails on base and passes after the change.
+Routed reports show verified successes and cost per verified success: attempts
+that passed the hidden check, ended with a conductor SHIP and, when a repro was
+required, verified it.
 `--attempt-timeout` for team/single defaults to 1800 seconds, must be positive,
 and cannot exceed 3600 seconds. The deadline covers the whole conductor run
 (plan, implement, verify and up to two fix rounds), shared by all role calls

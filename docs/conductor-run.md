@@ -175,6 +175,88 @@ These fields are optional in `RunSummary.attempts` and JSON so older summaries
 remain readable. Routed benchmark JSON carries the same fields in
 `attempts[].conductor.calls[]`.
 
+## Require a reproduction test
+
+By default a task is done when an independent reviewer returns SHIP. A review can
+still be fooled by a check that would pass anyway, or by an implementer that
+weakened a test. `--require-repro` makes "done" stricter. It is off by default and
+changes nothing for runs that do not use it.
+
+```sh
+agenthead run "Fix the parser's empty-input case" \
+  --require-repro --repro-command "npx vitest run {file}" \
+  --regression-command "npm test"
+```
+
+With the flag on, the run does this:
+
+1. After planning, a verifier writes a reproduction test to
+   `.agenthead/verify/<task>/repro.<ext>`. It runs in the verifier's disposable
+   copy and its edits are collected from there. The verifier must run on a model
+   that differs from the implementer's (`requireDistinctModel`, default true, so
+   two agents that share a model do not count as independent). Implementation does
+   not start if no such verifier is available.
+2. The conductor runs `--repro-command` (argv, no shell; `{file}` is the repro's
+   path) on a clean copy of the project before any change. It must fail with an
+   assertion failure. A test that passes, times out, or fails on a syntax, import,
+   collection or setup error is recorded as `repro_invalid` and the verifier
+   writes another draft, up to two more times. After three invalid drafts the run
+   stops with `repro_invalid` and the implementer is never called.
+3. The implementer gets the repro source and the protected paths. Its own copy of
+   the repro is read-only evidence: the storage audit fails the run if it is
+   edited, and the conductor runs its own bytes anyway.
+4. After each implementation round the conductor copies the changed project,
+   restores the repro from its own bytes and runs it. If it still fails, the
+   output goes back to the implementer as a fix round (at most `--max-rounds`),
+   then the run stops with `repro_failed_after`. The independent review runs only
+   once the repro passes, and SHIP means the repro failed on base and passes now.
+5. With `--regression-command`, the suite also runs on the base copy and after the
+   change. A suite that passed on base and fails after stops the run with
+   `regression`. A suite that already failed on base is recorded but not compared.
+
+Failure is an assertion failure when the exit status is nonzero, the output has no
+load-error signature (`SyntaxError`, `Cannot find module`, `ImportError`,
+`collection error`, `No test files found` and similar) and matches
+`AssertionError`, `assert`, `assertion failed` or `expect(received)`. That covers
+vitest, jest, `node:test`, pytest and Rust. Programmatic callers can supply
+`assertionPattern` for other runners.
+
+**Protected tests.** Files that exist before an implementer call and match
+`--protected-tests` (repeatable; default `**/*.test.*`, `**/*.spec.*`, `**/test/**`,
+`**/tests/**`, `**/__tests__/**`, `**/test_*.py`, `**/*_test.py`, `**/*_test.go`)
+may not change. A modified, deleted or mode-changed protected file stops the run
+with status `block` and a reason starting `blocked_protected_edit`, naming the
+files, before any review or fallback. New test files are allowed. The conductor
+records each file's hash before and after in the ledger and does not roll the edit
+back. `--allow-test-edits` permits protected edits; each is still recorded in the
+ledger and listed in `repro.allowedProtectedEdits`.
+
+**`spec_conflict`.** If the repro contradicts the task so that no correct change
+can pass it, the implementer is told to change nothing and end its reply with a
+line `SPEC_CONFLICT: <why>`. The run then stops with `block` and a reason starting
+`spec_conflict`; no review runs.
+
+**Evidence.** The summary (and `--json`) gains a `repro` object: `outcome`
+(`verified`, `incomplete`, `repro_invalid`, `repro_failed_after`, `regression`,
+`blocked_protected_edit` or `spec_conflict`), `baseHead` (Git HEAD at the start),
+`baseDigest` and `afterDigest` (SHA-256 over the project files before and after
+the change; the change is not committed, so these stand in for an "after" SHA),
+`reproPath`, `reproHash`, the author's agent and model, the base and after exit
+codes, `regenerations`, and any protected edits. The ledger gets `executed` checks
+for the repro on base (nonzero exit), the repro after the change and the suite
+runs, each with its output archived, plus a fact holding the repro's file contents
+and hashes. Because these checks are run by the conductor, a SHIP with a passing
+repro after the last change can make `ledger.verified` true. Verifier calls that
+write the repro show `purpose: "repro"` in `attempts`.
+
+The repro and suite commands run in disposable copies with your user's access, like
+the agents. They run unsandboxed, and the repro is code an agent wrote, so use this
+on projects where you would already let an agent run checks. `agenthead run` with
+`--require-repro` needs `--repro-command`; the other flags need `--require-repro`.
+Programmatic callers pass `repro: { command, regressionCommand, protectedGlobs,
+allowTestEdits, requireDistinctModel, timeoutMs, assertionPattern }` in
+`RunTaskOptions`. There is no routing-file key yet.
+
 ## Review protocol and ledger
 
 The review prompt requires concrete findings, command reports and exactly one
@@ -240,16 +322,21 @@ are also recorded as inferences.
 
 ## Limits and results
 
-| Option                    | Default                   | Meaning                                                                                                  |
-| ------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `--budget-tokens <n>`     | `2000000`                 | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
-| `--plan-timeout <s>`      | `300`                     | Whole seconds per planner call; overrides routing configuration.                                         |
-| `--implement-timeout <s>` | `300`                     | Whole seconds per implementer call.                                                                      |
-| `--verify-timeout <s>`    | `900`                     | Whole seconds per verifier call.                                                                         |
-| `--pricing <file>`        | none                      | Model-keyed USD per million token rates for estimated cost.                                              |
-| `--max-rounds <n>`        | `2`                       | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
-| `--agents <module>`       | `AGENTHEAD_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
-| `--json`                  | off                       | Print one JSON summary with attempts, usage and ledger status.                                           |
+| Option                     | Default                   | Meaning                                                                                                  |
+| -------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `--budget-tokens <n>`      | `2000000`                 | Positive whole-number dispatch budget across planning, implementation, verification, failures and fixes. |
+| `--plan-timeout <s>`       | `300`                     | Whole seconds per planner call; overrides routing configuration.                                         |
+| `--implement-timeout <s>`  | `300`                     | Whole seconds per implementer call.                                                                      |
+| `--verify-timeout <s>`     | `900`                     | Whole seconds per verifier call.                                                                         |
+| `--pricing <file>`         | none                      | Model-keyed USD per million token rates for estimated cost.                                              |
+| `--max-rounds <n>`         | `2`                       | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
+| `--agents <module>`        | `AGENTHEAD_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
+| `--json`                   | off                       | Print one JSON summary with attempts, usage and ledger status.                                           |
+| `--require-repro`          | off                       | Require a different model's repro test that fails on base and passes after the change.                   |
+| `--repro-command <cmd>`    | none                      | Required with `--require-repro`: how to run the repro, `{file}` is its path (no shell).                  |
+| `--regression-command`     | none                      | Optional suite run on base and after; a pass on base must stay a pass.                                   |
+| `--protected-tests <glob>` | common test globs         | Test paths the implementer may not edit; repeatable.                                                     |
+| `--allow-test-edits`       | off                       | Permit protected edits; they are recorded as evidence.                                                   |
 
 Before dispatch, the conductor checks whether the estimated prompt fits the
 remaining budget. After each call, budget consumption is

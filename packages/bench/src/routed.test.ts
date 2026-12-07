@@ -583,6 +583,22 @@ if (args.includes('-c')) {
     expect(() =>
       validateRoutedConfig(config("team", { routing: singleRouting })),
     ).toThrow(/different agent or model/);
+    expect(() =>
+      validateRoutedConfig(
+        config("single", {
+          routing: singleRouting,
+          repro: { command: ["node", "{file}"] },
+        }),
+      ),
+    ).toThrow(/--agent team/);
+    expect(() =>
+      validateRoutedConfig(
+        config("team", {
+          routing: teamRouting,
+          repro: { command: ["node", "{file}"] },
+        }),
+      ),
+    ).not.toThrow();
     const { calls, adapter } = fake();
     for (const extra of [
       { pricing: { "gpt-6.1-sol": pricing["gpt-6.1-sol"]! } },
