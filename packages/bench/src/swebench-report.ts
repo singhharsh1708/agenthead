@@ -29,7 +29,7 @@ export interface SwebenchRecord {
   wallTimeMs: number;
   /** The harness could not run the instance (build or infrastructure failure). */
   infraFailure?: boolean;
-  /** Why the attempt touched grading-only data. Contaminated attempts are not counted. */
+  /** Why the attempt touched grading-only data. It counts as unresolved, whatever the harness said. */
   contaminated?: string[];
   /** Why the attempt did not finish cleanly (timeout, adapter error, budget). */
   attemptError?: string;
@@ -38,11 +38,16 @@ export interface SwebenchRecord {
 export type Interval = [number, number] | null;
 
 /**
- * An attempt counts toward resolve rates only when the harness gave a verdict
- * and the agent never touched grading-only data. Spend is kept for every attempt.
+ * An attempt is in the resolve rate unless the harness reported an infrastructure
+ * failure (the instance could not run, so it says nothing about the agent). A harness
+ * `error` (a patch that does not apply, tests that hang past the timeout) is
+ * unresolved, as on the official leaderboard. Spend is kept for every attempt.
  */
-export const isCounted = (r: SwebenchRecord): boolean =>
-  r.status !== "error" && !r.infraFailure && !(r.contaminated?.length ?? 0);
+export const isCounted = (r: SwebenchRecord): boolean => !r.infraFailure;
+
+/** Resolved by the harness and never touched grading-only data. A contaminated success is not one. */
+export const isCredited = (r: SwebenchRecord): boolean =>
+  r.resolved && !(r.contaminated?.length ?? 0);
 
 export interface TaskTotals {
   instanceId: string;
@@ -64,11 +69,11 @@ export interface SeriesSummary {
   attemptsRun: number;
   resolved: number;
   verifiedSuccesses: number;
-  /** Not counted: the agent touched grading-only data. */
+  /** Counted as unresolved: the agent touched grading-only data. The series is suspect if any. */
   contaminated: number;
-  /** Not counted: the harness gave no verdict (apart from infrastructure failures). */
+  /** Counted as unresolved: the harness gave no verdict (patch did not apply, tests timed out). */
   errors: number;
-  /** Not counted: the harness reported an infrastructure failure. */
+  /** Not counted at all: the harness reported an infrastructure failure. */
   infraFailures: number;
   resolveRate: number;
   resolveRateCi: Interval;
@@ -106,6 +111,8 @@ export interface SwebenchReport {
   /** Opaque run description: dataset digest, seed, agent, flags. */
   runs: unknown[];
   bootstrap: { resamples: number; seed: number; method: string };
+  /** Series in which an agent touched grading-only data; their results are suspect. */
+  suspect: string[];
   series: SeriesSummary[];
   paired: PairedDifference[];
   tasks: {
@@ -133,8 +140,8 @@ function groupTasks(records: readonly SwebenchRecord[]): TaskTotals[] {
     task.cost += r.cost;
     if (isCounted(r)) {
       task.attempts++;
-      task.resolved += r.resolved ? 1 : 0;
-      task.verified += r.verifiedSuccess ? 1 : 0;
+      task.resolved += isCredited(r) ? 1 : 0;
+      task.verified += isCredited(r) && r.verifiedSuccess ? 1 : 0;
     }
     by.set(r.instanceId, task);
   }
@@ -309,6 +316,7 @@ export function buildSwebenchReport(
       method:
         "95% task-clustered bootstrap: instances are drawn with replacement and keep all their repeats; Mulberry32, report task order, type-7 percentiles; an undefined statistic in any resample gives n/a",
     },
+    suspect: summaries.filter((s) => s.contaminated).map((s) => s.series),
     series: summaries.map((s, i) => ({ ...s, pareto: frontier[i]! })),
     paired,
     tasks: [...instances]
@@ -347,8 +355,15 @@ const signed = (v: number, digits = 1) =>
 
 export function renderSwebenchMarkdown(report: SwebenchReport): string {
   const lines = ["# SWE-bench Verified", ""];
+  for (const series of report.suspect) {
+    const s = report.series.find((x) => x.series === series)!;
+    lines.push(
+      `> **SUSPECT: ${series} has ${s.contaminated} contaminated attempt${s.contaminated === 1 ? "" : "s"}.** An agent's output or patch named grading-only data. Those attempts count as unresolved, but the agent may have seen answers in others the scan could not see. Do not read this series as a result.`,
+      "",
+    );
+  }
   lines.push(
-    "Resolved comes only from the official SWE-bench harness, run locally in Docker. Cost is priced from reported usage and counts every attempt run, failures and excluded attempts included. Attempts is the number that count: graded by the harness and clean of any contact with grading-only data.",
+    "Resolved comes only from the official SWE-bench harness, run locally in Docker. Cost is priced from reported usage and counts every attempt run. Attempts is every attempt except those the harness could not run (infrastructure failures); a harness error and a contaminated attempt count as unresolved.",
     "",
     "## Results by series",
     "",
@@ -359,22 +374,22 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
     lines.push(
       `| ${s.series} | ${s.tasks} | ${s.attempts} | ${s.resolved} | ${pct(s.resolveRate)} | ${interval(s.resolveRateCi, pct)} | ${usd(s.totalCost)} | ${usd(s.costPerResolved)} | ${interval(s.costPerResolvedCi, usd)} | ${usd(s.costPerVerifiedSuccess)} | ${s.pareto ? "yes" : ""} |`,
     );
-  const excluded = report.series.filter(
+  const flagged = report.series.filter(
     (s) => s.contaminated || s.errors || s.infraFailures,
   );
-  if (excluded.length)
+  if (flagged.length)
     lines.push(
       "",
-      "Not counted in the resolve rate (their cost is):",
+      "Attempts the rate treats specially (their cost counts either way):",
       "",
-      "| Series | Contaminated | Harness error | Infrastructure failure |",
+      "| Series | Contaminated (unresolved) | Harness error (unresolved) | Infrastructure failure (left out) |",
       "| --- | ---: | ---: | ---: |",
-      ...excluded.map(
+      ...flagged.map(
         (s) =>
           `| ${s.series} | ${s.contaminated} | ${s.errors} | ${s.infraFailures} |`,
       ),
       "",
-      "Contaminated means the agent's output or patch named grading-only data (the canary or the grading directories). Empty patches are counted, as unresolved.",
+      "Contaminated means the agent's output or patch named grading-only data (the canary or the grading directories). Empty patches are unresolved too.",
     );
   if (report.paired.length) {
     lines.push(
@@ -392,7 +407,7 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
   if (report.paired.some((p) => p.unequalAttemptTasks))
     lines.push(
       "",
-      `Some instances have different numbers of counted attempts on the two sides (excluded or missing attempts): ${report.paired
+      `Some instances have different numbers of counted attempts on the two sides (infrastructure failures or missing attempts): ${report.paired
         .filter((p) => p.unequalAttemptTasks)
         .map(
           (p) =>

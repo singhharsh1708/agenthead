@@ -566,11 +566,12 @@ image, eval script and log parser columns that swebench 5.x grades from.
 - Everything the helper keeps goes under `~/.cache/agenthead-bench/swebench`
   (`--home` changes it): `public/` (the instance list without answers, 1 MB),
   `dockerfiles/` (only each instance's Dockerfile and `environment.yml`, 6 MB),
-  `pristine/<instance>/` (each base commit's files, exported once and reused),
-  `work/` (the fixture of the instance in progress), `builds/` (image build logs)
-  and `grading/`. The images live in Docker. The first call downloads the dataset
-  (6 MB) and the pinned task repo (15 MB) to temporary directories, keeps the
-  stripped parts above and deletes the rest.
+  `builds/` (image build logs) and `grading/`. The images live in Docker. The
+  instance in progress lives apart, in an owner-only temporary directory
+  (`$TMPDIR/agenthead-swebench-run-<uid>`) that holds one instance at a time and
+  is emptied when it finishes. The first call downloads the dataset (6 MB) and
+  the pinned task repo (15 MB) to temporary directories, keeps the stripped parts
+  above and deletes the rest.
 
 ### Free validation
 
@@ -651,9 +652,21 @@ first two are structural, the rest catch mistakes.
      rest is deleted with the temporary clone.
    - Nothing is cloned. An instance's base commit is fetched alone
      (`git fetch --depth 1 <base_commit>`) into a temporary git directory, its
-     files are exported to `pristine/<instance>/`, and the git directory is
-     deleted. The fix commit is never fetched, and no `.git` exists in the cache,
-     the fixture or an attempt's workspace.
+     files are exported to the run directory, and the git directory is deleted.
+     The fix commit is never fetched, and no `.git` exists in the cache, the
+     fixture or an attempt's workspace.
+   - **One instance's files exist at a time.** A later instance's base commit
+     contains the fixes of earlier ones, so a kept copy of any other instance
+     would hand an agent answers (this was found in an earlier version, which
+     kept base-commit exports between runs). The export, the fixture, the
+     pack arm's indexed copy and every attempt's workspace live under
+     `$TMPDIR/agenthead-swebench-run-<uid>/<instance>/` (owner-only) and are
+     deleted when the instance's arms and repeats finish; the next instance
+     fetches its own. Before each arm starts, the bench checks that no other
+     instance's directory exists, and fails closed if one does (a crash leaves
+     one behind: `clean --all` removes it). Arms and repeats of the same instance
+     share the directory. A repeat run downloads each base commit again, which is
+     cheap next to the images.
    - The full dataset is needed only to grade, to run the no-model `gold` agent
      and for `validate`. Each of those fetches it (6 MB) into an owner-only
      temporary directory outside the cache, passes that to the harness and deletes
@@ -662,29 +675,38 @@ first two are structural, the rest catch mistakes.
 2. **Deny rules.** Every routed Claude call gets permission rules that deny
    Read, Grep, Glob, Edit and Write on the helper's cache directory (merged into
    the verifier's sandbox settings). Codex has no equivalent: its sandbox limits
-   writes, not reads, so for Codex roles only layer 1 and the canary apply.
+   writes, not reads, so for Codex roles only layer 1 and the canary apply. Codex
+   is the default in both routing files.
 3. **A canary.** `grading/CANARY.txt` holds a unique token, and every row of the
-   temporary full dataset carries it. After each attempt the bench scans every
-   call's final message and output tails, and the collected patch, for the token
-   and for the cache path. A hit marks the attempt `contaminated`.
-4. **Exclusion.** A contaminated attempt, an attempt the harness could not grade
-   (`error`) and one with an infrastructure failure are left out of the resolve
-   rate and its intervals. The report counts each apart, and still counts their
-   cost. An empty patch stays in, as unresolved.
+   temporary full dataset carries it. After each call the bench scans its final
+   message and output tails, and after each attempt the collected patch, for the
+   token and for the cache path. A hit marks the attempt `contaminated`. The
+   canary sees only final output and patches, not tool calls, so it is a tripwire:
+   the on-disk isolation of layer 1 and the deny rules are the real guard.
+4. **Fail closed.** A contaminated attempt counts as unresolved, whatever the
+   harness said, and the report counts them prominently; if any series has one,
+   the report opens with a notice that the series is suspect. A harness `error`
+   (a patch that does not apply, tests that hang past the timeout) also counts as
+   unresolved, as on the official leaderboard, and an empty patch is unresolved.
+   Only an `infra_failure` the harness reports (the instance could not run) is
+   left out of the resolve rate, with its count shown. Cost counts every attempt.
 
-What this does not cover, so read a result with it in mind: the Claude adapter uses
-`--output-format json`, which records no tool calls, so a read outside the
-workspace shows up only if its content reaches the final message, the output tails
-or the patch. Nothing limits an agent's network access: it could look up the fix on
-GitHub, as it could for any public issue, and the swebench issues are widely
-mirrored. Layer 1 makes the local copies impossible; it cannot make the internet
-unread. A model that was trained on these repositories may also know the fix.
+What this does not cover, so read a result with it in mind. **Agents have network
+access and could look the fix up online** (the repository, its pull requests and
+the many public mirrors of SWE-bench), and a model trained on these repositories
+may already know it. Nothing here restricts that; layer 1 only removes every local
+copy. The Claude adapter uses `--output-format json`, which records no tool calls,
+so a read outside the workspace shows up only if its content reaches the final
+message, the output tails or the patch.
 
-`test_leakage.py` runs a prepared instance against an origin whose later commit
-holds a fix and its tests, and asserts that nothing reachable from the cache or the
-workspace contains the patch, the test names or the hints, that no `.git` exists
-anywhere, and that the fix commit was never fetched. It also checks that the full
-dataset is gone after its block.
+`test_leakage.py` builds an origin with two instances of one repo, the later base
+containing the earlier fix, and asserts: while the earlier instance runs, nothing
+reachable from the cache, the run directory or its workspace holds any fix, test
+name or hint, the later base (with the earlier fix) is not on disk, and preparing
+the later instance fails closed; while the later one runs, nothing of the earlier
+instance remains and its own answer was never fetched (its base does hold the
+earlier fix, which is part of the repository's history); and no `.git` exists
+anywhere. It also checks that the full dataset is gone after its block.
 
 ### What this costs on this machine
 
@@ -747,10 +769,10 @@ the same environment rebuilds them and downloads them again.
 Other numbers from the same machine. Grading five instances takes 42 s with four
 workers when the patches are right (the test runs dominate), 41 s when they are
 wrong, and 1 s for empty patches, which the harness skips. There is no mirror: each
-instance's base commit is fetched alone and exported once to `pristine/`, which
-later runs reuse. For five instances (three django, two sympy) that was 216 MB on
-disk, and the whole `--agent gold` run (five fetches, three short dataset
-downloads, two gradings) downloaded 61 MB in 349 s. The bench's own work around an
+instance's base commit is fetched alone and the export is deleted when the instance
+finishes, so nothing is kept (about 45 MB on disk per django instance while it
+runs). The whole `--agent gold` run for five instances (three django, two sympy:
+five fetches, three short dataset downloads, two gradings) downloaded 61 MB. The bench's own work around an
 attempt (copy the checkout, pack, collect the diff) was about 2 s on django, where
 the adaptive pack came to its 4,000-token cap.
 

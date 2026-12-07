@@ -699,10 +699,13 @@ npm run bench -- swebench run --agent team --routing routing/team.json --pricing
   Pareto table of cost against resolve rate.
 
 No answer is on disk while agents run: the run phase reads only a stripped
-instance list, the Dockerfiles and base-commit exports without history; the full
-dataset is fetched to a temporary directory only to grade. Claude calls get
-deny rules for the cache, and a canary scan marks leaking attempts `contaminated`
-and leaves them out of the resolve rate. See "Leakage controls" in
+instance list and the Dockerfiles, and only one instance's base-commit files
+exist at a time, in an owner-only temporary directory (a later base contains
+earlier fixes); the full dataset is fetched to a temporary directory only to
+grade. Claude calls get deny rules for the cache, and a canary scan marks leaking
+attempts `contaminated`; those, and harness errors, count as unresolved, and a
+series with a contaminated attempt is flagged suspect. Only harness infrastructure
+failures are left out of the rate. See "Leakage controls" in
 [the docs](../../docs/benchmarks.md#leakage-controls).
 
 The Python side lives in `packages/bench/swebench/` and runs through `uv` in its

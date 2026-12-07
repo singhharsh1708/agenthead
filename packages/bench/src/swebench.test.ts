@@ -248,7 +248,7 @@ describe("runSwebench with the validation agents", () => {
     ]);
   });
 
-  it("marks an attempt whose patch carries grading-only data as contaminated and leaves it out of the rate", async () => {
+  it("marks an attempt whose patch carries grading-only data as contaminated and counts it as unresolved", async () => {
     const helper = fakeHelper(root, ["a__a-1", "b__b-2"], newCalls());
     const collect = helper.collect.bind(helper);
     helper.collect = async (options) => {
@@ -259,18 +259,61 @@ describe("runSwebench with the validation agents", () => {
     };
     const report = await run(helper, "gold", { arms: ["baseline"] });
     const leaked = report!.records.find((r) => r.instanceId === "b__b-2")!;
+    // The harness said resolved; the report does not credit it.
     expect(leaked.resolved).toBe(true);
     expect(leaked.contaminated).toEqual([
       "the patch contains grading-only data (1)",
     ]);
     const series = report!.series[0]!;
-    expect([series.attempts, series.attemptsRun, series.contaminated]).toEqual([
-      1, 2, 1,
+    expect([series.attempts, series.contaminated, series.resolved]).toEqual([
+      2, 1, 1,
     ]);
-    expect(series.resolved).toBe(1);
-    expect(await readFile(join(root, "out", "report.md"), "utf8")).toContain(
-      "| gold-baseline | 1 | 0 | 0 |".replace("gold-baseline", "gold/baseline"),
-    );
+    expect(report!.suspect).toEqual(["gold/baseline"]);
+    const markdown = await readFile(join(root, "out", "report.md"), "utf8");
+    expect(markdown).toContain("SUSPECT: gold/baseline");
+    expect(markdown).toContain("| gold/baseline | 1 | 0 | 0 |");
+  });
+
+  it("asserts isolation before every arm and stops when another instance's files exist", async () => {
+    const calls = newCalls();
+    await run(fakeHelper(root, ["a__a-1"], calls), "gold", {
+      select: { ids: ["a__a-1"] },
+    });
+    expect(calls.isolated).toEqual(["a__a-1", "a__a-1"]);
+    await rm(join(root, "out"), { recursive: true });
+    const agents: string[] = [];
+    const helper = fakeHelper(root, ["a__a-1"], newCalls());
+    helper.assertIsolated = async () => {
+      throw new Error("files of other instances exist");
+    };
+    const collect = helper.collect.bind(helper);
+    helper.collect = async (options) => {
+      agents.push(options.instanceId);
+      return collect(options);
+    };
+    await expect(
+      run(helper, "gold", { select: { ids: ["a__a-1"] } }),
+    ).rejects.toThrow("files of other instances exist");
+    // No attempt started, so nothing was collected.
+    expect(agents).toEqual([]);
+  });
+
+  it("keeps attempt workspaces with the instance's other files", async () => {
+    const seen: string[] = [];
+    const helper = fakeHelper(root, ["a__a-1"], newCalls());
+    const collect = helper.collect.bind(helper);
+    helper.collect = async (options) => {
+      seen.push(options.workspace);
+      return collect(options);
+    };
+    await run(helper, "gold", {
+      select: { ids: ["a__a-1"] },
+      arms: ["baseline"],
+    });
+    expect(seen).toHaveLength(1);
+    expect(
+      seen[0]!.startsWith(join(root, "work", "a__a-1", "workspaces")),
+    ).toBe(true);
   });
 
   it("resumes per arm, so a run that stopped between arms does not rerun the first", async () => {

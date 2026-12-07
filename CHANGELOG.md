@@ -9,12 +9,14 @@
   seeded sample stratified by repo, exports each instance's base commit alone
   (no history), collects each arm's diff and parses the harness's per-instance
   verdicts. No answer is on disk while agents run: the run phase reads only a
-  stripped instance list and the Dockerfiles, and the full dataset (gold
-  patches, tests) is fetched to a temporary directory only to grade and deleted
-  after. Routed Claude calls get permission deny rules for the helper's cache,
-  a canary token and path scan marks an attempt `contaminated`, and such
-  attempts, harness errors and infrastructure failures are left out of the
-  resolve rate and counted apart. The report gives per-task results, resolve
+  stripped instance list and the Dockerfiles, only one instance's base-commit
+  files exist at a time (a later base contains earlier fixes), and the full
+  dataset (gold patches, tests) is fetched to a temporary directory only to
+  grade and deleted after. Routed Claude calls get permission deny rules for the
+  helper's cache, a canary token and path scan marks an attempt `contaminated`,
+  and such attempts and harness errors count as unresolved (a series with a
+  contaminated attempt is flagged suspect); only harness infrastructure failures
+  are left out of the resolve rate. The report gives per-task results, resolve
   rate and cost per resolved with task-clustered bootstrap intervals (20,000
   resamples, seed 1), pack against no pack with unequal attempt counts noted,
   and a Pareto table. `--agent gold`, `empty` and `touch` need no model and

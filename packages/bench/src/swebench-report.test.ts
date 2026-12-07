@@ -95,7 +95,7 @@ describe("summarizeSeries", () => {
     expect(high).toBeGreaterThanOrEqual(0.5);
   });
 
-  it("leaves harness errors, infrastructure failures and contaminated attempts out of the rate, and counts each apart", () => {
+  it("counts harness errors and contaminated attempts as unresolved and leaves only infrastructure failures out", () => {
     const s = summarizeSeries("x/baseline", [
       record("a__a-1", "baseline", 1, true, 1),
       record("a__a-2", "baseline", 1, false, 1, { status: "error" }),
@@ -107,10 +107,10 @@ describe("summarizeSeries", () => {
     ]);
     expect([s.errors, s.infraFailures, s.contaminated]).toEqual([1, 1, 1]);
     expect(s.attemptsRun).toBe(5);
-    // Counted: the resolved one and the empty patch, which stays unresolved.
-    expect(s.attempts).toBe(2);
+    // In the rate: everything but the infrastructure failure. One success.
+    expect(s.attempts).toBe(4);
     expect(s.resolved).toBe(1);
-    expect(s.resolveRate).toBe(0.5);
+    expect(s.resolveRate).toBe(0.25);
     // Spend is real whatever the verdict.
     expect(s.totalCost).toBe(5);
     expect(s.meanCostPerAttempt).toBe(1);
@@ -121,6 +121,7 @@ describe("summarizeSeries", () => {
     const s = summarizeSeries("x/baseline", [
       record("a__a-1", "baseline", 1, true, 1, { contaminated: ["leak"] }),
     ]);
+    expect(s.attempts).toBe(1);
     expect(s.resolved).toBe(0);
     expect(s.verifiedSuccesses).toBe(0);
   });
@@ -206,11 +207,12 @@ describe("pairedDifference", () => {
       ),
     ]);
     expect(d.unequalAttemptTasks).toBe(1);
+    // An infrastructure failure is left out, so that side has one fewer.
     const dropped = pairedDifference("team/agenthead", "team/baseline", [
       ...baseline,
       ...agenthead.map((r) =>
         r.instanceId === "b__b-1" && r.repeat === 2
-          ? { ...r, status: "error" as const }
+          ? { ...r, infraFailure: true }
           : r,
       ),
     ]);
@@ -282,23 +284,34 @@ describe("buildSwebenchReport", () => {
     expect(markdown).toContain("official SWE-bench harness");
   });
 
-  it("reports exclusions and unequal pairs in the markdown", () => {
-    const markdown = renderSwebenchMarkdown(
-      buildSwebenchReport([
-        ...baseline,
-        ...agenthead.map((r) =>
-          r.instanceId === "a__a-2" && r.repeat === 2
-            ? { ...r, contaminated: ["leak"] }
+  it("reports special cases, unequal pairs and a suspect series in the markdown", () => {
+    const report = buildSwebenchReport([
+      ...baseline,
+      ...agenthead.map((r) =>
+        r.instanceId === "a__a-2" && r.repeat === 2
+          ? { ...r, contaminated: ["leak"] }
+          : r.instanceId === "b__b-1" && r.repeat === 2
+            ? { ...r, infraFailure: true }
             : r,
-        ),
-      ]),
+      ),
+    ]);
+    expect(report.suspect).toEqual(["team/agenthead"]);
+    const markdown = renderSwebenchMarkdown(report);
+    expect(markdown.split("\n")[2]).toContain(
+      "SUSPECT: team/agenthead has 1 contaminated attempt.",
     );
     expect(markdown).toContain(
-      "| Series | Contaminated | Harness error | Infrastructure failure |",
+      "| Series | Contaminated (unresolved) | Harness error (unresolved) | Infrastructure failure (left out) |",
     );
-    expect(markdown).toContain("| team/agenthead | 1 | 0 | 0 |");
+    expect(markdown).toContain("| team/agenthead | 1 | 0 | 1 |");
     expect(markdown).toContain("different numbers of counted attempts");
     expect(markdown).toContain("| Unequal attempts |");
+  });
+
+  it("has no suspect series when nothing was contaminated", () => {
+    const report = buildSwebenchReport([...baseline, ...agenthead]);
+    expect(report.suspect).toEqual([]);
+    expect(renderSwebenchMarkdown(report)).not.toContain("SUSPECT");
   });
 
   it("does not pair a label that ran only one arm", () => {
