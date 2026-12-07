@@ -58,6 +58,7 @@ import {
 } from "./runner.js";
 import {
   gradeRunDir,
+  imageExecCheck,
   isOracleAgent,
   parseShard,
   type SwebenchHelper,
@@ -76,6 +77,8 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
        agenthead-bench swebench run [options]    run arms on SWE-bench Verified and grade them locally
        agenthead-bench swebench grade --out-dir <dir>
        agenthead-bench swebench report --run-dir <dir> [--run-dir <dir> ...] [--out <file>]
+       agenthead-bench swebench exec-check [selection and --shard as for run] [--home <dir>]
+                                         build one instance image and run python in it, no model
        agenthead-bench verifier-preflight [--verifier-sandbox on|off] [--home <dir>] [--model <name>]
                                          one small Claude call that must run a shell command with the
                                          verifier's exact settings; exit 1 if it cannot
@@ -163,9 +166,11 @@ swebench run takes the same agent, routing, pricing, budget and pack options, pl
   --localize graph                     Rank the pack with graph localization (indexes each checkout)
   --require-repro                      Team, experimental and not model-tested: the verifier's repro
                                        runs in the instance's Docker image
-  --image-exec                         Experimental, not model-tested, off by default: tell the agent
-                                       how to run code in that image (it was not shown to work inside
-                                       an agent's sandbox)
+  --image-exec                         Experimental, not model-tested, off by default: tell the agents
+                                       how to run code in the instance's image (through a wrapper
+                                       script, with their changes applied). Claude Code's sandbox
+                                       cannot reach Docker, so a Claude team needs --verifier-sandbox
+                                       off, which also lets the implementer run Bash
   --keep-grading-logs                  Keep the harness's run directories (they name tests)
   --label <name>                       Names the run in the report (default agent-model)
   --out-dir <dir>                      Run directory (default swebench-run); rerun to resume
@@ -423,6 +428,27 @@ export async function runCli(
     process.stdout.write(renderSwebenchMarkdown(report));
     return;
   }
+  if (swebench && positionals.length === 2 && positionals[1] === "exec-check") {
+    const seed = count("--seed", values.seed);
+    const sample =
+      count("--sample", values.sample) ?? (values.instances ? undefined : 10);
+    process.stdout.write(
+      `${await imageExecCheck({
+        helper: helper(),
+        select: {
+          ...(values.instances
+            ? { ids: list(values.instances) }
+            : { sample, seed: seed ?? 0 }),
+          ...(values.repo ? { repos: list(values.repo) } : {}),
+        },
+        ...(values.shard === undefined
+          ? {}
+          : { shard: parseShard(values.shard) }),
+        log: (line) => process.stderr.write(`swebench: ${line}\n`),
+      })}\n`,
+    );
+    return;
+  }
   if (swebench && positionals.length === 2 && positionals[1] === "report") {
     if (!values["run-dir"]?.length)
       throw new Error("swebench report requires --run-dir <dir>");
@@ -646,6 +672,9 @@ export async function runCli(
           ...(values["pack-roles"] === undefined
             ? {}
             : { packRoles: parsePackRoles(values["pack-roles"]) }),
+          ...(swebench && values["image-exec"]
+            ? { implementerBash: true }
+            : {}),
           ...(verifierSandbox === "off" ||
           values["verifier-sandbox"] !== undefined
             ? { verifierSandbox }

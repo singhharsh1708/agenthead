@@ -47,6 +47,7 @@ it("offers the agreed inputs with their defaults", () => {
     ["localize", '"off"'],
     ["pack_roles", '"plan,implement"'],
     ["verifier_sandbox", "auto"],
+    ["image_exec", "true"],
   ] as const)
     expect(inputs, name).toMatch(
       new RegExp(
@@ -185,4 +186,30 @@ it("lifts both Ubuntu restrictions that stop the sandbox's nested user namespace
   );
   expect(workflow).toContain("/sys/kernel/security/apparmor/.remove");
   expect(workflow).toContain("apt-get install -y -qq bubblewrap socat");
+});
+
+it("runs the repository's tests in the instance image, checks that first, and needs the sandbox off for it", () => {
+  const check = workflow.slice(
+    workflow.indexOf("Check that the instance image runs python"),
+    workflow.indexOf("- id: preflight"),
+  );
+  // Model-free: no key, and only when image_exec is on.
+  expect(check).toContain("if: ${{ inputs.image_exec }}");
+  expect(check).not.toContain("ANTHROPIC_API_KEY");
+  expect(check).toContain("swebench exec-check");
+  expect(check).toContain('--shard "$SHARD/$SHARDS"');
+  expect(check).toContain('--home "$HOME_DIR"');
+  const run = workflow.slice(workflow.indexOf("- id: run"));
+  expect(run).toContain('[ "$IMAGE_EXEC" = true ] && args+=(--image-exec)');
+  // Docker is out of the Claude Code sandbox's reach: auto picks off for it, on is refused.
+  const preflight = workflow.slice(
+    workflow.indexOf("- id: preflight"),
+    workflow.indexOf("- id: run"),
+  );
+  expect(preflight).toMatch(/IMAGE_EXEC" = true \][\s\S]*preflight off/);
+  expect(workflow).toMatch(
+    /\$IMAGE_EXEC" = true \] && \[ "\$VERIFIER_SANDBOX_INPUT" = on \]/,
+  );
+  // The auto fallback does not blame the sandbox alone.
+  expect(workflow).toContain("possibly because of the sandbox or the API");
 });

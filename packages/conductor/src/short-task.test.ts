@@ -54,7 +54,7 @@ const route = () =>
   }));
 
 /** Implements by writing value.txt; the first review BLOCKs when blockOnce is set. */
-function fake({ blockOnce = false, bigFile = false } = {}) {
+function fake({ blockOnce = false, bigFile = false, hugeFile = false } = {}) {
   const calls: RunOptions[] = [];
   let reviews = 0;
   const adapter: AgentAdapter = {
@@ -65,7 +65,11 @@ function fake({ blockOnce = false, bigFile = false } = {}) {
       if (/^(Implement|Fix the review)/.test(options.prompt)) {
         await writeFile(
           join(options.cwd, "value.txt"),
-          bigFile ? "x".repeat(40_000) : "fixed\n",
+          hugeFile
+            ? `${"y".repeat(159)}\n`.repeat(60_000)
+            : bigFile
+              ? "x".repeat(40_000)
+              : "fixed\n",
         );
         finalMessage = "Implemented.";
       } else if (options.prompt.startsWith("Independently")) {
@@ -217,6 +221,20 @@ it("cuts a large change at the cap", async () => {
   expect(verify).toContain("cut at 16 KiB");
   expect(Buffer.byteLength(verify)).toBeLessThan(SHORT_TASK_DIFF_BYTES + 6_000);
 });
+
+it("says so when the change is too large to read, instead of leaving the section empty", async () => {
+  const { adapter, calls } = fake({ hugeFile: true });
+  const summary = await runTask(
+    { task: FULL, shortTask: SHORT, fullTaskCalls: ["plan", "implement"], cwd },
+    deps(adapter),
+  );
+  expect(summary.status, summary.reason).toBe("ship");
+  const verify = calls.find((call) => kind(call.prompt) === "verify")!.prompt;
+  expect(verify).toContain("too large to show here");
+  expect(verify).toContain("run git diff yourself");
+  expect(verify).not.toContain("Changes so far (git diff");
+  expect(Buffer.byteLength(verify)).toBeLessThan(10_000);
+}, 60_000);
 
 it("rejects an unknown call name", async () => {
   const { adapter } = fake();

@@ -89,6 +89,7 @@ export function validateRoutedConfig(config: {
   fakeRecover?: boolean;
   packRoles?: readonly string[];
   verifierSandbox?: string;
+  implementerBash?: boolean;
 }): void {
   const routing = parseBenchRouting(config.routing);
   if (
@@ -142,6 +143,14 @@ export function validateRoutedConfig(config: {
     config.verifierSandbox !== "off"
   )
     throw new Error("verifierSandbox must be on or off");
+  if (
+    config.implementerBash &&
+    config.verifierSandbox !== "off" &&
+    roles.some((role) => routing[role].agent === "claude-code")
+  )
+    throw new Error(
+      "Running Bash in the implementer (--image-exec) needs --verifier-sandbox off: Claude Code's sandbox cannot reach Docker",
+    );
   if (
     config.stopOnPass ||
     config.editTool ||

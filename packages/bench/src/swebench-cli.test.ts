@@ -1,4 +1,11 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -228,6 +235,25 @@ describe("swebench run, shards", () => {
   });
 });
 
+describe("swebench exec-check", () => {
+  const check = (script: string, extra: string[] = []) =>
+    runCli(["swebench", "exec-check", "--sample", "2", ...extra], {
+      swebenchHelper: {
+        ...fakeHelper(root, ["a__a-1", "b__b-2"], newCalls()),
+        execPrefix: () => ["node", "-e", script, "--"],
+      },
+    });
+
+  it("runs python in the shard's first instance image and reports it", async () => {
+    await check("console.log(1)", ["--shard", "2/2"]);
+    expect(written).toContain("Image exec check passed (b__b-2)");
+  });
+
+  it("fails when the command in the image fails", async () => {
+    await expect(check("process.exit(3)")).rejects.toThrow("failed");
+  });
+});
+
 describe("swebench run with a routed team", () => {
   // The fake native agent: plans, fixes pkg/mod.py and approves. Each call costs
   // `perCall` counted tokens, and its options are kept to see the limits it got.
@@ -390,6 +416,11 @@ describe("swebench run with a routed team", () => {
         "2000000",
         "--pack-layout",
         "ranked",
+        "--pack-roles",
+        "plan,implement",
+        "--verifier-sandbox",
+        "off",
+        "--image-exec",
         "--label",
         "ci-claude-team",
         "--home",
@@ -414,6 +445,108 @@ describe("swebench run with a routed team", () => {
     });
     expect(written).toContain("| ci-claude-team/agenthead | 1 | 1 | 1 |");
     expect(written).toContain("| ci-claude-team/baseline | 1 | 1 | 1 |");
+  });
+
+  describe("--image-exec", () => {
+    const claudeRouting = join(
+      process.cwd(),
+      "bench-results/routing/claude-team.json",
+    );
+    const claudePrices = join(
+      process.cwd(),
+      "bench-results/prices/claude-5-5.json",
+    );
+    const exec = (extra: string[], native: ReturnType<typeof fakeNative>) =>
+      runCli(
+        [
+          "swebench",
+          "run",
+          "--agent",
+          "team",
+          "--routing",
+          claudeRouting,
+          "--pricing",
+          claudePrices,
+          "--instances",
+          "a__a-1",
+          "--arms",
+          "baseline",
+          "--image-exec",
+          "--out-dir",
+          join(root, "run"),
+          ...extra,
+        ],
+        {
+          swebenchHelper: fakeHelper(root, ["a__a-1"], newCalls()),
+          conductorAdapters: [native.adapter],
+        },
+      );
+
+    it("gives the plan, implement and verify prompts a wrapper outside the helper's home, and lets the implementer run Bash", async () => {
+      const native = fakeNative(100, "claude");
+      await exec(["--verifier-sandbox", "off"], native);
+      const wrapper = join(root, "run", "exec", "a__a-1", "run-in-image");
+      for (const call of native.calls)
+        expect(call.prompt).toContain(`${wrapper} <command>`);
+      const text = await readFile(wrapper, "utf8");
+      expect(text).toBe('#!/bin/sh\nexec fake-exec a__a-1 -- "$@"\n');
+      expect((await stat(wrapper)).mode & 0o111).not.toBe(0);
+      const byRole = (role: string) =>
+        native.calls.filter((call) => call.role === role);
+      expect(byRole("plan").every((call) => !call.allowBash)).toBe(true);
+      expect(byRole("implement").every((call) => call.allowBash)).toBe(true);
+      expect(byRole("verify").every((call) => call.allowBash)).toBe(true);
+      expect(native.calls.every((call) => call.verifierSandbox === "off")).toBe(
+        true,
+      );
+    });
+
+    it("needs the verifier sandbox off for a Claude team, before any call", async () => {
+      const native = fakeNative(100, "claude");
+      await expect(exec([], native)).rejects.toThrow(
+        "needs --verifier-sandbox off",
+      );
+      await expect(exec(["--verifier-sandbox", "on"], native)).rejects.toThrow(
+        "needs --verifier-sandbox off",
+      );
+      expect(native.calls).toHaveLength(0);
+    });
+
+    it("does not change the implementer without --image-exec", async () => {
+      const native = fakeNative(100, "claude");
+      await runCli(
+        [
+          "swebench",
+          "run",
+          "--agent",
+          "team",
+          "--routing",
+          claudeRouting,
+          "--pricing",
+          claudePrices,
+          "--instances",
+          "a__a-1",
+          "--arms",
+          "baseline",
+          "--verifier-sandbox",
+          "off",
+          "--out-dir",
+          join(root, "run"),
+        ],
+        {
+          swebenchHelper: fakeHelper(root, ["a__a-1"], newCalls()),
+          conductorAdapters: [native.adapter],
+        },
+      );
+      expect(
+        native.calls
+          .filter((c) => c.role === "implement")
+          .every((c) => !c.allowBash),
+      ).toBe(true);
+      expect(native.calls.some((c) => c.prompt.includes("run-in-image"))).toBe(
+        false,
+      );
+    });
   });
 
   it("stops between attempts once the USD cap is spent, and says so in the report", async () => {

@@ -31,6 +31,17 @@ plan,implement|all` (workflow input `pack_roles`) sets it; `all` restores the ol
     behaviour. Conductor `RunTaskOptions.shortTask` and `fullTaskCalls` are the
     library option. Baseline, noop packs and single-call agents are unchanged. The
     saving has not been measured.
+  - The infra watch matches only sandbox failure signatures (`apply-seccomp`,
+    `nested userns`, `bwrap: `, the adapter's Bash-denied note), not a verifier's own
+    words, which also describe a missing dependency. A change too large to diff is
+    reported to the fix and verify calls instead of an empty section.
+  - So that a CI verifier can run the repository's tests, the workflow input
+    `image_exec` (default on) passes `--image-exec`: agents get a wrapper script that
+    runs a command in the instance's Docker image with their changes applied, in the
+    plan, implement and verify prompts. It needs the Claude verifier sandbox off
+    (`auto` picks that), and lets the implementer run Bash. New `swebench exec-check`
+    builds one instance image and runs python in it before the preflight. The option
+    stays marked experimental: no model has run tests through it yet.
 - Bench: fix what a 10-task SWE-bench pilot exposed. `swebench run` now defaults
   to the conductor's 2,000,000-token budget (the routed default of 100,000 let a
   single plan call use up the budget, so implement was refused and the patch was

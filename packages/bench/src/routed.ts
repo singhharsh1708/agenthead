@@ -342,6 +342,10 @@ export class RoutedAgentAdapter implements AgentAdapter {
             ...(config.verifierSandbox
               ? { verifierSandbox: config.verifierSandbox }
               : {}),
+            // Only with the sandbox off: the adapter then runs Bash unsandboxed.
+            ...(config.implementerBash && options.role === "implement"
+              ? { allowBash: true }
+              : {}),
             env: {
               ...options.env,
               ...context.agentEnv,

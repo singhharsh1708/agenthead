@@ -58,6 +58,10 @@ on:
         type: choice
         options: [auto, "on", "off"]
         default: auto
+      image_exec:
+        description: Agents run the repository's tests in the instance's Docker image (--image-exec). Needs the verifier sandbox off, which auto then picks
+        type: boolean
+        default: true
 
 run-name: SWE-bench sample ${{ inputs.sample }} x${{ inputs.repeats }} in ${{ inputs.shards }} shards
 
@@ -94,6 +98,8 @@ jobs:
           ROUTING: ${{ inputs.routing }}
           BUDGET_USD: ${{ inputs.budget_usd_per_shard }}
           BUDGET_TOKENS: ${{ inputs.budget_tokens }}
+          IMAGE_EXEC: ${{ inputs.image_exec }}
+          VERIFIER_SANDBOX_INPUT: ${{ inputs.verifier_sandbox }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
@@ -104,6 +110,9 @@ jobs:
           whole repeats "$REPEATS" 1
           whole shards "$SHARDS" 1
           whole budget_tokens "$BUDGET_TOKENS" 1
+          if [ "$IMAGE_EXEC" = true ] && [ "$VERIFIER_SANDBOX_INPUT" = on ]; then
+            fail "image_exec needs the verifier sandbox off (Claude Code's sandbox cannot reach Docker): use verifier_sandbox auto or off, or set image_exec false."
+          fi
           [ "$SHARDS" -le "$SAMPLE" ] || fail "shards ($SHARDS) cannot exceed the sample ($SAMPLE): a shard would have no instances."
           [ "$SHARDS" -le 20 ] || fail "shards is capped at 20."
           [[ "$BUDGET_USD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "budget_usd_per_shard must be a number, not '$BUDGET_USD'."
@@ -181,6 +190,18 @@ jobs:
           if bwrap --ro-bind / / --dev /dev --proc /proc -- bwrap --ro-bind / / --dev /dev --proc /proc -- true; then echo "nested bubblewrap works"; else echo "::warning::nested bubblewrap cannot start; the sandboxed verifier will have no shell"; fi
           # Model-free: the same status command the adapter checks before each verification.
           claude --setting-sources "" --settings '{"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true}}' sandbox status || echo "::warning::claude sandbox status failed"
+      - name: Check that the instance image runs python
+        # Model-free. Builds the shard's first instance image (the run needs it
+        # anyway) and runs python in it through the helper the agents are given,
+        # so a broken Docker or uv setup fails the job before any model call.
+        if: ${{ inputs.image_exec }}
+        timeout-minutes: 45
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
+          SAMPLE: ${{ inputs.sample }}
+          SEED: ${{ inputs.seed }}
+        run: node packages/bench/bin/agenthead-bench.js swebench exec-check --sample "$SAMPLE" --seed "$SEED" --shard "$SHARD/$SHARDS" --home "$HOME_DIR"
       - id: preflight
         name: Preflight the verifier before the paid run
         # One small call (a cheap model, a few cents) that must run `cat` through
@@ -192,6 +213,7 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           VERIFIER_SANDBOX_INPUT: ${{ inputs.verifier_sandbox }}
+          IMAGE_EXEC: ${{ inputs.image_exec }}
         run: |
           set -uo pipefail
           preflight() { timeout 180 node packages/bench/bin/agenthead-bench.js verifier-preflight --verifier-sandbox "$1" --home "$HOME_DIR"; }
@@ -200,10 +222,13 @@ jobs:
             on)  preflight on  && mode=on ;;
             off) preflight off && mode=off ;;
             *)
-              if preflight on; then
+              if [ "$IMAGE_EXEC" = true ]; then
+                echo "image_exec is on: the agents reach Docker, which Claude Code's sandbox blocks, so the sandbox is off."
+                preflight off && mode=off
+              elif preflight on; then
                 mode=on
               else
-                echo "::warning::The Claude Code sandbox cannot run commands on this runner; the verifier runs without it (permission deny rules still apply)."
+                echo "::warning::The preflight with the sandbox on failed, possibly because of the sandbox or the API; falling back to sandbox off (permission deny rules still apply)."
                 preflight off && mode=off
               fi ;;
           esac
@@ -232,6 +257,7 @@ jobs:
           ARMS: ${{ inputs.arms }}
           PACK_LAYOUT: ${{ inputs.pack_layout }}
           PACK_ROLES: ${{ inputs.pack_roles }}
+          IMAGE_EXEC: ${{ inputs.image_exec }}
           LOCALIZE: ${{ inputs.localize }}
         run: |
           set -euo pipefail
@@ -248,6 +274,7 @@ jobs:
             --label "ci-$(basename "$ROUTING" .json)"
             --home "$HOME_DIR" --out-dir "$OUT")
           [ "$LOCALIZE" = graph ] && args+=(--localize graph)
+          [ "$IMAGE_EXEC" = true ] && args+=(--image-exec)
           node packages/bench/bin/agenthead-bench.js "${args[@]}"
       - name: Grade what finished in a run that was cut off
         if: ${{ !cancelled() && steps.run.outcome == 'failure' }}

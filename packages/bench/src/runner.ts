@@ -138,6 +138,12 @@ export interface RunConfig {
    */
   readonly verifierSandbox?: "on" | "off";
   /**
+   * Routed Claude runs: also let the implementer run Bash, unsandboxed. For
+   * `swebench run --image-exec`, where agents run tests through a Docker helper
+   * Claude Code's sandbox cannot reach. Needs verifierSandbox "off".
+   */
+  readonly implementerBash?: boolean;
+  /**
    * Benchmarks with hidden answers (SWE-bench): paths an agent must never read and
    * a token that exists only in the answers. Routed Claude calls get permission
    * deny rules for the paths, and every call's output is scanned for the token and
@@ -721,7 +727,9 @@ export async function runTasks(
   }
   if (config.packLayout !== undefined) parsePackLayout(config.packLayout);
   if (
-    (config.packRoles !== undefined || config.verifierSandbox !== undefined) &&
+    (config.packRoles !== undefined ||
+      config.verifierSandbox !== undefined ||
+      config.implementerBash !== undefined) &&
     !isRoutedAgent(config.agent)
   )
     throw new Error(

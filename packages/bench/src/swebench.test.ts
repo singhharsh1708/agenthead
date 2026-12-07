@@ -5,6 +5,7 @@ import {
   readFile,
   readdir,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,6 +15,7 @@ import {
   PythonHelper,
   reproCommandFor,
   gradeRunDir,
+  imageExecCheck,
   oracleAgent,
   parseShard,
   recordOf,
@@ -22,6 +24,7 @@ import {
   startImageBuilds,
   swebenchPrompt,
   withSwebenchDefaults,
+  writeExecWrapper,
   SWEBENCH_ATTEMPT_TIMEOUT_MS,
   SWEBENCH_ROLE_TIMEOUTS_MS,
   type AttemptLine,
@@ -431,6 +434,74 @@ describe("swebenchPrompt", () => {
     expect(swebenchPrompt(instance, ["uv", "run", "a b", "--"])).toContain(
       "uv run 'a b' -- <command>",
     );
+  });
+});
+
+describe("imageExecCheck", () => {
+  async function script(body: string) {
+    const path = join(root, "fake-exec.sh");
+    await writeFile(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return path;
+  }
+  const withExec = (calls: ReturnType<typeof newCalls>, path: string) => ({
+    ...fakeHelper(root, ["a__a-1", "b__b-2"], calls),
+    execPrefix: (id: string) => [path, id, "--"],
+  });
+
+  it("builds the shard's first instance, runs python in its image and cleans up", async () => {
+    const calls = newCalls();
+    const path = await script(
+      '[ "$1" = b__b-2 ] && [ "$3" = python ] && [ "$4" = -c ] && echo 1',
+    );
+    const message = await imageExecCheck({
+      helper: withExec(calls, path),
+      select: { sample: 2, seed: 0 },
+      shard: { index: 2, count: 2 },
+    });
+    expect(message).toContain("b__b-2");
+    expect(calls.build).toEqual(["b__b-2"]);
+    expect(calls.prepare).toEqual(["b__b-2"]);
+    expect(calls.clean).toEqual(["b__b-2"]);
+  });
+
+  it("fails, and still cleans up, when the command fails or prints something else", async () => {
+    for (const [body, error] of [
+      ["echo no image >&2; exit 3", "failed"],
+      ["echo 2", "printed '2', not 1"],
+    ] as const) {
+      const calls = newCalls();
+      await expect(
+        imageExecCheck({
+          helper: withExec(calls, await script(body)),
+          select: { ids: ["a__a-1"] },
+        }),
+      ).rejects.toThrow(error);
+      expect(calls.clean).toEqual(["a__a-1"]);
+    }
+  });
+
+  it("fails when nothing is selected", async () => {
+    await expect(
+      imageExecCheck({
+        helper: withExec(newCalls(), await script("echo 1")),
+        select: { ids: [] },
+      }),
+    ).rejects.toThrow("No instance selected");
+  });
+});
+
+describe("writeExecWrapper", () => {
+  it("writes an executable script that runs its arguments after the helper's prefix, quoting each word", async () => {
+    const path = await writeExecWrapper(join(root, "w"), [
+      "uv",
+      "run",
+      "a b",
+      "--",
+    ]);
+    expect(await readFile(path, "utf8")).toBe(
+      "#!/bin/sh\nexec uv run 'a b' -- \"$@\"\n",
+    );
+    expect((await stat(path)).mode & 0o111).not.toBe(0);
   });
 });
 

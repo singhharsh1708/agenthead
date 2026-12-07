@@ -83,6 +83,8 @@ export const TASK_CALLS = ["plan", "implement", "fix", "verify"] as const;
 export type TaskCall = (typeof TASK_CALLS)[number];
 /** Changes shown to a call that does not get the full task text, capped in bytes. */
 export const SHORT_TASK_DIFF_BYTES = 16 * 1024;
+/** The most git diff output read before it is called too large to show. */
+export const SHORT_TASK_DIFF_SCAN_BYTES = 8 * 1024 * 1024;
 
 export interface RunTaskOptions {
   task: string;
@@ -1010,13 +1012,17 @@ export async function runTask(
           cwd,
           encoding: "buffer",
           timeout: 10_000,
-          maxBuffer: 8 * 1024 * 1024,
+          maxBuffer: SHORT_TASK_DIFF_SCAN_BYTES,
           stdio: ["ignore", "pipe", "ignore"],
         },
       )
         .subarray(0, SHORT_TASK_DIFF_BYTES + 1)
         .toString("utf8");
-    } catch {
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      // Say so, rather than leave the call to think nothing changed.
+      if (code === "ENOBUFS" || code === "ETIMEDOUT")
+        return "\n\nChanges so far: too large to show here (git diff exceeded its size or time limit); run git diff yourself.";
       /* no HEAD or no git: the call reads the worktree itself */
     }
     if (!diff.trim()) return "";

@@ -784,6 +784,7 @@ waits for the first.
 | `localize`             | `off`                                    | `graph` ranks the pack with graph localization                                        |
 | `pack_roles`           | `plan,implement`                         | Calls that get the full pack; `all` sends it to every call                            |
 | `verifier_sandbox`     | `auto`                                   | `auto` uses Claude Code's sandbox if it works and falls back to off; `on`, `off`      |
+| `image_exec`           | `true`                                   | Agents run the repository's tests in the instance's Docker image; see below           |
 
 Prices come from
 [`bench-results/prices/claude-5-5.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/prices/claude-5-5.json),
@@ -820,12 +821,34 @@ lifting the restriction for the job is fine; do not copy these lines to a machin
 you care about.
 
 **The preflight proves it.** I could not run the fix on a hosted runner, so the
-workflow does not assume it worked: with `verifier_sandbox: auto` (the default),
-the preflight tries the sandbox first, and only if a real call cannot run a
-command does the shard use `--verifier-sandbox off`, with a warning. `on` requires
+workflow does not assume it worked: with `verifier_sandbox: auto` (the default)
+and `image_exec` off, the preflight tries the sandbox first, and only if a real
+call fails (the sandbox or the API) does the shard use `--verifier-sandbox off`,
+with a warning. With `image_exec` on, which is the default, `auto` goes straight to
+off, because the agents need Docker (below); the sandbox fix then matters only for
+`image_exec: false`. `on` requires
 the sandbox (the job fails if it does not work) and `off` skips it. Check the
 shard log for `Verifier sandbox: on` or `off`; the run records it as
 `verifierSandbox` in `run.json`, the report's config and each attempt.
+
+**Running the repository's tests (`image_exec`).** The checkout the agents work in
+has none of the project's dependencies, so a verifier that can run commands still
+cannot run the tests, and an implementer can only guess. With `image_exec` on (the
+default) the shard runs `--image-exec`: each instance gets a small wrapper script
+(`<out-dir>/exec/<instance>/run-in-image <command>`) that applies the agent's
+current changes to a fresh container of the instance's image, with no network, and
+runs the command in the project's own environment. Its path and usage are in the
+task text, so the plan, implement and verify prompts all carry them. The wrapper
+sits outside the helper's home on purpose: the helper's command line names that
+directory, and the Bash tripwire rule below would deny it. Claude Code's sandbox
+cannot reach the Docker socket, so `image_exec` needs the verifier sandbox off:
+`auto` then skips the sandbox attempt, `on` is refused when the inputs are checked,
+and with it the implementer is allowed Bash too (`RunConfig.implementerBash`, set
+by `--image-exec` on a `swebench run`). Both arms get the same prompt and the same
+tools. Before the preflight, a model-free step (`agenthead-bench swebench
+exec-check`, with the run's sample, seed and shard) builds the shard's first
+instance image, which the run needs anyway, and runs `python -c "print(1)"` in it
+through the same helper, failing the job if it does not print 1.
 
 With the sandbox off, Claude Code runs the verifier's Bash directly, approved by
 `--allowedTools Bash` and `"sandbox": {"enabled": false}`, with user, project and
@@ -853,9 +876,12 @@ within a minute and has spent a few cents. `--home` adds the leak guard's deny
 rules, as the real run has them.
 
 The bench also watches the run itself. If the first three verify calls of a run
-all end without a CHECK line and say they could not run commands (the sandbox
-helper's errors, "every command fails", Bash denied), the run stops with an
-infrastructure failure: the attempt is recorded with `reason: "infra"` and a
+all end without a CHECK line and carry a sandbox failure signature (`apply-seccomp`,
+`nested userns`, `bwrap: `, or the adapter's note that the sandbox could not be
+confirmed), the run stops with an infrastructure failure. Only those signatures
+count: a verifier's own words, such as "I could not run the tests because numpy is
+missing", are an ordinary BLOCK. The Claude CLI is run with `--output-format json`,
+which reports no tool results, so the signature in the output is the evidence: the attempt is recorded with `reason: "infra"` and a
 `conductor.infra` entry, the three calls carry `infra:
 "verifier_cannot_run_commands"`, the command exits 1, and no further call is made.
 These are not counted as BLOCKs of the patch. One verifier call that ran any
@@ -1061,12 +1087,17 @@ cache.
 - Agents work on the host, in a checkout without the project's dependencies.
   Two options run commands in the instance image and are **experimental and not
   model-tested**: `--image-exec` (off by default, so it is in no agent's prompt
-  unless you ask) tells an agent how to run commands there, and `--require-repro`
+  unless you ask; the Actions workflow turns it on) tells an agent how to run
+  commands there, and `--require-repro`
   runs the team verifier's repro there. Each applies the agent's diff to a fresh
   container with no network and runs the command in the instance's conda
   environment. They were run by hand against the sympy and django images from a
   normal shell. They were not shown to work from inside an agent's sandbox, which
-  must reach the Docker socket and write to the uv cache. The default repro command
+  must reach the Docker socket and write to the uv cache, so the workflow runs the
+  agents without Claude Code's sandbox when it uses them. The wiring is covered by
+  offline tests (the prompts, the wrapper, Bash for the implementer, the exec
+  check against a stub helper); no model has yet run tests through it on a real
+  image, so the label stays until a run has. The default repro command
   runs the repro file as a script (`python {file}`), because those images have no
   pytest; `--repro-command` takes another, with `{instance}` for the instance id.
 - Only the routed agents (`team`, `single`) and the three no-model validation

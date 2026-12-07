@@ -8,25 +8,26 @@ import type { RunResult } from "./adapters.js";
  */
 export const VERIFIER_BLIND_LIMIT = 3;
 
-/** What a verifier says, or what the sandbox prints, when no command can start. */
+/**
+ * Signatures of a sandbox that cannot start a command: the helper's own error
+ * lines, which a verifier quotes when it reports them, and the adapter's note
+ * that it denied Bash. Only these. A verifier's own words ("I could not run the
+ * tests") are no evidence about the environment: they also describe a missing
+ * dependency or an unbuilt extension, and a review that discusses a shell.
+ */
 const blindText = [
-  // The sandbox helper's own errors.
   /apply-seccomp/i,
   /nested userns/i,
-  /\bbwrap:/i,
-  /bubblewrap/i,
+  /\bbwrap: /i,
   /sandbox could not be confirmed/i,
-  // The verifier's own words.
-  /(?:could not|couldn'?t|can(?:no|')t|unable to|failed to) (?:run|execute|start|launch) (?:any|every|a|the|my)\b[^.\n]{0,40}\b(?:checks?|commands?|shell|tests?)/i,
-  /(?:every|any|all|each)\s+(?:shell\s+|bash\s+)?commands?\s+(?:fails?|failed|errors?|is blocked|was blocked|are blocked)/i,
-  /\b(?:no|without a|without any) (?:working )?(?:shell|bash)\b/i,
-  /bash (?:tool )?(?:is|was) (?:denied|disabled|unavailable|blocked)/i,
 ];
 
 /**
- * True when a verify call ended without having run a command, for a reason
- * about the environment. Requires no CHECK line: a verifier that ran something
- * and reported it is working, whatever its verdict.
+ * True when a verify call ended without having run a command and its output
+ * carries a sandbox failure signature. Requires no CHECK line: a verifier that
+ * ran something and reported it is working, whatever its verdict. The Claude CLI
+ * is run with --output-format json, which reports no tool results, so the
+ * signature is the evidence there is.
  */
 export function verifierCouldNotRunCommands(
   result: Pick<RunResult, "finalMessage" | "stderrTail">,
