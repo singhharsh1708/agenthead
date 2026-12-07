@@ -7,6 +7,7 @@ import {
   ExcludedPathError,
   type EvidenceRecord,
   type PackItem,
+  type PackLayout,
   type RecoveryHandle,
 } from "@agenthead/core";
 import { loadGraphSignals } from "@agenthead/graph";
@@ -93,6 +94,7 @@ export async function prepareContext(
   configuration: Configuration,
   budget: number | "adaptive",
   sourcePrefix = "workspace/",
+  layout: PackLayout = "ranked",
 ) {
   const candidates = await collectEvidence(
     store,
@@ -107,6 +109,7 @@ export async function prepareContext(
           candidates,
           budget: budget === "adaptive" ? undefined : budget,
           store,
+          layout,
           graphSignals: loadGraphSignals(workspace, {
             mapPath: (path) =>
               sourcePrefix && path.startsWith(sourcePrefix)

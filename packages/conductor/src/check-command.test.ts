@@ -41,7 +41,9 @@ it("kills a timed-out command and its grandchild", async () => {
     timeoutMs: 1000,
   });
   expect(result.timedOut).toBe(true);
-  expect(result.exitCode).toBeNull();
+  // POSIX reports the signal (no exit code); taskkill on Windows exits 1.
+  if (process.platform !== "win32") expect(result.exitCode).toBeNull();
+  else expect(result.exitCode).not.toBe(0);
   await waitForExit([Number(await readFile(join(cwd, "pid"), "utf8"))]);
   expect(activeAgents.size).toBe(0);
 }, 15_000);

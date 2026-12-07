@@ -203,6 +203,41 @@ describe("routed conductor benchmark", () => {
     ).not.toThrow();
   });
 
+  it("pairs an explicit default pack layout with an omitted one, and rejects a real difference", async () => {
+    const { adapter } = fake();
+    const cfg = config("team", { maxRounds: 0 });
+    const attempts = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [adapter]),
+      cfg,
+    );
+    const report = JSON.parse(
+      serializeReport(buildReport(cfg, attempts)),
+    ) as Report;
+    const single = (extra: object) => ({
+      ...report,
+      config: {
+        ...report.config,
+        agent: "single" as const,
+        model: singleRouting.implement.model,
+        routing: singleRouting,
+        ...extra,
+      },
+    });
+    expect(() =>
+      buildRoutedComparison(
+        report,
+        single({ packLayout: "ranked", recite: false }),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      buildRoutedComparison(report, single({ packLayout: "edges" })),
+    ).toThrow("Comparison settings differ: packLayout");
+    expect(() =>
+      buildRoutedComparison(report, single({ recite: true })),
+    ).toThrow("Comparison settings differ: recite");
+  });
+
   it.each([
     ["team", "PATH"],
     ["single", "PATH"],

@@ -16,6 +16,14 @@ export {
   buildPack,
   DEFAULT_NOOP_BELOW_TOKENS,
 } from "./pack.js";
+export {
+  DEFAULT_PACK_LAYOUT,
+  PACK_LAYOUTS,
+  parsePackLayout,
+  RECITE_INSTRUCTION,
+  taskLastLayout,
+} from "./layout.js";
+export type { PackLayout, PackPosition } from "./layout.js";
 export type {
   BuildPackOptions,
   ContextPack,

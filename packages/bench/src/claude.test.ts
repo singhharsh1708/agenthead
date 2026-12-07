@@ -1462,6 +1462,8 @@ it("renders files whole, views without handles, and omissions once as a list of 
     budget: 2,
     candidateTokens: 4,
     pinnedOverflow: 0,
+    layout: "ranked",
+    positions: [],
   });
   expect(rendered).toMatch(/^AgentHead selected this context/);
   expect(rendered).toContain(

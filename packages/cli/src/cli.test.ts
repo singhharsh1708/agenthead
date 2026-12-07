@@ -588,7 +588,7 @@ describe("agenthead pack", () => {
       "omitted",
     ]);
     const text = await agenthead(["pack", "--task", "login", "--budget", "20"]);
-    expect(text.stdout).toMatch(
+    expect(text.stdout.trimEnd()).toMatch(
       /\[omitted over budget: [\w-]+; full text: agenthead recover sha256:/,
     );
     expect(text.stdout).not.toContain("b".repeat(400));
@@ -690,6 +690,56 @@ describe("agenthead pack", () => {
     const defaultPack = await json<PackJson>(args.slice(0, -1));
     for (const item of defaultPack.items)
       expect(item).not.toHaveProperty("source");
+  });
+
+  it("lays the pack out at the edges and ends on the task with --layout edges", async () => {
+    for (const name of ["a", "b", "c", "d", "e"]) {
+      write(`${name}.md`, `# ${name}\nretry budget notes ${name}\n`);
+      await agenthead(["ingest", `${name}.md`]);
+    }
+    const args = ["pack", "--task", "retry budget", "--budget", "5000"];
+    const edges = await json<
+      PackJson & {
+        layout: string;
+        positions: { id: string; position: number }[];
+        task: string;
+        recite?: string;
+      }
+    >([...args, "--layout", "edges"]);
+    expect(edges.layout).toBe("edges");
+    expect(edges.task).toBe("retry budget");
+    expect(edges.positions.map((entry) => entry.id)).toEqual(
+      edges.items.map((item) => item.id),
+    );
+    expect(edges).not.toHaveProperty("recite");
+    const text = await agenthead([...args, "--layout", "edges", "--recite"]);
+    expect(text.code).toBe(0);
+    expect(text.stdout.trimEnd()).toMatch(
+      /\n## Task\nretry budget\n\nBefore you act, .*$/,
+    );
+    // The default layout prints and returns what it always did.
+    const ranked = await json<PackJson>(args);
+    expect(ranked).not.toHaveProperty("layout");
+    expect(ranked).not.toHaveProperty("positions");
+    expect((await agenthead(args)).stdout).not.toContain("## Task");
+    const control = await json<
+      PackJson & { layout: string; task: string; positions: unknown[] }
+    >([...args, "--layout", "descending"]);
+    expect(control).toMatchObject({
+      layout: "descending",
+      task: "retry budget",
+    });
+    expect(control.positions).toHaveLength(control.items.length);
+    expect(
+      (await agenthead([...args, "--layout", "descending"])).stdout.trimEnd(),
+    ).toMatch(/\n## Task\nretry budget$/);
+    for (const bad of ["middle", ""]) {
+      const result = await agenthead([...args, "--layout", bad]);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain(
+        "--layout must be ranked, edges or descending",
+      );
+    }
   });
 
   it.each([1, 2])(
