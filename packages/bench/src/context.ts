@@ -5,6 +5,7 @@ import {
   buildPack,
   EvidenceStore,
   ExcludedPathError,
+  type ContextPack,
   type EvidenceRecord,
   type PackItem,
   type PackLayout,
@@ -139,5 +140,123 @@ export async function prepareContext(
   return {
     input: `${task.prompt}${heading}${JSON.stringify(items)}`,
     pack,
+  };
+}
+
+/** Most paths one attempt record lists, so a large checkout cannot bloat attempts.jsonl. */
+export const PACK_RECORD_ITEMS = 500;
+export const PACK_RECORD_OMITTED = 1000;
+const LOCALIZED = 20;
+
+/** What the AgentHead arm was shown, for diagnosing a pack that did not help. */
+export interface PackRecord {
+  /** Whether core sized the pack ("adaptive") or the caller gave a token budget. */
+  budgetMode: "adaptive" | "fixed";
+  budget: number;
+  usedTokens: number;
+  candidateTokens: number;
+  /** "none": nothing was sent in place of a pack, so the attempt got baseline's input. */
+  decision: "pack" | "none";
+  reason: string;
+  layout: string;
+  /** Items sent as full text or views, in pack order. */
+  items: {
+    path: string;
+    mode: "full" | "view";
+    tokens: number;
+    /** Position in the pack, from zero. */
+    position: number;
+    /** Importance among non-pinned candidates (1 is highest); absent when the pack was not ranked. */
+    rank?: number;
+    pinned?: true;
+  }[];
+  /** Paths left out of the pack; the agent can still read them. */
+  omitted: string[];
+  itemsTotal: number;
+  omittedTotal: number;
+  localization?:
+    | { status: "fallback"; reason: string }
+    | {
+        status: "applied";
+        files: { file: string; score: number; reasons: string[] }[];
+        symbols: { file: string; name: string; line: number; score: number }[];
+        symbolsTotal: number;
+        linesTotal: number;
+        stale: string[];
+      };
+}
+
+const noopReasons: Record<string, string> = {
+  small:
+    "the candidates are too small for a pack to pay for itself, so none was sent",
+  named_files:
+    "the task names its files, so a pack would add nothing, and none was sent",
+};
+
+export function packRecord(
+  pack: ContextPack,
+  budget: number | "adaptive",
+): PackRecord {
+  const positions = new Map(pack.positions.map((p) => [p.id, p]));
+  const sent = pack.items.filter((item) => item.mode !== "omitted");
+  const omitted = [
+    ...new Set([
+      ...pack.omitted.map((item) => item.id),
+      ...pack.items.filter((i) => i.mode === "omitted").map((i) => i.id),
+    ]),
+  ];
+  const localization = pack.localization;
+  return {
+    budgetMode: budget === "adaptive" ? "adaptive" : "fixed",
+    budget: pack.budget,
+    usedTokens: pack.usedTokens,
+    candidateTokens: pack.candidateTokens,
+    decision: pack.noop ? "none" : "pack",
+    reason: pack.noop
+      ? (noopReasons[pack.noopReason ?? ""] ?? "no pack was sent")
+      : `a ${pack.budget}-token pack of ${pack.candidateTokens} candidate tokens${
+          pack.omitted.length ? `, ${pack.omitted.length} files omitted` : ""
+        }`,
+    layout: pack.layout,
+    items: sent.slice(0, PACK_RECORD_ITEMS).map((item) => {
+      const position = positions.get(item.id);
+      return {
+        path: item.id,
+        mode: item.mode as "full" | "view",
+        tokens: item.tokens,
+        position: position?.position ?? pack.items.indexOf(item),
+        ...(position?.rank === undefined ? {} : { rank: position.rank }),
+        ...(position?.role === "pinned" ? { pinned: true as const } : {}),
+      };
+    }),
+    omitted: omitted.slice(0, PACK_RECORD_OMITTED),
+    itemsTotal: sent.length,
+    omittedTotal: omitted.length,
+    ...(localization
+      ? {
+          localization:
+            localization.status === "fallback"
+              ? { status: "fallback" as const, reason: localization.reason }
+              : {
+                  status: "applied" as const,
+                  files: localization.files.slice(0, LOCALIZED).map((f) => ({
+                    file: f.file,
+                    score: f.score,
+                    reasons: f.reasons.slice(0, 3),
+                  })),
+                  symbols: localization.symbols
+                    .slice(0, LOCALIZED)
+                    .map((x) => ({
+                      file: x.file,
+                      name: x.qualifiedName,
+                      line: x.line,
+                      score: x.score,
+                    })),
+                  symbolsTotal: localization.symbols.length,
+                  linesTotal: localization.lines.length,
+                  stale: localization.stale.slice(0, LOCALIZED),
+                },
+        }
+      : {}),
   };
 }

@@ -55,6 +55,7 @@ import {
 import {
   gradeRunDir,
   isOracleAgent,
+  parseShard,
   type SwebenchHelper,
   ORACLE_AGENTS,
   PythonHelper,
@@ -79,7 +80,9 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
   --routing <file>                     Fixed plan/implement/verify JSON targets (team/single)
                                        Each target sets agent, model and effort; Claude models:
                                        claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5
-  --budget-tokens <n>                  Conductor token budget (default 100000)
+  --budget-tokens <n>                  Conductor token budget (default 100000; swebench run: 2000000,
+                                       the conductor's own default). The plan call may use at most
+                                       half; implementation and review keep the other half
   --max-rounds <n>                     Conductor fix rounds, 0 to 2 (default 2)
   --repro-command "<cmd {file}>"       Team only: require a repro test from the verifier model
                                        that fails on base and passes after the change (split on
@@ -94,7 +97,12 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
                                        codex/team/single estimates; only --agent claude has built-in prices)
   --max-attempts <count>               Native agent total attempt cap (default and hard maximum 100)
   --attempt-timeout <seconds>          Wall-time per attempt: codex default 300, maximum 600;
-                                       team/single default 1800, maximum 3600 (whole conductor run)
+                                       team/single default 1800, maximum 3600 (whole conductor run;
+                                       swebench run: 3600)
+  --plan-timeout, --implement-timeout, --verify-timeout <seconds>
+                                       Team/single: wall time of each conductor role call, also
+                                       bounded by what is left of the attempt (defaults: plan 300,
+                                       implement 300, verify 900; swebench run: 600, 1500, 900)
   --budget <usd>                       Per-attempt USD limit (default 1; Codex: unlimited,
                                        or an explicit estimate acceptance threshold)
   --budget-usd <usd>                   Run cap (required for claude; Codex: estimated,
@@ -131,6 +139,10 @@ swebench run takes the same agent, routing, pricing, budget and pack options, pl
                                        Which Verified instances (default: --sample 10 --seed 0);
                                        a sample is seeded and stratified by repo
   --arms baseline,agenthead            Arms to run (default both; baseline sends no pack)
+  --shard <i/n>                        Run only the selected instances at positions i, i+n, ... (from
+                                       one), to split one seeded sample over n jobs; give every shard
+                                       the same selection, --label and its own --out-dir, then merge
+                                       with swebench report
   --localize graph                     Rank the pack with graph localization (indexes each checkout)
   --require-repro                      Team, experimental and not model-tested: the verifier's repro
                                        runs in the instance's Docker image
@@ -204,6 +216,9 @@ const numericFlags = new Set([
   "--attempt-timeout",
   "--budget-tokens",
   "--max-rounds",
+  "--plan-timeout",
+  "--implement-timeout",
+  "--verify-timeout",
 ]);
 
 /**
@@ -250,6 +265,10 @@ export async function runCli(
       effort: { type: "string" },
       "max-attempts": { type: "string" },
       "attempt-timeout": { type: "string" },
+      "plan-timeout": { type: "string" },
+      "implement-timeout": { type: "string" },
+      "verify-timeout": { type: "string" },
+      shard: { type: "string" },
       pricing: { type: "string" },
       budget: { type: "string" },
       "budget-usd": { type: "string" },
@@ -388,6 +407,7 @@ export async function runCli(
       "seed",
       "repo",
       "arms",
+      "shard",
       "localize",
       "require-repro",
       "image-exec",
@@ -439,10 +459,13 @@ export async function runCli(
     (values.routing !== undefined ||
       values["budget-tokens"] !== undefined ||
       values["max-rounds"] !== undefined ||
+      values["plan-timeout"] !== undefined ||
+      values["implement-timeout"] !== undefined ||
+      values["verify-timeout"] !== undefined ||
       values["repro-command"] !== undefined)
   )
     throw new Error(
-      "--routing, --budget-tokens, --max-rounds and --repro-command require --agent team or single",
+      "--routing, --budget-tokens, --max-rounds, --plan-timeout, --implement-timeout, --verify-timeout and --repro-command require --agent team or single",
     );
   if (routed && !values.routing)
     throw new Error("--routing is required with --agent team or single");
@@ -538,6 +561,17 @@ export async function runCli(
     throw new Error("Check timeout must be a positive number of seconds");
   }
 
+  const roleTimeoutsMs: Partial<
+    Record<"plan" | "implement" | "verify", number>
+  > = {};
+  for (const role of ["plan", "implement", "verify"] as const) {
+    const seconds = values[`${role}-timeout`];
+    if (seconds === undefined) continue;
+    const ms = seconds.trim() ? Math.round(Number(seconds) * 1000) : NaN;
+    if (!Number.isSafeInteger(ms) || ms < 1 || ms >= 2 ** 31)
+      throw new Error(`--${role}-timeout must be a positive number of seconds`);
+    roleTimeoutsMs[role] = ms;
+  }
   const runBudget = values["budget-usd"];
   const config: RunConfig = {
     agent,
@@ -563,6 +597,7 @@ export async function runCli(
           ...(values["max-rounds"] === undefined
             ? {}
             : { maxRounds: Number(values["max-rounds"]) }),
+          ...(Object.keys(roleTimeoutsMs).length ? { roleTimeoutsMs } : {}),
           ...(values["repro-command"] === undefined
             ? {}
             : {
@@ -703,6 +738,9 @@ export async function runCli(
             : { sample, seed: seed ?? 0 }),
           ...(values.repo ? { repos: list(values.repo) } : {}),
         },
+        ...(values.shard === undefined
+          ? {}
+          : { shard: parseShard(values.shard) }),
         localize: values.localize !== undefined,
         requireRepro: values["require-repro"] || reproTemplate !== undefined,
         ...(reproTemplate ? { reproCommand: reproTemplate } : {}),

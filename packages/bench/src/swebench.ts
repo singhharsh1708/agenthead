@@ -9,6 +9,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_BUDGET_TOKENS } from "@agenthead/conductor";
 import { GraphStore } from "@agenthead/graph";
 import {
   buildSwebenchReport,
@@ -24,6 +25,7 @@ import {
   type Configuration,
   type RunConfig,
 } from "./runner.js";
+import { isRoutedAgent } from "./routing-config.js";
 import type { Task } from "./tasks.js";
 
 /** What an agent may see of an instance. The gold patch and tests are separate. */
@@ -117,6 +119,51 @@ export interface SwebenchHelper {
   clean(ids: string[]): Promise<void>;
   /** argv prefix that runs a command in an instance's image; the command follows. */
   execPrefix(instanceId: string): string[];
+}
+
+/**
+ * What a SWE-bench attempt needs, which the generic routed defaults do not give:
+ * the conductor's own token budget (a plan call alone can count 85k tokens, so
+ * the routed default of 100k left nothing for implementation), and wall time
+ * for multi-file changes (a 300 s implement call timed out on a real instance).
+ */
+export const SWEBENCH_ATTEMPT_TIMEOUT_MS = 3_600_000;
+export const SWEBENCH_ROLE_TIMEOUTS_MS = {
+  plan: 600_000,
+  implement: 1_500_000,
+  verify: 900_000,
+} as const;
+
+/** Routed runs only; each default gives way to a value the caller set. */
+export function withSwebenchDefaults(config: RunConfig): RunConfig {
+  if (!isRoutedAgent(config.agent)) return config;
+  return {
+    ...config,
+    budgetTokens: config.budgetTokens ?? DEFAULT_BUDGET_TOKENS,
+    attemptTimeoutMs: config.attemptTimeoutMs ?? SWEBENCH_ATTEMPT_TIMEOUT_MS,
+    roleTimeoutsMs: { ...SWEBENCH_ROLE_TIMEOUTS_MS, ...config.roleTimeoutsMs },
+  };
+}
+
+/** Shard `index` of `count`, both from one: every count-th selected instance. */
+export interface Shard {
+  index: number;
+  count: number;
+}
+
+export function parseShard(value: string): Shard {
+  const match = /^(\d+)\/(\d+)$/.exec(value.trim());
+  const index = Number(match?.[1]);
+  const count = Number(match?.[2]);
+  if (
+    !match ||
+    !Number.isSafeInteger(count) ||
+    count < 1 ||
+    index < 1 ||
+    index > count
+  )
+    throw new Error("--shard must be i/n with 1 <= i <= n, for example 2/5");
+  return { index, count };
 }
 
 export const SWEBENCH_DIR = fileURLToPath(
@@ -349,6 +396,12 @@ export interface SwebenchRunOptions {
     seed?: number;
     repos?: string[];
   };
+  /**
+   * Run only this slice of the selection, so a seeded sample can be split over
+   * jobs: shard i/n takes the selected instances at positions i-1, i-1+n, ...
+   * Every shard of one run needs the same select options and label.
+   */
+  shard?: Shard;
   /** Rank the pack with graph localization; the index goes into the pack arm's copy only. */
   localize?: boolean;
   /** Have the team verifier's repro run in the instance image. Experimental. */
@@ -427,7 +480,8 @@ async function indexedCopy(fixture: string): Promise<string> {
 export async function runSwebench(
   options: SwebenchRunOptions,
 ): Promise<SwebenchReport | undefined> {
-  const { helper, config, outDir, label } = options;
+  const { helper, outDir, label } = options;
+  const config = withSwebenchDefaults(options.config);
   const log = options.log ?? (() => undefined);
   const oracle = isOracleAgent(config.agent);
   await mkdir(join(outDir, "predictions"), { recursive: true });
@@ -439,8 +493,18 @@ export async function runSwebench(
     ...options.select,
     withGold: config.agent === "gold",
   });
-  const instances = selection.instances;
-  if (instances.length === 0) throw new Error("No instances selected");
+  if (selection.instances.length === 0)
+    throw new Error("No instances selected");
+  const shard = options.shard;
+  const instances = shard
+    ? selection.instances.filter(
+        (_, position) => position % shard.count === shard.index - 1,
+      )
+    : selection.instances;
+  if (instances.length === 0)
+    throw new Error(
+      `Shard ${shard!.index}/${shard!.count} has no instances: ${selection.instances.length} were selected`,
+    );
   // A rerun in the same directory resumes, so it keeps the run tag that names its grades.
   const runPath = join(outDir, "run.json");
   const previous = JSON.parse(
@@ -475,6 +539,11 @@ export async function runSwebench(
         routing: config.routing,
         budgetTokens: config.budgetTokens,
         maxRounds: config.maxRounds,
+        attemptTimeoutMs: config.attemptTimeoutMs,
+        roleTimeoutsMs: config.roleTimeoutsMs,
+        runBudget: config.runBudget,
+        shard: shard ?? null,
+        selected: selection.instances.length,
       },
       null,
       2,
@@ -672,7 +741,11 @@ async function gradeRun(
   const run = JSON.parse(
     await readFile(join(options.outDir, "run.json"), "utf8"),
   ) as unknown;
-  const report = buildSwebenchReport(records, [run]);
+  const report = buildSwebenchReport(
+    records,
+    [run],
+    stopped ? [`The run stopped before every instance ran: ${stopped}`] : [],
+  );
   await writeFile(
     join(options.outDir, "records.json"),
     JSON.stringify(records, null, 2) + "\n",
@@ -717,6 +790,38 @@ export function recordOf(line: AttemptLine, entry: GradeEntry): SwebenchRecord {
     ...(entry.infra_failure ? { infraFailure: true } : {}),
     ...(contaminated.length ? { contaminated } : {}),
     ...(attempt.error ? { attemptError: attempt.error } : {}),
+    ...(attempt.reason === "budget" || conductor?.status === "budget"
+      ? { stoppedOnBudget: true }
+      : {}),
+    ...(conductor?.status === "unverified_patch"
+      ? { unverifiedPatch: true }
+      : {}),
+    ...(attempt.costEstimated ? { costEstimated: true } : {}),
+    ...(attempt.costLowerBound ? { costLowerBound: true } : {}),
+    ...(conductor
+      ? {
+          conductorStatus: conductor.status,
+          tokensByRole: conductor.tokensByRole,
+          ...(conductor.planChars === undefined
+            ? {}
+            : { planChars: conductor.planChars }),
+          ...(conductor.planOverdraft
+            ? { planOverdraft: conductor.planOverdraft }
+            : {}),
+          calls: conductor.calls.map((call) => ({
+            role: call.role,
+            round: call.round,
+            tokens: call.tokens,
+            ...(call.turns === undefined ? {} : { turns: call.turns }),
+            ...(call.outputChars === undefined
+              ? {}
+              : { outputChars: call.outputChars }),
+            ...(call.timedOut ? { timedOut: true as const } : {}),
+            ...(call.usageSource ? { usageSource: call.usageSource } : {}),
+          })),
+        }
+      : {}),
+    ...(attempt.pack ? { pack: attempt.pack } : {}),
   };
 }
 
@@ -752,11 +857,22 @@ export async function reportFromRunDirs(
 ): Promise<SwebenchReport> {
   const records: SwebenchRecord[] = [];
   const runs: unknown[] = [];
+  const notices: string[] = [];
   for (const dir of dirs) {
     records.push(
       ...JSON.parse(await readFile(join(dir, "records.json"), "utf8")),
     );
     runs.push(JSON.parse(await readFile(join(dir, "run.json"), "utf8")));
+    // Each run directory's own report says whether it stopped early, such as on its USD cap.
+    const stopped = (
+      JSON.parse(
+        await readFile(join(dir, "report.json"), "utf8").catch(() => "{}"),
+      ) as { stopped?: string }
+    ).stopped;
+    if (stopped)
+      notices.push(
+        `${dir.split(/[\\/]/).filter(Boolean).at(-1)} stopped before every instance ran: ${stopped}`,
+      );
   }
-  return buildSwebenchReport(records, runs);
+  return buildSwebenchReport(records, runs, notices);
 }

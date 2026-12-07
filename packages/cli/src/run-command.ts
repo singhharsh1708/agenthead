@@ -150,6 +150,7 @@ export async function conductorRun(
     "quota-cooldown": { type: "string" },
     "budget-tokens": { type: "string" },
     "max-rounds": { type: "string" },
+    "implement-reserve": { type: "string" },
     agents: { type: "string" },
     pricing: { type: "string" },
     "plan-timeout": { type: "string" },
@@ -182,6 +183,18 @@ export async function conductorRun(
   );
   if (maxRounds > 2)
     throw new UsageError("--max-rounds cannot exceed two fix rounds");
+  const reserveText = values["implement-reserve"];
+  const implementReserve =
+    reserveText === undefined
+      ? undefined
+      : reserveText.trim() === ""
+        ? Number.NaN
+        : Number(reserveText);
+  if (
+    implementReserve !== undefined &&
+    !(implementReserve >= 0 && implementReserve <= 0.9)
+  )
+    throw new UsageError("--implement-reserve must be a number from 0 to 0.9");
   const path = values.agents ?? process.env.AGENTHEAD_AGENTS_MODULE;
   const dependencies: RunDependencies = path
     ? await loadAgents(path, ctx.cwd)
@@ -269,6 +282,7 @@ export async function conductorRun(
         cwd: ctx.cwd,
         budgetTokens,
         maxRounds,
+        ...(implementReserve === undefined ? {} : { implementReserve }),
         roleTimeoutsMs,
         quotaCooldownMinutes,
         ...(values.localize ? { localize: "graph" as const } : {}),
@@ -295,6 +309,11 @@ export async function conductorRun(
         `${summary.status.toUpperCase()}: ${summary.reason}`,
         `Task: ${summary.taskId}`,
         `Fix rounds: ${summary.fixRounds}/${maxRounds}; tokens: ${summary.tokensUsed}/${summary.budgetTokens}${summary.estimatedUsage ? " (includes estimates)" : ""}`,
+        ...(summary.planOverdraft
+          ? [
+              `Plan used ${summary.planOverdraft.planTokens} of ${summary.budgetTokens} tokens, past its share; because of --implement-reserve the budget was raised to ${summary.planOverdraft.effectiveBudgetTokens}`,
+            ]
+          : []),
         ...(summary.cost === undefined
           ? []
           : [`Estimated cost (USD): ${summary.cost}`]),

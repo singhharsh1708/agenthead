@@ -1,3 +1,4 @@
+import type { PackRecord } from "./context.js";
 import type { Configuration } from "./runner.js";
 import {
   clusteredBootstrap,
@@ -33,6 +34,32 @@ export interface SwebenchRecord {
   contaminated?: string[];
   /** Why the attempt did not finish cleanly (timeout, adapter error, budget). */
   attemptError?: string;
+  /** The conductor ran out of token budget. With a resolved patch it measures the budget, not the agent. */
+  stoppedOnBudget?: true;
+  /** An implement call timed out leaving a patch that no review passed; not a failure. */
+  unverifiedPatch?: true;
+  /** Some usage was estimated, so the cost is a lower bound. */
+  costEstimated?: true;
+  /** A call timed out: spend after its last reported usage is missing from the cost. */
+  costLowerBound?: true;
+  /** The conductor's final status, for routed runs. */
+  conductorStatus?: string;
+  tokensByRole?: Record<"plan" | "implement" | "verify", number>;
+  /** Characters of the plan text. */
+  planChars?: number;
+  planOverdraft?: { planTokens: number; effectiveBudgetTokens: number };
+  /** Per conductor call: where the tokens went. */
+  calls?: {
+    role: string;
+    round: number;
+    tokens: number;
+    turns?: number;
+    outputChars?: number;
+    timedOut?: true;
+    usageSource?: string;
+  }[];
+  /** What the AgentHead arm was shown; paths and sizes, never file text. */
+  pack?: PackRecord;
 }
 
 export type Interval = [number, number] | null;
@@ -75,6 +102,14 @@ export interface SeriesSummary {
   errors: number;
   /** Not counted at all: the harness reported an infrastructure failure. */
   infraFailures: number;
+  /** Attempts (counted or not) that ended on the token budget. */
+  budgetStops: number;
+  /** Of those, the ones whose patch the harness resolved: the budget, not the agent, ended them. */
+  budgetStopsResolved: number;
+  /** Attempts whose implement call timed out leaving a patch that no review passed. */
+  unverifiedPatches: number;
+  /** Attempts whose cost is a lower bound: usage was estimated, or a call timed out. */
+  costLowerBoundAttempts: number;
   resolveRate: number;
   resolveRateCi: Interval;
   totalCost: number;
@@ -113,6 +148,8 @@ export interface SwebenchReport {
   bootstrap: { resamples: number; seed: number; method: string };
   /** Series in which an agent touched grading-only data; their results are suspect. */
   suspect: string[];
+  /** Things to read before the numbers: a budget that decided results, early stops. */
+  warnings: string[];
   series: SeriesSummary[];
   paired: PairedDifference[];
   tasks: {
@@ -186,6 +223,14 @@ export function summarizeSeries(
     errors: records.filter((r) => r.status === "error" && !r.infraFailure)
       .length,
     infraFailures: records.filter((r) => r.infraFailure).length,
+    budgetStops: records.filter((r) => r.stoppedOnBudget).length,
+    budgetStopsResolved: records.filter(
+      (r) => r.stoppedOnBudget && isCredited(r),
+    ).length,
+    unverifiedPatches: records.filter((r) => r.unverifiedPatch).length,
+    costLowerBoundAttempts: records.filter(
+      (r) => r.costEstimated || r.costLowerBound,
+    ).length,
     resolveRate: attempts ? resolved / attempts : 0,
     resolveRateCi: clusteredBootstrap(tasks, (s) =>
       ratio(sum(s, "resolved"), sum(s, "attempts")),
@@ -283,9 +328,13 @@ export function pairedDifference(
   };
 }
 
+/** More attempts than this share ending on the token budget makes the series a test of the budget. */
+export const BUDGET_STOP_WARN_SHARE = 0.2;
+
 export function buildSwebenchReport(
   records: readonly SwebenchRecord[],
   runs: unknown[] = [],
+  notices: readonly string[] = [],
 ): SwebenchReport {
   const keys = [...new Set(records.map(seriesKey))].sort();
   const summaries = keys.map((key) =>
@@ -305,6 +354,17 @@ export function buildSwebenchReport(
     if (keys.includes(treatment) && keys.includes(control))
       paired.push(pairedDifference(treatment, control, records));
   }
+  const warnings = [...notices];
+  for (const s of summaries) {
+    if (s.attemptsRun && s.budgetStops / s.attemptsRun > BUDGET_STOP_WARN_SHARE)
+      warnings.push(
+        `${s.series}: ${s.budgetStops} of ${s.attemptsRun} attempts (${pct(s.budgetStops / s.attemptsRun)}) stopped on the token budget, ${s.budgetStopsResolved} of them with a resolved patch. A verified success then means the budget allowed a review, not that the change was correct: raise --budget-tokens before reading this series.`,
+      );
+    if (s.costLowerBoundAttempts)
+      warnings.push(
+        `${s.series}: the cost of ${s.costLowerBoundAttempts} attempt${s.costLowerBoundAttempts === 1 ? "" : "s"} is a lower bound (usage was estimated or a call timed out before it reported), so cost per resolved is understated.`,
+      );
+  }
   const instances = new Map<string, string>();
   for (const r of records) instances.set(r.instanceId, r.repo);
   return {
@@ -317,6 +377,7 @@ export function buildSwebenchReport(
         "95% task-clustered bootstrap: instances are drawn with replacement and keep all their repeats; Mulberry32, report task order, type-7 percentiles; an undefined statistic in any resample gives n/a",
     },
     suspect: summaries.filter((s) => s.contaminated).map((s) => s.series),
+    warnings,
     series: summaries.map((s, i) => ({ ...s, pareto: frontier[i]! })),
     paired,
     tasks: [...instances]
@@ -362,6 +423,8 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
       "",
     );
   }
+  for (const warning of report.warnings ?? [])
+    lines.push(`> **Warning:** ${warning}`, "");
   lines.push(
     "Resolved comes only from the official SWE-bench harness, run locally in Docker. Cost is priced from reported usage and counts every attempt run. Attempts is every attempt except those the harness could not run (infrastructure failures); a harness error and a contaminated attempt count as unresolved.",
     "",
@@ -390,6 +453,23 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
       ),
       "",
       "Contaminated means the agent's output or patch named grading-only data (the canary or the grading directories). Empty patches are unresolved too.",
+    );
+  const stopped = report.series.filter(
+    (s) => s.budgetStops || s.unverifiedPatches || s.costLowerBoundAttempts,
+  );
+  if (stopped.length)
+    lines.push(
+      "",
+      "Attempts that did not end cleanly (their patches were still graded):",
+      "",
+      "| Series | Stopped on budget | Stopped on budget with a resolved patch | Timed out with an unverified patch | Cost is a lower bound |",
+      "| --- | ---: | ---: | ---: | ---: |",
+      ...stopped.map(
+        (s) =>
+          `| ${s.series} | ${s.budgetStops} | ${s.budgetStopsResolved} | ${s.unverifiedPatches} | ${s.costLowerBoundAttempts} |`,
+      ),
+      "",
+      "A resolved patch from an attempt that stopped on the budget is not a verified success: the verifier never returned SHIP.",
     );
   if (report.paired.length) {
     lines.push(

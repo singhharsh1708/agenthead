@@ -8,6 +8,7 @@ import {
   copyCodexAuth,
   executable,
   runTask,
+  BENCH_IMPLEMENT_RESERVE,
   DEFAULT_BUDGET_TOKENS,
   DEFAULT_MAX_ROUNDS,
   type AgentAdapter as NativeAdapter,
@@ -41,6 +42,10 @@ export interface RoutedTelemetry {
   rounds: number;
   tokensByRole: Record<"plan" | "implement" | "verify", number>;
   estimatedUsage: boolean;
+  /** Characters of the plan text; the plan itself is not stored. Absent in older reports. */
+  planChars?: number;
+  /** Set when the plan spent more than its share and the budget was raised for the rest. */
+  planOverdraft?: RunSummary["planOverdraft"];
   verification: "independent" | "self";
   /** Present only when the run required a reproduction test. */
   repro?: ReproSummary;
@@ -83,6 +88,9 @@ function nativeCodex(): NativeAdapter {
         return await new CodexAgentAdapter({ binary, env: auth.env }).run({
           ...options,
           env: auth.env,
+          // The home is this call's own and is deleted below: keep its session
+          // log so a call cut off by its timeout still has its usage read.
+          recordSession: true,
         });
       } finally {
         try {
@@ -314,6 +322,12 @@ export class RoutedAgentAdapter implements AgentAdapter {
         cwd: context.workspace,
         budgetTokens: config.budgetTokens ?? DEFAULT_BUDGET_TOKENS,
         maxRounds: config.maxRounds ?? DEFAULT_MAX_ROUNDS,
+        // The benchmarks, unlike a user's run, keep half the budget for
+        // implementation: a plan alone must not decide an attempt.
+        implementReserve: BENCH_IMPLEMENT_RESERVE,
+        ...(config.roleTimeoutsMs
+          ? { roleTimeoutsMs: config.roleTimeoutsMs }
+          : {}),
         ...(config.repro ? { repro: config.repro } : {}),
       },
       {
@@ -348,6 +362,10 @@ export class RoutedAgentAdapter implements AgentAdapter {
         ]),
       ) as RoutedTelemetry["tokensByRole"],
       estimatedUsage: summary.estimatedUsage,
+      planChars: summary.planChars,
+      ...(summary.planOverdraft
+        ? { planOverdraft: summary.planOverdraft }
+        : {}),
       verification: this.name === "single" ? "self" : "independent",
       ...(summary.repro ? { repro: summary.repro } : {}),
       ...(contamination.length ? { contamination } : {}),
@@ -374,13 +392,19 @@ export class RoutedAgentAdapter implements AgentAdapter {
       fatal ||
       timedOut ||
       summary.status === "failed" ||
-      summary.status === "budget"
+      summary.status === "budget" ||
+      summary.status === "unverified_patch"
     ) {
       await context.finish(result);
       if (fatal) throw fatal;
       if (timedOut)
         throw new AgentTimeoutError("Routed attempt wall-time limit reached");
-      if (summary.status === "failed" && callTimedOut)
+      // A patch the implementer left when it timed out: the attempt is a
+      // timeout, and the telemetry's status keeps it apart from a failure.
+      if (
+        summary.status === "unverified_patch" ||
+        (summary.status === "failed" && callTimedOut)
+      )
         throw new AgentTimeoutError(summary.reason);
       if (summary.status === "budget")
         throw new AgentBudgetError(summary.reason);

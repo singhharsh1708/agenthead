@@ -563,6 +563,14 @@ export function buildRoutedComparison(
     throw new Error("Comparison settings differ: packLayout");
   if ((team.config.recite ?? false) !== (single.config.recite ?? false))
     throw new Error("Comparison settings differ: recite");
+  if (
+    (["plan", "implement", "verify"] as const).some(
+      (role) =>
+        team.config.roleTimeoutsMs?.[role] !==
+        single.config.roleTimeoutsMs?.[role],
+    )
+  )
+    throw new Error("Comparison settings differ: roleTimeoutsMs");
   const priceEntries = (report: Report) =>
     Object.entries(report.config.pricing!).sort(([a], [b]) =>
       a.localeCompare(b),

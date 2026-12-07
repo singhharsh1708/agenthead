@@ -361,6 +361,7 @@ are also recorded as inferences.
 | `--verify-timeout <s>`     | `900`                     | Whole seconds per verifier call.                                                                         |
 | `--pricing <file>`         | none                      | Model-keyed USD per million token rates for estimated cost.                                              |
 | `--max-rounds <n>`         | `2`                       | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
+| `--implement-reserve <f>`  | `0`                       | Share (0 to 0.9) of the budget kept for implement and review; may spend past `--budget-tokens`.          |
 | `--localize graph`         | off                       | Give the planner ranked files, functions and lines from the code graph; the summary keeps them.          |
 | `--agents <module>`        | `AGENTHEAD_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
 | `--json`                   | off                       | Print one JSON summary with attempts, usage and ledger status.                                           |
@@ -399,6 +400,42 @@ A budget-stop reason identifies the role, agent/model and fix round of the call,
 the counted total and limit, and a concrete `--budget-tokens` value to raise it.
 Completed plans and changes remain in the summary, including on a budget stop.
 Estimates and output tails cannot provide a hard bound on unreported usage.
+
+**Budget order: `--implement-reserve`.** A planning call cannot be capped while
+it runs, so it can spend most of the budget before an implementer starts, and the
+run then stops as `budget` with no change. With `--implement-reserve <fraction>`
+(0 to 0.9; library option `implementReserve`) the conductor keeps that share of
+`--budget-tokens` for implementation and review. When the plan call ends with more
+than the rest spent, the budget for the remainder of the run is raised to the
+plan's spend plus that share. The run then implements instead of stopping on a plan
+that has already been paid for, no further planner is called, and a planner that
+fails after using its share is not replaced (the implementer gets the task and no
+plan). The summary shows it as `planOverdraft: { planTokens, effectiveBudgetTokens }`
+and the text output prints a line. **The default is 0, which keeps the budget a
+stop: with a reserve, a run may spend past `--budget-tokens` by the plan's
+overshoot** (with 0.5 and a plan that used 2.5 times the budget, the run can spend
+up to 3.5 times it). A plan that stays within its share changes nothing, and a run
+whose implementation and review use more than the share they were kept still ends
+as `budget`. The benchmarks set the reserve to 0.5, see
+[SWE-bench](benchmarks.md#swe-bench-verified). It is a work budget, not a dollar
+limit.
+
+**An implementer that times out with a patch.** If an implement call hits its time
+limit after changing files and no fallback implementer completes, the conductor
+keeps the change and runs verification, telling the verifier that the change may be
+incomplete. If the verifier returns SHIP the run is `ship`; otherwise, whether it
+blocks, fails or runs out of time, the status is `unverified_patch` rather than
+`block` or `failed`, so the patch is not mistaken for a run that produced nothing.
+Fallback implementers are still tried first, and with `--require-repro` a timeout
+is a failure as before.
+
+Each attempt records `timedOut`, `outputChars` (the final message's length),
+`turns` when the CLI reports them (Claude's `num_turns`; Codex does not) and
+`usageSource`: `reported`, `session-log` or `estimated`. The summary has
+`planChars`. For Codex, a library caller that gives the call its own `CODEX_HOME`
+can set `recordSession`, which keeps Codex's session log; when a call times out
+before reporting usage, the last running total in that log is used instead of an
+estimate (still a lower bound, since a request in flight is not counted).
 
 Supply `--pricing pricing.json` to include a numeric `cost` in the JSON summary
 (and estimated USD in text output). It uses the same model-keyed pricing format
