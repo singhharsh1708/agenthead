@@ -662,11 +662,13 @@ unless given. A call is also bounded by what is left of the attempt's time,
 so a role limit above the attempt limit never lengthens an attempt. The values used
 are in `run.json`.
 
-**Budget order.** The conductor keeps half of the token budget for implementation
-and review. A running CLI cannot be capped, so the planner is not interrupted; if
-its call ends having used more than half, the budget for the rest of the run is
-raised to the plan's spend plus that half, and the run goes on to implement
-instead of refusing it. The planner is not called again, and a planner that fails
+**Budget order.** The bench runs the conductor with `implementReserve` 0.5, which
+keeps half of the token budget for implementation and review (an ordinary
+`agenthead run` keeps 0 unless `--implement-reserve` is given). A running CLI
+cannot be capped, so the planner is not interrupted; if its call ends having used
+more than half, the budget for the rest of the run is raised to the plan's spend
+plus that half, and the run goes on to implement instead of refusing it. An attempt
+can therefore spend past `--budget-tokens` by the plan's overshoot. The planner is not called again, and a planner that fails
 after using its half is not replaced: the implementer works from the task alone.
 `planOverdraft` in the attempt's conductor record and `planChars` show when this
 happened. A plan within its half changes nothing, and the budget still ends a run
@@ -765,7 +767,11 @@ That step has not been run on a hosted runner yet, so check the shard log for
 **Cost.** The cap is per shard, so the default is at most 5 × $24 = $120 plus the
 overshoot of one attempt per shard. It is a USD cap on the estimated spend, not on
 the token budget, and it stops the shard between attempts. Spend is priced from
-reported usage, so a timed-out call can make it a little low (see above).
+reported usage, so a timed-out call makes it low: a timed-out Claude call has
+only estimated usage, which can miss most of its tool traffic. The cap is
+therefore checked against a lower bound and can be overshot by more than one
+attempt's budgeted cost. Read the report's lower-bound warning and the job's real
+spend on the Anthropic console, not only the cap.
 
 **Time.** The default is 20 instances × 2 arms × 2 repeats = 80 attempts, 16 per
 shard. An attempt takes up to an hour (the attempt timeout) and a team attempt

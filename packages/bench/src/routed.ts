@@ -8,6 +8,7 @@ import {
   copyCodexAuth,
   executable,
   runTask,
+  BENCH_IMPLEMENT_RESERVE,
   DEFAULT_BUDGET_TOKENS,
   DEFAULT_MAX_ROUNDS,
   type AgentAdapter as NativeAdapter,
@@ -321,6 +322,9 @@ export class RoutedAgentAdapter implements AgentAdapter {
         cwd: context.workspace,
         budgetTokens: config.budgetTokens ?? DEFAULT_BUDGET_TOKENS,
         maxRounds: config.maxRounds ?? DEFAULT_MAX_ROUNDS,
+        // The benchmarks, unlike a user's run, keep half the budget for
+        // implementation: a plan alone must not decide an attempt.
+        implementReserve: BENCH_IMPLEMENT_RESERVE,
         ...(config.roleTimeoutsMs
           ? { roleTimeoutsMs: config.roleTimeoutsMs }
           : {}),

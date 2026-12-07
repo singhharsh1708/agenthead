@@ -19,11 +19,13 @@
   role, the plan's length and, per call, turns, output size, timeout and usage
   source; no file text, gold or test data. New `--shard i/n` splits a seeded sample
   over jobs. `--budget-usd` is confirmed to stop team runs between attempts.
-- Conductor: a plan call that spends more than half of `--budget-tokens` no longer
-  ends the run, or starves implementation, with no patch: the budget for the rest of
-  the run is raised to the plan's spend plus half the budget (`implementReserve`,
-  default 0.5, 0 for the old rule), no second planner is called, and the summary
-  shows `planOverdraft`. An implement call that times out after changing files
+- Conductor: new `implementReserve` option and `agenthead run --implement-reserve
+<fraction>` (0 to 0.9, default 0, so the token budget stays a stop). With a
+  reserve, a plan call that spends more than the rest no longer ends the run, or
+  starves implementation, with no patch: the budget for the remainder is raised to
+  the plan's spend plus the reserve, no second planner is called, and the summary
+  shows `planOverdraft`. This may spend past `--budget-tokens`. The benchmarks use
+  0.5. An implement call that times out after changing files
   and has no fallback that completes now goes to review with its patch, and the
   run ends `unverified_patch` instead of `failed` or `block` unless the verifier
   ships it. Attempts record `timedOut`, `outputChars`, `turns` (Claude) and

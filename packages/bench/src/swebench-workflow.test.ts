@@ -93,14 +93,29 @@ it("splits the sample over a matrix of shards with the time limit and a disk cle
   expect(workflow).toMatch(/timeout-minutes: 270\n\s+continue-on-error: true/);
 });
 
-it("passes the USD cap per shard, and hands the key to the run step and the input check only", () => {
+it("passes the USD cap per shard, and gives the key to the run step alone", () => {
   expect(workflow).toMatch(/--budget-usd "\$BUDGET_USD"/);
   expect(workflow).toMatch(
     /BUDGET_USD: \$\{\{ inputs\.budget_usd_per_shard \}\}/,
   );
+  // The input check learns only whether the secret exists.
+  expect(workflow).toMatch(
+    /HAS_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY != '' \}\}/,
+  );
   const uses = [...workflow.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]);
-  expect(new Set(uses)).toEqual(new Set(["ANTHROPIC_API_KEY"]));
-  expect(uses).toHaveLength(2);
+  expect(uses).toEqual(["ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"]);
+  // Exactly one step is handed the key itself, and it is the bench run.
+  const handed = [
+    ...workflow.matchAll(
+      /^ +ANTHROPIC_API_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}$/gm,
+    ),
+  ];
+  expect(handed).toHaveLength(1);
+  const run = workflow.slice(workflow.indexOf("- id: run"));
+  expect(run.indexOf("ANTHROPIC_API_KEY: ${{ secrets")).toBeGreaterThan(0);
+  expect(run.indexOf("ANTHROPIC_API_KEY: ${{ secrets")).toBeLessThan(
+    run.indexOf("Grade what finished"),
+  );
 });
 
 it("uploads run directories only, never the helper's home where grading data is unpacked", () => {

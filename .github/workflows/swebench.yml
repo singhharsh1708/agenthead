@@ -75,7 +75,8 @@ jobs:
       - id: shards
         name: Validate the inputs and list the shards
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Only whether the secret exists; the key itself goes to the run step alone.
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
           SAMPLE: ${{ inputs.sample }}
           SEED: ${{ inputs.seed }}
           REPEATS: ${{ inputs.repeats }}
@@ -86,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
-          [ -n "$ANTHROPIC_API_KEY" ] || fail "The repository secret ANTHROPIC_API_KEY is not set."
+          [ "$HAS_KEY" = true ] || fail "The repository secret ANTHROPIC_API_KEY is not set."
           whole() { [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -ge "$3" ] || fail "$1 must be a whole number of at least $3, not '$2'."; }
           whole sample "$SAMPLE" 1
           whole seed "$SEED" 0

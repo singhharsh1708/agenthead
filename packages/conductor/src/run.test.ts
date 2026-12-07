@@ -1146,13 +1146,9 @@ it("preserves the real error when every verifier is cooling down after a blocked
   );
 });
 
-it.each([
-  [undefined, undefined],
-  [100_000, 0],
-  [300_000, undefined],
-])(
-  "handles native cache-write overhead with budget %s (implement reserve %s) and identifies the exceeding call",
-  async (budgetTokens, implementReserve) => {
+it.each([undefined, 100_000, 300_000])(
+  "handles native cache-write overhead with budget %s and identifies the exceeding call",
+  async (budgetTokens) => {
     const { adapter, calls } = fake();
     const original = adapter.run.bind(adapter);
     adapter.run = async (options) => ({
@@ -1165,7 +1161,7 @@ it.each([
       },
     });
     const summary = await runTask(
-      { task: "Fix value", cwd, budgetTokens, implementReserve },
+      { task: "Fix value", cwd, budgetTokens },
       {
         adapters: [adapter],
         routeTask: route,
@@ -1336,7 +1332,7 @@ it("lets a plan that spent most of the budget go on to implement and review", as
     verify: 20_000,
   });
   const summary = await selfRun(
-    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    { task: "Fix value", cwd, budgetTokens: 100_000, implementReserve: 0.5 },
     adapter,
   );
   expect(summary.status).toBe("ship");
@@ -1357,7 +1353,7 @@ it("keeps implement and review headroom even when the plan used the whole budget
     verify: 25_000,
   });
   const summary = await selfRun(
-    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    { task: "Fix value", cwd, budgetTokens: 100_000, implementReserve: 0.5 },
     adapter,
   );
   expect(summary.status).toBe("ship");
@@ -1372,7 +1368,7 @@ it("still stops a run whose implement and review overspend the reserve", async (
     verify: 40_000,
   });
   const summary = await selfRun(
-    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    { task: "Fix value", cwd, budgetTokens: 100_000, implementReserve: 0.5 },
     adapter,
   );
   expect(summary.status).toBe("budget");
@@ -1380,14 +1376,14 @@ it("still stops a run whose implement and review overspend the reserve", async (
   expect(summary.reason).toContain("165000/135000");
 });
 
-it("keeps the old rule with implementReserve 0: the plan alone refuses implement", async () => {
+it("stops on the budget by default: the plan alone refuses implement, and nothing is raised", async () => {
   const { adapter, calls } = priced({
     plan: 99_999,
     implement: 20_000,
     verify: 20_000,
   });
   const summary = await selfRun(
-    { task: "Fix value", cwd, budgetTokens: 100_000, implementReserve: 0 },
+    { task: "Fix value", cwd, budgetTokens: 100_000 },
     adapter,
   );
   expect(summary.status).toBe("budget");
@@ -1405,7 +1401,7 @@ it("changes nothing for a plan within its share", async () => {
     verify: 20_000,
   });
   const summary = await selfRun(
-    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    { task: "Fix value", cwd, budgetTokens: 100_000, implementReserve: 0.5 },
     adapter,
   );
   expect(summary.status).toBe("ship");
@@ -1417,7 +1413,7 @@ it("changes nothing for a plan within its share", async () => {
     verify: 40_000,
   });
   const over = await selfRun(
-    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    { task: "Fix value", cwd, budgetTokens: 100_000, implementReserve: 0.5 },
     greedy,
   );
   expect(over.status).toBe("budget");
@@ -1441,7 +1437,7 @@ it("does not call another planner after one used up its share, and implements wi
       role === "plan" ? { ...result, exitCode: 1, finalMessage: "" } : result,
   );
   const summary = await runTask(
-    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    { task: "Fix value", cwd, budgetTokens: 100_000, implementReserve: 0.5 },
     {
       adapters: [adapter],
       routeTask: () =>
@@ -1644,4 +1640,36 @@ it("keeps a safety block as block even when the implementer had timed out with a
   const summary = await selfRun({ task: "Fix value", cwd }, adapter);
   expect(summary.status).toBe("block");
   expect(summary.reason).toContain("main checkout");
+});
+
+it("never spends past the budget by default, however much the plan used", async () => {
+  const { adapter, calls } = priced({
+    plan: 250_000,
+    implement: 1_000,
+    verify: 1_000,
+  });
+  const summary = await selfRun(
+    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    adapter,
+  );
+  expect(summary.status).toBe("budget");
+  expect(summary.reason).toContain("plan call");
+  expect(calls).toHaveLength(1);
+  expect(summary.planOverdraft).toBeUndefined();
+});
+
+it("an explicit reserve spends past the budget by the plan's overshoot", async () => {
+  const { adapter, calls } = priced({
+    plan: 250_000,
+    implement: 1_000,
+    verify: 1_000,
+  });
+  const summary = await selfRun(
+    { task: "Fix value", cwd, budgetTokens: 100_000, implementReserve: 0.5 },
+    adapter,
+  );
+  expect(summary.status).toBe("ship");
+  expect(calls).toHaveLength(3);
+  expect(summary.tokensUsed).toBe(252_000);
+  expect(summary.tokensUsed).toBeGreaterThan(summary.budgetTokens);
 });

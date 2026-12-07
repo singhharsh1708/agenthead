@@ -563,11 +563,13 @@ describe("agenthead run end to end with fake adapters", () => {
     expect(calls.map((call) => call.role)).toEqual(["plan", "implement"]);
   });
 
-  it("lets a plan that used most of the budget go on to implement, and reports the raised budget", () => {
+  it("with --implement-reserve, lets a plan that used most of the budget go on to implement, and reports the raised budget", () => {
     // 1,950 of 2,000 counted tokens: the old rule refused the implement call.
     const { summary, calls } = run({ planTokens: 1900 }, [
       "--budget-tokens",
       "2000",
+      "--implement-reserve",
+      "0.5",
     ]);
     expect(summary.status).toBe("ship");
     expect(summary.planOverdraft).toEqual({
@@ -579,6 +581,21 @@ describe("agenthead run end to end with fake adapters", () => {
       "implement",
       "verify",
     ]);
+  });
+
+  it("keeps the budget a stop by default, and validates --implement-reserve", () => {
+    const { summary, calls } = run({ planTokens: 1990 }, [
+      "--budget-tokens",
+      "2000",
+    ]);
+    expect(summary.status).toBe("budget");
+    expect(summary.planOverdraft).toBeUndefined();
+    expect(calls.map((call) => call.role)).toEqual(["plan"]);
+    for (const bad of ["-0.1", "0.95", "x", ""]) {
+      const result = invoke(["task", `--implement-reserve=${bad}`], {});
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain("--implement-reserve must be a number");
+    }
   });
 
   it("does not dispatch when the estimated prompt would consume the remaining budget", () => {

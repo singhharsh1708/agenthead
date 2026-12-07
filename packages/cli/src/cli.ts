@@ -85,6 +85,9 @@ export const help = `Usage: agenthead <command> [options]
       --quota-cooldown <minutes>          Agent cooldown after rate/quota errors (default 5)
       --experimental-devin               Enable the Devin remote API adapter (DEVIN_API_KEY)
       --max-rounds <0|1|2>                Fix rounds after implementation (default 2)
+      --implement-reserve <fraction>      0 to 0.9 (default 0): keep this share of --budget-tokens
+                                          for implement and review even if the plan overspends.
+                                          May spend past --budget-tokens
       --localize graph                    Give the planner ranked files and functions from the
                                           code graph (off by default; needs graph index)
       --agents <module>                   Override native adapters with a trusted local module;

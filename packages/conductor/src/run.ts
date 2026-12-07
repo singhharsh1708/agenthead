@@ -71,11 +71,12 @@ export const VERIFY_FINDINGS_BYTES = 8 * 1024;
 /** Fix rounds, after the initial implementation. Never more than two. */
 export const DEFAULT_MAX_ROUNDS = 2;
 /**
- * Share of the token budget kept for implementation and review. The planner
- * cannot be limited while it runs, so a plan that spends more than the other
- * half still goes on to implementation (see RunTaskOptions.implementReserve).
+ * Off by default: the token budget is then a stop, as before. See
+ * RunTaskOptions.implementReserve, which can spend past the budget.
  */
-export const DEFAULT_IMPLEMENT_RESERVE = 0.5;
+export const DEFAULT_IMPLEMENT_RESERVE = 0;
+/** What the benchmarks ask for: half the budget stays for implementation and review. */
+export const BENCH_IMPLEMENT_RESERVE = 0.5;
 
 export interface RunTaskOptions {
   task: string;
@@ -87,13 +88,14 @@ export interface RunTaskOptions {
   roleTimeoutsMs?: Partial<Record<RoutingRole, number>>;
   quotaCooldownMinutes?: number;
   /**
-   * Fraction of budgetTokens (0 to 0.9, default 0.5) that implementation and
+   * Fraction of budgetTokens (0 to 0.9, default 0) that implementation and
    * review are guaranteed. A running CLI cannot be capped, so the planner is
    * not interrupted; when its call ends with less than this left, the budget
    * for the rest of the run is raised to plan spend plus this reserve and the
    * run goes on to implement, instead of stopping with no patch. The planner is
-   * not called again. A plan within its share changes nothing. 0 restores the
-   * old rule: a plan that uses up the budget ends the run as "budget".
+   * not called again. A plan within its share changes nothing. THIS MAY SPEND
+   * PAST budgetTokens, by the plan's overshoot. 0 (the default) keeps the budget
+   * a stop: a plan that uses it up ends the run as "budget".
    */
   implementReserve?: number;
   /**

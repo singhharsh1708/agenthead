@@ -361,6 +361,7 @@ are also recorded as inferences.
 | `--verify-timeout <s>`     | `900`                     | Whole seconds per verifier call.                                                                         |
 | `--pricing <file>`         | none                      | Model-keyed USD per million token rates for estimated cost.                                              |
 | `--max-rounds <n>`         | `2`                       | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
+| `--implement-reserve <f>`  | `0`                       | Share (0 to 0.9) of the budget kept for implement and review; may spend past `--budget-tokens`.          |
 | `--localize graph`         | off                       | Give the planner ranked files, functions and lines from the code graph; the summary keeps them.          |
 | `--agents <module>`        | `AGENTHEAD_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
 | `--json`                   | off                       | Print one JSON summary with attempts, usage and ledger status.                                           |
@@ -400,22 +401,24 @@ the counted total and limit, and a concrete `--budget-tokens` value to raise it.
 Completed plans and changes remain in the summary, including on a budget stop.
 Estimates and output tails cannot provide a hard bound on unreported usage.
 
-**Budget order: implementation keeps half.** A planning call cannot be capped while
-it runs, so it can spend most of the budget before an implementer starts. The
-conductor therefore keeps half of `budgetTokens` for implementation and review
-(library option `implementReserve`, a fraction from 0 to 0.9, default 0.5; 0 gives
-the old rule). When the plan call ends with more than half spent, the budget for
-the rest of the run is raised to the plan's spend plus that half. The run then
-implements instead of stopping on a plan that has already been paid for, no
-further planner is called, and a planner that fails after using its half is not
-replaced (the implementer gets the task and no plan). The summary shows it as
-`planOverdraft: { planTokens, effectiveBudgetTokens }` and the text output prints a
-line. A plan that stays within its half changes nothing, and a run whose
-implementation and review use more than the half they were kept still ends as
-`budget`. Before, a plan that used the whole budget ended the run as `budget` with
-no change, and one that used nearly all of it could have its implement call
-refused. A run that raises the budget can spend up to the plan's overshoot more
-than `--budget-tokens`; it is a work budget, not a dollar limit.
+**Budget order: `--implement-reserve`.** A planning call cannot be capped while
+it runs, so it can spend most of the budget before an implementer starts, and the
+run then stops as `budget` with no change. With `--implement-reserve <fraction>`
+(0 to 0.9; library option `implementReserve`) the conductor keeps that share of
+`--budget-tokens` for implementation and review. When the plan call ends with more
+than the rest spent, the budget for the remainder of the run is raised to the
+plan's spend plus that share. The run then implements instead of stopping on a plan
+that has already been paid for, no further planner is called, and a planner that
+fails after using its share is not replaced (the implementer gets the task and no
+plan). The summary shows it as `planOverdraft: { planTokens, effectiveBudgetTokens }`
+and the text output prints a line. **The default is 0, which keeps the budget a
+stop: with a reserve, a run may spend past `--budget-tokens` by the plan's
+overshoot** (with 0.5 and a plan that used 2.5 times the budget, the run can spend
+up to 3.5 times it). A plan that stays within its share changes nothing, and a run
+whose implementation and review use more than the share they were kept still ends
+as `budget`. The benchmarks set the reserve to 0.5, see
+[SWE-bench](benchmarks.md#swe-bench-verified). It is a work budget, not a dollar
+limit.
 
 **An implementer that times out with a patch.** If an implement call hits its time
 limit after changing files and no fallback implementer completes, the conductor
