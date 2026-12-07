@@ -1,0 +1,245 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildSwebenchReport,
+  pairedDifference,
+  paretoFrontier,
+  renderSwebenchMarkdown,
+  summarizeSeries,
+  type SwebenchRecord,
+} from "./swebench-report.js";
+
+function record(
+  instanceId: string,
+  arm: "baseline" | "agenthead",
+  repeat: number,
+  resolved: boolean,
+  cost: number,
+  extra: Partial<SwebenchRecord> = {},
+): SwebenchRecord {
+  return {
+    instanceId,
+    repo: instanceId.split("-")[0]!.replace("__", "/"),
+    label: "team",
+    arm,
+    repeat,
+    status: resolved ? "resolved" : "unresolved",
+    resolved,
+    verifiedSuccess: resolved,
+    cost,
+    inputTokens: 100,
+    cachedTokens: 50,
+    cacheWriteTokens: 10,
+    outputTokens: 20,
+    wallTimeMs: 1000,
+    ...extra,
+  };
+}
+
+// Three instances, two repeats each.
+const baseline = [
+  record("a__a-1", "baseline", 1, true, 1.0),
+  record("a__a-1", "baseline", 2, false, 0.5),
+  record("a__a-2", "baseline", 1, false, 0.4),
+  record("a__a-2", "baseline", 2, false, 0.6),
+  record("b__b-1", "baseline", 1, true, 0.3),
+  record("b__b-1", "baseline", 2, true, 0.2),
+];
+const agenthead = [
+  record("a__a-1", "agenthead", 1, true, 0.4),
+  record("a__a-1", "agenthead", 2, true, 0.4),
+  record("a__a-2", "agenthead", 1, false, 0.3),
+  record("a__a-2", "agenthead", 2, true, 0.3),
+  record("b__b-1", "agenthead", 1, true, 0.2),
+  record("b__b-1", "agenthead", 2, true, 0.2),
+];
+
+describe("summarizeSeries", () => {
+  const s = summarizeSeries("team/baseline", baseline);
+
+  it("counts tasks, attempts and successes", () => {
+    expect([s.tasks, s.attempts, s.resolved]).toEqual([3, 6, 3]);
+    expect(s.resolveRate).toBe(0.5);
+  });
+
+  it("charges failed attempts to the cost per resolved", () => {
+    expect(s.totalCost).toBeCloseTo(3.0, 12);
+    expect(s.costPerResolved).toBeCloseTo(1.0, 12);
+    expect(s.meanCostPerAttempt).toBeCloseTo(0.5, 12);
+  });
+
+  it("sums tokens and time", () => {
+    expect([
+      s.inputTokens,
+      s.cachedTokens,
+      s.cacheWriteTokens,
+      s.outputTokens,
+    ]).toEqual([600, 300, 60, 120]);
+    expect(s.wallTimeMs).toBe(6000);
+  });
+
+  it("has no cost per resolved when nothing resolved", () => {
+    const none = summarizeSeries("x/baseline", [
+      record("a__a-1", "baseline", 1, false, 1),
+      record("a__a-2", "baseline", 1, false, 1),
+    ]);
+    expect(none.costPerResolved).toBeNull();
+    expect(none.costPerResolvedCi).toBeNull();
+    expect(none.resolveRate).toBe(0);
+  });
+
+  it("keeps the interval of a rate inside [0, 1] and around it", () => {
+    const [low, high] = s.resolveRateCi!;
+    expect(low).toBeGreaterThanOrEqual(0);
+    expect(high).toBeLessThanOrEqual(1);
+    expect(low).toBeLessThanOrEqual(0.5);
+    expect(high).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it("counts ungraded attempts as unresolved errors", () => {
+    const withError = summarizeSeries("x/baseline", [
+      record("a__a-1", "baseline", 1, false, 1, { status: "error" }),
+      record("a__a-2", "baseline", 1, true, 1),
+    ]);
+    expect(withError.errors).toBe(1);
+    expect(withError.attempts).toBe(2);
+    expect(withError.resolved).toBe(1);
+  });
+
+  it("separates verified successes from resolved", () => {
+    const v = summarizeSeries("x/baseline", [
+      record("a__a-1", "baseline", 1, true, 2, { verifiedSuccess: false }),
+      record("a__a-2", "baseline", 1, true, 2),
+    ]);
+    expect(v.resolved).toBe(2);
+    expect(v.verifiedSuccesses).toBe(1);
+    expect(v.costPerVerifiedSuccess).toBe(4);
+  });
+
+  it("is repeatable", () => {
+    expect(summarizeSeries("team/baseline", baseline)).toEqual(s);
+  });
+});
+
+describe("paretoFrontier", () => {
+  it("drops points that cost more and resolve less", () => {
+    expect(
+      paretoFrontier([
+        { cost: 1, rate: 0.5 },
+        { cost: 2, rate: 0.4 },
+        { cost: 3, rate: 0.9 },
+        { cost: 0.5, rate: 0.1 },
+      ]),
+    ).toEqual([true, false, true, true]);
+  });
+
+  it("keeps identical points and a lone point", () => {
+    expect(paretoFrontier([{ cost: 1, rate: 1 }])).toEqual([true]);
+    expect(
+      paretoFrontier([
+        { cost: 1, rate: 1 },
+        { cost: 1, rate: 1 },
+      ]),
+    ).toEqual([true, true]);
+  });
+
+  it("drops a point that ties on one axis and loses on the other", () => {
+    expect(
+      paretoFrontier([
+        { cost: 1, rate: 0.5 },
+        { cost: 1, rate: 0.6 },
+      ]),
+    ).toEqual([false, true]);
+  });
+});
+
+describe("pairedDifference", () => {
+  const records = [...baseline, ...agenthead];
+  const d = pairedDifference("team/agenthead", "team/baseline", records);
+
+  it("subtracts control from treatment per task set", () => {
+    expect(d.tasks).toBe(3);
+    // 5 of 6 against 3 of 6.
+    expect(d.resolveRateDiffPp).toBeCloseTo((5 / 6 - 3 / 6) * 100, 10);
+    // 1.8 / 5 against 3.0 / 3.
+    expect(d.costPerResolvedChangePct).toBeCloseTo((1.8 / 5 / 1 - 1) * 100, 10);
+  });
+
+  it("gives intervals that contain the estimate here", () => {
+    const [low, high] = d.resolveRateDiffCi!;
+    expect(low).toBeLessThanOrEqual(d.resolveRateDiffPp);
+    expect(high).toBeGreaterThanOrEqual(d.resolveRateDiffPp);
+  });
+
+  it("uses only instances both series ran", () => {
+    const partial = pairedDifference("team/agenthead", "team/baseline", [
+      ...baseline,
+      ...agenthead.filter((r) => r.instanceId !== "b__b-1"),
+    ]);
+    expect(partial.tasks).toBe(2);
+  });
+
+  it("refuses series that share no instance", () => {
+    expect(() =>
+      pairedDifference("team/agenthead", "team/baseline", [
+        record("a__a-1", "agenthead", 1, true, 1),
+        record("a__a-2", "baseline", 1, true, 1),
+      ]),
+    ).toThrow("No instances in both");
+  });
+});
+
+describe("buildSwebenchReport", () => {
+  const report = buildSwebenchReport(
+    [...baseline, ...agenthead],
+    [{ seed: 1 }],
+  );
+
+  it("has one series per run label and arm, with a paired row per label", () => {
+    expect(report.series.map((s) => s.series)).toEqual([
+      "team/agenthead",
+      "team/baseline",
+    ]);
+    expect(report.paired).toHaveLength(1);
+    expect(report.paired[0]!.treatment).toBe("team/agenthead");
+  });
+
+  it("marks the pack arm as the frontier here: cheaper and better", () => {
+    expect(
+      report.series.find((s) => s.series === "team/agenthead")!.pareto,
+    ).toBe(true);
+    expect(
+      report.series.find((s) => s.series === "team/baseline")!.pareto,
+    ).toBe(false);
+  });
+
+  it("records the bootstrap settings and every attempt", () => {
+    expect(report.bootstrap).toMatchObject({ resamples: 20_000, seed: 1 });
+    expect(report.records).toHaveLength(12);
+    expect(report.tasks.map((t) => t.instanceId)).toEqual([
+      "a__a-1",
+      "a__a-2",
+      "b__b-1",
+    ]);
+    expect(report.tasks[1]!.results["team/baseline"]).toMatchObject({
+      attempts: 2,
+      resolved: 0,
+    });
+  });
+
+  it("renders every table", () => {
+    const markdown = renderSwebenchMarkdown(report);
+    expect(markdown).toContain("# SWE-bench Verified");
+    expect(markdown).toContain("| team/baseline | 3 | 6 | 3 | 50.0% |");
+    expect(markdown).toContain("Pack against no pack");
+    expect(markdown).toContain("Pareto: cost against resolve rate");
+    expect(markdown).toContain("| a__a-2 |");
+    expect(markdown).toContain("20,000 resamples, seed 1");
+    expect(markdown).toContain("official SWE-bench harness");
+  });
+
+  it("does not pair a label that ran only one arm", () => {
+    const one = buildSwebenchReport(baseline);
+    expect(one.paired).toEqual([]);
+    expect(one.series[0]!.pareto).toBe(true);
+  });
+});
