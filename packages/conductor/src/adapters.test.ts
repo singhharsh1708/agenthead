@@ -893,6 +893,142 @@ describe("native adapters (fake binaries only)", () => {
     await waitForExit([Number(await readFile(join(cwd, "pid"), "utf8"))]);
   }, 10_000);
 
+  it("reports Claude's turn count", async () => {
+    await fake(emit({ type: "result", usage: claudeUsage, num_turns: 9 }));
+    const result = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+    });
+    expect(result.turns).toBe(9);
+    await fake(emit({ type: "result", usage: claudeUsage, num_turns: -1 }));
+    expect(
+      (await new ClaudeAgentAdapter({ binary, env }).run({ prompt: "t", cwd }))
+        .turns,
+    ).toBeUndefined();
+  });
+
+  describe("Codex session log", () => {
+    // What Codex writes under CODEX_HOME/sessions: running totals per response.
+    const rollout = (...totals: object[]) =>
+      `const dir = require('node:path').join(process.env.CODEX_HOME, 'sessions', '2026', '12', '07');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(require('node:path').join(dir, 'rollout-test.jsonl'), ${JSON.stringify(
+        [
+          JSON.stringify({ type: "session_meta", payload: {} }),
+          ...totals.map((total) =>
+            JSON.stringify({
+              type: "event_msg",
+              payload: {
+                type: "token_count",
+                info: { total_token_usage: total },
+              },
+            }),
+          ),
+          "not json at all",
+        ].join("\n"),
+      )});`;
+    const hang = `process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);`;
+    const logged = {
+      input_tokens: 5000,
+      cached_input_tokens: 3000,
+      cache_write_input_tokens: 0,
+      output_tokens: 300,
+      reasoning_output_tokens: 100,
+    };
+
+    it("keeps the session log, so a call cut off by its timeout still has usage", async () => {
+      await fake(
+        record +
+          rollout({ ...logged, input_tokens: 10, output_tokens: 1 }, logged) +
+          hang,
+      );
+      const result = await new CodexAgentAdapter({ binary, env }).run({
+        prompt: "task",
+        cwd,
+        timeoutMs: 1000,
+        recordSession: true,
+      });
+      expect((await recordings()).args).not.toContain("--ephemeral");
+      expect(result).toMatchObject({
+        timedOut: true,
+        usageSource: "session-log",
+        usage: {
+          inputTokens: 5000,
+          cachedTokens: 3000,
+          cacheWriteTokens: 0,
+          outputTokens: 300,
+          reasoningTokens: 100,
+        },
+      });
+    }, 10_000);
+
+    it("leaves a call that reported its usage as reported, unless the log holds more", async () => {
+      await fake(
+        emit({ type: "turn.completed", usage: codexUsage }) + rollout(logged),
+      );
+      const bigger = await new CodexAgentAdapter({ binary, env }).run({
+        prompt: "task",
+        cwd,
+        recordSession: true,
+      });
+      // Not timed out, and usage was reported: the log is not consulted.
+      expect(bigger.usageSource).toBeUndefined();
+      expect(bigger.usage?.inputTokens).toBe(100);
+      await fake(
+        emit({ type: "turn.completed", usage: codexUsage }) +
+          rollout(logged) +
+          hang,
+      );
+      const timedOut = await new CodexAgentAdapter({ binary, env }).run({
+        prompt: "task",
+        cwd,
+        timeoutMs: 1000,
+        recordSession: true,
+      });
+      expect(timedOut.usageSource).toBe("session-log");
+      expect(timedOut.usage?.inputTokens).toBe(5000);
+      await fake(
+        emit({
+          type: "turn.completed",
+          usage: { ...codexUsage, input_tokens: 90_000 },
+        }) +
+          rollout(logged) +
+          hang,
+      );
+      const reportedMore = await new CodexAgentAdapter({ binary, env }).run({
+        prompt: "task",
+        cwd,
+        timeoutMs: 1000,
+        recordSession: true,
+      });
+      expect(reportedMore.usageSource).toBeUndefined();
+      expect(reportedMore.usage?.inputTokens).toBe(90_000);
+    }, 20_000);
+
+    it("stays ephemeral and ignores logs unless asked", async () => {
+      await fake(record + rollout(logged) + hang);
+      const result = await new CodexAgentAdapter({ binary, env }).run({
+        prompt: "task",
+        cwd,
+        timeoutMs: 1000,
+      });
+      expect((await recordings()).args).toContain("--ephemeral");
+      expect(result.usage).toBeUndefined();
+      expect(result.usageSource).toBeUndefined();
+    }, 10_000);
+
+    it("ignores a log whose counts do not add up", async () => {
+      await fake(rollout({ ...logged, cached_input_tokens: 6000 }) + hang);
+      const result = await new CodexAgentAdapter({ binary, env }).run({
+        prompt: "task",
+        cwd,
+        timeoutMs: 1000,
+        recordSession: true,
+      });
+      expect(result.usage).toBeUndefined();
+    }, 10_000);
+  });
+
   it("handles early stdin closure and rejects invalid deadlines", async () => {
     await fake("process.exit(5);");
     const adapter = new ClaudeAgentAdapter({ binary, env });

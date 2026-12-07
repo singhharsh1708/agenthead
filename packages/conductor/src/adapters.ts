@@ -1,6 +1,8 @@
 import type { RoutingRole } from "@agenthead/core";
 import { agentLaunch } from "./windows-launch.js";
 import { execFile } from "node:child_process";
+import { open, readdir, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { readCodexCredentials } from "./codex-auth.js";
 import {
@@ -41,6 +43,12 @@ export interface RunOptions {
   /** Request sandboxed Bash in a disposable verification workspace; fail closed. */
   allowBash?: boolean;
   timeoutMs?: number;
+  /**
+   * Codex only: keep the CLI's session log (drops --ephemeral), so a call that
+   * ends before it reports usage can still be read from the log. The log goes
+   * under env.CODEX_HOME; the caller must give it a home of its own and delete it.
+   */
+  recordSession?: boolean;
   /** Overrides the adapter's environment (process.env by default). */
   env?: Readonly<NodeJS.ProcessEnv>;
   signal?: AbortSignal;
@@ -51,6 +59,10 @@ export interface RunResult {
   exitCode: number | null;
   /** Absent when no valid token usage was reported. */
   usage?: TokenUsage;
+  /** "session-log" when usage was read from the CLI's log; absent means the CLI reported it. */
+  usageSource?: "session-log";
+  /** Model turns, when the CLI reports them (Claude's num_turns). */
+  turns?: number;
   /** Paths whose Git status changed during the run, relative to cwd. */
   changedFiles: string[];
   /** Final assistant text (stdout fallback), capped at 256 KiB with a marker. */
@@ -179,6 +191,79 @@ async function gitStatus(
   }
 }
 
+const SESSION_LOG_BYTES = 16 * 1024 * 1024;
+
+async function rolloutFiles(directory: string): Promise<string[]> {
+  const found: string[] = [];
+  const entries = await readdir(directory, { withFileTypes: true }).catch(
+    () => [],
+  );
+  for (const entry of entries) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) found.push(...(await rolloutFiles(path)));
+    else if (/^rollout-.*\.jsonl$/.test(entry.name)) found.push(path);
+  }
+  return found;
+}
+
+/**
+ * Usage from the session logs Codex writes under CODEX_HOME/sessions: each
+ * file's last token_count event holds the running total. It covers every model
+ * response that finished, so for a call that timed out it is a lower bound.
+ */
+export async function readCodexSessionUsage(
+  home: string,
+): Promise<TokenUsage | undefined> {
+  let total: TokenUsage | undefined;
+  for (const file of await rolloutFiles(join(home, "sessions"))) {
+    try {
+      const size = (await stat(file)).size;
+      const length = Math.min(size, SESSION_LOG_BYTES);
+      const handle = await open(file, "r");
+      let text: string;
+      try {
+        const buffer = Buffer.alloc(length);
+        await handle.read(buffer, 0, length, size - length);
+        text = buffer.toString("utf8");
+      } finally {
+        await handle.close();
+      }
+      let last: TokenUsage | undefined;
+      for (const line of text.split("\n")) {
+        if (!line.includes('"total_token_usage"')) continue;
+        try {
+          const event = object(JSON.parse(line));
+          const payload = object(event?.payload);
+          if (payload?.type !== "token_count") continue;
+          const info = object(payload.info);
+          const usage = parseCodexUsage(info?.total_token_usage);
+          if (
+            usage.cachedTokens + usage.cacheWriteTokens <= usage.inputTokens &&
+            (usage.reasoningTokens ?? 0) <= usage.outputTokens
+          )
+            last = usage;
+        } catch {
+          /* A cut first line or a malformed record: skip it, never invent usage. */
+        }
+      }
+      if (!last) continue;
+      if (!total) total = last;
+      else
+        for (const key of [
+          "inputTokens",
+          "outputTokens",
+          "cachedTokens",
+          "cacheWriteTokens",
+          "reasoningTokens",
+        ] as const)
+          total[key] = (total[key] ?? 0) + (last[key] ?? 0);
+    } catch {
+      /* An unreadable log is no usage. */
+    }
+  }
+  return total;
+}
+
 /** Bounded JSON records, separate from diagnostic tails, so early usage survives. */
 class UsageReader {
   #pending = "";
@@ -190,6 +275,7 @@ class UsageReader {
   #stdoutTruncated = false;
   #events = false;
   #finalMessage?: string;
+  #turns?: number;
   constructor(readonly kind: string) {}
 
   append(chunk: string): void {
@@ -230,6 +316,13 @@ class UsageReader {
       if (this.kind !== "codex" && event.type === "result") {
         if (typeof event.result === "string")
           this.#finalMessage = messagePrefix(event.result);
+        if (
+          this.kind === "claude" &&
+          typeof event.num_turns === "number" &&
+          Number.isSafeInteger(event.num_turns) &&
+          event.num_turns >= 0
+        )
+          this.#turns = event.num_turns;
       } else if (this.kind !== "claude" && event.type === "item.completed") {
         const item = object(event.item);
         if (item?.type === "agent_message" && typeof item.text === "string")
@@ -273,6 +366,10 @@ class UsageReader {
   get finalMessage(): string {
     return this.#finalMessage ?? (this.#events ? "" : this.#stdout);
   }
+
+  get turns(): number | undefined {
+    return this.#turns;
+  }
 }
 
 class NativeAdapter implements AgentAdapter {
@@ -295,7 +392,7 @@ class NativeAdapter implements AgentAdapter {
       return [
         "exec",
         "--json",
-        "--ephemeral",
+        ...(options.recordSession ? [] : ["--ephemeral"]),
         "--skip-git-repo-check",
         "-s",
         permissions,
@@ -450,9 +547,28 @@ class NativeAdapter implements AgentAdapter {
       stderr.append(
         "\nGit status unavailable (non-Git cwd or failed snapshot); changedFiles is empty.\n",
       );
+    let usage = reader.finish();
+    let usageSource: "session-log" | undefined;
+    if (
+      this.kind === "codex" &&
+      options.recordSession &&
+      env.CODEX_HOME &&
+      (timedOut || !usage)
+    ) {
+      // The CLI reports usage only when a turn completes; a call cut off before
+      // that has still been counted in its session log.
+      const logged = await readCodexSessionUsage(env.CODEX_HOME);
+      const size = (u: TokenUsage) => u.inputTokens + u.outputTokens;
+      if (logged && (!usage || size(logged) > size(usage))) {
+        usage = logged;
+        usageSource = "session-log";
+      }
+    }
     return {
       exitCode,
-      usage: reader.finish(),
+      usage,
+      ...(usageSource ? { usageSource } : {}),
+      ...(reader.turns === undefined ? {} : { turns: reader.turns }),
       finalMessage: scrubFinalMessage(reader.finalMessage, env, secrets),
       changedFiles,
       timedOut,

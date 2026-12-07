@@ -295,6 +295,11 @@ export async function conductorRun(
         `${summary.status.toUpperCase()}: ${summary.reason}`,
         `Task: ${summary.taskId}`,
         `Fix rounds: ${summary.fixRounds}/${maxRounds}; tokens: ${summary.tokensUsed}/${summary.budgetTokens}${summary.estimatedUsage ? " (includes estimates)" : ""}`,
+        ...(summary.planOverdraft
+          ? [
+              `Plan used ${summary.planOverdraft.planTokens} of ${summary.budgetTokens} tokens, more than its half; the budget for implementation and review was raised to ${summary.planOverdraft.effectiveBudgetTokens}`,
+            ]
+          : []),
         ...(summary.cost === undefined
           ? []
           : [`Estimated cost (USD): ${summary.cost}`]),

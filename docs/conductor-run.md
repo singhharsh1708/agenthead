@@ -400,6 +400,40 @@ the counted total and limit, and a concrete `--budget-tokens` value to raise it.
 Completed plans and changes remain in the summary, including on a budget stop.
 Estimates and output tails cannot provide a hard bound on unreported usage.
 
+**Budget order: implementation keeps half.** A planning call cannot be capped while
+it runs, so it can spend most of the budget before an implementer starts. The
+conductor therefore keeps half of `budgetTokens` for implementation and review
+(library option `implementReserve`, a fraction from 0 to 0.9, default 0.5; 0 gives
+the old rule). When the plan call ends with more than half spent, the budget for
+the rest of the run is raised to the plan's spend plus that half. The run then
+implements instead of stopping on a plan that has already been paid for, no
+further planner is called, and a planner that fails after using its half is not
+replaced (the implementer gets the task and no plan). The summary shows it as
+`planOverdraft: { planTokens, effectiveBudgetTokens }` and the text output prints a
+line. A plan that stays within its half changes nothing, and a run whose
+implementation and review use more than the half they were kept still ends as
+`budget`. Before, a plan that used the whole budget ended the run as `budget` with
+no change, and one that used nearly all of it could have its implement call
+refused. A run that raises the budget can spend up to the plan's overshoot more
+than `--budget-tokens`; it is a work budget, not a dollar limit.
+
+**An implementer that times out with a patch.** If an implement call hits its time
+limit after changing files and no fallback implementer completes, the conductor
+keeps the change and runs verification, telling the verifier that the change may be
+incomplete. If the verifier returns SHIP the run is `ship`; otherwise, whether it
+blocks, fails or runs out of time, the status is `unverified_patch` rather than
+`block` or `failed`, so the patch is not mistaken for a run that produced nothing.
+Fallback implementers are still tried first, and with `--require-repro` a timeout
+is a failure as before.
+
+Each attempt records `timedOut`, `outputChars` (the final message's length),
+`turns` when the CLI reports them (Claude's `num_turns`; Codex does not) and
+`usageSource`: `reported`, `session-log` or `estimated`. The summary has
+`planChars`. For Codex, a library caller that gives the call its own `CODEX_HOME`
+can set `recordSession`, which keeps Codex's session log; when a call times out
+before reporting usage, the last running total in that log is used instead of an
+estimate (still a lower bound, since a request in flight is not counted).
+
 Supply `--pricing pricing.json` to include a numeric `cost` in the JSON summary
 (and estimated USD in text output). It uses the same model-keyed pricing format
 as [benchmarks](benchmarks.md): `input`, `output`, `cached`, and optional

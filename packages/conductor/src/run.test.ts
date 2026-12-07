@@ -1146,9 +1146,13 @@ it("preserves the real error when every verifier is cooling down after a blocked
   );
 });
 
-it.each([undefined, 100_000, 300_000])(
-  "handles native cache-write overhead with budget %s and identifies the exceeding call",
-  async (budgetTokens) => {
+it.each([
+  [undefined, undefined],
+  [100_000, 0],
+  [300_000, undefined],
+])(
+  "handles native cache-write overhead with budget %s (implement reserve %s) and identifies the exceeding call",
+  async (budgetTokens, implementReserve) => {
     const { adapter, calls } = fake();
     const original = adapter.run.bind(adapter);
     adapter.run = async (options) => ({
@@ -1161,7 +1165,7 @@ it.each([undefined, 100_000, 300_000])(
       },
     });
     const summary = await runTask(
-      { task: "Fix value", cwd, budgetTokens },
+      { task: "Fix value", cwd, budgetTokens, implementReserve },
       {
         adapters: [adapter],
         routeTask: route,
@@ -1280,3 +1284,364 @@ it.each(localizeCases)(
     }
   },
 );
+
+const roleOf = (prompt: string) =>
+  prompt.startsWith("Plan")
+    ? "plan"
+    : /^(Implement|Fix the review)/.test(prompt)
+      ? "implement"
+      : "verify";
+const spend = (tokens: number) => ({
+  inputTokens: tokens - 10,
+  outputTokens: 10,
+  cachedTokens: 0,
+  cacheWriteTokens: 0,
+});
+
+/** A fake whose calls cost the given counted tokens per role. */
+function priced(
+  tokens: Record<"plan" | "implement" | "verify", number>,
+  change: (
+    role: string,
+    result: Awaited<ReturnType<AgentAdapter["run"]>>,
+  ) => Awaited<ReturnType<AgentAdapter["run"]>> = (_, result) => result,
+) {
+  const { adapter, calls } = fake();
+  const original = adapter.run.bind(adapter);
+  adapter.run = async (options) => {
+    const role = roleOf(options.prompt) as "plan" | "implement" | "verify";
+    return change(role, {
+      ...(await original(options)),
+      usage: spend(tokens[role]),
+    });
+  };
+  return { adapter, calls };
+}
+const selfRun = (
+  options: Parameters<typeof runTask>[0],
+  adapter: AgentAdapter,
+) =>
+  runTask(options, {
+    adapters: [adapter],
+    routeTask: route,
+    routingConfig: {},
+    verificationMode: "self",
+  });
+
+it("lets a plan that spent most of the budget go on to implement and review", async () => {
+  // 85k of 100k, as on a SWE-bench instance: implement used to be refused.
+  const { adapter, calls } = priced({
+    plan: 85_000,
+    implement: 20_000,
+    verify: 20_000,
+  });
+  const summary = await selfRun(
+    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    adapter,
+  );
+  expect(summary.status).toBe("ship");
+  expect(calls).toHaveLength(3);
+  expect(summary.planOverdraft).toEqual({
+    planTokens: 85_000,
+    effectiveBudgetTokens: 135_000,
+  });
+  expect(summary.budgetTokens).toBe(100_000);
+  expect(summary.tokensUsed).toBe(125_000);
+  expect(summary.planChars).toBe(summary.plan.length);
+});
+
+it("keeps implement and review headroom even when the plan used the whole budget", async () => {
+  const { adapter, calls } = priced({
+    plan: 150_000,
+    implement: 25_000,
+    verify: 25_000,
+  });
+  const summary = await selfRun(
+    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    adapter,
+  );
+  expect(summary.status).toBe("ship");
+  expect(calls).toHaveLength(3);
+  expect(summary.planOverdraft?.effectiveBudgetTokens).toBe(200_000);
+});
+
+it("still stops a run whose implement and review overspend the reserve", async () => {
+  const { adapter } = priced({
+    plan: 85_000,
+    implement: 40_000,
+    verify: 40_000,
+  });
+  const summary = await selfRun(
+    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    adapter,
+  );
+  expect(summary.status).toBe("budget");
+  expect(summary.reason).toContain("verify call");
+  expect(summary.reason).toContain("165000/135000");
+});
+
+it("keeps the old rule with implementReserve 0: the plan alone refuses implement", async () => {
+  const { adapter, calls } = priced({
+    plan: 99_999,
+    implement: 20_000,
+    verify: 20_000,
+  });
+  const summary = await selfRun(
+    { task: "Fix value", cwd, budgetTokens: 100_000, implementReserve: 0 },
+    adapter,
+  );
+  expect(summary.status).toBe("budget");
+  expect(summary.reason).toContain(
+    "Token budget reached before implement call",
+  );
+  expect(calls).toHaveLength(1);
+  expect(summary.planOverdraft).toBeUndefined();
+});
+
+it("changes nothing for a plan within its share", async () => {
+  const { adapter } = priced({
+    plan: 40_000,
+    implement: 20_000,
+    verify: 20_000,
+  });
+  const summary = await selfRun(
+    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    adapter,
+  );
+  expect(summary.status).toBe("ship");
+  expect(summary.planOverdraft).toBeUndefined();
+  // And the budget still binds: it was not raised.
+  const { adapter: greedy } = priced({
+    plan: 40_000,
+    implement: 40_000,
+    verify: 40_000,
+  });
+  const over = await selfRun(
+    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    greedy,
+  );
+  expect(over.status).toBe("budget");
+  expect(over.reason).toContain("verify call");
+});
+
+it.each([-0.1, 0.95, Number.NaN])(
+  "rejects implementReserve %s",
+  async (reserve) => {
+    const { adapter } = fake();
+    await expect(
+      selfRun({ task: "Fix value", cwd, implementReserve: reserve }, adapter),
+    ).rejects.toThrow("implementReserve");
+  },
+);
+
+it("does not call another planner after one used up its share, and implements without a plan", async () => {
+  const { adapter, calls } = priced(
+    { plan: 85_000, implement: 20_000, verify: 20_000 },
+    (role, result) =>
+      role === "plan" ? { ...result, exitCode: 1, finalMessage: "" } : result,
+  );
+  const summary = await runTask(
+    { task: "Fix value", cwd, budgetTokens: 100_000 },
+    {
+      adapters: [adapter],
+      routeTask: () =>
+        route().map((step) => ({
+          ...step,
+          fallbacks:
+            step.role === "plan" ? [{ ...step, model: "second-planner" }] : [],
+        })),
+      routingConfig: {},
+      verificationMode: "self",
+    },
+  );
+  expect(summary.status).toBe("ship");
+  expect(calls.filter((call) => call.prompt.startsWith("Plan"))).toHaveLength(
+    1,
+  );
+  expect(calls).toHaveLength(3);
+  expect(summary.plan).toBe("");
+  expect(
+    calls.find((call) => call.prompt.startsWith("Implement"))!.prompt,
+  ).toContain("no plan");
+});
+
+it("records a call's output size, turns, usage source and timeout", async () => {
+  const { adapter } = priced(
+    { plan: 1_000, implement: 1_000, verify: 1_000 },
+    (role, result) => ({
+      ...result,
+      ...(role === "plan" ? { turns: 7 } : {}),
+      ...(role === "verify" ? { usageSource: "session-log" as const } : {}),
+    }),
+  );
+  const summary = await selfRun({ task: "Fix value", cwd }, adapter);
+  const [plan, implement, verify] = summary.attempts;
+  expect(plan).toMatchObject({
+    role: "plan",
+    turns: 7,
+    outputChars: "Fix the value.".length,
+    usageSource: "reported",
+    estimated: false,
+  });
+  expect(implement!.turns).toBeUndefined();
+  expect(verify!.usageSource).toBe("session-log");
+});
+
+it("marks a timed-out call with no usage as an estimate", async () => {
+  const { adapter } = priced(
+    { plan: 1_000, implement: 1_000, verify: 1_000 },
+    (role, result) =>
+      role === "plan"
+        ? { ...result, usage: undefined, exitCode: null, timedOut: true }
+        : result,
+  );
+  const summary = await selfRun({ task: "Fix value", cwd }, adapter);
+  expect(summary.status).toBe("failed");
+  expect(summary.attempts[0]).toMatchObject({
+    role: "plan",
+    timedOut: true,
+    estimated: true,
+    usageSource: "estimated",
+  });
+  expect(summary.estimatedUsage).toBe(true);
+});
+
+const verifyBlocks = (
+  role: string,
+  result: Awaited<ReturnType<AgentAdapter["run"]>>,
+) =>
+  role === "verify"
+    ? {
+        ...result,
+        finalMessage:
+          'CHECK: {"command":"x","exitCode":1,"output":"no"}\nVERDICT: BLOCK',
+      }
+    : result;
+
+it("reports a timed-out implement call that left a patch as unverified_patch, not failed", async () => {
+  const { adapter, calls } = priced(
+    { plan: 1_000, implement: 1_000, verify: 1_000 },
+    (role, result) =>
+      role === "implement"
+        ? { ...result, exitCode: null, timedOut: true }
+        : verifyBlocks(role, result),
+  );
+  const summary = await selfRun(
+    { task: "Fix value", cwd, maxRounds: 0 },
+    adapter,
+  );
+  expect(summary.status).toBe("unverified_patch");
+  expect(summary.reason).toContain("timed out");
+  expect(summary.changedFiles).toEqual(["value.txt"]);
+  // Verification still ran, and was told the change may be incomplete.
+  const review = calls.find((call) => call.prompt.startsWith("Independently"))!;
+  expect(review.prompt).toContain("ran out of time");
+  expect(summary.attempts.find((a) => a.role === "implement")).toMatchObject({
+    timedOut: true,
+  });
+});
+
+it("lets the verifier ship a timed-out patch it reviewed", async () => {
+  const { adapter } = priced(
+    { plan: 1_000, implement: 1_000, verify: 1_000 },
+    (role, result) =>
+      role === "implement"
+        ? { ...result, exitCode: null, timedOut: true }
+        : result,
+  );
+  const summary = await selfRun({ task: "Fix value", cwd }, adapter);
+  expect(summary.status).toBe("ship");
+  expect(summary.reason).toContain("possibly partial");
+});
+
+it("reports unverified_patch when time ran out before the verifier could answer", async () => {
+  const { adapter } = priced(
+    { plan: 1_000, implement: 1_000, verify: 1_000 },
+    (role, result) =>
+      role === "implement"
+        ? { ...result, exitCode: null, timedOut: true }
+        : role === "verify"
+          ? { ...result, exitCode: null, timedOut: true, finalMessage: "" }
+          : result,
+  );
+  const summary = await selfRun({ task: "Fix value", cwd }, adapter);
+  expect(summary.status).toBe("unverified_patch");
+});
+
+it("still fails a timed-out implement call that changed nothing", async () => {
+  const { adapter, calls } = priced(
+    { plan: 1_000, implement: 1_000, verify: 1_000 },
+    (role, result) =>
+      role === "implement"
+        ? { ...result, exitCode: null, timedOut: true }
+        : result,
+  );
+  const original = adapter.run.bind(adapter);
+  adapter.run = async (options) => {
+    const result = await original(options);
+    // Undo the fake's edit: the call timed out before writing anything.
+    if (roleOf(options.prompt) === "implement")
+      await writeFile(join(options.cwd, "value.txt"), "broken");
+    return result;
+  };
+  const summary = await selfRun({ task: "Fix value", cwd }, adapter);
+  expect(summary.status).toBe("failed");
+  expect(calls.some((call) => call.prompt.startsWith("Independently"))).toBe(
+    false,
+  );
+});
+
+it("tries a fallback implementer after a timed-out one before settling for its patch", async () => {
+  const { adapter, calls } = priced(
+    { plan: 1_000, implement: 1_000, verify: 1_000 },
+    (role, result) =>
+      role === "implement" &&
+      calls.filter((c) => c.role === "implement").length === 1
+        ? { ...result, exitCode: null, timedOut: true }
+        : result,
+  );
+  const summary = await runTask(
+    { task: "Fix value", cwd },
+    {
+      adapters: [adapter],
+      routeTask: () =>
+        route().map((step) => ({
+          ...step,
+          fallbacks:
+            step.role === "implement"
+              ? [{ ...step, model: "backup-implementer" }]
+              : [],
+        })),
+      routingConfig: {},
+      verificationMode: "self",
+    },
+  );
+  expect(summary.status).toBe("ship");
+  expect(summary.reason).not.toContain("timed out");
+  expect(
+    calls.filter((c) => c.role === "implement").map((c) => c.model),
+  ).toEqual(["same-model", "backup-implementer"]);
+});
+
+it("keeps a safety block as block even when the implementer had timed out with a patch", async () => {
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const { adapter } = priced(
+    { plan: 1_000, implement: 1_000, verify: 1_000 },
+    (role, result) =>
+      role === "implement"
+        ? { ...result, exitCode: null, timedOut: true }
+        : result,
+  );
+  const original = adapter.run.bind(adapter);
+  adapter.run = async (options) => {
+    const result = await original(options);
+    // The verifier moves a ref in the main checkout.
+    if (roleOf(options.prompt) === "verify")
+      git("update-ref", "refs/tags/verifier", "HEAD");
+    return result;
+  };
+  const summary = await selfRun({ task: "Fix value", cwd }, adapter);
+  expect(summary.status).toBe("block");
+  expect(summary.reason).toContain("main checkout");
+});

@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- Bench: fix what a 10-task SWE-bench pilot exposed. `swebench run` now defaults
+  to the conductor's 2,000,000-token budget (the routed default of 100,000 let a
+  single plan call use up the budget, so implement was refused and the patch was
+  empty, and resolved attempts that stopped on the budget were counted as verified
+  successes), to role timeouts of 600 s plan, 1500 s implement and 900 s verify, and
+  to a 3600 s attempt timeout. New `--plan-timeout`, `--implement-timeout` and
+  `--verify-timeout` (seconds, team and single) set each role's limit; other bench
+  modes keep their defaults. The report counts attempts that stopped on the budget,
+  and those that did so with a resolved patch, and warns when more than 20% of a
+  series did. An attempt whose usage was estimated or that had a timed-out call is
+  marked `costEstimated` / `costLowerBound`, and the report warns that its cost is a
+  lower bound. Attempt records (`attempts.jsonl`, `records.json`) now hold the pack
+  (items with path, mode, tokens, position and rank, omitted paths, the adaptive
+  decision and reason, graph localization output), the conductor status, tokens by
+  role, the plan's length and, per call, turns, output size, timeout and usage
+  source; no file text, gold or test data. New `--shard i/n` splits a seeded sample
+  over jobs. `--budget-usd` is confirmed to stop team runs between attempts.
+- Conductor: a plan call that spends more than half of `--budget-tokens` no longer
+  ends the run, or starves implementation, with no patch: the budget for the rest of
+  the run is raised to the plan's spend plus half the budget (`implementReserve`,
+  default 0.5, 0 for the old rule), no second planner is called, and the summary
+  shows `planOverdraft`. An implement call that times out after changing files
+  and has no fallback that completes now goes to review with its patch, and the
+  run ends `unverified_patch` instead of `failed` or `block` unless the verifier
+  ships it. Attempts record `timedOut`, `outputChars`, `turns` (Claude) and
+  `usageSource`; the Codex adapter can keep its session log (`recordSession`) and
+  read the last running total from it when a call times out before reporting
+  usage. Runs within their budget are unchanged.
+- Add the `SWE-bench` GitHub Actions workflow: manual dispatch only, it runs the
+  SWE-bench Verified bench for the Claude team in parallel shards on
+  `ubuntu-latest` with a USD cap per shard, uploads each shard's run directory and
+  merges them into one report in the job summary. See docs/benchmarks.md.
 - Bench: add `agenthead-bench swebench run|grade|report`, which runs the routed
   team and single arms on SWE-bench Verified instances and grades their patches
   with the official harness (swebench 5.0.2) locally in Docker. A Python helper

@@ -37,7 +37,7 @@ import {
   repoIdentity,
   RepoCache,
 } from "./repo.js";
-import { prepareContext } from "./context.js";
+import { packRecord, prepareContext, type PackRecord } from "./context.js";
 import {
   calculateCost,
   type CompleteUsage,
@@ -78,6 +78,14 @@ export interface RunConfig {
   readonly pricing?: Readonly<PricingTable>;
   readonly budgetTokens?: number;
   readonly maxRounds?: number;
+  /**
+   * Routed runs: wall time of each conductor role call, in ms. A role left out
+   * keeps the conductor's own limit (plan and implement 300 s, verify 900 s).
+   * Each call is also bounded by what is left of the attempt timeout.
+   */
+  readonly roleTimeoutsMs?: Partial<
+    Record<"plan" | "implement" | "verify", number>
+  >;
   /** Team runs only: require a repro test that fails on base and passes after. */
   readonly repro?: ReproOptions;
   /** Attempt wall time: Codex defaults to 300s (max 600s), routed to 1800s (max 3600s). */
@@ -225,6 +233,15 @@ export interface Attempt extends AttemptResult {
   recoveries: number;
   /** Evidence text tokens sent in the initial pack (0 for baseline/noop). */
   packTokens?: number;
+  /** What the AgentHead arm was shown and why; absent for baseline. Paths only, never file text. */
+  pack?: PackRecord;
+  /**
+   * Some usage was estimated from visible text, not reported, so the cost
+   * understates what was spent: a lower bound.
+   */
+  costEstimated?: true;
+  /** A call timed out: work after its last reported usage is not in the cost. */
+  costLowerBound?: true;
   /** Invocations handed to Claude run_command, including invalid/failed commands. */
   commandCalls?: number;
   /** Actual command executor selected for this attempt, present with runCommand. */
@@ -316,6 +333,18 @@ export class TaskFilesChangedError extends Error {
   override readonly name = "TaskFilesChangedError";
 }
 
+/** Flags for a routed attempt whose cost is not the whole spend. */
+function costFlags(conductor: RoutedTelemetry | undefined) {
+  return {
+    ...(conductor?.calls.some((call) => call.estimated)
+      ? { costEstimated: true as const }
+      : {}),
+    ...(conductor?.calls.some((call) => call.timedOut)
+      ? { costLowerBound: true as const }
+      : {}),
+  };
+}
+
 const activeWorkspaces = new Set<string>();
 const activeStores = new Set<EvidenceStore>();
 
@@ -374,6 +403,9 @@ async function runAttempt(
     const packTokens = prepared.pack?.noop
       ? 0
       : (prepared.pack?.usedTokens ?? 0);
+    const packInfo = prepared.pack
+      ? { pack: packRecord(prepared.pack, config.contextBudget) }
+      : {};
     const requests: RequestUsage[] = [];
     const telemetry = () => ({
       requests: requests.map((request) => ({ ...request })),
@@ -558,11 +590,13 @@ async function runAttempt(
           recoveries: recoveries(),
           noop,
           packTokens,
+          ...packInfo,
           commandCalls,
           ...commandIsolation,
           ...known,
           ...telemetry(),
           ...(conductor ? { conductor } : {}),
+          ...costFlags(conductor),
           check: checkReport,
           checkWallTimeMs,
           cost: price(known),
@@ -590,9 +624,11 @@ async function runAttempt(
         recoveries: recoveries(),
         noop,
         packTokens,
+        ...packInfo,
         commandCalls,
         ...commandIsolation,
         ...result,
+        ...costFlags(result.conductor),
         ...(timedOut ? { reason: "timeout" as const } : {}),
       },
     };

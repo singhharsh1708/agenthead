@@ -1,7 +1,11 @@
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  AgentAdapter as NativeAdapter,
+  RunOptions,
+} from "@agenthead/conductor";
 import { runCli } from "./cli.js";
 import { fakeHelper, newCalls } from "./swebench-fake.js";
 
@@ -155,5 +159,286 @@ describe("agenthead-bench swebench run", () => {
     await runCli(["--help"]);
     expect(written).toContain("agenthead-bench swebench run");
     expect(written).toContain("--require-repro");
+  });
+});
+
+describe("swebench run, shards", () => {
+  const ids = ["a__a-1", "b__b-2", "c__c-3", "d__d-4"];
+  const shard = (spec: string, dir: string, extra: string[] = []) =>
+    runCli(
+      [
+        "swebench",
+        "run",
+        "--agent",
+        "touch",
+        "--sample",
+        "4",
+        "--seed",
+        "3",
+        "--shard",
+        spec,
+        "--arms",
+        "baseline",
+        "--label",
+        "s",
+        "--out-dir",
+        dir,
+        ...extra,
+      ],
+      { swebenchHelper: fakeHelper(root, ids, newCalls()) },
+    );
+  const instancesOf = async (dir: string) =>
+    (await readFile(join(dir, "attempts.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line).instanceId as string);
+
+  it("runs every n-th selected instance, and the shards together run each once", async () => {
+    const dirs = [1, 2, 3].map((i) => join(root, `shard-${i}`));
+    for (const [i, dir] of dirs.entries()) await shard(`${i + 1}/3`, dir);
+    expect(await instancesOf(dirs[0]!)).toEqual(["a__a-1", "d__d-4"]);
+    expect(await instancesOf(dirs[1]!)).toEqual(["b__b-2"]);
+    expect(await instancesOf(dirs[2]!)).toEqual(["c__c-3"]);
+    const meta = JSON.parse(await readFile(join(dirs[0]!, "run.json"), "utf8"));
+    expect(meta).toMatchObject({
+      shard: { index: 1, count: 3 },
+      selected: 4,
+      seed: 3,
+    });
+    written = "";
+    await runCli([
+      "swebench",
+      "report",
+      ...dirs.flatMap((dir) => ["--run-dir", dir]),
+    ]);
+    expect(written).toContain("| s/baseline | 4 | 4 |");
+  });
+
+  it("rejects a malformed shard, and a shard with nothing to run", async () => {
+    for (const bad of ["0/3", "4/3", "1/0", "2", "a/b", "1/2/3"])
+      await expect(shard(bad, join(root, "x"))).rejects.toThrow(
+        "--shard must be i/n",
+      );
+    await expect(shard("5/5", join(root, "x"))).rejects.toThrow(
+      "Shard 5/5 has no instances: 4 were selected",
+    );
+    await expect(runCli(["run", "--shard", "1/2"])).rejects.toThrow(
+      "--shard applies only to the swebench command",
+    );
+  });
+});
+
+describe("swebench run with a routed team", () => {
+  // The fake native agent: plans, fixes pkg/mod.py and approves. Each call costs
+  // `perCall` counted tokens, and its options are kept to see the limits it got.
+  function fakeNative(perCall = 100, name = "codex") {
+    const calls: RunOptions[] = [];
+    const adapter: NativeAdapter = {
+      name,
+      async run(options) {
+        calls.push(options);
+        const implement = /^(Implement|Fix the review)/.test(options.prompt);
+        if (implement)
+          await writeFile(join(options.cwd, "pkg", "mod.py"), "x = 2\n");
+        return {
+          exitCode: 0,
+          usage: {
+            inputTokens: perCall - 10,
+            outputTokens: 10,
+            cachedTokens: 0,
+            cacheWriteTokens: 0,
+          },
+          changedFiles: [],
+          timedOut: false,
+          stdoutTail: "",
+          stderrTail: "",
+          finalMessage: options.prompt.startsWith("Independently")
+            ? 'CHECK: {"command":"t","exitCode":0,"output":"ok"}\nVERDICT: SHIP'
+            : "A plan, or a change.",
+        };
+      },
+    };
+    return { adapter, calls };
+  }
+  const routing = join(process.cwd(), "bench-results/routing/team.json");
+  async function team(
+    extra: string[],
+    native: ReturnType<typeof fakeNative>,
+    ids = ["a__a-1"],
+    price = 1,
+  ) {
+    const pricing = join(root, "pricing.json");
+    await writeFile(
+      pricing,
+      JSON.stringify({
+        "gpt-6.1-sol": { input: price, output: price, cached: 0 },
+        "gpt-6.2-astra": { input: price, output: price, cached: 0 },
+      }),
+    );
+    await runCli(
+      [
+        "swebench",
+        "run",
+        "--agent",
+        "team",
+        "--routing",
+        routing,
+        "--pricing",
+        pricing,
+        "--sample",
+        String(ids.length),
+        "--arms",
+        "baseline",
+        "--out-dir",
+        join(root, "run"),
+        ...extra,
+      ],
+      {
+        swebenchHelper: fakeHelper(root, ids, newCalls()),
+        conductorAdapters: [native.adapter],
+      },
+    );
+    return JSON.parse(await readFile(join(root, "run", "run.json"), "utf8"));
+  }
+
+  it("defaults to the conductor's token budget and SWE-bench role timeouts", async () => {
+    const native = fakeNative();
+    const meta = await team([], native);
+    expect(meta).toMatchObject({
+      budgetTokens: 2_000_000,
+      attemptTimeoutMs: 3_600_000,
+      roleTimeoutsMs: { plan: 600_000, implement: 1_500_000, verify: 900_000 },
+    });
+    const limit = (role: string) =>
+      native.calls.find((call) => call.role === role)!.timeoutMs;
+    expect(limit("plan")).toBe(600_000);
+    expect(limit("implement")).toBe(1_500_000);
+    expect(limit("verify")).toBe(900_000);
+    expect(written).toContain("| team-routed-team/baseline | 1 | 1 | 1 |");
+  });
+
+  it("takes the flags over the defaults, and bounds a call by the attempt's time", async () => {
+    const native = fakeNative();
+    const meta = await team(
+      [
+        "--budget-tokens",
+        "5000",
+        "--plan-timeout",
+        "30",
+        "--implement-timeout",
+        "60.5",
+        "--verify-timeout",
+        "9999",
+        "--attempt-timeout",
+        "120",
+      ],
+      native,
+    );
+    expect(meta).toMatchObject({
+      budgetTokens: 5000,
+      attemptTimeoutMs: 120_000,
+      roleTimeoutsMs: { plan: 30_000, implement: 60_500, verify: 9_999_000 },
+    });
+    const limit = (role: string) =>
+      native.calls.find((call) => call.role === role)!.timeoutMs!;
+    expect(limit("plan")).toBe(30_000);
+    expect(limit("implement")).toBe(60_500);
+    // Asked for 9999 s, but only the attempt's remaining 120 s exist.
+    expect(limit("verify")).toBeLessThanOrEqual(120_000);
+  });
+
+  it("rejects bad timeouts, and timeouts for agents that have no roles", async () => {
+    const native = fakeNative();
+    for (const bad of ["0", "-5", "x", "", "3000000"])
+      await expect(team(["--plan-timeout", bad], native)).rejects.toThrow(
+        "--plan-timeout must be a positive number of seconds",
+      );
+    await expect(
+      swebench(["run", "--agent", "gold", "--plan-timeout", "5"]),
+    ).rejects.toThrow("require --agent team or single");
+    await expect(runCli(["run", "--verify-timeout", "5"])).rejects.toThrow(
+      "require --agent team or single",
+    );
+  });
+
+  it("accepts the command line the SWE-bench workflow runs, with the committed Claude routing and prices", async () => {
+    const native = fakeNative(100, "claude");
+    const root5 = ["a__a-1", "b__b-2", "c__c-3", "d__d-4", "e__e-5"];
+    await runCli(
+      [
+        "swebench",
+        "run",
+        "--agent",
+        "team",
+        "--routing",
+        join(process.cwd(), "bench-results/routing/claude-team.json"),
+        "--pricing",
+        join(process.cwd(), "bench-results/prices/claude-5-5.json"),
+        "--sample",
+        "5",
+        "--seed",
+        "3",
+        "--repeats",
+        "1",
+        "--arms",
+        "baseline,agenthead",
+        "--shard",
+        "2/5",
+        "--budget-usd",
+        "24",
+        "--budget-tokens",
+        "2000000",
+        "--pack-layout",
+        "ranked",
+        "--label",
+        "ci-claude-team",
+        "--home",
+        join(root, "home"),
+        "--out-dir",
+        join(root, "run"),
+      ],
+      {
+        swebenchHelper: fakeHelper(root, root5, newCalls()),
+        conductorAdapters: [native.adapter],
+      },
+    );
+    const meta = JSON.parse(
+      await readFile(join(root, "run", "run.json"), "utf8"),
+    );
+    expect(meta).toMatchObject({
+      label: "ci-claude-team",
+      instanceIds: ["b__b-2"],
+      shard: { index: 2, count: 5 },
+      runBudget: 24,
+      budgetTokens: 2_000_000,
+    });
+    expect(written).toContain("| ci-claude-team/agenthead | 1 | 1 | 1 |");
+    expect(written).toContain("| ci-claude-team/baseline | 1 | 1 | 1 |");
+  });
+
+  it("stops between attempts once the USD cap is spent, and says so in the report", async () => {
+    // $1 per token (the rates are per million), 100 tokens a call, 3 calls:
+    // one attempt costs $300, far past the cap.
+    const native = fakeNative(100);
+    await team(
+      ["--budget-usd", "50", "--repeats", "2"],
+      native,
+      ["a__a-1", "b__b-2"],
+      1_000_000,
+    );
+    const lines = (await readFile(join(root, "run", "attempts.jsonl"), "utf8"))
+      .trim()
+      .split("\n");
+    expect(lines).toHaveLength(1);
+    // The cap is checked between attempts: the one that started ran all its calls.
+    expect(native.calls).toHaveLength(3);
+    const report = JSON.parse(
+      await readFile(join(root, "run", "report.json"), "utf8"),
+    );
+    expect(report.stopped).toContain("run budget was spent");
+    expect(report.warnings.join("\n")).toContain("run budget was spent");
+    expect(written).toContain(
+      "**Warning:** The run stopped before every instance ran",
+    );
   });
 });

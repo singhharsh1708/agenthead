@@ -48,6 +48,7 @@ export function validateRoutedConfig(config: {
   maxAttempts?: number;
   budgetTokens?: number;
   maxRounds?: number;
+  roleTimeoutsMs?: Partial<Record<RoutingRole, number>>;
   repro?: unknown;
   stopOnPass?: boolean;
   editTool?: boolean;
@@ -77,6 +78,9 @@ export function validateRoutedConfig(config: {
     (!Number.isSafeInteger(config.budgetTokens) || config.budgetTokens < 1)
   )
     throw new Error("Token budget must be a positive safe integer");
+  if (config.roleTimeoutsMs !== undefined)
+    // Core's own rule: known roles only, positive whole milliseconds below 2^31.
+    validateRoutingConfig({ roleTimeoutsMs: config.roleTimeoutsMs });
   if (
     config.maxRounds !== undefined &&
     (!Number.isSafeInteger(config.maxRounds) ||

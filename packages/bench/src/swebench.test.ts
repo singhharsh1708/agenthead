@@ -15,11 +15,15 @@ import {
   reproCommandFor,
   gradeRunDir,
   oracleAgent,
+  parseShard,
   recordOf,
   reportFromRunDirs,
   runSwebench,
   startImageBuilds,
   swebenchPrompt,
+  withSwebenchDefaults,
+  SWEBENCH_ATTEMPT_TIMEOUT_MS,
+  SWEBENCH_ROLE_TIMEOUTS_MS,
   type AttemptLine,
   type SwebenchHelper,
 } from "./swebench.js";
@@ -361,6 +365,25 @@ describe("runSwebench with the validation agents", () => {
     expect(merged.records).toHaveLength(8);
     expect(merged.runs).toHaveLength(2);
   });
+
+  it("carries each directory's early stop into the merged report's warnings", async () => {
+    await run(fakeHelper(root, ["a__a-1"], newCalls()), "gold", {
+      select: { ids: ["a__a-1"] },
+    });
+    const file = join(root, "out", "report.json");
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    await writeFile(
+      file,
+      JSON.stringify({ ...saved, stopped: "The run budget was spent." }),
+    );
+    const merged = await reportFromRunDirs([join(root, "out")]);
+    expect(merged.warnings).toEqual([
+      "out stopped before every instance ran: The run budget was spent.",
+    ]);
+    // A directory with no report.json (a run that never graded) adds no notice.
+    await rm(file);
+    expect((await reportFromRunDirs([join(root, "out")])).warnings).toEqual([]);
+  });
 });
 
 describe("oracleAgent", () => {
@@ -446,20 +469,26 @@ describe("recordOf", () => {
 
   it("is not a verified success unless the conductor shipped it", () => {
     const blocked = attempt({
-      conductor: { status: "block" } as Attempt["conductor"],
+      conductor: {
+        status: "block",
+        calls: [],
+      } as unknown as Attempt["conductor"],
     });
     expect(recordOf(line(blocked), resolved)).toMatchObject({
       resolved: true,
       verifiedSuccess: false,
     });
     const shipped = attempt({
-      conductor: { status: "ship" } as Attempt["conductor"],
+      conductor: {
+        status: "ship",
+        calls: [],
+      } as unknown as Attempt["conductor"],
     });
     expect(recordOf(line(shipped), resolved).verifiedSuccess).toBe(true);
   });
 
   it("needs a verified repro when one was required", () => {
-    const base = { status: "ship" } as const;
+    const base = { status: "ship", calls: [] } as const;
     const bad = attempt({
       conductor: { ...base, repro: { outcome: "repro_invalid" } } as never,
     });
@@ -599,4 +628,175 @@ describe("PythonHelper", () => {
       ).rejects.toThrow("'grade' failed (exit 3)");
     },
   );
+});
+
+describe("withSwebenchDefaults", () => {
+  const routed = (extra: Partial<RunConfig> = {}): RunConfig => ({
+    ...oracleConfig("gold"),
+    agent: "team",
+    ...extra,
+  });
+
+  it("gives a routed run the conductor's token budget and the SWE-bench timeouts", () => {
+    expect(withSwebenchDefaults(routed())).toMatchObject({
+      budgetTokens: 2_000_000,
+      attemptTimeoutMs: SWEBENCH_ATTEMPT_TIMEOUT_MS,
+      roleTimeoutsMs: SWEBENCH_ROLE_TIMEOUTS_MS,
+    });
+    expect(SWEBENCH_ATTEMPT_TIMEOUT_MS).toBe(3_600_000);
+    expect(SWEBENCH_ROLE_TIMEOUTS_MS).toEqual({
+      plan: 600_000,
+      implement: 1_500_000,
+      verify: 900_000,
+    });
+  });
+
+  it("gives way to what the caller set, role by role", () => {
+    expect(
+      withSwebenchDefaults(
+        routed({
+          budgetTokens: 50_000,
+          attemptTimeoutMs: 900_000,
+          roleTimeoutsMs: { plan: 5_000 },
+        }),
+      ),
+    ).toMatchObject({
+      budgetTokens: 50_000,
+      attemptTimeoutMs: 900_000,
+      roleTimeoutsMs: { plan: 5_000, implement: 1_500_000, verify: 900_000 },
+    });
+  });
+
+  it("leaves the validation agents alone", () => {
+    const gold = oracleConfig("gold");
+    expect(withSwebenchDefaults(gold)).toBe(gold);
+  });
+});
+
+describe("parseShard", () => {
+  it("reads i/n from one", () => {
+    expect(parseShard("1/1")).toEqual({ index: 1, count: 1 });
+    expect(parseShard(" 3/5 ")).toEqual({ index: 3, count: 5 });
+  });
+  it.each(["0/1", "2/1", "1/0", "1", "1/", "/2", "1.5/2", "a/2", "1/2/3"])(
+    "rejects %s",
+    (value) => {
+      expect(() => parseShard(value)).toThrow("--shard must be i/n");
+    },
+  );
+});
+
+describe("recordOf, run health", () => {
+  const base = {
+    cost: 1,
+    inputTokens: 1,
+    cachedTokens: 0,
+    cacheWriteTokens: 0,
+    outputTokens: 1,
+    wallTimeMs: 1,
+  };
+  const line = (attempt: Partial<Attempt>): AttemptLine => ({
+    instanceId: "a__a-1",
+    repo: "a/a",
+    label: "team",
+    arm: "agenthead",
+    repeat: 1,
+    modelName: "team-agenthead-r1",
+    patchBytes: 5,
+    contaminated: [],
+    attempt: { ...base, ...attempt } as Attempt,
+  });
+  const resolved = { status: "resolved" as const, resolved: true };
+  const conductor = (extra: object) =>
+    ({
+      status: "ship",
+      tokensByRole: { plan: 85_000, implement: 10, verify: 10 },
+      planChars: 1200,
+      calls: [
+        {
+          role: "plan",
+          round: 0,
+          tokens: 85_000,
+          turns: 14,
+          outputChars: 1200,
+        },
+        {
+          role: "implement",
+          round: 0,
+          tokens: 10,
+          timedOut: true,
+          usageSource: "estimated",
+        },
+      ],
+      ...extra,
+    }) as unknown as Attempt["conductor"];
+
+  it("marks a budget stop, and a resolved patch from one is still not a verified success", () => {
+    const record = recordOf(
+      line({
+        reason: "budget",
+        conductor: conductor({ status: "budget" }),
+      }),
+      resolved,
+    );
+    expect(record).toMatchObject({
+      resolved: true,
+      verifiedSuccess: false,
+      stoppedOnBudget: true,
+      conductorStatus: "budget",
+    });
+    expect(recordOf(line({}), resolved).stoppedOnBudget).toBeUndefined();
+  });
+
+  it("carries the unverified patch, the cost flags, role tokens and per-call detail", () => {
+    const record = recordOf(
+      line({
+        reason: "timeout",
+        costEstimated: true,
+        costLowerBound: true,
+        conductor: conductor({ status: "unverified_patch" }),
+      }),
+      resolved,
+    );
+    expect(record).toMatchObject({
+      unverifiedPatch: true,
+      costEstimated: true,
+      costLowerBound: true,
+      verifiedSuccess: false,
+      tokensByRole: { plan: 85_000, implement: 10, verify: 10 },
+      planChars: 1200,
+      calls: [
+        {
+          role: "plan",
+          round: 0,
+          tokens: 85_000,
+          turns: 14,
+          outputChars: 1200,
+        },
+        {
+          role: "implement",
+          round: 0,
+          tokens: 10,
+          timedOut: true,
+          usageSource: "estimated",
+        },
+      ],
+    });
+  });
+
+  it("carries the pack record, and nothing when there is none", () => {
+    const pack = {
+      budgetMode: "adaptive",
+      decision: "pack",
+      items: [{ path: "a.py", mode: "full", tokens: 5, position: 0 }],
+      omitted: ["b.py"],
+    } as never;
+    expect(recordOf(line({ pack }), resolved).pack).toBe(pack);
+    expect("pack" in recordOf(line({}), resolved)).toBe(false);
+  });
+
+  it("holds no gold or test data: the record's keys are the attempt's own", () => {
+    const record = recordOf(line({ conductor: conductor({}) }), resolved);
+    expect(JSON.stringify(record)).not.toMatch(/gold|FAIL_TO_PASS|test_patch/i);
+  });
 });

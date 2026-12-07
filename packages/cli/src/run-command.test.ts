@@ -563,6 +563,24 @@ describe("agenthead run end to end with fake adapters", () => {
     expect(calls.map((call) => call.role)).toEqual(["plan", "implement"]);
   });
 
+  it("lets a plan that used most of the budget go on to implement, and reports the raised budget", () => {
+    // 1,950 of 2,000 counted tokens: the old rule refused the implement call.
+    const { summary, calls } = run({ planTokens: 1900 }, [
+      "--budget-tokens",
+      "2000",
+    ]);
+    expect(summary.status).toBe("ship");
+    expect(summary.planOverdraft).toEqual({
+      planTokens: 1950,
+      effectiveBudgetTokens: 2950,
+    });
+    expect(calls.map((call) => call.role)).toEqual([
+      "plan",
+      "implement",
+      "verify",
+    ]);
+  });
+
   it("does not dispatch when the estimated prompt would consume the remaining budget", () => {
     const { summary, calls } = run({}, ["--budget-tokens", "1"]);
     expect(summary).toMatchObject({

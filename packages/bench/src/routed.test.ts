@@ -42,7 +42,7 @@ import {
   parseBenchRouting,
   validateRoutedConfig,
 } from "./routing-config.js";
-import { runTasks, type RunConfig } from "./runner.js";
+import { runTasks, withRunDefaults, type RunConfig } from "./runner.js";
 import { digestTree, loadTasks, type Task } from "./tasks.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -172,6 +172,162 @@ function fake({
 }
 
 describe("routed conductor benchmark", () => {
+  it("records the AgentHead pack and the plan's size, and keeps file text out of both", async () => {
+    const { adapter } = fake();
+    const attempts = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [adapter]),
+      config("team", { maxRounds: 0 }),
+    );
+    const baseline = attempts.find((a) => a.configuration === "baseline")!;
+    const agenthead = attempts.find((a) => a.configuration === "agenthead")!;
+    expect(baseline.pack).toBeUndefined();
+    // One six-byte file: the adaptive pack would not pay, and says so.
+    expect(agenthead.pack).toMatchObject({
+      budgetMode: "adaptive",
+      decision: "none",
+      layout: "ranked",
+    });
+    expect(JSON.stringify(agenthead)).not.toContain('"text"');
+    expect(agenthead.pack!.reason).toContain("none was sent");
+    for (const attempt of attempts) {
+      expect(attempt.conductor!.planChars).toBe(
+        "Plan: fix value and run local checks.".length,
+      );
+      const plan = attempt.conductor!.calls.find((c) => c.role === "plan")!;
+      expect(plan.outputChars).toBe(attempt.conductor!.planChars);
+      expect(attempt.costEstimated).toBeUndefined();
+      expect(attempt.costLowerBound).toBeUndefined();
+    }
+  });
+
+  it("gives each role the conductor's default time, unless the config sets it", async () => {
+    const limits = async (extra: Partial<RunConfig>) => {
+      const { adapter, calls } = fake();
+      await runTasks(
+        tasks,
+        new RoutedAgentAdapter("team", [adapter]),
+        config("team", {
+          maxRounds: 0,
+          configurations: ["baseline"],
+          ...extra,
+        }),
+      );
+      return Object.fromEntries(calls.map((c) => [c.role, c.timeoutMs]));
+    };
+    // Other bench modes keep the old limits: plan and implement 300 s, verify 900 s.
+    expect(await limits({})).toEqual({
+      plan: 300_000,
+      implement: 300_000,
+      verify: 900_000,
+    });
+    expect(
+      await limits({
+        roleTimeoutsMs: { plan: 600_000, implement: 1_500_000 },
+      }),
+    ).toEqual({ plan: 600_000, implement: 1_500_000, verify: 900_000 });
+    // A role's limit never exceeds what is left of the attempt's own.
+    const bounded = await limits({
+      roleTimeoutsMs: { verify: 5_000 },
+      attemptTimeoutMs: 8_000,
+    });
+    expect(bounded.plan).toBeLessThanOrEqual(8_000);
+    expect(bounded.verify).toBe(5_000);
+  });
+
+  it("validates role timeouts", () => {
+    const check = (roleTimeoutsMs: unknown) =>
+      validateRoutedConfig({
+        ...config("team"),
+        roleTimeoutsMs: roleTimeoutsMs as never,
+      });
+    expect(() => check({ plan: 1 })).not.toThrow();
+    expect(() => check({ plan: 0 })).toThrow("roleTimeoutsMs.plan");
+    expect(() => check({ plan: 2 ** 31 })).toThrow("roleTimeoutsMs.plan");
+    expect(() => check({ review: 5 })).toThrow("roleTimeoutsMs");
+  });
+
+  it("keeps the routed token budget default of 100,000 outside SWE-bench", () => {
+    expect(withRunDefaults(config("team")).budgetTokens).toBe(100_000);
+    expect(
+      withRunDefaults(config("team", { budgetTokens: 7 })).budgetTokens,
+    ).toBe(7);
+  });
+
+  describe("a timed-out implement call", () => {
+    // The implementer writes its change, then runs out of time.
+    function timesOut(role: "implement" | "plan", reported?: typeof usage) {
+      const { adapter, calls } = fake();
+      const run = adapter.run.bind(adapter);
+      adapter.run = async (options) => {
+        const result = await run(options);
+        return result.finalMessage.startsWith("Implemented") &&
+          role === "implement"
+          ? { ...result, exitCode: null, timedOut: true, usage: reported }
+          : options.prompt.startsWith("Plan") && role === "plan"
+            ? { ...result, exitCode: null, timedOut: true, usage: reported }
+            : result;
+      };
+      return { adapter, calls };
+    }
+
+    it("still reviews the patch, and marks the unreported cost an estimate and a lower bound", async () => {
+      const { adapter, calls } = timesOut("implement");
+      const [attempt] = await runTasks(
+        tasks,
+        new RoutedAgentAdapter("team", [adapter]),
+        config("team", { maxRounds: 0, configurations: ["baseline"] }),
+      );
+      // The reviewer passed what the implementer left, and the check agrees.
+      expect(attempt).toMatchObject({
+        passed: true,
+        costEstimated: true,
+        costLowerBound: true,
+      });
+      expect(attempt!.conductor).toMatchObject({
+        status: "ship",
+        estimatedUsage: true,
+      });
+      expect(
+        attempt!.conductor!.calls.find((c) => c.role === "implement"),
+      ).toMatchObject({ timedOut: true, estimated: true });
+      expect(calls.some((c) => c.role === "verify")).toBe(true);
+    });
+
+    it("is unverified_patch when the review cannot pass it", async () => {
+      const { adapter } = timesOut("implement", usage);
+      const original = adapter.run.bind(adapter);
+      adapter.run = async (options) => {
+        const result = await original(options);
+        return options.role === "verify"
+          ? { ...result, exitCode: null, timedOut: true, finalMessage: "" }
+          : result;
+      };
+      const [attempt] = await runTasks(
+        tasks,
+        new RoutedAgentAdapter("team", [adapter]),
+        config("team", { maxRounds: 0, configurations: ["baseline"] }),
+      );
+      expect(attempt!.conductor!.status).toBe("unverified_patch");
+      expect(attempt!.reason).toBe("timeout");
+      // Usage was reported, so only the lower bound flag is set.
+      expect(attempt!.costEstimated).toBeUndefined();
+      expect(attempt!.costLowerBound).toBe(true);
+    });
+
+    it("a timeout whose usage was reported is a lower bound, not an estimate", async () => {
+      const { adapter } = timesOut("plan", usage);
+      const [attempt] = await runTasks(
+        tasks,
+        new RoutedAgentAdapter("team", [adapter]),
+        config("team", { maxRounds: 0, configurations: ["baseline"] }),
+      );
+      expect(attempt!.costLowerBound).toBe(true);
+      expect(attempt!.costEstimated).toBeUndefined();
+      expect(attempt!.conductor!.status).toBe("failed");
+    });
+  });
+
   it("serializes SHIP downgrade provenance and accepts calls without the optional fields", async () => {
     const { adapter } = fake({ failedCheckShip: true });
     const cfg = config("team", { maxRounds: 0 });

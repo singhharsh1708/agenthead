@@ -1,0 +1,133 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, it } from "vitest";
+import { parseBenchRouting } from "./routing-config.js";
+import { parsePricingTable } from "./pricing.js";
+
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+const workflow = await readFile(
+  join(root, ".github/workflows/swebench.yml"),
+  "utf8",
+);
+/** The text of one top-level block, from its key to the next top-level key. */
+const block = (key: string) =>
+  new RegExp(`^${key}:\\n((?:[ #].*\\n|\\n)*)`, "m").exec(workflow)?.[1] ?? "";
+
+it("runs only when dispatched by hand, never on a push or a pull request", () => {
+  expect(block("on")).toMatch(/^ {2}workflow_dispatch:/m);
+  // Nothing else is a trigger.
+  expect([...block("on").matchAll(/^ {2}(\w+):/gm)].map((m) => m[1])).toEqual([
+    "workflow_dispatch",
+  ]);
+});
+
+it("holds read-only permissions and one run at a time", () => {
+  expect(block("permissions").match(/^ {2}\S.*$/gm)).toEqual([
+    "  contents: read",
+  ]);
+  expect(block("concurrency")).toMatch(/group: swebench\b/);
+  expect(block("concurrency")).toMatch(/cancel-in-progress: false/);
+  // No job asks for more than the workflow gives.
+  expect(workflow).not.toMatch(/^ +permissions:/m);
+});
+
+it("offers the agreed inputs with their defaults", () => {
+  const inputs = block("on");
+  for (const [name, value] of [
+    ["sample", "20"],
+    ["seed", "3"],
+    ["repeats", "2"],
+    ["shards", "5"],
+    ["routing", "bench-results/routing/claude-team.json"],
+    ["budget_usd_per_shard", "24"],
+    ["budget_tokens", "2000000"],
+    ["arms", "both"],
+    ["pack_layout", "ranked"],
+    ["localize", '"off"'],
+  ] as const)
+    expect(inputs, name).toMatch(
+      new RegExp(
+        `^ {6}${name}:\\n(?: {8}.*\\n)*? {8}default: ${value}\\n`,
+        "m",
+      ),
+    );
+});
+
+it("uses the committed Claude routing and the price file that covers every model in it", async () => {
+  const routing = parseBenchRouting(
+    JSON.parse(
+      await readFile(
+        join(root, "bench-results/routing/claude-team.json"),
+        "utf8",
+      ),
+    ),
+  );
+  const prices = parsePricingTable(
+    JSON.parse(
+      await readFile(
+        join(root, "bench-results/prices/claude-5-5.json"),
+        "utf8",
+      ),
+    ),
+  );
+  expect(workflow).toMatch(/PRICES: bench-results\/prices\/claude-5-5\.json/);
+  for (const target of Object.values(routing))
+    expect(prices[target.model], target.model).toBeDefined();
+});
+
+it("splits the sample over a matrix of shards with the time limit and a disk clean-up", () => {
+  expect(workflow).toMatch(
+    /matrix:\n\s+shard: \$\{\{ fromJSON\(needs\.plan\.outputs\.shards\) \}\}/,
+  );
+  expect(workflow).toMatch(/--shard "\$SHARD\/\$SHARDS"/);
+  expect(workflow).toMatch(/^ {4}timeout-minutes: 340$/m);
+  for (const path of [
+    "/usr/share/dotnet",
+    "/opt/ghc",
+    "/usr/local/lib/android",
+  ])
+    expect(workflow).toContain(path);
+  expect(workflow).toContain("docker image prune");
+  // The run step ends early enough to leave time to grade and upload.
+  expect(workflow).toMatch(/timeout-minutes: 270\n\s+continue-on-error: true/);
+});
+
+it("passes the USD cap per shard, and hands the key to the run step and the input check only", () => {
+  expect(workflow).toMatch(/--budget-usd "\$BUDGET_USD"/);
+  expect(workflow).toMatch(
+    /BUDGET_USD: \$\{\{ inputs\.budget_usd_per_shard \}\}/,
+  );
+  const uses = [...workflow.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]);
+  expect(new Set(uses)).toEqual(new Set(["ANTHROPIC_API_KEY"]));
+  expect(uses).toHaveLength(2);
+});
+
+it("uploads run directories only, never the helper's home where grading data is unpacked", () => {
+  const uploads = [
+    ...workflow.matchAll(/upload-artifact@[\s\S]*?retention-days/g),
+  ];
+  expect(uploads).toHaveLength(2);
+  for (const upload of uploads) expect(upload[0]).not.toContain("HOME_DIR");
+  expect(workflow).toMatch(/\$\{\{ env\.OUT \}\}\/attempts\.jsonl/);
+  expect(workflow).toMatch(/\$\{\{ env\.OUT \}\}\/records\.json/);
+  expect(workflow).toMatch(/\$\{\{ env\.OUT \}\}\/predictions\//);
+  expect(workflow).toMatch(/\$\{\{ env\.OUT \}\}\/grade-\*\.json/);
+  expect(workflow).toMatch(/--home "\$HOME_DIR" --out-dir "\$OUT"/);
+});
+
+it("merges every shard's run directory in a final report job that writes the job summary", () => {
+  expect(workflow).toMatch(/needs: \[plan, shard\]/);
+  expect(workflow).toMatch(/pattern: swebench-shard-\*/);
+  expect(workflow).toMatch(
+    /swebench report "\$\{dirs\[@\]\}" --out combined\/report\.json/,
+  );
+  expect(workflow).toContain('>> "$GITHUB_STEP_SUMMARY"');
+});
+
+it("sets up Node 24, uv with Python 3.12 and the Claude Code CLI", () => {
+  expect(workflow).toMatch(/node-version: 24/);
+  expect(workflow).toMatch(/python-version: "3\.12"/);
+  expect(workflow).toContain("npm ci --ignore-scripts");
+  expect(workflow).toContain("npm install --global @anthropic-ai/claude-code");
+});

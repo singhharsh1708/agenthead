@@ -320,3 +320,90 @@ describe("buildSwebenchReport", () => {
     expect(one.series[0]!.pareto).toBe(true);
   });
 });
+
+describe("run health in the report", () => {
+  const budget = (extra: Partial<SwebenchRecord> = {}) => ({
+    conductorStatus: "budget",
+    stoppedOnBudget: true as const,
+    verifiedSuccess: false,
+    ...extra,
+  });
+  // Five attempts in one series; `stopped` of them end on the budget.
+  const series = (stopped: number, extra: Partial<SwebenchRecord> = {}) =>
+    Array.from({ length: 5 }, (_, i) =>
+      record(
+        `a__a-${i}`,
+        "agenthead",
+        1,
+        i % 2 === 0,
+        1,
+        i < stopped ? budget(extra) : {},
+      ),
+    );
+
+  it("counts budget stops, and those that still carry a resolved patch", () => {
+    const [s] = buildSwebenchReport(series(3)).series;
+    expect(s).toMatchObject({
+      attemptsRun: 5,
+      budgetStops: 3,
+      // Instances 0 and 2 are resolved; 1 is not.
+      budgetStopsResolved: 2,
+      verifiedSuccesses: 1,
+    });
+  });
+
+  it("warns when more than 20% of attempts stopped on the budget", () => {
+    const report = buildSwebenchReport(series(2));
+    expect(report.warnings).toHaveLength(1);
+    expect(report.warnings[0]).toContain(
+      "team/agenthead: 2 of 5 attempts (40.0%)",
+    );
+    expect(report.warnings[0]).toContain("--budget-tokens");
+    expect(renderSwebenchMarkdown(report)).toContain(
+      "> **Warning:** team/agenthead",
+    );
+    // Exactly 20% is not more than 20%.
+    expect(buildSwebenchReport(series(1)).warnings).toEqual([]);
+    expect(buildSwebenchReport(series(0)).warnings).toEqual([]);
+  });
+
+  it("lists budget stops, resolved ones apart, in the table", () => {
+    const md = renderSwebenchMarkdown(buildSwebenchReport(series(2)));
+    expect(md).toContain("Stopped on budget with a resolved patch");
+    expect(md).toContain("| team/agenthead | 2 | 1 | 0 | 0 |");
+    expect(md).toContain("not a verified success");
+  });
+
+  it("flags cost that is a lower bound, and unverified patches", () => {
+    const report = buildSwebenchReport([
+      record("a__a-1", "agenthead", 1, true, 1, {
+        costEstimated: true,
+        costLowerBound: true,
+        unverifiedPatch: true,
+      }),
+      record("a__a-2", "agenthead", 1, false, 1, { costLowerBound: true }),
+      record("a__a-3", "agenthead", 1, false, 1),
+    ]);
+    const [s] = report.series;
+    expect(s).toMatchObject({
+      costLowerBoundAttempts: 2,
+      unverifiedPatches: 1,
+      budgetStops: 0,
+    });
+    expect(report.warnings.join("\n")).toContain(
+      "the cost of 2 attempts is a lower bound",
+    );
+    expect(renderSwebenchMarkdown(report)).toContain(
+      "| team/agenthead | 0 | 0 | 1 | 2 |",
+    );
+  });
+
+  it("is quiet for a healthy run, and notices pass through", () => {
+    const quiet = buildSwebenchReport(baseline);
+    expect(quiet.warnings).toEqual([]);
+    expect(renderSwebenchMarkdown(quiet)).not.toContain("Warning");
+    expect(
+      buildSwebenchReport(baseline, [], ["shard stopped early"]).warnings,
+    ).toEqual(["shard stopped early"]);
+  });
+});

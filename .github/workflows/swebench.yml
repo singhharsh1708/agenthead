@@ -1,0 +1,258 @@
+name: SWE-bench
+
+# Manual only: a run calls real models and costs real money. It never runs on a
+# push or a pull request. See "Run on GitHub Actions" in docs/benchmarks.md.
+on:
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: Instances in the seeded sample, stratified by repo
+        type: number
+        default: 20
+      seed:
+        description: Sample seed
+        type: number
+        default: 3
+      repeats:
+        description: Attempts per instance and arm
+        type: number
+        default: 2
+      shards:
+        description: Parallel jobs the sample is split over (at most the sample)
+        type: number
+        default: 5
+      routing:
+        description: Role assignments, a JSON file under bench-results/routing
+        type: string
+        default: bench-results/routing/claude-team.json
+      budget_usd_per_shard:
+        description: Hard USD cap per shard, checked between attempts (one attempt can overshoot it)
+        type: number
+        default: 24
+      budget_tokens:
+        description: Conductor token budget per attempt
+        type: number
+        default: 2000000
+      arms:
+        description: Arms to run
+        type: choice
+        options: [both, baseline, agenthead]
+        default: both
+      pack_layout:
+        description: Order of the AgentHead pack
+        type: choice
+        options: [ranked, edges, descending]
+        default: ranked
+      localize:
+        description: Rank the pack with graph localization
+        type: choice
+        options: ["off", graph]
+        default: "off"
+
+run-name: SWE-bench sample ${{ inputs.sample }} x${{ inputs.repeats }} in ${{ inputs.shards }} shards
+
+permissions:
+  contents: read
+
+# One SWE-bench run at a time: a second dispatch waits for the first.
+concurrency:
+  group: swebench
+  cancel-in-progress: false
+
+env:
+  # The Claude prices the routed Claude run in bench-results/2026-12-06-routed-claude used.
+  PRICES: bench-results/prices/claude-5-5.json
+
+jobs:
+  plan:
+    name: Check inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.shards.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: shards
+        name: Validate the inputs and list the shards
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SAMPLE: ${{ inputs.sample }}
+          SEED: ${{ inputs.seed }}
+          REPEATS: ${{ inputs.repeats }}
+          SHARDS: ${{ inputs.shards }}
+          ROUTING: ${{ inputs.routing }}
+          BUDGET_USD: ${{ inputs.budget_usd_per_shard }}
+          BUDGET_TOKENS: ${{ inputs.budget_tokens }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [ -n "$ANTHROPIC_API_KEY" ] || fail "The repository secret ANTHROPIC_API_KEY is not set."
+          whole() { [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -ge "$3" ] || fail "$1 must be a whole number of at least $3, not '$2'."; }
+          whole sample "$SAMPLE" 1
+          whole seed "$SEED" 0
+          whole repeats "$REPEATS" 1
+          whole shards "$SHARDS" 1
+          whole budget_tokens "$BUDGET_TOKENS" 1
+          [ "$SHARDS" -le "$SAMPLE" ] || fail "shards ($SHARDS) cannot exceed the sample ($SAMPLE): a shard would have no instances."
+          [ "$SHARDS" -le 20 ] || fail "shards is capped at 20."
+          [[ "$BUDGET_USD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "budget_usd_per_shard must be a number, not '$BUDGET_USD'."
+          [[ "$ROUTING" =~ ^bench-results/routing/[A-Za-z0-9._-]+\.json$ ]] || fail "routing must be a JSON file under bench-results/routing/."
+          [ -f "$ROUTING" ] || fail "routing file $ROUTING does not exist."
+          [ -f "$PRICES" ] || fail "price file $PRICES does not exist."
+          echo "shards=$(seq 1 "$SHARDS" | paste -sd, - | sed 's/^/[/; s/$/]/')" >> "$GITHUB_OUTPUT"
+
+  shard:
+    name: Shard ${{ matrix.shard }} of ${{ inputs.shards }}
+    needs: plan
+    runs-on: ubuntu-latest
+    # The most a job may run; the run step below stops earlier so there is time
+    # to grade and upload what finished.
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - name: Choose where this shard writes
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          echo "OUT=$RUNNER_TEMP/swebench-shard-$SHARD" >> "$GITHUB_ENV"
+          echo "HOME_DIR=$RUNNER_TEMP/swebench-home" >> "$GITHUB_ENV"
+      - name: Free disk space for the instance images
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          docker image prune --all --force
+          df -h /
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+      - name: Install the Claude Code CLI
+        run: |
+          npm install --global @anthropic-ai/claude-code
+          claude --version
+      - name: Make the Claude Code verifier sandbox available
+        # The verifier runs commands only inside Claude Code's sandbox. Without
+        # bubblewrap (or where Ubuntu blocks unprivileged user namespaces) the
+        # adapter falls back to a verifier with no shell, which cannot report a
+        # passing check, so every verdict would be BLOCK.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          if bwrap --ro-bind / / true; then echo "bubblewrap works"; else echo "::warning::bubblewrap cannot start; the verifier will have no shell"; fi
+          # Model-free: the same status command the adapter checks before each verification.
+          claude --setting-sources "" --settings '{"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true}}' sandbox status || echo "::warning::claude sandbox status failed"
+      - id: run
+        name: Run shard ${{ matrix.shard }}
+        # Stops here, not at the job limit, so the next steps still have time.
+        timeout-minutes: 270
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AGENTHEAD_BENCH_MCP_BIN: ${{ github.workspace }}/node_modules/.bin/agenthead-mcp
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
+          SAMPLE: ${{ inputs.sample }}
+          SEED: ${{ inputs.seed }}
+          REPEATS: ${{ inputs.repeats }}
+          ROUTING: ${{ inputs.routing }}
+          BUDGET_USD: ${{ inputs.budget_usd_per_shard }}
+          BUDGET_TOKENS: ${{ inputs.budget_tokens }}
+          ARMS: ${{ inputs.arms }}
+          PACK_LAYOUT: ${{ inputs.pack_layout }}
+          LOCALIZE: ${{ inputs.localize }}
+        run: |
+          set -euo pipefail
+          arms="$ARMS"
+          [ "$arms" = both ] && arms="baseline,agenthead"
+          args=(swebench run --agent team
+            --routing "$ROUTING" --pricing "$PRICES"
+            --sample "$SAMPLE" --seed "$SEED" --repeats "$REPEATS"
+            --arms "$arms" --shard "$SHARD/$SHARDS"
+            --budget-usd "$BUDGET_USD" --budget-tokens "$BUDGET_TOKENS"
+            --pack-layout "$PACK_LAYOUT"
+            --label "ci-$(basename "$ROUTING" .json)"
+            --home "$HOME_DIR" --out-dir "$OUT")
+          [ "$LOCALIZE" = graph ] && args+=(--localize graph)
+          node packages/bench/bin/agenthead-bench.js "${args[@]}"
+      - name: Grade what finished in a run that was cut off
+        if: ${{ !cancelled() && steps.run.outcome == 'failure' }}
+        timeout-minutes: 45
+        run: |
+          if [ -s "$OUT/attempts.jsonl" ] && [ ! -f "$OUT/records.json" ]; then
+            node packages/bench/bin/agenthead-bench.js swebench grade --home "$HOME_DIR" --out-dir "$OUT" > "$OUT/report.md"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: swebench-shard-${{ matrix.shard }}
+          # The run directory only, never the helper's home, where grading data is unpacked.
+          path: |
+            ${{ env.OUT }}/run.json
+            ${{ env.OUT }}/attempts.jsonl
+            ${{ env.OUT }}/records.json
+            ${{ env.OUT }}/report.json
+            ${{ env.OUT }}/report.md
+            ${{ env.OUT }}/grade-*.json
+            ${{ env.OUT }}/predictions/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Fail the job if the run failed
+        if: ${{ steps.run.outcome == 'failure' }}
+        run: |
+          echo "::error::The bench run failed or hit its time limit; any finished attempts were graded and uploaded."
+          exit 1
+
+  report:
+    name: Combined report
+    needs: [plan, shard]
+    # Reports whatever shards finished, including when one failed.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: swebench-shard-*
+          path: shards
+      - name: Merge the shards
+        run: |
+          set -euo pipefail
+          dirs=()
+          for dir in shards/swebench-shard-*; do
+            if [ -f "$dir/records.json" ]; then
+              dirs+=(--run-dir "$dir")
+            else
+              echo "::warning::$dir has no graded records and is left out"
+            fi
+          done
+          if [ "${#dirs[@]}" -eq 0 ]; then
+            echo "::error::No shard produced graded records."
+            exit 1
+          fi
+          mkdir combined
+          node packages/bench/bin/agenthead-bench.js swebench report "${dirs[@]}" --out combined/report.json > combined/report.md
+          cat combined/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: swebench-combined
+          path: |
+            combined/report.md
+            combined/report.json
+          retention-days: 30

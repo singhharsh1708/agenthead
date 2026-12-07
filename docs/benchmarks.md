@@ -634,6 +634,157 @@ instance's result. Cost is priced from reported usage, failed attempts included.
 _verified success_ is resolved by the harness and, for a team run, also ended with
 a conductor SHIP and, when a repro was required, a verified repro.
 
+### Budget, time and what a run records
+
+`swebench run` does not use the generic routed defaults, which were set for the
+small bundled tasks. A 10-task pilot of the Codex team showed why: one plan call
+on a real instance counted about 85,000 tokens, so the routed default of 100,000
+refused the implement call ("Token budget reached before implement call") and the
+attempt ended with an empty patch. Most resolved attempts also stopped on the
+budget before the verifier returned SHIP, so the "verified successes" measured
+the budget rather than correctness. A role timeout of 300 seconds was too short
+for a multi-file change as well: a baseline implement call timed out at 302
+seconds, and its usage was estimated at 1,500 tokens.
+
+For routed agents `swebench run` therefore defaults to:
+
+| Setting                | `run` (unchanged) | `swebench run` | Flag                  |
+| ---------------------- | ----------------- | -------------- | --------------------- |
+| Token budget           | 100,000           | 2,000,000      | `--budget-tokens`     |
+| Plan call time         | 300 s             | 600 s          | `--plan-timeout`      |
+| Implement call time    | 300 s             | 1,500 s        | `--implement-timeout` |
+| Verify call time       | 900 s             | 900 s          | `--verify-timeout`    |
+| Whole attempt (max 1h) | 1,800 s           | 3,600 s        | `--attempt-timeout`   |
+
+2,000,000 is the conductor's own default. The three role flags take seconds and apply to
+`--agent team` and `single`; in the ordinary `run` command they change nothing
+unless given. A call is also bounded by what is left of the attempt's time,
+so a role limit above the attempt limit never lengthens an attempt. The values used
+are in `run.json`.
+
+**Budget order.** The conductor keeps half of the token budget for implementation
+and review. A running CLI cannot be capped, so the planner is not interrupted; if
+its call ends having used more than half, the budget for the rest of the run is
+raised to the plan's spend plus that half, and the run goes on to implement
+instead of refusing it. The planner is not called again, and a planner that fails
+after using its half is not replaced: the implementer works from the task alone.
+`planOverdraft` in the attempt's conductor record and `planChars` show when this
+happened. A plan within its half changes nothing, and the budget still ends a run
+whose implement and review overspend what they were kept. See
+[the conductor's limits](conductor-run.md#limits-and-results).
+
+**What the report says about the budget.** The report counts attempts that ended on
+the token budget, and separately those that did so with a patch the harness
+resolved. Such a patch is not a verified success, because the verifier never
+returned SHIP. When more than 20% of a series' attempts ended on the budget the
+report opens with a warning, since the series is then a test of the budget.
+Attempts whose implement call timed out but left a patch end as
+`unverified_patch`, not `failed`; the verifier still runs if time remains, and the
+patch is graded like any other.
+
+**Cost is a lower bound when usage is missing.** When a call times out before its
+CLI reports usage, the conductor estimates it from visible text, which can miss
+most of a long tool-using call. The attempt then carries `costEstimated: true`, and
+a timed-out call of any kind sets `costLowerBound: true`, because spend after its
+last reported usage is missing. The report counts both and warns that cost per
+resolved is understated. For Codex the bench keeps each call's session log in its
+private, throwaway Codex home and reads the last running total from it when the
+call did not report usage, so a timeout usually has real (still partial) numbers;
+the call's `usageSource` says `session-log`. The reader matches the format of a real Codex rollout file inspected on
+2026-12-07 (a `token_count` event with `total_token_usage`), but the tests use fake
+logs and no live bench call has been read this way. Claude Code reports usage only when a call ends, so a
+timed-out Claude call stays an estimate.
+
+**What an attempt records.** `attempts.jsonl` and `records.json` hold, for the
+AgentHead arm: every pack item as path, mode, token count, position and rank, the
+omitted paths (the first 1,000, with the total), the adaptive decision (a pack or
+none) with its reason, the budget and layout, and the graph localization output
+when `--localize graph` was on (the top 20 files and symbols, with their reasons).
+For every attempt they hold the conductor's final status, tokens by role, the
+plan's length in characters and, per call, its round, tokens, output characters,
+whether it timed out and where its usage came from, plus the number of turns when
+the CLI reports them (Claude does; Codex does not). The plan text and the files an
+agent read are not recorded: no adapter exposes the files read, and the plan's
+text was left out on purpose. Only fixture paths and sizes are written, never file
+text, and nothing from the gold patch or the tests.
+
+**Splitting a run.** `--shard i/n` runs the selected instances at positions i,
+i+n, i+2n, ... (counting from one) so one seeded sample can be spread over jobs.
+Every shard needs the same selection options and `--label`, and its own
+`--out-dir`; `swebench report` merges them:
+
+```sh
+for i in 1 2 3; do
+  npm run bench -- swebench run --agent team --routing routing/team.json \
+    --pricing prices.json --sample 12 --seed 1 --shard $i/3 \
+    --label team --out-dir swebench-team-$i
+done
+npm run bench -- swebench report --run-dir swebench-team-1 \
+  --run-dir swebench-team-2 --run-dir swebench-team-3
+```
+
+`--budget-usd` is a cap for the whole run, or for one shard when sharded. It is
+checked before every attempt, so no attempt starts once the spend reaches it; an
+attempt that has started runs to the end, and one attempt can overshoot it. The
+report says when a directory stopped on it.
+
+### Run on GitHub Actions
+
+The workflow [`swebench.yml`](https://github.com/singhharsh1708/agenthead/blob/main/.github/workflows/swebench.yml)
+runs the benchmark in parts on `ubuntu-latest`. The runner is amd64, so the
+instance images build natively, with no emulation. It starts only from the Actions
+tab (`workflow_dispatch`), never on a push or a pull request, and it needs one
+repository secret, **`ANTHROPIC_API_KEY`**, which only the input check and the
+run step receive. Only one SWE-bench run is active at a time: a second dispatch
+waits for the first.
+
+| Input                  | Default                                  | Meaning                                                                               |
+| ---------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------- |
+| `sample`               | `20`                                     | Instances in the seeded sample, stratified by repo                                    |
+| `seed`                 | `3`                                      | Sample seed                                                                           |
+| `repeats`              | `2`                                      | Attempts per instance and arm                                                         |
+| `shards`               | `5`                                      | Parallel jobs; each takes every n-th instance of the sample (at most the sample size) |
+| `routing`              | `bench-results/routing/claude-team.json` | Role assignments, a file under `bench-results/routing/`                               |
+| `budget_usd_per_shard` | `24`                                     | Hard USD cap per shard, checked between attempts                                      |
+| `budget_tokens`        | `2000000`                                | Conductor token budget per attempt                                                    |
+| `arms`                 | `both`                                   | `both`, `baseline` or `agenthead`                                                     |
+| `pack_layout`          | `ranked`                                 | `ranked`, `edges` or `descending`                                                     |
+| `localize`             | `off`                                    | `graph` ranks the pack with graph localization                                        |
+
+Prices come from
+[`bench-results/prices/claude-5-5.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/prices/claude-5-5.json),
+the file the routed Claude run used. Each shard job frees runner disk, installs
+Node 24, `uv` with Python 3.12 and the Claude Code CLI (`@anthropic-ai/claude-code`,
+the current release, which authenticates with the secret), builds the bench, and runs
+`swebench run --agent team ... --shard i/n --budget-usd <per shard>`. It installs
+bubblewrap so that Claude Code's verifier sandbox can start; without it the
+verifier has no shell, cannot report a passing check, and every verdict is BLOCK.
+That step has not been run on a hosted runner yet, so check the shard log for
+`bubblewrap works` and for a supported `sandbox status` on the first run.
+
+**Cost.** The cap is per shard, so the default is at most 5 × $24 = $120 plus the
+overshoot of one attempt per shard. It is a USD cap on the estimated spend, not on
+the token budget, and it stops the shard between attempts. Spend is priced from
+reported usage, so a timed-out call can make it a little low (see above).
+
+**Time.** The default is 20 instances × 2 arms × 2 repeats = 80 attempts, 16 per
+shard. An attempt takes up to an hour (the attempt timeout) and a team attempt
+with a fix round or two takes longer than a single call. No Actions run has been
+timed, so treat about 3 to 5 hours per shard as a guess; the shards run in
+parallel. Each job has a 340-minute limit. The run step is stopped at 270
+minutes, after which the attempts that finished are graded and uploaded, and the
+job is marked failed so the cut-off is visible. Image builds run alongside the
+agents, and grading follows the last attempt.
+
+**Artifacts.** Each shard uploads `swebench-shard-<i>`: `run.json`,
+`attempts.jsonl`, `records.json`, `report.json` and `report.md`, the
+`grade-*.json` files and `predictions/`. The helper's home, where grading data is
+unpacked, is outside the run directory and is not uploaded. A final `report` job
+downloads every shard, runs `swebench report --run-dir` over them, uploads the
+combined `report.md` and `report.json` as `swebench-combined` and writes the
+report to the job summary. It runs even if a shard failed, and leaves out a shard
+with no graded records. Artifacts are kept for 30 days.
+
 ### Leakage controls
 
 A paid run is only worth reading if the agent could not have found the answer. The

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { approximateTokenCounter, EvidenceStore } from "@agenthead/core";
 import { GraphStore } from "@agenthead/graph";
 import { expect, it } from "vitest";
-import { prepareContext } from "./context.js";
+import { packRecord, prepareContext, PACK_RECORD_OMITTED } from "./context.js";
 
 it("uses an existing workspace graph with evidence paths prefixed by workspace/", async () => {
   const project = mkdtempSync(join(tmpdir(), "agenthead-bench-graph-"));
@@ -166,4 +166,118 @@ it("passes the pack layout to the AgentHead pack and leaves baseline alone", asy
   } finally {
     rmSync(project, { recursive: true, force: true });
   }
+});
+
+it("records what the pack showed as paths and sizes: items, omissions, the decision and the localization", async () => {
+  const project = mkdtempSync(join(tmpdir(), "agenthead-bench-record-"));
+  const workspace = join(project, "workspace");
+  mkdirSync(join(workspace, "src"), { recursive: true });
+  const entry =
+    'import { helper } from "./z-helper.js";\nexport const start = helper;\n';
+  writeFileSync(join(workspace, "src/entry.ts"), entry);
+  writeFileSync(
+    join(workspace, "src/a-unrelated.ts"),
+    "export const unusedSecretText = 0;\n",
+  );
+  writeFileSync(
+    join(workspace, "src/z-helper.ts"),
+    "export const helper = 1;\n",
+  );
+  const graph = new GraphStore(workspace);
+  try {
+    await graph.index();
+  } finally {
+    graph.close();
+  }
+  const task = { id: "rec", prompt: "Refactor src/entry.ts" };
+  const prepare = async (budget: number | "adaptive", localize?: "graph") => {
+    const store = new EvidenceStore(project);
+    try {
+      return await prepareContext(
+        store,
+        workspace,
+        task,
+        "agenthead",
+        budget,
+        undefined,
+        "ranked",
+        localize,
+      );
+    } finally {
+      store.close();
+      rmSync(join(project, ".agenthead"), {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+      });
+    }
+  };
+  try {
+    const cut = await prepare(approximateTokenCounter.count(entry), "graph");
+    const record = packRecord(cut.pack!, approximateTokenCounter.count(entry));
+    expect(record).toMatchObject({
+      budgetMode: "fixed",
+      decision: "pack",
+      layout: "ranked",
+      usedTokens: cut.pack!.usedTokens,
+      candidateTokens: cut.pack!.candidateTokens,
+    });
+    expect(record.reason).toContain("candidate tokens");
+    expect(record.items.map((item) => item.path)).toContain("src/entry.ts");
+    for (const item of record.items)
+      expect(item).toMatchObject({
+        mode: expect.stringMatching(/^(full|view)$/),
+        tokens: expect.any(Number),
+        position: expect.any(Number),
+      });
+    expect(record.itemsTotal).toBe(record.items.length);
+    expect(record.omitted.length).toBe(record.omittedTotal);
+    expect(
+      [...record.items.map((i) => i.path), ...record.omitted].sort(),
+    ).toEqual(["src/a-unrelated.ts", "src/entry.ts", "src/z-helper.ts"]);
+    expect(record.localization?.status).toBe("applied");
+    // Paths, sizes and scores only: never the files' text.
+    expect(JSON.stringify(record)).not.toContain("unusedSecretText");
+    expect(JSON.stringify(record)).not.toContain("export const");
+
+    // The adaptive budget on files this small sends nothing, and says why.
+    const adaptive = packRecord((await prepare("adaptive")).pack!, "adaptive");
+    expect(adaptive).toMatchObject({
+      budgetMode: "adaptive",
+      decision: "none",
+      items: [],
+      omitted: [],
+    });
+    expect(adaptive.reason).toMatch(/none was sent/);
+  } finally {
+    rmSync(project, { recursive: true, force: true, maxRetries: 10 });
+  }
+});
+
+it("caps the paths a pack record lists and keeps the totals", () => {
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `f${i}.py`,
+      mode: "omitted" as const,
+      handle: {} as never,
+      tokens: 0 as const,
+    }));
+  const omitted = many(PACK_RECORD_OMITTED + 50);
+  const record = packRecord(
+    {
+      outputStyle: "concise",
+      items: omitted,
+      usedTokens: 0,
+      omitted,
+      noop: false,
+      budget: 10,
+      candidateTokens: 99,
+      pinnedOverflow: 0,
+      layout: "ranked",
+      positions: [],
+    } as never,
+    "adaptive",
+  );
+  expect(record.omitted).toHaveLength(PACK_RECORD_OMITTED);
+  expect(record.omittedTotal).toBe(PACK_RECORD_OMITTED + 50);
 });
