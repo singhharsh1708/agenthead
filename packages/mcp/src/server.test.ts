@@ -473,6 +473,41 @@ describe("agenthead-mcp over stdio", () => {
       expect(data.noop).toBe(false);
     });
 
+    it("lays the pack out at the edges, records positions and ends on the task", async () => {
+      for (const name of ["a", "b", "c", "d"])
+        await call(client, "ingest", {
+          kind: "doc",
+          content: `retry budget note ${name}`,
+          source: { type: "command", command: "echo", exit_code: 0 },
+          provenance: "observed",
+        });
+      const task = "retry budget";
+      const pack = async (request: Record<string, unknown>) => {
+        const result = await call(client, "pack", {
+          task,
+          budget: 1_000,
+          ...request,
+        });
+        expect(result.isError).toBe(false);
+        return enveloped(result.text).data;
+      };
+      const edges = await pack({ layout: "edges", recite: true });
+      expect(edges.layout).toBe("edges");
+      expect(edges.positions.map((entry: { id: string }) => entry.id)).toEqual(
+        edges.items.map((item: { id: string }) => item.id),
+      );
+      // The task, then the recitation request, close the result.
+      expect(Object.keys(edges).slice(-2)).toEqual(["task", "recite"]);
+      expect(edges.task).toBe(task);
+      const ranked = await pack({});
+      expect(ranked).not.toHaveProperty("layout");
+      expect(ranked).not.toHaveProperty("positions");
+      expect(ranked).not.toHaveProperty("task");
+      expect(await pack({ layout: "ranked" })).toEqual(ranked);
+      const bad = await call(client, "pack", { task, layout: "middle" });
+      expect(bad.isError).toBe(true);
+    });
+
     it("sends no pack without a budget for small files, and packs other evidence", async () => {
       const content = "export const retries = 3;\n";
       writeFileSync(join(project, "retry.ts"), content);

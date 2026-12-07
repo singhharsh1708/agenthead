@@ -40,7 +40,7 @@ export const help = `Usage: agenthead <command> [options]
                                           Binary evidence is not searchable or packed;
                                           recover it by the returned handle.
       --kind <kind>                       Override the evidence kind
-  pack --task "<text>" [--budget <tokens>] [--edit-context]
+  pack --task "<text>" [--budget <tokens>] [--edit-context] [--layout ranked|edges] [--recite]
                                           Print the evidence for a task within a token budget.
                                           The budget counts evidence text only, not the task,
                                           the headers or the omission notes. Without --budget,
@@ -50,6 +50,11 @@ export const help = `Usage: agenthead <command> [options]
                                           it would keep in full is files the task names.
                                           --edit-context leads with pinned failures and
                                           source files with their recorded line ranges.
+                                          --layout edges puts the strongest evidence at
+                                          the start and end of every pack, records each
+                                          item's position, and ends with the task.
+                                          Default ranked is unchanged. --recite then asks
+                                          the agent to list the evidence ids it will use.
   recover <handle>                        Print the original behind a recovery handle
   stats                                   Store size, records by kind, recoveries, tokens saved
   route "<task>" [--size <size>] [--risk <risk>]

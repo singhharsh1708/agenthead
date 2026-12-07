@@ -1,9 +1,19 @@
 import { randomUUID } from "node:crypto";
-import type { ContextPack } from "@agenthead/core";
+import {
+  RECITE_INSTRUCTION,
+  type ContextPack,
+  type PackLayout,
+} from "@agenthead/core";
 export interface AgentContext {
   configuration: string;
   pack?: ContextPack;
-  config: { coldCache?: boolean };
+  config: {
+    coldCache?: boolean;
+    /** Pack layout; "edges" puts the task after the pack. Default "ranked". */
+    packLayout?: PackLayout;
+    /** After the task, ask the agent to list the evidence ids it will use. */
+    recite?: boolean;
+  };
 }
 
 /**
@@ -46,7 +56,14 @@ export function renderTaskPrompt(
   context: AgentContext,
 ): string {
   const pack = sentPack(context);
-  const content = pack ? `${prompt}\n\n${renderPack(pack)}` : prompt;
+  const recite =
+    pack && context.config.recite ? `\n\n${RECITE_INSTRUCTION}` : "";
+  // Edges puts the task last, where models attend to it best.
+  const content = !pack
+    ? prompt
+    : context.config.packLayout === "edges"
+      ? `${renderPack(pack)}\n\n${prompt}${recite}`
+      : `${prompt}\n\n${renderPack(pack)}${recite}`;
   return context.config.coldCache !== false
     ? `Attempt nonce: ${randomUUID()}\n\n${content}`
     : content;

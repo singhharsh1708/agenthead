@@ -4,6 +4,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   EvidenceStore,
+  PACK_LAYOUTS,
+  RECITE_INSTRUCTION,
   UnknownRecordError,
   decisionStatuses,
   memoryLimits,
@@ -409,11 +411,15 @@ export function createServer(
         "Then read the files directly, or pass an explicit budget to disable the default noop rules. " +
         "If all candidates fit, every candidate is sent in full in input order, unless includeEditContext is requested. Otherwise, ranking and compression select evidence within the budget; only pinned evidence may overflow it. " +
         "includeEditContext puts pinned failing tests first, then pinned source files with source.path, source.start_line and source.end_line as likely edit locations. outputStyle is the router's requested response detail. " +
+        'layout "edges" orders every pack, even one that fits whole, with the strongest evidence at the start and end and the weakest in the middle, ' +
+        'adds positions (each item\'s index, role and rank) and ends the result with the task; recite adds an instruction to list the evidence ids to use. The default "ranked" is unchanged. ' +
         "Unrelated generic files are selected last when space is tight. Token estimates use one token per three UTF-8 bytes, about a third more tokens per byte for ASCII than the old four-character estimate.",
       inputSchema: {
         task: z.string().min(1).max(10_000),
         budget: z.number().int().min(1).max(10_000_000).optional(),
         includeEditContext: z.boolean().optional(),
+        layout: z.enum(PACK_LAYOUTS).optional(),
+        recite: z.boolean().optional(),
         ids: z.array(z.string().min(1).max(500)).max(200).optional(),
         limit: z
           .number()
@@ -425,24 +431,43 @@ export function createServer(
       },
       annotations: { readOnlyHint: true },
     },
-    guard(({ task, budget, ids, limit, includeEditContext }) => {
-      const candidates =
-        ids?.map((id) => {
-          const record = store.get(id);
-          if (!record) throw new Error("Evidence record does not exist");
-          return record;
-        }) ?? store.searchTask(task, limit);
-      const result = packContext(
-        store,
-        { task, candidates, budget, includeEditContext },
-        loadGraphSignals(project),
-      );
-      const warning =
-        result.pinnedOverflow > 0
-          ? `Warning: pinned evidence alone exceeds the budget by ${result.pinnedOverflow} tokens.\n`
-          : "";
-      return text(warning + untrusted("pack", result));
-    }),
+    guard(
+      ({ task, budget, ids, limit, includeEditContext, layout, recite }) => {
+        const candidates =
+          ids?.map((id) => {
+            const record = store.get(id);
+            if (!record) throw new Error("Evidence record does not exist");
+            return record;
+          }) ?? store.searchTask(task, limit);
+        const result = packContext(
+          store,
+          { task, candidates, budget, includeEditContext, layout },
+          loadGraphSignals(project),
+        );
+        const warning =
+          result.pinnedOverflow > 0
+            ? `Warning: pinned evidence alone exceeds the budget by ${result.pinnedOverflow} tokens.\n`
+            : "";
+        // Default ranked results keep their shape. Edges adds the positions and
+        // closes on the task, and recite on the instruction, so they come last.
+        const { layout: used, positions, ...ranked } = result;
+        const sent = !result.noop && result.items.length > 0;
+        const body =
+          used === "edges"
+            ? {
+                ...ranked,
+                layout: used,
+                positions,
+                ...(sent ? { task } : {}),
+                ...(recite && sent ? { recite: RECITE_INSTRUCTION } : {}),
+              }
+            : {
+                ...ranked,
+                ...(recite && sent ? { recite: RECITE_INSTRUCTION } : {}),
+              };
+        return text(warning + untrusted("pack", body));
+      },
+    ),
   );
 
   server.registerTool(

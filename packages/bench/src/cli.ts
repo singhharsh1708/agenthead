@@ -25,6 +25,7 @@ import {
   validateRoutedConfig,
 } from "./routing-config.js";
 import type { AgentAdapter as NativeAdapter } from "@agenthead/conductor";
+import { parsePackLayout } from "@agenthead/core";
 import { fakeAgent } from "./fake.js";
 import { killActiveAgents } from "./processes.js";
 import {
@@ -88,6 +89,12 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
                                        adaptive, lets core size the pack (1,000 to
                                        4,000 tokens) and send none when it would not
                                        pay; a number packs to that budget, every time
+  --pack-layout ranked|edges           Order of the AgentHead pack (default ranked, unchanged).
+                                       edges alternates the strongest evidence between the
+                                       start and end and puts the task last, for a paired
+                                       A/B on the same tasks and pack contents
+  --recite                             After the task, ask the agent to list the evidence
+                                       ids it will use (an arm for either layout)
   --fake-recover                       Let the fake recover files its task names
                                        when AgentHead shows a view or omits them
   --cold-cache                         Isolate task caches per attempt (default)
@@ -192,6 +199,8 @@ export async function runCli(
       permissions: { type: "string", default: "workspace-write" },
       "check-timeout": { type: "string" },
       "context-budget": { type: "string", default: "adaptive" },
+      "pack-layout": { type: "string" },
+      recite: { type: "boolean", default: false },
       "fake-recover": { type: "boolean", default: false },
       "cold-cache": { type: "boolean", default: true },
       "no-cold-cache": { type: "boolean", default: false },
@@ -429,6 +438,10 @@ export async function runCli(
         : values["context-budget"].trim()
           ? Number(values["context-budget"])
           : NaN,
+    ...(values["pack-layout"] === undefined
+      ? {}
+      : { packLayout: parsePackLayout(values["pack-layout"]) }),
+    ...(values.recite ? { recite: true } : {}),
     ...(agent === "fake" || routed
       ? { fakeRecover: values["fake-recover"] }
       : {}),

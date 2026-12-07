@@ -513,6 +513,8 @@ export function buildRoutedComparison(
     "maxRounds",
     "checkTimeoutMs",
     "contextBudget",
+    "packLayout",
+    "recite",
   ] as const) {
     if (team.config[key] !== single.config[key])
       throw new Error(`Comparison settings differ: ${key}`);

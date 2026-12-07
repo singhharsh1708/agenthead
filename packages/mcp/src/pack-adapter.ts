@@ -5,6 +5,7 @@ import {
   type EvidenceRecord,
   type EvidenceStore,
   type GraphSignals,
+  type PackLayout,
 } from "@agenthead/core";
 
 export type { ContextPack, OmittedPackItem, PackItem } from "@agenthead/core";
@@ -23,6 +24,8 @@ export function packContext(
     budget?: number;
     /** Lead with pinned failures and source files with their recorded line ranges. */
     includeEditContext?: boolean;
+    /** Item order; the default "ranked" is unchanged. */
+    layout?: PackLayout;
   },
   graphSignals?: GraphSignals,
 ): ContextPack {

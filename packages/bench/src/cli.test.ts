@@ -351,6 +351,7 @@ it.each([
     "lots",
     'Context budget must be a nonnegative safe integer or "adaptive"',
   ],
+  ["--pack-layout", "middle", "Pack layout must be one of: ranked, edges"],
   [
     "--check-timeout",
     "-3",
