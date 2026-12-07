@@ -7,7 +7,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { constants } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
@@ -22,8 +22,11 @@ import { RoutedAgentAdapter } from "./routed.js";
 import {
   isRoutedAgent,
   parseBenchRouting,
+  parsePackRoles,
+  parseVerifierSandbox,
   validateRoutedConfig,
 } from "./routing-config.js";
+import { verifierPreflight } from "./preflight.js";
 import type { AgentAdapter as NativeAdapter } from "@agenthead/conductor";
 import { parsePackLayout } from "@agenthead/core";
 import { fakeAgent } from "./fake.js";
@@ -47,6 +50,7 @@ import {
   BudgetExhaustedError,
   cleanupActive,
   configurations,
+  InfraError,
   runTasks,
   StopRunError,
   type AgentAdapter,
@@ -72,6 +76,9 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
        agenthead-bench swebench run [options]    run arms on SWE-bench Verified and grade them locally
        agenthead-bench swebench grade --out-dir <dir>
        agenthead-bench swebench report --run-dir <dir> [--run-dir <dir> ...] [--out <file>]
+       agenthead-bench verifier-preflight [--verifier-sandbox on|off] [--home <dir>] [--model <name>]
+                                         one small Claude call that must run a shell command with the
+                                         verifier's exact settings; exit 1 if it cannot
 
   --agent fake|claude|codex|team|single
                                        fake is offline (default); claude uses the API;
@@ -120,6 +127,16 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
                                        A/B on the same tasks and pack contents; descending
                                        is an experimental control (strict rank order, task
                                        last), not a recommended mode
+  --pack-roles plan,implement|all      Team/single, agenthead arm: the conductor calls that get the
+                                       full pack text, from plan, implement (the first implement
+                                       call), fix (implement calls after a BLOCK) and verify. The
+                                       others get the task, the plan, the change so far and a short
+                                       pack summary (paths, recover by path). Default plan,implement;
+                                       all sends the pack to every call
+  --verifier-sandbox on|off            Team/single: off runs the Claude verifier without Claude Code's
+                                       sandbox, for an ephemeral CI runner where the sandbox cannot
+                                       start (permission deny rules still apply). Default on, or off
+                                       when AGENTHEAD_BENCH_CI=1 is set; the flag wins
   --recite                             After the task, ask the agent to list the evidence
                                        items it will use (an arm for either layout)
   --fake-recover                       Let the fake recover files its task names
@@ -240,6 +257,18 @@ function joinNegativeNumbers(args: string[]): string[] {
   return joined;
 }
 
+/**
+ * The verifier sandbox setting: the flag, else AGENTHEAD_BENCH_CI=1 (a disposable
+ * CI runner) means off, else on. Only an explicit off turns it off anywhere else.
+ */
+function verifierSandboxSetting(
+  flag: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): "on" | "off" {
+  if (flag !== undefined) return parseVerifierSandbox(flag);
+  return env.AGENTHEAD_BENCH_CI === "1" ? "off" : "on";
+}
+
 export async function runCli(
   args: string[],
   options: CliOptions = {},
@@ -276,6 +305,8 @@ export async function runCli(
       "check-timeout": { type: "string" },
       "context-budget": { type: "string", default: "adaptive" },
       "pack-layout": { type: "string" },
+      "pack-roles": { type: "string" },
+      "verifier-sandbox": { type: "string" },
       recite: { type: "boolean", default: false },
       "fake-recover": { type: "boolean", default: false },
       "cold-cache": { type: "boolean", default: true },
@@ -345,6 +376,17 @@ export async function runCli(
       process.off("SIGINT", stop);
       process.off("SIGTERM", stop);
     }
+    return;
+  }
+  if (positionals.length === 1 && positionals[0] === "verifier-preflight") {
+    const sandbox = verifierSandboxSetting(values["verifier-sandbox"]);
+    const outcome = await verifierPreflight({
+      sandbox,
+      ...(values.home ? { denyPaths: [resolve(values.home)] } : {}),
+      ...(values.model ? { model: values.model } : {}),
+    });
+    process.stdout.write(`${outcome.message}\n`);
+    if (!outcome.ok) process.exitCode = 1;
     return;
   }
   if (positionals.length === 1 && positionals[0] === "compare") {
@@ -462,10 +504,12 @@ export async function runCli(
       values["plan-timeout"] !== undefined ||
       values["implement-timeout"] !== undefined ||
       values["verify-timeout"] !== undefined ||
-      values["repro-command"] !== undefined)
+      values["repro-command"] !== undefined ||
+      values["pack-roles"] !== undefined ||
+      values["verifier-sandbox"] !== undefined)
   )
     throw new Error(
-      "--routing, --budget-tokens, --max-rounds, --plan-timeout, --implement-timeout, --verify-timeout and --repro-command require --agent team or single",
+      "--routing, --budget-tokens, --max-rounds, --plan-timeout, --implement-timeout, --verify-timeout, --repro-command, --pack-roles and --verifier-sandbox require --agent team or single",
     );
   if (routed && !values.routing)
     throw new Error("--routing is required with --agent team or single");
@@ -573,6 +617,7 @@ export async function runCli(
     roleTimeoutsMs[role] = ms;
   }
   const runBudget = values["budget-usd"];
+  const verifierSandbox = verifierSandboxSetting(values["verifier-sandbox"]);
   const config: RunConfig = {
     agent,
     model,
@@ -598,6 +643,13 @@ export async function runCli(
             ? {}
             : { maxRounds: Number(values["max-rounds"]) }),
           ...(Object.keys(roleTimeoutsMs).length ? { roleTimeoutsMs } : {}),
+          ...(values["pack-roles"] === undefined
+            ? {}
+            : { packRoles: parsePackRoles(values["pack-roles"]) }),
+          ...(verifierSandbox === "off" ||
+          values["verifier-sandbox"] !== undefined
+            ? { verifierSandbox }
+            : {}),
           ...(values["repro-command"] === undefined
             ? {}
             : {
@@ -671,6 +723,7 @@ export async function runCli(
         ? new CodexAgentAdapter()
         : fakeAgent;
   let stopReason: string | undefined;
+  let infraFailure = false;
   let interrupted = false;
   const observed: AgentAdapter = {
     name: adapter.name,
@@ -684,6 +737,7 @@ export async function runCli(
           error instanceof StopRunError
         )
           stopReason = error.message;
+        if (error instanceof InfraError) infraFailure = true;
         throw error;
       }
     },
@@ -757,6 +811,8 @@ export async function runCli(
             `agenthead-bench: stopped early: ${stopReason}\n`,
           );
         if (result) process.stdout.write(renderSwebenchMarkdown(result));
+        // An infrastructure stop is a failed run, whatever finished before it.
+        if (infraFailure) process.exitCode = 1;
         return [];
       });
       await running;
@@ -791,4 +847,5 @@ export async function runCli(
   }
   await writeJsonReport(values.out, serializeReport(report));
   process.stdout.write(renderMarkdown(report));
+  if (infraFailure) process.exitCode = 1;
 }

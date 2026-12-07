@@ -53,6 +53,7 @@ import {
   ROUTED_DEFAULT_TIMEOUT_MS,
   validateRoutedConfig,
   type BenchRouting,
+  type PackRole,
 } from "./routing-config.js";
 import {
   checkEnvironment,
@@ -123,6 +124,19 @@ export interface RunConfig {
   readonly localize?: PackLocalize;
   /** Ask the agent to list the evidence items (paths or ids as labelled) it will use, after the task. */
   readonly recite?: boolean;
+  /**
+   * Routed runs, AgentHead arm: the conductor calls that get the full pack text.
+   * The others get the task, the plan, the change so far and a short pack summary
+   * (paths and how to recover them). Default plan and implement (the first
+   * implement call); "plan,implement,fix,verify" sends the pack to every call.
+   */
+  readonly packRoles?: readonly PackRole[];
+  /**
+   * Routed runs: "off" runs the Claude verifier without Claude Code's sandbox,
+   * for a disposable CI runner where the sandbox cannot start. Deny rules still
+   * apply. Default "on" (the sandbox, failing closed).
+   */
+  readonly verifierSandbox?: "on" | "off";
   /**
    * Benchmarks with hidden answers (SWE-bench): paths an agent must never read and
    * a token that exists only in the answers. Routed Claude calls get permission
@@ -221,7 +235,7 @@ export type AttemptResult = CompleteUsage & {
 };
 
 /** Why an attempt failed, when the cause is not simply a failing check. */
-export type FailureReason = "timeout" | "agent_error" | "budget";
+export type FailureReason = "timeout" | "agent_error" | "budget" | "infra";
 
 export interface Attempt extends AttemptResult {
   /** Prompt classification retained for learning routing policies. */
@@ -321,7 +335,16 @@ export class AgentTimeoutError extends Error {
 
 /** An adapter throws this for a failure every later attempt would repeat; the run stops. */
 export class StopRunError extends Error {
-  override readonly name = "StopRunError";
+  override readonly name: string = "StopRunError";
+}
+
+/**
+ * The environment cannot run the agent's tools (the verifier's sandbox, say), so
+ * no result can be trusted: the run stops and the attempt is recorded as an
+ * infrastructure failure, not a BLOCK or a task failure.
+ */
+export class InfraError extends StopRunError {
+  override readonly name = "InfraError";
 }
 
 /**
@@ -607,7 +630,9 @@ async function runAttempt(
               ? "budget"
               : error instanceof AgentTimeoutError
                 ? "timeout"
-                : "agent_error",
+                : error instanceof InfraError
+                  ? "infra"
+                  : "agent_error",
           error: error instanceof Error ? error.message : String(error),
         },
       };
@@ -695,6 +720,13 @@ export async function runTasks(
     );
   }
   if (config.packLayout !== undefined) parsePackLayout(config.packLayout);
+  if (
+    (config.packRoles !== undefined || config.verifierSandbox !== undefined) &&
+    !isRoutedAgent(config.agent)
+  )
+    throw new Error(
+      "packRoles and verifierSandbox apply only to team or single",
+    );
   if (config.localize !== undefined && config.localize !== "graph")
     throw new Error('localize must be "graph"');
   const arms = config.configurations ?? configurations;

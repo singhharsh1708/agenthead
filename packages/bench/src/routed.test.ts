@@ -398,6 +398,18 @@ describe("routed conductor benchmark", () => {
     expect(() =>
       buildRoutedComparison(report, single({ recite: true })),
     ).toThrow("Comparison settings differ: recite");
+    expect(() =>
+      buildRoutedComparison(
+        report,
+        single({ packRoles: ["plan", "implement"], verifierSandbox: "on" }),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      buildRoutedComparison(report, single({ packRoles: ["plan"] })),
+    ).toThrow("Comparison settings differ: packRoles");
+    expect(() =>
+      buildRoutedComparison(report, single({ verifierSandbox: "off" })),
+    ).toThrow("Comparison settings differ: verifierSandbox");
   });
 
   it.each([
@@ -737,13 +749,20 @@ if (args.includes('-c')) {
           (call) => !call.prompt.includes("AgentHead selected this context"),
         ),
     ).toBe(true);
+    // The planner and the first implement call get the pack; the verifier a summary.
     expect(
       packed.calls
-        .slice(3)
+        .slice(3, 5)
         .every((call) =>
           call.prompt.includes("AgentHead selected this context"),
         ),
     ).toBe(true);
+    expect(packed.calls[5]!.prompt).not.toContain(
+      "AgentHead selected this context",
+    );
+    expect(packed.calls[5]!.prompt).toContain(
+      "AgentHead selected context from the repository",
+    );
     const capped = fake();
     const attempts = await runTasks(
       tasks,
@@ -1059,6 +1078,34 @@ describe("leak guard", () => {
     withDenyRules(untouched, []);
     expect(untouched).toEqual(["-p"]);
   });
+
+  it("denies Bash commands that name the path only when asked (no sandbox), and keeps the file-tool rules", () => {
+    expect(
+      denyRules(["/home/u/cache/"]).some((r) => r.startsWith("Bash")),
+    ).toBe(false);
+    const rules = denyRules(["/home/u/cache/"], true);
+    expect(rules).toContain("Bash(*/home/u/cache*)");
+    expect(rules).toEqual(
+      expect.arrayContaining([
+        "Read(//home/u/cache/**)",
+        "Write(//home/u/cache/**)",
+      ]),
+    );
+    // A path that would break the rule syntax gets no Bash rule.
+    expect(denyRules(["/a(b)"], true).some((r) => r.startsWith("Bash"))).toBe(
+      false,
+    );
+    const args = [
+      "--settings",
+      JSON.stringify({ sandbox: { enabled: false } }),
+      "--allowedTools",
+      "Bash",
+    ];
+    withDenyRules(args, ["/a"], true);
+    const settings = JSON.parse(args[args.indexOf("--settings") + 1]!);
+    expect(settings.sandbox).toEqual({ enabled: false });
+    expect(settings.permissions.deny).toContain("Bash(*/a*)");
+  });
 });
 
 describe("rulePath", () => {
@@ -1071,5 +1118,237 @@ describe("rulePath", () => {
   });
   it("keeps relative paths relative", () => {
     expect(rulePath("cache\\dir")).toBe("cache/dir");
+  });
+});
+
+describe("pack roles", () => {
+  const kindOf = (prompt: string) =>
+    prompt.startsWith("Plan")
+      ? "plan"
+      : prompt.startsWith("Implement")
+        ? "implement"
+        : prompt.startsWith("Fix")
+          ? "fix"
+          : "verify";
+  const FULL = "AgentHead selected this context";
+  const SUMMARY = "AgentHead selected context from the repository";
+  /** plan, implement, verify (BLOCK), fix, verify (SHIP) on the AgentHead arm. */
+  async function packedRun(extra: Partial<RunConfig> = {}) {
+    const { adapter, calls } = fake({ blockOnce: true });
+    const [attempt] = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [adapter]),
+      config("team", {
+        contextBudget: 4000,
+        configurations: ["agenthead"],
+        ...extra,
+      }),
+    );
+    return { attempt: attempt!, calls };
+  }
+
+  it("sends the full pack to the planner and the first implement call only, by default", async () => {
+    const { attempt, calls } = await packedRun();
+    expect(calls.map((call) => kindOf(call.prompt))).toEqual([
+      "plan",
+      "implement",
+      "verify",
+      "fix",
+      "verify",
+    ]);
+    for (const call of calls) {
+      const full =
+        kindOf(call.prompt) === "plan" || kindOf(call.prompt) === "implement";
+      expect(call.prompt.includes(FULL), kindOf(call.prompt)).toBe(full);
+      expect(call.prompt.includes('<file path="value.txt"')).toBe(full);
+      expect(call.prompt.includes(SUMMARY)).toBe(!full);
+      if (!full) {
+        // The summary names the pack's files; the change comes with the prompt.
+        expect(call.prompt).toContain('"value.txt"');
+        expect(call.prompt).toContain("Changes so far");
+      }
+    }
+    // The fix round has the verifier's findings, not the pack again.
+    const fix = calls[3]!.prompt;
+    expect(fix).toContain("Verifier findings:");
+    expect(fix).not.toContain("<file path=");
+    expect(attempt.conductor!.packRoles).toEqual(["plan", "implement"]);
+    expect(attempt.conductor!.calls.map((call) => call.fullTask)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("sends the pack to every call with packRoles all, as before, and records nothing extra", async () => {
+    const { attempt, calls } = await packedRun({
+      packRoles: ["plan", "implement", "fix", "verify"],
+    });
+    expect(calls.every((call) => call.prompt.includes(FULL))).toBe(true);
+    expect(calls.some((call) => call.prompt.includes(SUMMARY))).toBe(false);
+    expect(attempt.conductor!.packRoles).toBeUndefined();
+    expect(
+      attempt.conductor!.calls.every((call) => call.fullTask === undefined),
+    ).toBe(true);
+  });
+
+  it("can send the pack to fix rounds but not the verifier", async () => {
+    const { calls } = await packedRun({
+      packRoles: ["plan", "implement", "fix"],
+    });
+    expect(
+      calls.map((call) => [kindOf(call.prompt), call.prompt.includes(FULL)]),
+    ).toEqual([
+      ["plan", true],
+      ["implement", true],
+      ["verify", false],
+      ["fix", true],
+      ["verify", false],
+    ]);
+  });
+
+  it("leaves the baseline arm and a noop pack exactly as they were", async () => {
+    const normalize = (prompt: string) =>
+      prompt.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "<uuid>");
+    const prompts = async (
+      extra: Partial<RunConfig>,
+      arm: "baseline" | "agenthead",
+    ) => {
+      const { adapter, calls } = fake({ blockOnce: true });
+      const [attempt] = await runTasks(
+        tasks,
+        new RoutedAgentAdapter("team", [adapter]),
+        config("team", { configurations: [arm], ...extra }),
+      );
+      return {
+        attempt: attempt!,
+        prompts: calls.map((call) => normalize(call.prompt)),
+      };
+    };
+    const everyCall = ["plan", "implement", "fix", "verify"] as const;
+    const baseline = await prompts({}, "baseline");
+    const baselineAll = await prompts(
+      { packRoles: [...everyCall] },
+      "baseline",
+    );
+    expect(baseline.prompts).toEqual(baselineAll.prompts);
+    expect(baseline.prompts.join("\n")).not.toContain("AgentHead selected");
+    expect(baseline.prompts.join("\n")).not.toContain("Changes so far");
+    expect(baseline.attempt.conductor!.packRoles).toBeUndefined();
+    expect(
+      baseline.attempt.conductor!.calls.every((c) => c.fullTask === undefined),
+    ).toBe(true);
+    // The adaptive pack for one six-byte file is a noop: AgentHead sends what baseline does.
+    const noop = await prompts({}, "agenthead");
+    expect(noop.prompts).toEqual(baseline.prompts);
+  });
+
+  it("validates pack roles and the verifier sandbox setting", () => {
+    const check = (extra: object) =>
+      validateRoutedConfig({ ...config("team"), ...extra } as never);
+    expect(() => check({ packRoles: ["plan"] })).not.toThrow();
+    expect(() => check({ verifierSandbox: "off" })).not.toThrow();
+    expect(() => check({ packRoles: [] })).toThrow("packRoles");
+    expect(() => check({ packRoles: ["review"] })).toThrow("packRoles");
+    expect(() => check({ verifierSandbox: "maybe" })).toThrow(
+      "verifierSandbox",
+    );
+  });
+});
+
+describe("a verifier that cannot run commands", () => {
+  const blind =
+    "I couldn't run any checks because every shell command fails before it starts: apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted): Permission denied.\nVERDICT: BLOCK";
+  function blindVerifier(messages: (n: number) => string) {
+    const { adapter, calls } = fake({ alwaysBlock: true });
+    const run = adapter.run.bind(adapter);
+    let verifies = 0;
+    adapter.run = async (options) => {
+      const result = await run(options);
+      return options.role === "verify"
+        ? { ...result, finalMessage: messages(verifies++) }
+        : result;
+    };
+    return { adapter, calls };
+  }
+
+  it("stops the run after three such verify calls and records infra, not a BLOCK or a task failure", async () => {
+    const { adapter, calls } = blindVerifier(() => blind);
+    const attempts = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [adapter]),
+      config("team", { contextBudget: 4000 }),
+    );
+    // Both arms were planned; the first attempt ends the run.
+    expect(attempts).toHaveLength(1);
+    const [attempt] = attempts;
+    expect(attempt).toMatchObject({ passed: false, reason: "infra" });
+    expect(attempt!.error).toContain("Infrastructure failure, not a BLOCK");
+    expect(attempt!.conductor!.infra).toMatchObject({
+      kind: "verifier_cannot_run_commands",
+      calls: 3,
+    });
+    const verifies = attempt!.conductor!.calls.filter(
+      (c) => c.role === "verify",
+    );
+    expect(verifies).toHaveLength(3);
+    expect(
+      verifies.every((c) => c.infra === "verifier_cannot_run_commands"),
+    ).toBe(true);
+    // plan, 3 implement and 3 verify calls: the second arm never started.
+    expect(calls).toHaveLength(7);
+    // Usage of every call, the last verifier included, is kept.
+    expect(attempt!.conductor!.calls.every((c) => !c.estimated)).toBe(true);
+  });
+
+  it("stops at once for the next call, without spending it", async () => {
+    // maxRounds 2 allows a fourth call; the third blind verify call must end the run first.
+    const { adapter, calls } = blindVerifier(() => blind);
+    await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [adapter]),
+      config("team", { maxRounds: 2, configurations: ["baseline"] }),
+    );
+    expect(calls.filter((c) => c.role === "verify")).toHaveLength(3);
+  });
+
+  it("does not trigger once a verifier has run a command, even if a later one cannot", async () => {
+    // The first verify call reports a real failing check; later ones say they could not run.
+    const { adapter } = blindVerifier((n) =>
+      n === 0
+        ? 'The fix is wrong.\nCHECK: {"command":"pytest","exitCode":1,"output":"1 failed"}\nVERDICT: BLOCK'
+        : blind,
+    );
+    const attempts = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [adapter]),
+      config("team", { configurations: ["baseline"] }),
+    );
+    expect(attempts[0]!.reason).toBeUndefined();
+    expect(attempts[0]!.conductor!.infra).toBeUndefined();
+    expect(attempts[0]!.conductor!.status).toBe("block");
+  });
+
+  it("counts across attempts, so a run that ends attempts early still stops", async () => {
+    const adapter = new RoutedAgentAdapter("team", [
+      blindVerifier(() => blind).adapter,
+    ]);
+    const attempts = await runTasks(
+      tasks,
+      adapter,
+      config("team", {
+        maxRounds: 0,
+        repeats: 3,
+        configurations: ["baseline"],
+      }),
+    );
+    // One verify call per attempt: the third ends the run.
+    expect(attempts.map((a) => a.reason)).toEqual([
+      undefined,
+      undefined,
+      "infra",
+    ]);
   });
 });

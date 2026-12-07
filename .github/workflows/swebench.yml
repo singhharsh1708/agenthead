@@ -48,6 +48,16 @@ on:
         type: choice
         options: ["off", graph]
         default: "off"
+      pack_roles:
+        description: Conductor calls that get the full pack text; the others get the task, the plan, the change so far and a short pack summary
+        type: choice
+        options: ["plan,implement", all]
+        default: "plan,implement"
+      verifier_sandbox:
+        description: Claude Code sandbox for the verifier. auto tries it and falls back to off, on requires it, off skips it (this runner is disposable)
+        type: choice
+        options: [auto, "on", "off"]
+        default: auto
 
 run-name: SWE-bench sample ${{ inputs.sample }} x${{ inputs.repeats }} in ${{ inputs.shards }} shards
 
@@ -141,17 +151,68 @@ jobs:
           npm install --global @anthropic-ai/claude-code
           claude --version
       - name: Make the Claude Code verifier sandbox available
-        # The verifier runs commands only inside Claude Code's sandbox. Without
-        # bubblewrap (or where Ubuntu blocks unprivileged user namespaces) the
-        # adapter falls back to a verifier with no shell, which cannot report a
-        # passing check, so every verdict would be BLOCK.
+        # The verifier runs commands only inside Claude Code's sandbox. Its
+        # helper (apply-seccomp) makes a nested user namespace inside bubblewrap's.
+        # Ubuntu's AppArmor stops that two ways: the kernel.apparmor_restrict_unprivileged_userns
+        # sysctl, and the packaged bwrap-userns-restrict profile (loaded by default on
+        # newer images), which lets bwrap create a namespace but strips every
+        # capability from its children. Setting the sysctl alone leaves the profile
+        # in force: `claude sandbox status` still says available, and every command
+        # fails with "apply-seccomp: write /proc/self/setgroups (nested userns is
+        # capability-restricted)", so every verdict is BLOCK. This runner is
+        # disposable, so both are lifted for the job. The next step proves it with a
+        # real call.
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bubblewrap socat
+          . /etc/os-release; echo "$PRETTY_NAME, kernel $(uname -r), bwrap $(bwrap --version)"
+          loaded() { sudo cat /sys/kernel/security/apparmor/profiles 2>/dev/null | grep -E '^(bwrap|unpriv_bwrap) ' || echo "no bwrap AppArmor profile loaded"; }
+          echo "AppArmor before:"; loaded
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          if bwrap --ro-bind / / true; then echo "bubblewrap works"; else echo "::warning::bubblewrap cannot start; the verifier will have no shell"; fi
+          if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict || echo "::warning::could not unload the bwrap AppArmor profile"
+          fi
+          for name in unpriv_bwrap bwrap; do
+            if sudo cat /sys/kernel/security/apparmor/profiles 2>/dev/null | grep -q "^$name "; then
+              echo -n "$name" | sudo tee /sys/kernel/security/apparmor/.remove > /dev/null || echo "::warning::could not remove the $name AppArmor profile"
+            fi
+          done
+          echo "AppArmor after:"; loaded
+          if bwrap --ro-bind / / --dev /dev --proc /proc -- bwrap --ro-bind / / --dev /dev --proc /proc -- true; then echo "nested bubblewrap works"; else echo "::warning::nested bubblewrap cannot start; the sandboxed verifier will have no shell"; fi
           # Model-free: the same status command the adapter checks before each verification.
           claude --setting-sources "" --settings '{"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true}}' sandbox status || echo "::warning::claude sandbox status failed"
+      - id: preflight
+        name: Preflight the verifier before the paid run
+        # One small call (a cheap model, a few cents) that must run `cat` through
+        # the verifier's exact settings. If the verifier cannot run a command, the
+        # job fails here, in about a minute, instead of after hours of BLOCKs.
+        # Status checks cannot catch this: the sandbox can report itself available
+        # and still fail every command.
+        timeout-minutes: 10
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          VERIFIER_SANDBOX_INPUT: ${{ inputs.verifier_sandbox }}
+        run: |
+          set -uo pipefail
+          preflight() { timeout 180 node packages/bench/bin/agenthead-bench.js verifier-preflight --verifier-sandbox "$1" --home "$HOME_DIR"; }
+          mode=""
+          case "$VERIFIER_SANDBOX_INPUT" in
+            on)  preflight on  && mode=on ;;
+            off) preflight off && mode=off ;;
+            *)
+              if preflight on; then
+                mode=on
+              else
+                echo "::warning::The Claude Code sandbox cannot run commands on this runner; the verifier runs without it (permission deny rules still apply)."
+                preflight off && mode=off
+              fi ;;
+          esac
+          if [ -z "$mode" ]; then
+            echo "::error::The verifier cannot run a shell command (verifier_sandbox=$VERIFIER_SANDBOX_INPUT). The run was not started and nothing was spent beyond the preflight."
+            exit 1
+          fi
+          echo "Verifier sandbox: $mode"
+          echo "VERIFIER_SANDBOX=$mode" >> "$GITHUB_ENV"
       - id: run
         name: Run shard ${{ matrix.shard }}
         # Stops here, not at the job limit, so the next steps still have time.
@@ -170,6 +231,7 @@ jobs:
           BUDGET_TOKENS: ${{ inputs.budget_tokens }}
           ARMS: ${{ inputs.arms }}
           PACK_LAYOUT: ${{ inputs.pack_layout }}
+          PACK_ROLES: ${{ inputs.pack_roles }}
           LOCALIZE: ${{ inputs.localize }}
         run: |
           set -euo pipefail
@@ -181,6 +243,8 @@ jobs:
             --arms "$arms" --shard "$SHARD/$SHARDS"
             --budget-usd "$BUDGET_USD" --budget-tokens "$BUDGET_TOKENS"
             --pack-layout "$PACK_LAYOUT"
+            --pack-roles "$PACK_ROLES"
+            --verifier-sandbox "$VERIFIER_SANDBOX"
             --label "ci-$(basename "$ROUTING" .json)"
             --home "$HOME_DIR" --out-dir "$OUT")
           [ "$LOCALIZE" = graph ] && args+=(--localize graph)
@@ -210,7 +274,7 @@ jobs:
       - name: Fail the job if the run failed
         if: ${{ steps.run.outcome == 'failure' }}
         run: |
-          echo "::error::The bench run failed or hit its time limit; any finished attempts were graded and uploaded."
+          echo "::error::The bench run failed, hit its time limit or stopped on an infrastructure failure (see the run step); any finished attempts were graded and uploaded."
           exit 1
 
   report:

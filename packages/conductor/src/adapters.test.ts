@@ -487,6 +487,73 @@ describe("native adapters (fake binaries only)", () => {
     ]);
   });
 
+  it("runs the Claude verifier unsandboxed, with Bash pre-approved and no status probe, when asked", async () => {
+    await fake(`
+      if (process.argv.at(-1) === 'status') {
+        fs.writeFileSync(require('node:path').join(require('node:path').dirname(process.argv[1]), 'probe.json'), 'probed');
+        process.exit(1);
+      }
+      ${record}
+      ${emit({ type: "result", result: "VERDICT: BLOCK" })}
+    `);
+    const result = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "Run project checks",
+      cwd,
+      permissions: "workspace-write",
+      allowBash: true,
+      verifierSandbox: "off",
+      model: "reviewer",
+    });
+    await expect(readFile(join(root, "probe.json"), "utf8")).rejects.toThrow();
+    expect((await recordings()).args).toEqual([
+      "-p",
+      "--permission-mode",
+      "acceptEdits",
+      "--no-session-persistence",
+      "--setting-sources",
+      "",
+      "--settings",
+      JSON.stringify({ sandbox: { enabled: false } }),
+      "--allowedTools",
+      "Bash",
+      "--model",
+      "reviewer",
+      "--output-format",
+      "json",
+    ]);
+    expect(result.stderrTail).toContain("sandbox is off");
+  });
+
+  it("keeps the sandbox on unless verifierSandbox is off, and never opens Bash for the planner or without allowBash", async () => {
+    await fake(`
+      if (process.argv.at(-1) === 'status') { ${emit(sandboxStatus)} process.exit(0); }
+      ${record}
+      ${emit({ type: "result", result: "ok" })}
+    `);
+    const adapter = new ClaudeAgentAdapter({ binary, env });
+    expect(
+      adapter.args({
+        prompt: "x",
+        cwd,
+        allowBash: true,
+        verifierSandbox: "on",
+      }),
+    ).toContain(verifySettings);
+    for (const options of [
+      { role: "plan" as const, allowBash: true },
+      { allowBash: false },
+      { allowBash: true, permissions: "read-only" as const },
+    ])
+      expect(
+        adapter.args({
+          prompt: "x",
+          cwd,
+          verifierSandbox: "off",
+          ...options,
+        }),
+      ).not.toContain("--allowedTools");
+  });
+
   it.each([
     null,
     { ...sandboxStatus, statusVersion: 2 },

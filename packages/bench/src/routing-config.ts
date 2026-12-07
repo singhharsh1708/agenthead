@@ -5,10 +5,43 @@ import {
   type RoutingRole,
   type RoutingTarget,
 } from "@agenthead/core";
+import { TASK_CALLS, type TaskCall } from "@agenthead/conductor";
 import { validateAttemptLimits } from "./codex-config.js";
 import { parsePricingTable, type PricingTable } from "./pricing.js";
 
 export const roles = ["plan", "implement", "verify"] as const;
+/**
+ * The conductor calls that can receive the AgentHead pack text: the planner, the
+ * first implement call, fix rounds (implement calls after a BLOCK) and the verifier.
+ */
+export type PackRole = TaskCall;
+export const PACK_ROLES: readonly PackRole[] = TASK_CALLS;
+/** What a routed AgentHead run sends the full pack to; the other calls get a short summary. */
+export const DEFAULT_PACK_ROLES: readonly PackRole[] = ["plan", "implement"];
+
+/** "plan,implement", repeated or comma-separated, or "all" for every call (the old behaviour). */
+export function parsePackRoles(value: string): PackRole[] {
+  const names = value
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+  if (names.length === 1 && names[0] === "all") return [...PACK_ROLES];
+  if (
+    names.length === 0 ||
+    names.some((name) => !PACK_ROLES.includes(name as PackRole))
+  )
+    throw new Error(
+      `--pack-roles must be 'all' or a comma-separated list of ${PACK_ROLES.join(", ")}`,
+    );
+  return PACK_ROLES.filter((role) => names.includes(role));
+}
+
+export type VerifierSandboxSetting = "on" | "off";
+export function parseVerifierSandbox(value: string): VerifierSandboxSetting {
+  if (value !== "on" && value !== "off")
+    throw new Error("--verifier-sandbox must be on or off");
+  return value;
+}
 export const ROUTED_DEFAULT_TIMEOUT_MS = 1_800_000;
 export const ROUTED_MAX_TIMEOUT_MS = 3_600_000;
 /** A fixed role assignment, independent of task classification. No implicit fallback. */
@@ -54,6 +87,8 @@ export function validateRoutedConfig(config: {
   editTool?: boolean;
   prefixCache?: boolean;
   fakeRecover?: boolean;
+  packRoles?: readonly string[];
+  verifierSandbox?: string;
 }): void {
   const routing = parseBenchRouting(config.routing);
   if (
@@ -92,6 +127,21 @@ export function validateRoutedConfig(config: {
     throw new Error(
       "A required repro needs --agent team: single verifies itself",
     );
+  if (
+    config.packRoles !== undefined &&
+    (!Array.isArray(config.packRoles) ||
+      config.packRoles.length === 0 ||
+      config.packRoles.some((role) => !PACK_ROLES.includes(role as PackRole)))
+  )
+    throw new Error(
+      `packRoles must be a non-empty list of ${PACK_ROLES.join(", ")}`,
+    );
+  if (
+    config.verifierSandbox !== undefined &&
+    config.verifierSandbox !== "on" &&
+    config.verifierSandbox !== "off"
+  )
+    throw new Error("verifierSandbox must be on or off");
   if (
     config.stopOnPass ||
     config.editTool ||

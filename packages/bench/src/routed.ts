@@ -9,6 +9,8 @@ import {
   executable,
   runTask,
   BENCH_IMPLEMENT_RESERVE,
+  VERIFIER_BLIND_LIMIT,
+  verifierCouldNotRunCommands,
   DEFAULT_BUDGET_TOKENS,
   DEFAULT_MAX_ROUNDS,
   type AgentAdapter as NativeAdapter,
@@ -17,10 +19,12 @@ import {
   type RunOptions,
   type RunSummary,
 } from "@agenthead/conductor";
-import { renderTaskPrompt } from "./agent-context.js";
+import { renderTaskPrompt, sentPack } from "./agent-context.js";
 import { calculateCost, type Usage } from "./pricing.js";
 import {
   benchRoute,
+  DEFAULT_PACK_ROLES,
+  PACK_ROLES,
   roles,
   ROUTED_DEFAULT_TIMEOUT_MS,
   validateRoutedConfig,
@@ -28,6 +32,7 @@ import {
 import {
   AgentTimeoutError,
   AgentBudgetError,
+  InfraError,
   StopRunError,
   type AgentAdapter,
   type AttemptContext,
@@ -47,11 +52,30 @@ export interface RoutedTelemetry {
   /** Set when the plan spent more than its share and the budget was raised for the rest. */
   planOverdraft?: RunSummary["planOverdraft"];
   verification: "independent" | "self";
+  /** Whether the Claude verifier ran inside Claude Code's sandbox. Absent in older reports (on). */
+  verifierSandbox?: "on" | "off";
+  /**
+   * The calls that were sent the full pack text; the others got a short summary.
+   * Present only when a pack was sent and not every call got it. Each call also
+   * says which it got, in `fullTask`.
+   */
+  packRoles?: string[];
+  /** Set when the run stopped because the verifier could not run commands: not a BLOCK. */
+  infra?: {
+    kind: "verifier_cannot_run_commands";
+    calls: number;
+    detail: string;
+  };
   /** Present only when the run required a reproduction test. */
   repro?: ReproSummary;
   /** Present when a call's output named grading-only data (see RunConfig.leakGuard). */
   contamination?: string[];
-  calls: (RunAttempt & { cost: number; wallTimeMs: number })[];
+  calls: (RunAttempt & {
+    cost: number;
+    wallTimeMs: number;
+    /** The verifier could not run commands in this call (see infra). */
+    infra?: "verifier_cannot_run_commands";
+  })[];
 }
 
 /** Fresh login-only Codex homes, sharing neither conversations nor personal config. */
@@ -121,20 +145,37 @@ export function rulePath(path: string): string {
   return posix.startsWith("/") ? `/${posix}` : posix;
 }
 
-export function denyRules(paths: readonly string[]): string[] {
+export function denyRules(
+  paths: readonly string[],
+  /**
+   * Also deny Bash commands that name the path. Only for a verifier running
+   * without Claude Code's sandbox, which is what keeps Bash out of the paths
+   * otherwise. Best effort: it matches the command text, not what it reads.
+   */
+  bash = false,
+): string[] {
   return paths.flatMap((path) => {
     const rule = rulePath(path);
-    return ["Read", "Grep", "Glob", "Edit", "Write"].flatMap((tool) => [
-      `${tool}(${rule})`,
-      `${tool}(${rule.replace(/\/+$/, "")}/**)`,
-    ]);
+    return [
+      ...["Read", "Grep", "Glob", "Edit", "Write"].flatMap((tool) => [
+        `${tool}(${rule})`,
+        `${tool}(${rule.replace(/\/+$/, "")}/**)`,
+      ]),
+      ...(bash && !/[()*]/.test(path)
+        ? [`Bash(*${path.replace(/\/+$/, "")}*)`]
+        : []),
+    ];
   });
 }
 
 /** Add deny rules to the argv, merging into a --settings JSON that is already there. */
-export function withDenyRules(args: string[], paths: readonly string[]): void {
+export function withDenyRules(
+  args: string[],
+  paths: readonly string[],
+  bash = false,
+): void {
   if (paths.length === 0) return;
-  const rules = denyRules(paths);
+  const rules = denyRules(paths, bash);
   const at = args.indexOf("--settings");
   if (at >= 0) {
     const settings = JSON.parse(args[at + 1]!) as {
@@ -151,7 +192,9 @@ export function withDenyRules(args: string[], paths: readonly string[]): void {
 }
 
 /** Keep native authentication, but never resume sessions or inherit settings/MCP. */
-function nativeClaude(denyPaths: () => readonly string[]): NativeAdapter {
+export function nativeClaude(
+  denyPaths: () => readonly string[],
+): NativeAdapter {
   const binary = executable(process.env.AGENTHEAD_BENCH_CLAUDE_BIN || "claude");
   const mcp = executable(
     process.env.AGENTHEAD_BENCH_MCP_BIN || "agenthead-mcp",
@@ -163,7 +206,11 @@ function nativeClaude(denyPaths: () => readonly string[]): NativeAdapter {
       const args = super.args(options);
       if (!args.includes("--setting-sources"))
         args.push("--setting-sources", "");
-      withDenyRules(args, denyPaths());
+      withDenyRules(
+        args,
+        denyPaths(),
+        options.verifierSandbox === "off" && options.allowBash === true,
+      );
       const store = options.env?.AGENTHEAD_BENCH_STORE;
       const agenthead = options.env?.AGENTHEAD_BENCH_CONTEXT === "agenthead";
       args.push(
@@ -185,6 +232,10 @@ function nativeClaude(denyPaths: () => readonly string[]): NativeAdapter {
 export class RoutedAgentAdapter implements AgentAdapter {
   readonly #adapters: readonly NativeAdapter[];
   #deny: readonly string[] = [];
+  // Verify calls over the whole run, to tell a verifier that cannot run commands
+  // (a broken sandbox) from one that ran them and found a defect: only the first
+  // calls count, and one that ran anything ends the watch.
+  #verifierWatch = { calls: 0, blind: 0, settled: false };
   constructor(
     readonly name: "team" | "single",
     adapters?: readonly NativeAdapter[],
@@ -260,6 +311,9 @@ export class RoutedAgentAdapter implements AgentAdapter {
     let callTimedOut = false;
     let fatal: StopRunError | undefined;
     const times: number[] = [];
+    const blindCalls: number[] = [];
+    const watch = this.#verifierWatch;
+    const verifierSandbox = config.verifierSandbox ?? "on";
     const thisSignal = this.signal;
     const adapters = this.#adapters.map((adapter): NativeAdapter => ({
       name: adapter.name,
@@ -268,6 +322,8 @@ export class RoutedAgentAdapter implements AgentAdapter {
         try {
           if (thisSignal?.aborted)
             throw new StopRunError("Routed benchmark interrupted");
+          // The verifier is blind: nothing after its last call can be trusted.
+          if (fatal instanceof InfraError) throw fatal;
           const remaining = Math.floor(timeout - (before - start));
           if (remaining <= 0) {
             timedOut = true;
@@ -283,6 +339,9 @@ export class RoutedAgentAdapter implements AgentAdapter {
               config.permissions === "read-only"
                 ? "read-only"
                 : options.permissions,
+            ...(config.verifierSandbox
+              ? { verifierSandbox: config.verifierSandbox }
+              : {}),
             env: {
               ...options.env,
               ...context.agentEnv,
@@ -307,6 +366,18 @@ export class RoutedAgentAdapter implements AgentAdapter {
                   `${options.role ?? "agent"} output names ${secret === config.leakGuard.canary ? "the canary" : "a grading path"}`,
                 );
           }
+          if (options.role === "verify" && !watch.settled) {
+            watch.calls++;
+            if (verifierCouldNotRunCommands(result)) {
+              watch.blind++;
+              blindCalls.push(times.length);
+              if (watch.blind >= VERIFIER_BLIND_LIMIT)
+                // The call's usage still counts; the next call stops the run.
+                fatal = new InfraError(
+                  `Infrastructure failure, not a BLOCK: the first ${watch.blind} verify calls could not run any command (verifier sandbox ${verifierSandbox}). Last verifier message: ${result.finalMessage.slice(0, 300).replace(/\s+/g, " ")}`,
+                );
+            } else watch.settled = true;
+          }
           return result;
         } catch (error) {
           if (error instanceof StopRunError) fatal = error;
@@ -316,9 +387,25 @@ export class RoutedAgentAdapter implements AgentAdapter {
         }
       },
     }));
+    const packRoles = context.config.packRoles ?? DEFAULT_PACK_ROLES;
+    const nonce = randomUUID();
+    // Only an AgentHead run that sends a pack has a short variant; baseline, a
+    // noop pack, and a run that sends the pack to every call are unchanged.
+    const lean =
+      sentPack(context) !== undefined &&
+      PACK_ROLES.some((role) => !packRoles.includes(role));
     const summary = await runTask(
       {
-        task: renderTaskPrompt(task.prompt, context),
+        task: renderTaskPrompt(task.prompt, context, { nonce }),
+        ...(lean
+          ? {
+              shortTask: renderTaskPrompt(task.prompt, context, {
+                nonce,
+                packText: "summary",
+              }),
+              fullTaskCalls: packRoles,
+            }
+          : {}),
         cwd: context.workspace,
         budgetTokens: config.budgetTokens ?? DEFAULT_BUDGET_TOKENS,
         maxRounds: config.maxRounds ?? DEFAULT_MAX_ROUNDS,
@@ -343,6 +430,9 @@ export class RoutedAgentAdapter implements AgentAdapter {
       ...call,
       cost: calculateCost(call.usage, config.pricing![call.model]!),
       wallTimeMs: times[index] ?? 0,
+      ...(blindCalls.includes(index)
+        ? { infra: "verifier_cannot_run_commands" as const }
+        : {}),
     }));
     const conductor: RoutedTelemetry = {
       status: summary.status,
@@ -367,6 +457,17 @@ export class RoutedAgentAdapter implements AgentAdapter {
         ? { planOverdraft: summary.planOverdraft }
         : {}),
       verification: this.name === "single" ? "self" : "independent",
+      verifierSandbox,
+      ...(lean ? { packRoles: [...packRoles] } : {}),
+      ...(fatal instanceof InfraError
+        ? {
+            infra: {
+              kind: "verifier_cannot_run_commands" as const,
+              calls: watch.blind,
+              detail: fatal.message,
+            },
+          }
+        : {}),
       ...(summary.repro ? { repro: summary.repro } : {}),
       ...(contamination.length ? { contamination } : {}),
       calls,

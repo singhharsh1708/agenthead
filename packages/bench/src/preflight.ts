@@ -1,0 +1,77 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AgentAdapter, VerifierSandbox } from "@agenthead/conductor";
+import { nativeClaude } from "./routed.js";
+
+export interface PreflightOptions {
+  sandbox: VerifierSandbox;
+  /** Paths the real run denies; the preflight uses the same settings. */
+  denyPaths?: readonly string[];
+  /** A cheap model: the call only runs `cat`. */
+  model?: string;
+  timeoutMs?: number;
+  /** Replaces the Claude adapter, so tests need no CLI. */
+  adapter?: AgentAdapter;
+}
+
+export interface PreflightOutcome {
+  ok: boolean;
+  message: string;
+}
+
+/**
+ * One small paid call (a cheap model, a few turns) that makes the verifier run a
+ * shell command with the verifier's exact settings, before a run spends real
+ * money on verdicts a broken sandbox would turn into BLOCK. The command reads a
+ * random token from a file, so a model that only claims to have run it fails too.
+ */
+export async function verifierPreflight(
+  options: PreflightOptions,
+): Promise<PreflightOutcome> {
+  const directory = await mkdtemp(join(tmpdir(), "agenthead-preflight-"));
+  try {
+    const token = `preflight-${randomUUID()}`;
+    await writeFile(join(directory, "probe.txt"), `${token}\n`);
+    try {
+      execFileSync("git", ["init", "--quiet", "--template="], {
+        cwd: directory,
+        stdio: "ignore",
+      });
+    } catch {
+      /* the adapter copes with a non-Git directory */
+    }
+    const adapter =
+      options.adapter ?? nativeClaude(() => options.denyPaths ?? []);
+    const result = await adapter.run({
+      role: "verify",
+      allowBash: true,
+      permissions: "workspace-write",
+      verifierSandbox: options.sandbox,
+      cwd: directory,
+      model: options.model ?? "claude-haiku-5-5",
+      effort: "low",
+      timeoutMs: options.timeoutMs ?? 120_000,
+      env: {
+        AGENTHEAD_BENCH_STORE: directory,
+        AGENTHEAD_BENCH_CONTEXT: "baseline",
+      },
+      prompt: `Use the Bash tool to run exactly this command: cat probe.txt\nThen reply with the command's output and nothing else. If the command fails, reply with its exact error text.`,
+    });
+    const label = `verifier sandbox ${options.sandbox}`;
+    if (result.exitCode === 0 && result.finalMessage.includes(token))
+      return { ok: true, message: `Verifier preflight passed (${label}).` };
+    const detail = [result.finalMessage, result.stderrTail]
+      .map((text) => text.trim().replace(/\s+/g, " ").slice(0, 400))
+      .filter(Boolean)
+      .join(" | ");
+    return {
+      ok: false,
+      message: `Verifier preflight failed (${label}): the verifier could not run a shell command${result.timedOut ? " (timed out)" : ""}. ${detail}`,
+    };
+  } finally {
+    await rm(directory, { recursive: true, force: true, maxRetries: 10 });
+  }
+}

@@ -25,7 +25,7 @@ import {
   type Configuration,
   type RunConfig,
 } from "./runner.js";
-import { isRoutedAgent } from "./routing-config.js";
+import { DEFAULT_PACK_ROLES, isRoutedAgent } from "./routing-config.js";
 import type { Task } from "./tasks.js";
 
 /** What an agent may see of an instance. The gold patch and tests are separate. */
@@ -535,6 +535,12 @@ export async function runSwebench(
         requireRepro: options.requireRepro ?? false,
         imageExec: options.imageExec ?? false,
         packLayout: config.packLayout ?? "ranked",
+        ...(isRoutedAgent(config.agent)
+          ? {
+              packRoles: config.packRoles ?? DEFAULT_PACK_ROLES,
+              verifierSandbox: config.verifierSandbox ?? "on",
+            }
+          : {}),
         contextBudget: config.contextBudget,
         routing: config.routing,
         budgetTokens: config.budgetTokens,

@@ -2,6 +2,7 @@ import { renderCheckLogs } from "./tasks.js";
 import type { Attempt, Configuration, RunConfig } from "./runner.js";
 import { withRunDefaults } from "./runner.js";
 import {
+  DEFAULT_PACK_ROLES,
   isRoutedAgent,
   roles,
   validateRoutedConfig,
@@ -563,6 +564,16 @@ export function buildRoutedComparison(
     throw new Error("Comparison settings differ: packLayout");
   if ((team.config.recite ?? false) !== (single.config.recite ?? false))
     throw new Error("Comparison settings differ: recite");
+  if (
+    JSON.stringify(team.config.packRoles ?? DEFAULT_PACK_ROLES) !==
+    JSON.stringify(single.config.packRoles ?? DEFAULT_PACK_ROLES)
+  )
+    throw new Error("Comparison settings differ: packRoles");
+  if (
+    (team.config.verifierSandbox ?? "on") !==
+    (single.config.verifierSandbox ?? "on")
+  )
+    throw new Error("Comparison settings differ: verifierSandbox");
   if (
     (["plan", "implement", "verify"] as const).some(
       (role) =>

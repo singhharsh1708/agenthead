@@ -30,6 +30,8 @@ export interface AgentProcessEvent {
   exitCode?: number | null;
 }
 
+export type VerifierSandbox = "on" | "off";
+
 export interface RunOptions {
   prompt: string;
   role?: RoutingRole;
@@ -42,6 +44,13 @@ export interface RunOptions {
   permissions?: "read-only" | "workspace-write";
   /** Request sandboxed Bash in a disposable verification workspace; fail closed. */
   allowBash?: boolean;
+  /**
+   * Claude only, with allowBash. "on" (the default) runs the verifier's Bash in
+   * Claude Code's sandbox and fails closed. "off" runs it unsandboxed with Bash
+   * pre-approved: only for a disposable machine (an ephemeral CI runner) where
+   * the sandbox cannot start. Permission deny rules still apply either way.
+   */
+  verifierSandbox?: VerifierSandbox;
   timeoutMs?: number;
   /**
    * Codex only: keep the CLI's session log (drops --ephemeral), so a call that
@@ -106,6 +115,17 @@ const claudeVerifySettingsArgs = [
   "",
   "--settings",
   claudeVerifySettings,
+];
+// Disposable runners only: no sandbox, so Bash is approved by an allow rule
+// instead of autoAllowBashIfSandboxed. Deny rules (the caller's leak guard) win
+// over allow rules.
+const claudeVerifyUnsandboxedArgs = [
+  "--setting-sources",
+  "",
+  "--settings",
+  JSON.stringify({ sandbox: { enabled: false } }),
+  "--allowedTools",
+  "Bash",
 ];
 
 async function claudeSandboxConfirmed(
@@ -415,7 +435,9 @@ class NativeAdapter implements AgentAdapter {
               ? ["--disallowedTools", "Edit,Write,NotebookEdit,Bash"]
               : []),
             ...(options.allowBash && permissions === "workspace-write"
-              ? claudeVerifySettingsArgs
+              ? options.verifierSandbox === "off"
+                ? claudeVerifyUnsandboxedArgs
+                : claudeVerifySettingsArgs
               : []),
           ]
         : permissions === "workspace-write"
@@ -449,6 +471,7 @@ class NativeAdapter implements AgentAdapter {
       this.kind === "codex" ? await readCodexCredentials(env) : [];
     let exitCode: number | null = null;
     let timedOut = false;
+    const sandboxOff = options.verifierSandbox === "off";
     const wantsSandboxedBash =
       this.kind === "claude" &&
       options.role !== "plan" &&
@@ -456,12 +479,13 @@ class NativeAdapter implements AgentAdapter {
       options.permissions !== "read-only";
     const sandboxConfirmed =
       wantsSandboxedBash &&
-      (await claudeSandboxConfirmed(
-        this.binary,
-        options.cwd,
-        env,
-        options.signal,
-      ));
+      (sandboxOff ||
+        (await claudeSandboxConfirmed(
+          this.binary,
+          options.cwd,
+          env,
+          options.signal,
+        )));
     const argv = this.args(
       wantsSandboxedBash && !sandboxConfirmed
         ? { ...options, permissions: "read-only", allowBash: false }
@@ -473,6 +497,10 @@ class NativeAdapter implements AgentAdapter {
         "Claude sandbox could not be confirmed; using read-only verification with Bash denied.\n",
       );
     }
+    if (wantsSandboxedBash && sandboxOff)
+      stderr.append(
+        "Claude verifier sandbox is off (disposable runner); Bash is pre-approved.\n",
+      );
     options.onProcess?.({ phase: "started", binary: this.binary, argv });
     try {
       options.signal?.throwIfAborted();
