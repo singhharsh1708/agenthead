@@ -4006,7 +4006,8 @@ SWE-bench harness** (`python -m swebench.harness.run_evaluation`, swebench 5.0.2
 unchanged: it builds the instance's Docker image, applies the model patch and the
 hidden tests, and says resolved or not. The bench never decides that itself. It
 prepares a checkout, runs the arm, collects `git diff` as the patch and reads the
-harness's verdict. Agents never see the tests or the gold patch.
+harness's verdict. Agents never see the tests or the gold patch, and no answer is
+on disk while they run (see [Leakage controls](#leakage-controls)).
 
 The dataset is `SWE-bench/SWE-bench_Verified`. The older
 `princeton-nlp/SWE-bench_Verified` copy has the same 500 instances but lacks the
@@ -4018,12 +4019,15 @@ image, eval script and log parser columns that swebench 5.x grades from.
   `colima start --cpu 8 --memory 16 --disk 200`, or Docker Desktop with the same.
 - `npm ci && npm run build`. Python 3.12 and the `swebench` and `datasets`
   packages install into `packages/bench/swebench/.venv` the first time `uv` runs
-  (about 200 MB, once).
-- Everything the helper downloads or builds goes under
-  `~/.cache/agenthead-bench/swebench` (`--home` changes it): the dataset (one
-  15 MB download, then a local JSONL), the task repo at a pinned commit (15 MB, the
-  Dockerfiles and eval scripts the images are built from), one blobless bare
-  mirror per repo and per-run harness logs. The images live in Docker.
+  (about 300 MB, once).
+- Everything the helper keeps goes under `~/.cache/agenthead-bench/swebench`
+  (`--home` changes it): `public/` (the instance list without answers, 1 MB),
+  `dockerfiles/` (only each instance's Dockerfile and `environment.yml`, 6 MB),
+  `pristine/<instance>/` (each base commit's files, exported once and reused),
+  `work/` (the fixture of the instance in progress), `builds/` (image build logs)
+  and `grading/`. The images live in Docker. The first call downloads the dataset
+  (6 MB) and the pinned task repo (15 MB) to temporary directories, keeps the
+  stripped parts above and deletes the rest.
 
 ### Free validation
 
@@ -4037,12 +4041,14 @@ gold patches (must resolve), empty patches (must not, and the harness skips them
 and a patch that only adds an unrelated file (the harness runs the tests, and they
 must fail). It exits 1 if any instance comes back otherwise. It calls no model.
 
-On 2026-12-07 all fifteen came back as expected: 5 of 5 gold patches resolved,
-5 of 5 empty patches unresolved (`empty_patch`), 5 of 5 unrelated patches
-unresolved. The whole bench path, not only the grader, passes the same check
-(`agenthead-bench swebench run --agent gold`: mirror, checkout, arm,
-`git diff`, grading, report). `--agent empty` and `--agent touch` do the same
-with no change and with an unrelated file.
+On 2026-12-07, with the data fetched as described under Leakage controls, all
+fifteen came back as expected: 5 of 5 gold patches resolved, 5 of 5 empty patches
+unresolved (`empty_patch`), 5 of 5 unrelated patches unresolved. The whole bench
+path, not only the grader, passes the same check (`agenthead-bench swebench run
+--agent gold`: export of the base commit, arm, `git diff`, grading, report).
+`--agent empty` and `--agent touch` do the same with no change and with an
+unrelated file. These three agents are the only ones that ever load a gold patch,
+and they call no model.
 
 ### Running
 
@@ -4083,6 +4089,59 @@ intervals); a Pareto table of mean cost per attempt against resolve rate; tokens
 instance's result. Cost is priced from reported usage, failed attempts included. A
 _verified success_ is resolved by the harness and, for a team run, also ended with
 a conductor SHIP and, when a repro was required, a verified repro.
+
+### Leakage controls
+
+A paid run is only worth reading if the agent could not have found the answer. The
+SWE-bench answers are the gold patch, the test patch, `FAIL_TO_PASS` and
+`PASS_TO_PASS` (and the issue's hints), and the fix commit sitting in the
+repository's history. The harness keeps all of them out of reach in layers; the
+first two are structural, the rest catch mistakes.
+
+1. **No answers on disk during the run phase.**
+   - The run phase reads one file, `public/instances.jsonl`: instance id, repo,
+     base commit, version, difficulty, issue text, environment commit and image
+     name. The helper writes it from a temporary download and never keeps the full
+     dataset.
+   - The task repo also holds every gold patch, test patch and test list, so the
+     helper keeps only each instance's `Dockerfile` and `environment.yml`. The
+     rest is deleted with the temporary clone.
+   - Nothing is cloned. An instance's base commit is fetched alone
+     (`git fetch --depth 1 <base_commit>`) into a temporary git directory, its
+     files are exported to `pristine/<instance>/`, and the git directory is
+     deleted. The fix commit is never fetched, and no `.git` exists in the cache,
+     the fixture or an attempt's workspace.
+   - The full dataset is needed only to grade, to run the no-model `gold` agent
+     and for `validate`. Each of those fetches it (6 MB) into an owner-only
+     temporary directory outside the cache, passes that to the harness and deletes
+     it, on error too. The harness's run directory names tests, so it lives in
+     `grading/runs/` and is deleted after grading unless `--keep-grading-logs`.
+2. **Deny rules.** Every routed Claude call gets permission rules that deny
+   Read, Grep, Glob, Edit and Write on the helper's cache directory (merged into
+   the verifier's sandbox settings). Codex has no equivalent: its sandbox limits
+   writes, not reads, so for Codex roles only layer 1 and the canary apply.
+3. **A canary.** `grading/CANARY.txt` holds a unique token, and every row of the
+   temporary full dataset carries it. After each attempt the bench scans every
+   call's final message and output tails, and the collected patch, for the token
+   and for the cache path. A hit marks the attempt `contaminated`.
+4. **Exclusion.** A contaminated attempt, an attempt the harness could not grade
+   (`error`) and one with an infrastructure failure are left out of the resolve
+   rate and its intervals. The report counts each apart, and still counts their
+   cost. An empty patch stays in, as unresolved.
+
+What this does not cover, so read a result with it in mind: the Claude adapter uses
+`--output-format json`, which records no tool calls, so a read outside the
+workspace shows up only if its content reaches the final message, the output tails
+or the patch. Nothing limits an agent's network access: it could look up the fix on
+GitHub, as it could for any public issue, and the swebench issues are widely
+mirrored. Layer 1 makes the local copies impossible; it cannot make the internet
+unread. A model that was trained on these repositories may also know the fix.
+
+`test_leakage.py` runs a prepared instance against an origin whose later commit
+holds a fix and its tests, and asserts that nothing reachable from the cache or the
+workspace contains the patch, the test names or the hints, that no `.git` exists
+anywhere, and that the fix commit was never fetched. It also checks that the full
+dataset is gone after its block.
 
 ### What this costs on this machine
 
@@ -4142,19 +4201,23 @@ through the sample in parts and remove images between them with
 Environment layers leave only once no image uses them, so a later instance of
 the same environment rebuilds them and downloads them again.
 
-Other numbers from the same machine. Grading five instances takes 88 s with four
-workers when the patches are right (the test runs dominate), 47 s when they are
-wrong, and 2 s for empty patches, which the harness skips. The one-time
-mirrors are blobless: 82 MB for django and 63 MB for sympy, 139 MB downloaded
-for both, and each checkout then fetches only the files at its base commit.
-The bench's own work around an attempt (copy the checkout, pack, collect the diff)
-was about 2 s on django, where the adaptive pack came to its 4,000-token cap.
+Other numbers from the same machine. Grading five instances takes 42 s with four
+workers when the patches are right (the test runs dominate), 41 s when they are
+wrong, and 1 s for empty patches, which the harness skips. There is no mirror: each
+instance's base commit is fetched alone and exported once to `pristine/`, which
+later runs reuse. For five instances (three django, two sympy) that was 216 MB on
+disk, and the whole `--agent gold` run (five fetches, three short dataset
+downloads, two gradings) downloaded 61 MB in 349 s. The bench's own work around an
+attempt (copy the checkout, pack, collect the diff) was about 2 s on django, where
+the adaptive pack came to its 4,000-token cap.
 
 Total downloaded to set all of this up and run the validation, measured as the
-machine's network counter plus the lock file's wheel sizes: about 2.2 GB. That is
-1,945 MB of images (five builds), 139 MB of mirrors, 15 MB of the task repo, 6 MB
-of dataset (plus 2 MB of an older copy fetched by mistake, not needed), and at
-most 77 MB of Python packages. The npm install came from the local cache.
+machine's network counter plus the lock file's wheel sizes: about 2.1 GB. That is
+1,945 MB of images (five builds), 18 MB of dataset and task repo (temporary, mostly
+deleted), 61 MB of base-commit fetches and dataset downloads for the bench run, and
+at most 77 MB of Python packages. Every grade, validation or `gold` run fetches the
+6 MB dataset again, because none is kept. The npm install came from the local
+cache.
 
 ### What does not work, or works differently, on arm64
 
@@ -4176,14 +4239,16 @@ most 77 MB of Python packages. The npm install came from the local cache.
 ### Limits of this harness
 
 - Agents work on the host, in a checkout without the project's dependencies.
-  `--image-exec` tells an agent how to run commands in the instance image with its
-  changes applied (the agent's diff is applied to a fresh container, with no
-  network, then the command runs in the instance's conda environment), and
-  `--require-repro` runs the verifier's repro there. The default repro command
-  runs the repro file as a script (`python {file}`), because the django and sympy
-  images have no pytest; pass `--repro-command` to use another runner, with
-  `{instance}` for the instance id. The command path was run by hand against the
-  sympy and django images, not by a model.
+  Two options run commands in the instance image and are **experimental and not
+  model-tested**: `--image-exec` (off by default, so it is in no agent's prompt
+  unless you ask) tells an agent how to run commands there, and `--require-repro`
+  runs the team verifier's repro there. Each applies the agent's diff to a fresh
+  container with no network and runs the command in the instance's conda
+  environment. They were run by hand against the sympy and django images from a
+  normal shell. They were not shown to work from inside an agent's sandbox, which
+  must reach the Docker socket and write to the uv cache. The default repro command
+  runs the repro file as a script (`python {file}`), because those images have no
+  pytest; `--repro-command` takes another, with `{instance}` for the instance id.
 - Only the routed agents (`team`, `single`) and the three no-model validation
   agents are supported. The Claude API and Codex adapters rely on a check the
   agent can run during the attempt, and the official harness only grades after.

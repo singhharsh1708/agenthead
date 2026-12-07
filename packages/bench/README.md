@@ -678,9 +678,10 @@ npm run bench -- swebench run --agent team --routing routing/team.json --pricing
   (`--arms baseline,agenthead`; baseline sends no pack) once per `--repeats`,
   collects each workspace's diff, builds the instance images in the background
   while agents run, then grades every arm and repeat.
-- It adds `--localize graph` (the graph is indexed in each checkout),
-  `--require-repro` (team only: the verifier's repro runs in the instance's
-  image), `--image-exec` (tells the agent how to run code in that image),
+- It adds `--localize graph` (the graph is indexed in a copy of the checkout for
+  the pack arm only), `--require-repro` and `--image-exec` (both experimental and
+  not model-tested: they run the verifier's repro, or tell the agent how to run
+  code, in the instance's image),
   `--pack-layout`, `--context-budget`, `--budget-tokens` and `--max-rounds`, as
   for `run`.
 - `--agent gold`, `empty` and `touch` call no model. They apply the reference
@@ -696,6 +697,13 @@ npm run bench -- swebench run --agent team --routing routing/team.json --pricing
   task-clustered bootstrap intervals (20,000 resamples, seed 1, the same method
   as `bench-results/compare.mjs`), pack against no pack paired by task, and a
   Pareto table of cost against resolve rate.
+
+No answer is on disk while agents run: the run phase reads only a stripped
+instance list, the Dockerfiles and base-commit exports without history; the full
+dataset is fetched to a temporary directory only to grade. Claude calls get
+deny rules for the cache, and a canary scan marks leaking attempts `contaminated`
+and leaves them out of the resolve rate. See "Leakage controls" in
+[the docs](../../docs/benchmarks.md#leakage-controls).
 
 The Python side lives in `packages/bench/swebench/` and runs through `uv` in its
 own Python 3.12 environment (`uv run --project packages/bench/swebench python

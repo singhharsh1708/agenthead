@@ -5,17 +5,24 @@
 - Bench: add `agenthead-bench swebench run|grade|report`, which runs the routed
   team and single arms on SWE-bench Verified instances and grades their patches
   with the official harness (swebench 5.0.2) locally in Docker. A Python helper
-  under `packages/bench/swebench/` (run with `uv`) loads the dataset once,
-  selects instances by id or a seeded sample stratified by repo, keeps one
-  blobless bare mirror per repo, collects each arm's diff and parses the
-  harness's per-instance verdicts. The report gives per-task results, resolve
+  under `packages/bench/swebench/` (run with `uv`) selects instances by id or a
+  seeded sample stratified by repo, exports each instance's base commit alone
+  (no history), collects each arm's diff and parses the harness's per-instance
+  verdicts. No answer is on disk while agents run: the run phase reads only a
+  stripped instance list and the Dockerfiles, and the full dataset (gold
+  patches, tests) is fetched to a temporary directory only to grade and deleted
+  after. Routed Claude calls get permission deny rules for the helper's cache,
+  a canary token and path scan marks an attempt `contaminated`, and such
+  attempts, harness errors and infrastructure failures are left out of the
+  resolve rate and counted apart. The report gives per-task results, resolve
   rate and cost per resolved with task-clustered bootstrap intervals (20,000
-  resamples, seed 1), pack against no pack, and a Pareto table. `--agent gold`,
-  `empty` and `touch` need no model and check the grading path for free. The
-  bench runner also gains `RunConfig.localize`, `configurations` (run one arm)
-  and `onWorkspace` (collect what an attempt left behind). Instance images are
-  linux/amd64 and run under emulation on arm64; docs/benchmarks.md has the
-  measured build time, disk use and download size.
+  resamples, seed 1), pack against no pack with unequal attempt counts noted,
+  and a Pareto table. `--agent gold`, `empty` and `touch` need no model and
+  check the grading path for free. The bench runner also gains
+  `RunConfig.localize`, `configurations` (run one arm), `onWorkspace` and
+  `leakGuard`. Instance images are linux/amd64 and run under emulation on
+  arm64; docs/benchmarks.md has the measured build time, disk use and download
+  size, and a "Leakage controls" section.
 - Add graph localization: ranked file, function and line candidates from the
   tree-sitter code graph, expanded two hops along import and dependent edges. It is
   off by default. `agenthead pack --localize graph` and the MCP `pack` option
