@@ -92,8 +92,9 @@ candidates whose text and path share no word with the task. The pack already ran
 lexical matches, and on the bench's ten coding fixtures boosting them too lost
 recall at small budgets (see [benchmarks](benchmarks.md#recall-at-a-fixed-pack-size)).
 Localization rescues the files that ranking cannot see, such as a caller two imports
-away. It applies only when the pack has to rank: a pack that fits whole, or is a
-noop, reports no localization.
+away. It applies whenever the pack ranks: when evidence has to be cut, and for a pack
+that fits whole when `--layout` is `edges` or `descending`. A default-layout pack
+that fits whole, or a noop, reports no localization.
 
 The graph is a rebuildable hint, so every failure falls back to ordinary ranking:
 

@@ -4,10 +4,14 @@ import { join } from "node:path";
 import {
   DEFAULT_NOOP_BELOW_TOKENS,
   EvidenceStore,
+  parsePackLayout,
+  RECITE_INSTRUCTION,
+  taskLastLayout,
   WorkspaceBoundary,
   type EvidenceKind,
   type EvidenceSource,
   type PackLocalize,
+  type PackLayout,
 } from "@agenthead/core";
 import {
   CommandError,
@@ -217,11 +221,21 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     localize: { type: "string" },
     "loc-files": { type: "string" },
     "loc-symbols": { type: "string" },
+    layout: { type: "string" },
+    recite: { type: "boolean" },
   });
   noExtraArguments(positionals, "pack");
   if (!values.task?.trim()) throw new UsageError('--task "<text>" is required');
   if (values.budget !== undefined && !/^[1-9]\d*$/.test(values.budget)) {
     throw new UsageError("--budget must be a positive whole number of tokens");
+  }
+  let layout: PackLayout = "ranked";
+  if (values.layout !== undefined) {
+    try {
+      layout = parsePackLayout(values.layout);
+    } catch {
+      throw new UsageError("--layout must be ranked, edges or descending");
+    }
   }
   // Without --budget, core sizes the pack and may decide to send none.
   const budget =
@@ -243,6 +257,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
       budget,
       loadGraphSignals(ctx.cwd),
       values["edit-context"],
+      layout,
       localize,
     );
     recordEvent(ctx.cwd, {
@@ -306,6 +321,11 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
         `agenthead: warning: pinned evidence alone exceeds the budget by ${packed.pinnedOverflow} tokens\n`,
       );
     }
+    // The edges layout ends on the task, where long-context models attend best.
+    // The recitation arm follows it.
+    const sent = !packed.noop && packed.items.length > 0;
+    if (taskLastLayout(layout) && sent) lines.push("", "## Task", values.task);
+    if (values.recite && sent) lines.push("", RECITE_INSTRUCTION);
     emit(
       ctx,
       values.json,
@@ -324,6 +344,11 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
         skippedBinary: packed.skippedBinary,
         ...(packed.localization ? { localization: packed.localization } : {}),
         items: packed.items,
+        // Opt-in fields leave the default layout's JSON as it was.
+        ...(taskLastLayout(layout)
+          ? { layout, positions: packed.positions, task: values.task }
+          : {}),
+        ...(values.recite && sent ? { recite: RECITE_INSTRUCTION } : {}),
       },
       lines.join("\n").trimEnd(),
     );

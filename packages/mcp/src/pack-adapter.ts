@@ -5,6 +5,7 @@ import {
   type EvidenceRecord,
   type EvidenceStore,
   type GraphSignals,
+  type PackLayout,
   type PackLocalize,
 } from "@agenthead/core";
 
@@ -24,6 +25,8 @@ export function packContext(
     budget?: number;
     /** Lead with pinned failures and source files with their recorded line ranges. */
     includeEditContext?: boolean;
+    /** Item order; the default "ranked" is unchanged. */
+    layout?: PackLayout;
     /** Rank with graph localization as well; off by default. */
     localize?: PackLocalize;
   },

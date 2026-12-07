@@ -9,6 +9,7 @@ import {
   type EvidenceRecord,
   type EvidenceStore,
   type GraphSignals,
+  type PackLayout,
   type PackItem,
   type PackLocalize,
   type TaskClass,
@@ -41,6 +42,7 @@ export function packEvidence(
   budget: number | undefined,
   graphSignals?: GraphSignals,
   includeEditContext = false,
+  layout: PackLayout = "ranked",
   localize?: PackLocalize,
 ): PackedEvidence {
   const candidates = records.filter((record) => isText(store, record));
@@ -53,6 +55,7 @@ export function packEvidence(
     tokenCounter: approximateTokenCounter,
     graphSignals,
     includeEditContext,
+    layout,
     localize,
   });
   const kinds = new Map(candidates.map((c) => [c.id, c.kind]));

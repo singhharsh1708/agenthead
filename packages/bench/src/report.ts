@@ -517,6 +517,14 @@ export function buildRoutedComparison(
     if (team.config[key] !== single.config[key])
       throw new Error(`Comparison settings differ: ${key}`);
   }
+  // An omitted option means the default, so an explicit one can pair with it.
+  if (
+    (team.config.packLayout ?? "ranked") !==
+    (single.config.packLayout ?? "ranked")
+  )
+    throw new Error("Comparison settings differ: packLayout");
+  if ((team.config.recite ?? false) !== (single.config.recite ?? false))
+    throw new Error("Comparison settings differ: recite");
   const priceEntries = (report: Report) =>
     Object.entries(report.config.pricing!).sort(([a], [b]) =>
       a.localeCompare(b),

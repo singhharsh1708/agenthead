@@ -21,13 +21,13 @@ Tool names below are the protocol names; clients may add a server prefix.
 
 ## Evidence tools
 
-| Tool      | Input                                                                                                        | Result                                                             |
-| --------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `search`  | Required `query`; optional `limit` (1–50, default 10).                                                       | Full-text matches, metadata and previews up to 300 characters.     |
-| `recover` | Exactly one of `handle` or `id`.                                                                             | Original filtered text. Binary recovery is refused by MCP.         |
-| `ingest`  | Required `kind`, `content`, `source`, `provenance`; optional `produced_by`, `task_id` (both default `mcp`).  | Evidence `id`, recovery `handle`, `content_hash`.                  |
-| `stats`   | No parameters.                                                                                               | Evidence total, stale count and counts by kind.                    |
-| `pack`    | Required `task`; optional `budget`, `ids`, `limit` (1–50, default 20), `localize`, `locFiles`, `locSymbols`. | Ordered `items`, omission inventory, token counts and noop status. |
+| Tool      | Input                                                                                                                            | Result                                                             |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `search`  | Required `query`; optional `limit` (1–50, default 10).                                                                           | Full-text matches, metadata and previews up to 300 characters.     |
+| `recover` | Exactly one of `handle` or `id`.                                                                                                 | Original filtered text. Binary recovery is refused by MCP.         |
+| `ingest`  | Required `kind`, `content`, `source`, `provenance`; optional `produced_by`, `task_id` (both default `mcp`).                      | Evidence `id`, recovery `handle`, `content_hash`.                  |
+| `stats`   | No parameters.                                                                                                                   | Evidence total, stale count and counts by kind.                    |
+| `pack`    | Required `task`; optional `budget`, `ids`, `limit` (1–50, default 20), `layout`, `recite`, `localize`, `locFiles`, `locSymbols`. | Ordered `items`, omission inventory, token counts and noop status. |
 
 `ingest` kinds are `source`, `tool_output`, `test_result`, `doc`, `decision`,
 `error`, `inference`. Provenance is `observed`, `inferred` or `executed`.
@@ -53,12 +53,14 @@ not fetch it. Content and command provenance are supplied by the caller.
 task. `budget` is optional, an integer from 1 to 10,000,000. Without it, adaptive
 packing may return `noop: true`. Omission placeholders occur in both `items` and
 `omitted`; do not concatenate the arrays. Reserve model space for metadata beyond
-the evidence budget. `localize: "graph"` also ranks with graph localization; the
-pack then carries a `localization` object (see [graph](graph.md#localization)),
-whose `status` is `fallback` with a reason when the graph is missing or stale.
-`locFiles` and `locSymbols` need `localize: "graph"`; without it the call is
-refused.
-See [packing](packing.md).
+the evidence budget. `layout: "edges"` orders every pack strongest at the ends,
+adds `positions` and ends the result with `task` (`"descending"` is an
+experimental control that does the same with strict rank order); `recite: true` adds an
+instruction to list the evidence items to use, as labelled. `localize: "graph"` also
+ranks with graph localization; the pack then carries a `localization` object (see
+[graph](graph.md#localization)), whose `status` is `fallback` with a reason when the
+graph is missing or stale. `locFiles` and `locSymbols` need `localize: "graph"`;
+without it the call is refused. See [packing](packing.md#layout).
 
 ## Ledger tools
 

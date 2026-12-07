@@ -4,6 +4,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   EvidenceStore,
+  PACK_LAYOUTS,
+  RECITE_INSTRUCTION,
+  taskLastLayout,
   UnknownRecordError,
   decisionStatuses,
   memoryLimits,
@@ -411,11 +414,15 @@ export function createServer(
         "If all candidates fit, every candidate is sent in full in input order, unless includeEditContext is requested. Otherwise, ranking and compression select evidence within the budget; only pinned evidence may overflow it. " +
         "includeEditContext puts pinned failing tests first, then pinned source files with source.path, source.start_line and source.end_line as likely edit locations. outputStyle is the router's requested response detail. " +
         'localize: "graph" also ranks by graph localization (file, function and line candidates from the last indexed code graph, with locFiles and locSymbols limiting how many it keeps); the result is in localization, which says status fallback with a reason when the graph is missing or stale, and ranking is then unchanged. ' +
+        'layout "descending" is an experimental control: strict rank order, omissions last, task last. layout "edges" orders every pack, even one that fits whole, with the strongest evidence at the start and end and the weakest in the middle. ' +
+        'Both "edges" and "descending" add positions (each item\'s index, role and rank) and end the result with the task; recite adds an instruction to list the evidence items to use, as labelled. The default "ranked" is unchanged. ' +
         "Unrelated generic files are selected last when space is tight. Token estimates use one token per three UTF-8 bytes, about a third more tokens per byte for ASCII than the old four-character estimate.",
       inputSchema: {
         task: z.string().min(1).max(10_000),
         budget: z.number().int().min(1).max(10_000_000).optional(),
         includeEditContext: z.boolean().optional(),
+        layout: z.enum(PACK_LAYOUTS).optional(),
+        recite: z.boolean().optional(),
         localize: z.literal("graph").optional(),
         locFiles: z.number().int().min(1).max(100).optional(),
         locSymbols: z.number().int().min(1).max(200).optional(),
@@ -437,6 +444,8 @@ export function createServer(
         ids,
         limit,
         includeEditContext,
+        layout,
+        recite,
         localize,
         locFiles,
         locSymbols,
@@ -458,6 +467,7 @@ export function createServer(
             candidates,
             budget,
             includeEditContext,
+            layout,
             ...(localize
               ? {
                   localize: {
@@ -474,7 +484,23 @@ export function createServer(
           result.pinnedOverflow > 0
             ? `Warning: pinned evidence alone exceeds the budget by ${result.pinnedOverflow} tokens.\n`
             : "";
-        return text(warning + untrusted("pack", result));
+        // Default ranked results keep their shape. Edges adds the positions and
+        // closes on the task, and recite on the instruction, so they come last.
+        const { layout: used, positions, ...ranked } = result;
+        const sent = !result.noop && result.items.length > 0;
+        const body = taskLastLayout(used)
+          ? {
+              ...ranked,
+              layout: used,
+              positions,
+              ...(sent ? { task } : {}),
+              ...(recite && sent ? { recite: RECITE_INSTRUCTION } : {}),
+            }
+          : {
+              ...ranked,
+              ...(recite && sent ? { recite: RECITE_INSTRUCTION } : {}),
+            };
+        return text(warning + untrusted("pack", body));
       },
     ),
   );

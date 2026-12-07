@@ -7,6 +7,7 @@ import {
   ExcludedPathError,
   type EvidenceRecord,
   type PackItem,
+  type PackLayout,
   type PackLocalize,
   type RecoveryHandle,
 } from "@agenthead/core";
@@ -94,6 +95,7 @@ export async function prepareContext(
   configuration: Configuration,
   budget: number | "adaptive",
   sourcePrefix = "workspace/",
+  layout: PackLayout = "ranked",
   /** Rank with graph localization as well; off by default. */
   localize?: PackLocalize,
 ) {
@@ -110,6 +112,7 @@ export async function prepareContext(
           candidates,
           budget: budget === "adaptive" ? undefined : budget,
           store,
+          layout,
           localize,
           graphSignals: loadGraphSignals(workspace, {
             mapPath: (path) =>

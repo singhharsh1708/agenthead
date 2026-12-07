@@ -246,6 +246,7 @@ describe("graph localization on the coding fixtures", () => {
             "agenthead",
             fixedBudget,
             "workspace/",
+            "ranked",
             arm === "graph" ? "graph" : undefined,
           );
           expect(pack!.noop).toBe(false);

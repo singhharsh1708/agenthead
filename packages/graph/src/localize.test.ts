@@ -547,3 +547,70 @@ it("bounds the work on a very long task", async () => {
     signals.localize!(`${downTask} ${" ".repeat(20_000)} applyRounding`),
   ).toEqual(signals.localize!(downTask));
 });
+
+it("composes with the edges layout: localization ranks, the layout orders", async () => {
+  const signals = await index();
+  const plain = buildPack({
+    task,
+    candidates,
+    budget,
+    graphSignals: signals,
+    layout: "edges",
+  });
+  const both = buildPack({
+    task,
+    candidates,
+    budget,
+    graphSignals: signals,
+    layout: "edges",
+    localize: "graph",
+  });
+  // Localization still lifts the gold file, and the layout still reports where
+  // every item sits.
+  expect(modeOf(plain, gold)).toBe("view");
+  expect(modeOf(both, gold)).toBe("full");
+  expect(both.localization).toMatchObject({ mode: "graph", status: "applied" });
+  expect(both.layout).toBe("edges");
+  expect(both.positions).toHaveLength(both.items.length);
+  expect(both.positions.map((position) => position.position)).toEqual(
+    both.items.map((_, index) => index),
+  );
+  const rank = (pack: ReturnType<typeof buildPack>) =>
+    pack.positions.find((position) => position.id === gold)!.rank!;
+  expect(rank(both)).toBeLessThan(rank(plain));
+  // Without localize the pack carries none, and the layout is unaffected by it.
+  expect(plain.localization).toBeUndefined();
+  expect(
+    buildPack({
+      task,
+      candidates,
+      budget,
+      graphSignals: signals,
+      layout: "edges",
+      localize: "graph",
+    }),
+  ).toEqual(both);
+});
+
+it("ranks a pack that fits whole when the layout asks for an order", async () => {
+  const signals = await index();
+  const whole = 1_000_000;
+  const options = { task, candidates, budget: whole, graphSignals: signals };
+  // The default layout keeps input order and does not rank, so it reports no
+  // localization, as before.
+  expect(
+    buildPack({ ...options, localize: "graph" }).localization,
+  ).toBeUndefined();
+  const plain = buildPack({ ...options, layout: "edges" });
+  const both = buildPack({ ...options, layout: "edges", localize: "graph" });
+  expect(both.localization).toMatchObject({ status: "applied" });
+  expect(both.items).toHaveLength(candidates.length);
+  expect(both.omitted).toEqual([]);
+  const order = (pack: ReturnType<typeof buildPack>) =>
+    pack.items.map((item) => item.id);
+  // Same contents; localization moves the gold file toward the strong end.
+  expect([...order(both)].sort()).toEqual([...order(plain)].sort());
+  const place = (pack: ReturnType<typeof buildPack>) =>
+    pack.positions.find((p) => p.id === gold)!.rank!;
+  expect(place(both)).toBeLessThan(place(plain));
+});

@@ -41,7 +41,7 @@ export const help = `Usage: agenthead <command> [options]
                                           Binary evidence is not searchable or packed;
                                           recover it by the returned handle.
       --kind <kind>                       Override the evidence kind
-  pack --task "<text>" [--budget <tokens>] [--edit-context] [--localize graph]
+  pack --task "<text>" [--budget <tokens>] [--edit-context] [--layout ranked|edges|descending] [--recite] [--localize graph]
                                           Print the evidence for a task within a token budget.
                                           The budget counts evidence text only, not the task,
                                           the headers or the omission notes. Without --budget,
@@ -51,6 +51,13 @@ export const help = `Usage: agenthead <command> [options]
                                           it would keep in full is files the task names.
                                           --edit-context leads with pinned failures and
                                           source files with their recorded line ranges.
+                                          --layout edges puts the strongest evidence at
+                                          the start and end of every pack, records each
+                                          item's position, and ends with the task.
+                                          Default ranked is unchanged. descending is an
+                                          experimental A/B control: strict rank order,
+                                          omissions last, task last. --recite then asks
+                                          the agent to list the evidence items it will use.
                                           --localize graph also ranks by the code graph's
                                           file, function and line candidates (off by
                                           default; --loc-files N, --loc-symbols N set how
