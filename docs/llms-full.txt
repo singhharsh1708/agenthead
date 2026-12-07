@@ -2367,7 +2367,8 @@ vitest `expect(received)`, Rust ``assertion `left ...` failed`` and
 `assertion failed`, and Go `--- FAIL:`. A load error wins over an assertion marker.
 `--assertion-pattern <regex>` (case-insensitive; write `--assertion-pattern=<regex>`
 if it starts with a dash) replaces the markers for other runners but not the load
-error check. A Go test that panics also prints `--- FAIL:` and is accepted.
+error check. A Go test that panics also prints `--- FAIL:` and is accepted. Node's test runner is recognised with its default spec reporter; with
+`--test-reporter=tap`, pass `--assertion-pattern ERR_ASSERTION`.
 
 **Protected tests.** Files that exist before an implementer call and match
 `--protected-tests` (repeatable; default `**/*.test.*`, `**/*.spec.*`, `**/test/**`,

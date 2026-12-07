@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- CLI: `agenthead run` now stops its agents and check commands on Ctrl-C or
+  SIGTERM and exits with 128 + the signal number, instead of leaving them running.
 - Conductor: add an opt-in stricter "done" with `agenthead run --require-repro
 --repro-command "<cmd {file}>"`. A verifier on a different model writes a
   reproduction test that must fail with an assertion on the base project and pass
