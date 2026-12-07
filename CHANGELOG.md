@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- CLI: `agenthead run` now stops its agents and check commands on Ctrl-C or
+  SIGTERM and exits with 128 + the signal number, instead of leaving them running.
+- Conductor: add an opt-in stricter "done" with `agenthead run --require-repro
+--repro-command "<cmd {file}>"`. A verifier on a different model writes a
+  reproduction test that must fail with an assertion on the base project and pass
+  after the change (up to two regenerations of an invalid draft, a failing repro
+  goes back as a fix round), optionally with `--regression-command`. Edits to
+  protected test files (`--protected-tests`, `--allow-test-edits`) stop the run
+  with `blocked_protected_edit`, and an implementer can stop with `spec_conflict`.
+  The summary's `repro` object and the ledger record base-fail and after-pass.
+  Repro and suite commands run in their own process group (a timeout or Ctrl-C
+  kills the whole tree) without provider API keys; `agenthead run` now stops
+  running agents on SIGINT and SIGTERM.
+  Runs without the flag are unchanged.
+- Bench: report verified successes and cost per verified success next to cost per
+  success; `--repro-command` on team runs requires the repro to verify.
 - Add `--layout ranked|edges` to `agenthead pack`, `layout` to the MCP `pack`
   tool and `buildPack`, and `--pack-layout` to the bench. `edges` alternates the
   strongest evidence between the start and end of every pack, including one that

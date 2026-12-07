@@ -77,6 +77,14 @@ export const help = `Usage: agenthead <command> [options]
       --max-rounds <0|1|2>                Fix rounds after implementation (default 2)
       --agents <module>                   Override native adapters with a trusted local module;
                                           AGENTHEAD_AGENTS_MODULE also sets it. See docs/conductor-run.md.
+      --require-repro                     Done needs a different model's repro test that fails
+                                          on the base project and passes after the change
+      --repro-command "<cmd {file}>"      How to run the repro (no shell), e.g. "npx vitest run {file}"
+      --regression-command "<cmd>"        Optional suite; a pass on base must stay a pass
+      --protected-tests <glob>            Test paths the implementer may not edit (repeatable;
+                                          default: common test globs)
+      --allow-test-edits                  Permit protected edits; they are recorded as evidence
+      --assertion-pattern <regex>         Replace the built-in assertion markers (case-insensitive)
   parallel <plan.json>                    Run independent parts in isolated git worktrees,
                                           then merge serially. See docs/conductor-parallel.md.
   ledger add <kind> --task <id> ...       Record a fact, inference, change, check or claim for

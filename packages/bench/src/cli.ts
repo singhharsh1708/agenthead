@@ -68,6 +68,10 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
                                        claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5
   --budget-tokens <n>                  Conductor token budget (default 100000)
   --max-rounds <n>                     Conductor fix rounds, 0 to 2 (default 2)
+  --repro-command "<cmd {file}>"       Team only: require a repro test from the verifier model
+                                       that fails on base and passes after the change (split on
+                                       spaces, no shell, e.g. "node {file}"). Reports then
+                                       count verified successes only when the repro verified
   --tasks <dir>                        Task set (default: the bundled dry-run tasks for
                                        fake, the bundled coding tasks for other agents)
   --repeats <count>                    Attempts per task (default 1)
@@ -189,6 +193,7 @@ export async function runCli(
       single: { type: "string" },
       "budget-tokens": { type: "string" },
       "max-rounds": { type: "string" },
+      "repro-command": { type: "string" },
       agent: { type: "string", default: "fake" },
       repeats: { type: "string", default: "1" },
       model: { type: "string" },
@@ -295,13 +300,19 @@ export async function runCli(
     !routed &&
     (values.routing !== undefined ||
       values["budget-tokens"] !== undefined ||
-      values["max-rounds"] !== undefined)
+      values["max-rounds"] !== undefined ||
+      values["repro-command"] !== undefined)
   )
     throw new Error(
-      "--routing, --budget-tokens and --max-rounds require --agent team or single",
+      "--routing, --budget-tokens, --max-rounds and --repro-command require --agent team or single",
     );
   if (routed && !values.routing)
     throw new Error("--routing is required with --agent team or single");
+  if (
+    values["repro-command"] !== undefined &&
+    !values["repro-command"].includes("{file}")
+  )
+    throw new Error("--repro-command must contain {file}");
   const routing = routed
     ? parseBenchRouting(
         JSON.parse(await readFile(values.routing ?? "", "utf8")),
@@ -409,6 +420,13 @@ export async function runCli(
           ...(values["max-rounds"] === undefined
             ? {}
             : { maxRounds: Number(values["max-rounds"]) }),
+          ...(values["repro-command"] === undefined
+            ? {}
+            : {
+                repro: {
+                  command: values["repro-command"].trim().split(/\s+/),
+                },
+              }),
         }
       : {}),
     budget:

@@ -15,6 +15,14 @@ export interface Metrics {
   rounds?: number;
   /** Passing attempts whose final conductor status is BLOCK, counted once each. */
   checksPassedWhileBlocked?: number;
+  /**
+   * Routed runs only. A verified success passed the hidden check and ended with
+   * a conductor SHIP; when the run required a repro test, that repro must also
+   * have failed on base and passed after the change.
+   */
+  verifiedSuccesses?: number;
+  /** totalCost / verifiedSuccesses, failed attempts included; "n/a" with none. */
+  costPerVerifiedSuccess?: number | "n/a";
   attempts: number;
   successes: number;
   successRate: number;
@@ -72,6 +80,16 @@ export interface Report {
   groups: (Comparison<Metrics> & { group: string })[];
   tasks: (Comparison<TaskMetrics> & { group: string; taskId: string })[];
   attempts: Attempt[];
+}
+
+/** Passed the hidden check and the conductor's own, possibly stricter, done. */
+export function isVerifiedSuccess(attempt: Attempt): boolean {
+  const conductor = attempt.conductor;
+  return (
+    attempt.passed &&
+    conductor?.status === "ship" &&
+    (conductor.repro === undefined || conductor.repro.outcome === "verified")
+  );
 }
 
 function summarize(attempts: readonly Attempt[]): Metrics {
@@ -136,6 +154,10 @@ function summarize(attempts: readonly Attempt[]): Metrics {
       : {}),
     ...(attempts.some((attempt) => attempt.conductor)
       ? {
+          verifiedSuccesses: attempts.filter(isVerifiedSuccess).length,
+          costPerVerifiedSuccess: attempts.some(isVerifiedSuccess)
+            ? totalCost / attempts.filter(isVerifiedSuccess).length
+            : ("n/a" as const),
           fixRounds: attempts.reduce(
             (sum, attempt) => sum + (attempt.conductor?.fixRounds ?? 0),
             0,
@@ -233,6 +255,7 @@ const COST_FIELDS = new Set([
   "cost",
   "totalCost",
   "costPerSuccess",
+  "costPerVerifiedSuccess",
   "unreportedCost",
 ]);
 
@@ -297,6 +320,11 @@ function cells(
           metrics.rounds ?? 0,
           metrics.fixRounds ?? 0,
           metrics.checksPassedWhileBlocked ?? "n/a",
+          metrics.verifiedSuccesses ?? "n/a",
+          metrics.costPerVerifiedSuccess === undefined ||
+          metrics.costPerVerifiedSuccess === "n/a"
+            ? "n/a"
+            : dollars.format(metrics.costPerVerifiedSuccess),
         ]
       : []),
     metrics.recoveries,
@@ -349,7 +377,15 @@ export function renderMarkdown(report: Report): string {
           "Turns",
         ]
       : []),
-    ...(routed ? ["Rounds", "Fix rounds", "Checks passed while BLOCK"] : []),
+    ...(routed
+      ? [
+          "Rounds",
+          "Fix rounds",
+          "Checks passed while BLOCK",
+          "Verified successes",
+          "Estimated cost per verified success (USD)",
+        ]
+      : []),
     "Recoveries",
     "Noop attempts",
     "Wall time (s)",
@@ -423,6 +459,8 @@ export function renderMarkdown(report: Report): string {
           `${report.config.agent === "single" ? "Single uses self-verification by the same agent and model in a separate fresh call." : "Team uses an independent verifier agent/model."} All costs are estimated API-equivalent USD, not subscription invoices. Missing usage is estimated from visible prompt/output only and may undercount tool traffic. Hidden isolated checks decide success, separately from conductor verdicts.`,
           "",
           "Checks passed while BLOCK counts passing attempts that ended with conductor status block, once per attempt; earlier BLOCKs followed by SHIP are excluded. Missing metrics in older reports are n/a.",
+          "",
+          "A verified success passed the hidden check and ended with a conductor SHIP; when the run required a repro test, the repro must also have failed on base and passed after the change. Cost per verified success = total cost of all attempts / verified successes, so no verified successes is n/a.",
           "",
         ]
       : []),
@@ -568,6 +606,8 @@ export function renderRoutedComparison(report: RoutedComparison): string {
     "Rounds",
     "Fix rounds",
     "Checks passed while BLOCK",
+    "Verified successes",
+    "Estimated USD/verified success",
   ];
   const metrics = (m: Metrics) => [
     `${m.successes}/${m.attempts}`,
@@ -578,6 +618,10 @@ export function renderRoutedComparison(report: RoutedComparison): string {
     m.rounds ?? 0,
     m.fixRounds ?? 0,
     m.checksPassedWhileBlocked ?? "n/a",
+    m.verifiedSuccesses ?? "n/a",
+    m.costPerVerifiedSuccess === undefined || m.costPerVerifiedSuccess === "n/a"
+      ? "n/a"
+      : dollars.format(m.costPerVerifiedSuccess),
   ];
   const rows: string[] = [];
   for (const configuration of ["baseline", "agenthead"] as const) {
@@ -639,6 +683,8 @@ export function renderRoutedComparison(report: RoutedComparison): string {
     "Single uses self-verification by the same model in a separate fresh call and disposable workspace. Team verification uses a different agent/model. Hidden checks decide success independently of SHIP/BLOCK verdicts. Missing token usage is estimated from visible text and can undercount tool traffic.",
     "",
     "Checks passed while BLOCK counts passing attempts that ended with conductor status block, once per attempt; earlier BLOCKs followed by SHIP are excluded. Missing metrics in older reports are n/a.",
+    "",
+    "A verified success passed the hidden check and ended with a conductor SHIP; when the run required a repro test, the repro must also have failed on base and passed after the change. Cost per verified success includes failed attempts; none is n/a.",
     "",
     ...(["team", "single"] as const).flatMap((side) =>
       report[side].stopped

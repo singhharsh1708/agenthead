@@ -11,6 +11,7 @@ import {
   DEFAULT_BUDGET_TOKENS,
   DEFAULT_MAX_ROUNDS,
   type AgentAdapter as NativeAdapter,
+  type ReproSummary,
   type RunAttempt,
   type RunOptions,
   type RunSummary,
@@ -41,6 +42,8 @@ export interface RoutedTelemetry {
   tokensByRole: Record<"plan" | "implement" | "verify", number>;
   estimatedUsage: boolean;
   verification: "independent" | "self";
+  /** Present only when the run required a reproduction test. */
+  repro?: ReproSummary;
   calls: (RunAttempt & { cost: number; wallTimeMs: number })[];
 }
 
@@ -243,6 +246,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
         cwd: context.workspace,
         budgetTokens: config.budgetTokens ?? DEFAULT_BUDGET_TOKENS,
         maxRounds: config.maxRounds ?? DEFAULT_MAX_ROUNDS,
+        ...(config.repro ? { repro: config.repro } : {}),
       },
       {
         adapters,
@@ -277,6 +281,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
       ) as RoutedTelemetry["tokensByRole"],
       estimatedUsage: summary.estimatedUsage,
       verification: this.name === "single" ? "self" : "independent",
+      ...(summary.repro ? { repro: summary.repro } : {}),
       calls,
     };
     const usage: Usage = {
