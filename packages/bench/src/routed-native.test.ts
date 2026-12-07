@@ -158,7 +158,9 @@ if (probe) {
   process.exit(0);
 }
 let result = 'Plan: fix value.txt';
-if (prompt.includes('cat probe.txt')) {
+if (prompt.includes('rev-parse HEAD')) {
+  result = process.env.BENCH_TEST_BLIND ? "bwrap: No permissions" : 'a'.repeat(40);
+} else if (prompt.includes('cat probe.txt')) {
   result = process.env.BENCH_TEST_BLIND
     ? "I couldn't run any checks: apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted): Permission denied"
     : fs.readFileSync('probe.txt', 'utf8').trim();
@@ -668,6 +670,46 @@ describe("verifier-preflight", () => {
       },
     });
     expect(outcome.ok).toBe(false);
+  });
+
+  it("with --exec-wrapper runs git through the wrapper, with Bash limited to it", async () => {
+    const wrapper = join(directory, "exec", "preflight", "run-in-image");
+    await runCli([
+      "verifier-preflight",
+      "--verifier-sandbox",
+      "off",
+      "--exec-wrapper",
+      wrapper,
+    ]);
+    expect(process.exitCode).toBeUndefined();
+    expect(output.join("")).toContain("Bash limited to the exec wrapper");
+    const call = (await readFile(log, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Call)
+      .find((entry) => entry.args.at(-1) !== "status")!;
+    expect(call.prompt).toContain(`${wrapper} git rev-parse HEAD`);
+    expect(value(call, "--allowedTools")).toBe(`Bash(${wrapper} *)`);
+    expect(call.args).not.toContain("Bash");
+    // The sandbox cannot reach Docker.
+    await expect(
+      runCli([
+        "verifier-preflight",
+        "--verifier-sandbox",
+        "on",
+        "--exec-wrapper",
+        wrapper,
+      ]),
+    ).rejects.toThrow("needs the verifier sandbox off");
+    vi.stubEnv("BENCH_TEST_BLIND", "1");
+    await runCli([
+      "verifier-preflight",
+      "--verifier-sandbox",
+      "off",
+      "--exec-wrapper",
+      wrapper,
+    ]);
+    expect(process.exitCode).toBe(1);
   });
 
   it("passes the deny paths of --home into the verifier's settings", async () => {

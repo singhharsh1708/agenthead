@@ -80,8 +80,10 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
        agenthead-bench swebench exec-check [selection and --shard as for run] [--home <dir>]
                                          build one instance image and run python in it, no model
        agenthead-bench verifier-preflight [--verifier-sandbox on|off] [--home <dir>] [--model <name>]
+                                          [--exec-wrapper <run-in-image path>]
                                          one small Claude call that must run a shell command with the
-                                         verifier's exact settings; exit 1 if it cannot
+                                         verifier's exact settings (with --exec-wrapper, through that
+                                         wrapper, with Bash limited to it); exit 1 if it cannot
 
   --agent fake|claude|codex|team|single
                                        fake is offline (default); claude uses the API;
@@ -312,6 +314,7 @@ export async function runCli(
       "pack-layout": { type: "string" },
       "pack-roles": { type: "string" },
       "verifier-sandbox": { type: "string" },
+      "exec-wrapper": { type: "string" },
       recite: { type: "boolean", default: false },
       "fake-recover": { type: "boolean", default: false },
       "cold-cache": { type: "boolean", default: true },
@@ -387,6 +390,9 @@ export async function runCli(
     const sandbox = verifierSandboxSetting(values["verifier-sandbox"]);
     const outcome = await verifierPreflight({
       sandbox,
+      ...(values["exec-wrapper"]
+        ? { execWrapper: values["exec-wrapper"] }
+        : {}),
       ...(values.home ? { denyPaths: [resolve(values.home)] } : {}),
       ...(values.model ? { model: values.model } : {}),
     });
@@ -444,6 +450,11 @@ export async function runCli(
         ...(values.shard === undefined
           ? {}
           : { shard: parseShard(values.shard) }),
+        ...(args.some(
+          (arg) => arg === "--out-dir" || arg.startsWith("--out-dir="),
+        )
+          ? { outDir: values["out-dir"] }
+          : {}),
         log: (line) => process.stderr.write(`swebench: ${line}\n`),
       })}\n`,
     );
@@ -672,9 +683,6 @@ export async function runCli(
           ...(values["pack-roles"] === undefined
             ? {}
             : { packRoles: parsePackRoles(values["pack-roles"]) }),
-          ...(swebench && values["image-exec"]
-            ? { implementerBash: true }
-            : {}),
           ...(verifierSandbox === "off" ||
           values["verifier-sandbox"] !== undefined
             ? { verifierSandbox }

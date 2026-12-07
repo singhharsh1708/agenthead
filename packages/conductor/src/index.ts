@@ -1,5 +1,6 @@
 export {
   ClaudeAgentAdapter,
+  UNSANDBOXED_BASH_DENY,
   CodexAgentAdapter,
   CursorAgentAdapter,
   CommandAgentAdapter,

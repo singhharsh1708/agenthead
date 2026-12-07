@@ -133,7 +133,11 @@ is emitted. Planning and implementation do not request sandboxed Bash auto-allow
 `RunOptions.verifierSandbox: "off"` (the benchmarks' `--verifier-sandbox off`) is
 the one exception: it skips the status probe and runs the verifier's Bash
 unsandboxed, pre-approved with `--allowedTools Bash` and `"sandbox": {"enabled":
-false}`. It exists for an ephemeral CI runner where the sandbox cannot start; the
+false}`, with network commands (`curl`, `wget`, `pip`, `docker`, `git fetch` and a
+few more) denied by name. `RunOptions.bashAllow` narrows that: only the given
+Claude Code Bash prefix patterns (for example `/path/to/helper *`) are
+pre-approved, and everything else is refused apart from Claude Code's built-in
+read-only commands. All of these rules match command text and are not a sandbox. It exists for an ephemeral CI runner where the sandbox cannot start; the
 default is on and stays fail-closed, and a caller's permission deny rules still
 apply. See [Run on GitHub Actions](benchmarks.md#run-on-github-actions).
 

@@ -90,6 +90,7 @@ export function validateRoutedConfig(config: {
   packRoles?: readonly string[];
   verifierSandbox?: string;
   implementerBash?: boolean;
+  bashAllow?: readonly string[];
 }): void {
   const routing = parseBenchRouting(config.routing);
   if (
@@ -143,6 +144,16 @@ export function validateRoutedConfig(config: {
     config.verifierSandbox !== "off"
   )
     throw new Error("verifierSandbox must be on or off");
+  if (config.implementerBash && !config.bashAllow?.length)
+    throw new Error(
+      "implementerBash needs bashAllow: the implementer's Bash is limited to those commands",
+    );
+  if (
+    config.bashAllow !== undefined &&
+    (!Array.isArray(config.bashAllow) ||
+      config.bashAllow.some((rule) => typeof rule !== "string" || !rule.trim()))
+  )
+    throw new Error("bashAllow must be a list of non-empty rule patterns");
   if (
     config.implementerBash &&
     config.verifierSandbox !== "off" &&
@@ -160,6 +171,43 @@ export function validateRoutedConfig(config: {
     throw new Error(
       "stopOnPass, editTool, prefixCache and fakeRecover are not routed benchmark options",
     );
+}
+
+/**
+ * `--image-exec` has agents run commands through Docker from their own Bash. Only
+ * Claude Code roles can, and only with its sandbox off (the sandbox cannot reach
+ * the Docker socket). Codex's workspace-write sandbox is not expected to either,
+ * so a routing with a Codex role is refused rather than given a prompt line that
+ * cannot work.
+ */
+export function validateImageExec(config: {
+  routing?: BenchRouting;
+  verifierSandbox?: string;
+}): void {
+  const routing = parseBenchRouting(config.routing);
+  const other = roles.filter((role) => routing[role].agent !== "claude-code");
+  if (other.length)
+    throw new Error(
+      `--image-exec runs commands through Docker from the agents' Bash, which only Claude Code roles can do here; the routing has non-Claude roles (${other.join(", ")}). Use a Claude-only routing, or drop --image-exec`,
+    );
+  if (config.verifierSandbox !== "off")
+    throw new Error(
+      "--image-exec needs --verifier-sandbox off: Claude Code's sandbox cannot reach Docker",
+    );
+}
+
+/** The Bash policy a run used, in a sentence, for run.json and the report header. */
+export function toolPolicy(options: {
+  verifierSandbox?: string;
+  imageExec: boolean;
+}): string {
+  if (options.verifierSandbox !== "off")
+    return "Claude verifier Bash: Claude Code sandbox (no network, writes limited to its copy); implementer: no Bash.";
+  const rules =
+    "network and container commands (curl, wget, pip, uv, docker, git fetch and similar) denied by rule; the rules match command text and are not a sandbox, on a disposable runner";
+  return options.imageExec
+    ? `implementer and verifier Bash: the run-in-image wrapper plus Claude Code's built-in read-only commands only; ${rules}.`
+    : `verifier Bash: unsandboxed, any command not denied; ${rules}; implementer: no Bash.`;
 }
 
 export function benchRoute(

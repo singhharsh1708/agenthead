@@ -1256,7 +1256,10 @@ describe("pack roles", () => {
       "verifierSandbox",
     );
     // Codex-only routing has no Claude sandbox to turn off.
-    expect(() => check({ implementerBash: true })).not.toThrow();
+    expect(() => check({ implementerBash: true })).toThrow("needs bashAllow");
+    expect(() =>
+      check({ implementerBash: true, bashAllow: ["/x/run-in-image *"] }),
+    ).not.toThrow();
     const claude = {
       agent: "claude-code",
       model: "claude-sonnet-5-5",
@@ -1273,12 +1276,25 @@ describe("pack roles", () => {
         "claude-opus-5-5": { input: 1, output: 2, cached: 0 },
       },
     };
-    expect(() => check({ ...claudeTeam, implementerBash: true })).toThrow(
-      "needs --verifier-sandbox off",
-    );
+    expect(() =>
+      check({
+        ...claudeTeam,
+        implementerBash: true,
+        bashAllow: ["/x/run-in-image *"],
+      }),
+    ).toThrow("needs --verifier-sandbox off");
     expect(() =>
       check({ ...claudeTeam, implementerBash: true, verifierSandbox: "off" }),
+    ).toThrow("needs bashAllow");
+    expect(() =>
+      check({
+        ...claudeTeam,
+        implementerBash: true,
+        verifierSandbox: "off",
+        bashAllow: ["/x/run-in-image *"],
+      }),
     ).not.toThrow();
+    expect(() => check({ bashAllow: [""] })).toThrow("bashAllow");
   });
 });
 

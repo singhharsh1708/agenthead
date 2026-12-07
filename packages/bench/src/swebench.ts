@@ -27,7 +27,12 @@ import {
   type Configuration,
   type RunConfig,
 } from "./runner.js";
-import { DEFAULT_PACK_ROLES, isRoutedAgent } from "./routing-config.js";
+import {
+  DEFAULT_PACK_ROLES,
+  isRoutedAgent,
+  toolPolicy,
+  validateImageExec,
+} from "./routing-config.js";
 import type { Task } from "./tasks.js";
 
 /** What an agent may see of an instance. The gold patch and tests are separate. */
@@ -357,6 +362,9 @@ export async function writeExecWrapper(
 ): Promise<string> {
   await mkdir(directory, { recursive: true });
   const path = resolve(directory, "run-in-image");
+  // The path becomes a Claude Code rule pattern, where these have a meaning.
+  if (/[()*]/.test(path))
+    throw new Error(`The exec wrapper path cannot contain ( ) or *: ${path}`);
   await writeFile(
     path,
     `#!/bin/sh\nexec ${prefix.map(shellQuote).join(" ")} "$@"\n`,
@@ -377,6 +385,8 @@ export async function imageExecCheck(options: {
   helper: SwebenchHelper;
   select: Parameters<SwebenchHelper["select"]>[0];
   shard?: Shard;
+  /** Where to write the wrapper the verifier preflight runs (<dir>/exec/preflight). */
+  outDir?: string;
   log?: (line: string) => void;
 }): Promise<string> {
   const log = options.log ?? (() => undefined);
@@ -415,6 +425,11 @@ export async function imageExecCheck(options: {
     if (stdout.trim() !== "1")
       throw new Error(
         `Running python in the image of ${id} printed '${stdout.trim().slice(0, 100)}', not 1`,
+      );
+    if (options.outDir)
+      await writeExecWrapper(
+        join(options.outDir, "exec", "preflight"),
+        helper.execPrefix(id),
       );
     return `Image exec check passed (${id}).`;
   } finally {
@@ -567,6 +582,8 @@ export async function runSwebench(
   const config = withSwebenchDefaults(options.config);
   const log = options.log ?? (() => undefined);
   const oracle = isOracleAgent(config.agent);
+  if (options.imageExec && isRoutedAgent(config.agent))
+    validateImageExec(config);
   await mkdir(join(outDir, "predictions"), { recursive: true });
   // Before any agent starts: the public instance list and Dockerfiles, nothing else.
   await helper.setup();
@@ -617,6 +634,14 @@ export async function runSwebench(
         localize: options.localize ?? false,
         requireRepro: options.requireRepro ?? false,
         imageExec: options.imageExec ?? false,
+        ...(isRoutedAgent(config.agent)
+          ? {
+              toolPolicy: toolPolicy({
+                verifierSandbox: config.verifierSandbox,
+                imageExec: options.imageExec ?? false,
+              }),
+            }
+          : {}),
         packLayout: config.packLayout ?? "ranked",
         ...(isRoutedAgent(config.agent)
           ? {
@@ -715,6 +740,11 @@ export async function runSwebench(
         };
         const attempts = await runTasks([task], adapter, {
           ...config,
+          // The wrapper is the only command an agent's Bash may run, and the
+          // implementer gets Bash for it.
+          ...(imageExec && isRoutedAgent(config.agent)
+            ? { implementerBash: true, bashAllow: [`${imageExec[0]} *`] }
+            : {}),
           configurations: [arm],
           leakGuard,
           // Attempt workspaces live with the instance's other files, and go with them.

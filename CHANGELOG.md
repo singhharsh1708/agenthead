@@ -41,7 +41,15 @@ plan,implement|all` (workflow input `pack_roles`) sets it; `all` restores the ol
     plan, implement and verify prompts. It needs the Claude verifier sandbox off
     (`auto` picks that), and lets the implementer run Bash. New `swebench exec-check`
     builds one instance image and runs python in it before the preflight. The option
-    stays marked experimental: no model has run tests through it yet.
+    stays marked experimental: no model has run tests through it yet. With it, agents'
+    Bash on the runner is limited by Claude Code allow and deny rules, which match
+    command text and are not a sandbox: the implementer and the verifier may run only
+    the wrapper plus built-in read-only commands, and `curl`, `wget`, `pip`, `uv`,
+    `docker` and other network commands are denied by name (new `RunOptions.bashAllow`,
+    `RunConfig.bashAllow`). The wrapper's container has no network. The run and the
+    report header state this policy (`toolPolicy`). A routing with a Codex role is
+    refused with `--image-exec`. `verifier-preflight --exec-wrapper` checks the
+    wrapper with Bash limited to it.
 - Bench: fix what a 10-task SWE-bench pilot exposed. `swebench run` now defaults
   to the conductor's 2,000,000-token budget (the routed default of 100,000 let a
   single plan call use up the budget, so implement was refused and the patch was

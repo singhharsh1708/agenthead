@@ -2380,7 +2380,11 @@ is emitted. Planning and implementation do not request sandboxed Bash auto-allow
 `RunOptions.verifierSandbox: "off"` (the benchmarks' `--verifier-sandbox off`) is
 the one exception: it skips the status probe and runs the verifier's Bash
 unsandboxed, pre-approved with `--allowedTools Bash` and `"sandbox": {"enabled":
-false}`. It exists for an ephemeral CI runner where the sandbox cannot start; the
+false}`, with network commands (`curl`, `wget`, `pip`, `docker`, `git fetch` and a
+few more) denied by name. `RunOptions.bashAllow` narrows that: only the given
+Claude Code Bash prefix patterns (for example `/path/to/helper *`) are
+pre-approved, and everything else is refused apart from Claude Code's built-in
+read-only commands. All of these rules match command text and are not a sandbox. It exists for an ephemeral CI runner where the sandbox cannot start; the
 default is on and stays fail-closed, and a caller's permission deny rules still
 apply. See [Run on GitHub Actions](https://singhharsh1708.github.io/agenthead/benchmarks.html#run-on-github-actions).
 
@@ -4355,18 +4359,42 @@ runs the command in the project's own environment. Its path and usage are in the
 task text, so the plan, implement and verify prompts all carry them. The wrapper
 sits outside the helper's home on purpose: the helper's command line names that
 directory, and the Bash tripwire rule below would deny it. Claude Code's sandbox
-cannot reach the Docker socket, so `image_exec` needs the verifier sandbox off:
-`auto` then skips the sandbox attempt, `on` is refused when the inputs are checked,
-and with it the implementer is allowed Bash too (`RunConfig.implementerBash`, set
-by `--image-exec` on a `swebench run`). Both arms get the same prompt and the same
-tools. Before the preflight, a model-free step (`agenthead-bench swebench
-exec-check`, with the run's sample, seed and shard) builds the shard's first
-instance image, which the run needs anyway, and runs `python -c "print(1)"` in it
-through the same helper, failing the job if it does not print 1.
+cannot reach Docker, so `image_exec` needs the Claude verifier sandbox off: `auto`
+then skips the sandbox attempt and `on` is refused when the inputs are checked. It
+also needs Claude Code roles throughout: a routing with a Codex role is refused
+(`--image-exec` fails before any call), because Codex's workspace-write sandbox is
+not expected to reach Docker and its prompt would carry a line that cannot work.
+Both arms get the same prompt and the same tools.
 
-With the sandbox off, Claude Code runs the verifier's Bash directly, approved by
-`--allowedTools Bash` and `"sandbox": {"enabled": false}`, with user, project and
-local settings still excluded. That is acceptable only here: the runner is
+**Tool policy.** The run and its report state the policy (`toolPolicy` in
+`run.json`, and a line at the top of the report). With `image_exec`, agents' Bash on
+the runner is limited by Claude Code allow and deny rules, and those rules match
+command text; they are not a sandbox. The implementer, which otherwise has no
+Bash, and the verifier may run only the wrapper (`--allowedTools
+'Bash(<wrapper path> *)'`, Claude Code's prefix-rule syntax, so a compound command
+runs only if every part is allowed) plus Claude Code's built-in read-only commands
+(`ls`, `cat`, `grep`, `head`, read-only `git` such as `git diff`, `git status`,
+`git log`). Anything else is refused, since there is no one to ask. `curl`, `wget`,
+`pip`, `uv`, `docker`, `podman`, `nc`, `ssh`, `scp` and `git fetch`, `pull`,
+`clone`, `push` and `ls-remote` are also denied by name, which matters if the allow
+list is ever widened; a deny rule misses `/usr/bin/curl` and `sh -c '...'`. Edits
+still go through the Edit and Write tools. The wrapper's container runs with
+`--network none`, so what an agent runs through it cannot fetch the upstream fix.
+The Bash rule that denies commands naming the helper's home is still there. None of
+this was run against a model yet: the preflight below checks that the wrapper runs
+and the argv tests check the rules.
+
+Before the preflight, a model-free step (`agenthead-bench swebench exec-check`, with
+the run's sample, seed and shard) builds the shard's first instance image, which the
+run needs anyway, and runs `python -c "print(1)"` in it through the same helper,
+failing the job if it does not print 1. It also writes the wrapper the preflight runs.
+
+With the sandbox off and no `image_exec`, Claude Code runs the verifier's Bash
+directly, approved by `--allowedTools Bash` and `"sandbox": {"enabled": false}`,
+with user, project and local settings still excluded, and with the network commands
+above denied by name (command text again, so this is a courtesy, not a boundary).
+With `image_exec` the allow list is the wrapper alone, as described above. Running
+without the sandbox is acceptable only here: the runner is
 ephemeral and holds nothing sensitive beyond the API key, which is in the
 environment of the preflight and run steps only. The leak guard's permission deny
 rules still apply, and in this mode the bench adds a `Bash(*<path>*)` deny rule
@@ -4381,7 +4409,7 @@ is not given.
 #### The verifier preflight
 
 `agenthead-bench verifier-preflight [--verifier-sandbox on|off] [--home <dir>]
-[--model <name>]` makes one small call to a cheap model (default
+[--model <name>] [--exec-wrapper <path>]` makes one small call to a cheap model (default
 `claude-haiku-5-5`, low effort) through the verifier's exact settings, asking it to
 run `cat probe.txt`; the file holds a random token that the reply must contain, so
 a model that only claims to have run the command fails too. It exits 1 and prints
@@ -4609,9 +4637,9 @@ cache.
   normal shell. They were not shown to work from inside an agent's sandbox, which
   must reach the Docker socket and write to the uv cache, so the workflow runs the
   agents without Claude Code's sandbox when it uses them. The wiring is covered by
-  offline tests (the prompts, the wrapper, Bash for the implementer, the exec
-  check against a stub helper); no model has yet run tests through it on a real
-  image, so the label stays until a run has. The default repro command
+  offline tests (the prompts, the wrapper, the Bash allow and deny rules in argv,
+  Claude-only routing, the exec check against a stub helper); no model has yet run
+  tests through it on a real image, so the label stays until a run has. The default repro command
   runs the repro file as a script (`python {file}`), because those images have no
   pytest; `--repro-command` takes another, with `{instance}` for the instance id.
 - Only the routed agents (`team`, `single`) and the three no-model validation

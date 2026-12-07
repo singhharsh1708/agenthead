@@ -249,6 +249,15 @@ describe("swebench exec-check", () => {
     expect(written).toContain("Image exec check passed (b__b-2)");
   });
 
+  it("writes the wrapper the verifier preflight runs when given an out dir", async () => {
+    await check("console.log(1)", ["--out-dir", join(root, "pre")]);
+    const text = await readFile(
+      join(root, "pre", "exec", "preflight", "run-in-image"),
+      "utf8",
+    );
+    expect(text).toContain('"$@"');
+  });
+
   it("fails when the command in the image fails", async () => {
     await expect(check("process.exit(3)")).rejects.toThrow("failed");
   });
@@ -497,6 +506,92 @@ describe("swebench run with a routed team", () => {
       expect(byRole("implement").every((call) => call.allowBash)).toBe(true);
       expect(byRole("verify").every((call) => call.allowBash)).toBe(true);
       expect(native.calls.every((call) => call.verifierSandbox === "off")).toBe(
+        true,
+      );
+      // Bash is limited to the wrapper, for the implementer and the verifier.
+      for (const call of [...byRole("implement"), ...byRole("verify")])
+        expect(call.bashAllow).toEqual([`${wrapper} *`]);
+      // The run and its report say so.
+      const meta = JSON.parse(
+        await readFile(join(root, "run", "run.json"), "utf8"),
+      );
+      expect(meta.toolPolicy).toContain(
+        "implementer and verifier Bash: the run-in-image wrapper plus Claude Code's built-in read-only commands only",
+      );
+      expect(meta.toolPolicy).toContain("curl, wget, pip");
+      expect(meta.toolPolicy).toContain("not a sandbox");
+      expect(written).toContain("**Tool policy**");
+      expect(written).toContain("run-in-image wrapper");
+    });
+
+    it("refuses a routing with a Codex role, and puts no wrapper line in any prompt", async () => {
+      const native = fakeNative(100, "codex");
+      await writeFile(
+        join(root, "p.json"),
+        JSON.stringify({
+          "gpt-6.1-sol": { input: 1, output: 1, cached: 0 },
+          "gpt-6.2-astra": { input: 1, output: 1, cached: 0 },
+        }),
+      );
+      await expect(
+        runCli(
+          [
+            "swebench",
+            "run",
+            "--agent",
+            "team",
+            "--routing",
+            join(process.cwd(), "bench-results/routing/team.json"),
+            "--pricing",
+            join(root, "p.json"),
+            "--instances",
+            "a__a-1",
+            "--arms",
+            "baseline",
+            "--image-exec",
+            "--verifier-sandbox",
+            "off",
+            "--out-dir",
+            join(root, "run"),
+          ],
+          {
+            swebenchHelper: fakeHelper(root, ["a__a-1"], newCalls()),
+            conductorAdapters: [native.adapter],
+          },
+        ),
+      ).rejects.toThrow("non-Claude roles");
+      expect(native.calls).toHaveLength(0);
+    });
+
+    it("without --image-exec the run records the sandbox policy and no Bash for the implementer", async () => {
+      const native = fakeNative(100, "claude");
+      await runCli(
+        [
+          "swebench",
+          "run",
+          "--agent",
+          "team",
+          "--routing",
+          claudeRouting,
+          "--pricing",
+          claudePrices,
+          "--instances",
+          "a__a-1",
+          "--arms",
+          "baseline",
+          "--out-dir",
+          join(root, "run"),
+        ],
+        {
+          swebenchHelper: fakeHelper(root, ["a__a-1"], newCalls()),
+          conductorAdapters: [native.adapter],
+        },
+      );
+      const meta = JSON.parse(
+        await readFile(join(root, "run", "run.json"), "utf8"),
+      );
+      expect(meta.toolPolicy).toContain("Claude Code sandbox");
+      expect(native.calls.every((call) => call.bashAllow === undefined)).toBe(
         true,
       );
     });

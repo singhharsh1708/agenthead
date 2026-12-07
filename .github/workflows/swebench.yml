@@ -193,7 +193,8 @@ jobs:
       - name: Check that the instance image runs python
         # Model-free. Builds the shard's first instance image (the run needs it
         # anyway) and runs python in it through the helper the agents are given,
-        # so a broken Docker or uv setup fails the job before any model call.
+        # so a broken Docker or uv setup fails the job before any model call. It
+        # also writes the wrapper the preflight below runs.
         if: ${{ inputs.image_exec }}
         timeout-minutes: 45
         env:
@@ -201,7 +202,7 @@ jobs:
           SHARDS: ${{ inputs.shards }}
           SAMPLE: ${{ inputs.sample }}
           SEED: ${{ inputs.seed }}
-        run: node packages/bench/bin/agenthead-bench.js swebench exec-check --sample "$SAMPLE" --seed "$SEED" --shard "$SHARD/$SHARDS" --home "$HOME_DIR"
+        run: node packages/bench/bin/agenthead-bench.js swebench exec-check --sample "$SAMPLE" --seed "$SEED" --shard "$SHARD/$SHARDS" --home "$HOME_DIR" --out-dir "$OUT"
       - id: preflight
         name: Preflight the verifier before the paid run
         # One small call (a cheap model, a few cents) that must run `cat` through
@@ -216,7 +217,11 @@ jobs:
           IMAGE_EXEC: ${{ inputs.image_exec }}
         run: |
           set -uo pipefail
-          preflight() { timeout 180 node packages/bench/bin/agenthead-bench.js verifier-preflight --verifier-sandbox "$1" --home "$HOME_DIR"; }
+          # With image_exec the call runs the wrapper the agents get (written by the
+          # exec check), with Bash limited to it as in the run.
+          wrapper=()
+          [ "$IMAGE_EXEC" = true ] && wrapper=(--exec-wrapper "$OUT/exec/preflight/run-in-image")
+          preflight() { timeout 180 node packages/bench/bin/agenthead-bench.js verifier-preflight --verifier-sandbox "$1" --home "$HOME_DIR" "${wrapper[@]}"; }
           mode=""
           case "$VERIFIER_SANDBOX_INPUT" in
             on)  preflight on  && mode=on ;;

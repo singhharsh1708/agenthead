@@ -144,6 +144,14 @@ export interface RunConfig {
    */
   readonly implementerBash?: boolean;
   /**
+   * Routed Claude runs with the sandbox off: the only Bash commands approved, as
+   * Claude Code prefix patterns (for example `/path/run-in-image *`), for the
+   * verifier and, with implementerBash, the implementer. Other commands are
+   * refused apart from Claude Code's built-in read-only ones; network tools are
+   * also denied by name. Absent: the verifier's Bash is not limited.
+   */
+  readonly bashAllow?: readonly string[];
+  /**
    * Benchmarks with hidden answers (SWE-bench): paths an agent must never read and
    * a token that exists only in the answers. Routed Claude calls get permission
    * deny rules for the paths, and every call's output is scanned for the token and
@@ -729,7 +737,8 @@ export async function runTasks(
   if (
     (config.packRoles !== undefined ||
       config.verifierSandbox !== undefined ||
-      config.implementerBash !== undefined) &&
+      config.implementerBash !== undefined ||
+      config.bashAllow !== undefined) &&
     !isRoutedAgent(config.agent)
   )
     throw new Error(

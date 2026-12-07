@@ -51,6 +51,15 @@ export interface RunOptions {
    * the sandbox cannot start. Permission deny rules still apply either way.
    */
   verifierSandbox?: VerifierSandbox;
+  /**
+   * With verifierSandbox "off": Claude Code Bash rule patterns (what goes inside
+   * `Bash(...)`, for example `/path/to/helper *`) that are the only commands
+   * pre-approved. Other commands are refused, except Claude Code's built-in
+   * read-only ones (ls, cat, grep, git diff, ...), which need no approval.
+   * Absent: every Bash command is approved. Rules match command text; they are
+   * not a sandbox.
+   */
+  bashAllow?: readonly string[];
   timeoutMs?: number;
   /**
    * Codex only: keep the CLI's session log (drops --ephemeral), so a call that
@@ -116,17 +125,51 @@ const claudeVerifySettingsArgs = [
   "--settings",
   claudeVerifySettings,
 ];
-// Disposable runners only: no sandbox, so Bash is approved by an allow rule
-// instead of autoAllowBashIfSandboxed. Deny rules (the caller's leak guard) win
-// over allow rules.
-const claudeVerifyUnsandboxedArgs = [
-  "--setting-sources",
-  "",
-  "--settings",
-  JSON.stringify({ sandbox: { enabled: false } }),
-  "--allowedTools",
-  "Bash",
-];
+/**
+ * Commands that reach out over the network or start containers, denied when the
+ * sandbox is off. With a bashAllow list the allow list is what limits Bash and
+ * these only say so explicitly; without one they are all that does. A deny rule
+ * matches the command text, so it misses `/usr/bin/curl` and `sh -c 'curl ...'`.
+ */
+export const UNSANDBOXED_BASH_DENY = [
+  "curl",
+  "wget",
+  "pip",
+  "pip3",
+  "uv",
+  "docker",
+  "podman",
+  "nc",
+  "ssh",
+  "scp",
+  "git fetch",
+  "git pull",
+  "git clone",
+  "git push",
+  "git ls-remote",
+].map((command) => `Bash(${command} *)`);
+
+// Disposable runners only: no sandbox, so Bash is approved by allow rules
+// instead of autoAllowBashIfSandboxed. Deny rules (these, and the caller's leak
+// guard) win over allow rules.
+function claudeVerifyUnsandboxedArgs(bashAllow?: readonly string[]): string[] {
+  return [
+    "--setting-sources",
+    "",
+    "--settings",
+    JSON.stringify({
+      sandbox: { enabled: false },
+      permissions: { deny: UNSANDBOXED_BASH_DENY },
+    }),
+    // An empty list approves nothing: only the built-in read-only commands run.
+    ...(bashAllow?.length === 0
+      ? []
+      : [
+          "--allowedTools",
+          ...(bashAllow ? bashAllow.map((rule) => `Bash(${rule})`) : ["Bash"]),
+        ]),
+  ];
+}
 
 async function claudeSandboxConfirmed(
   binary: string,
@@ -436,7 +479,7 @@ class NativeAdapter implements AgentAdapter {
               : []),
             ...(options.allowBash && permissions === "workspace-write"
               ? options.verifierSandbox === "off"
-                ? claudeVerifyUnsandboxedArgs
+                ? claudeVerifyUnsandboxedArgs(options.bashAllow)
                 : claudeVerifySettingsArgs
               : []),
           ]
@@ -499,7 +542,9 @@ class NativeAdapter implements AgentAdapter {
     }
     if (wantsSandboxedBash && sandboxOff)
       stderr.append(
-        "Claude verifier sandbox is off (disposable runner); Bash is pre-approved.\n",
+        options.bashAllow
+          ? "Claude verifier sandbox is off (disposable runner); Bash is limited to the allowed commands and read-only ones.\n"
+          : "Claude verifier sandbox is off (disposable runner); Bash is pre-approved.\n",
       );
     options.onProcess?.({ phase: "started", binary: this.binary, argv });
     try {

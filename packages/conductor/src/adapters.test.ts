@@ -26,6 +26,7 @@ import {
   CodexAgentAdapter,
   CommandAgentAdapter,
   CursorAgentAdapter,
+  UNSANDBOXED_BASH_DENY,
 } from "./adapters.js";
 import { activeAgents } from "./processes.js";
 import { FINAL_MESSAGE_BYTES } from "./output.js";
@@ -513,7 +514,10 @@ describe("native adapters (fake binaries only)", () => {
       "--setting-sources",
       "",
       "--settings",
-      JSON.stringify({ sandbox: { enabled: false } }),
+      JSON.stringify({
+        sandbox: { enabled: false },
+        permissions: { deny: UNSANDBOXED_BASH_DENY },
+      }),
       "--allowedTools",
       "Bash",
       "--model",
@@ -522,6 +526,47 @@ describe("native adapters (fake binaries only)", () => {
       "json",
     ]);
     expect(result.stderrTail).toContain("sandbox is off");
+  });
+
+  it("with the sandbox off, approves only the allowed Bash patterns and denies network tools by name", async () => {
+    await fake(record + emit({ type: "result", result: "ok" }));
+    const adapter = new ClaudeAgentAdapter({ binary, env });
+    const args = adapter.args({
+      prompt: "x",
+      cwd,
+      permissions: "workspace-write",
+      allowBash: true,
+      verifierSandbox: "off",
+      bashAllow: ["/ci/exec/run-in-image *"],
+    });
+    // One Bash(...) token per rule; the prefix rule syntax Claude Code documents.
+    const allowed = args.slice(args.indexOf("--allowedTools") + 1);
+    expect(allowed.slice(0, 1)).toEqual(["Bash(/ci/exec/run-in-image *)"]);
+    expect(allowed[1]).toMatch(/^--/);
+    expect(args).not.toContain("Bash");
+    const settings = JSON.parse(args[args.indexOf("--settings") + 1]!);
+    expect(settings.sandbox).toEqual({ enabled: false });
+    for (const command of ["curl", "wget", "pip", "docker", "git fetch"])
+      expect(settings.permissions.deny).toContain(`Bash(${command} *)`);
+    // An empty list approves no command at all: only built-in read-only ones run.
+    const none = adapter.args({
+      prompt: "x",
+      cwd,
+      allowBash: true,
+      verifierSandbox: "off",
+      bashAllow: [],
+    });
+    expect(none).not.toContain("--allowedTools");
+    expect(none).toContain("--settings");
+    // bashAllow means nothing with the sandbox on.
+    expect(
+      adapter.args({
+        prompt: "x",
+        cwd,
+        allowBash: true,
+        bashAllow: ["x *"],
+      }),
+    ).not.toContain("--allowedTools");
   });
 
   it("keeps the sandbox on unless verifierSandbox is off, and never opens Bash for the planner or without allowBash", async () => {
