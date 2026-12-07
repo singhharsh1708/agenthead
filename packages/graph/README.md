@@ -73,6 +73,17 @@ structure only for matching full-file evidence. `mapPath` in the loader options
 maps prefixed evidence paths consistently across all provider methods; see
 [code graph](../../docs/graph.md) and [packing](../../docs/packing.md).
 
+## Localization
+
+`signals.localize(task, options?)` ranks files, symbols and lines for a task from
+import and dependent edges, symbol names, call edges, identifiers the task writes
+as code and stack frames. It returns `undefined` when nothing matches or when the
+graph is stale against the `fileHashes` the caller supplies. `buildPack({ localize:
+"graph" })` uses it as a ranking feature, `localizeProject(project, task)` runs it
+against a project's existing graph and reports a fallback reason instead of
+throwing, and `loadGraphSignals` forwards it with `mapPath`. See
+[code graph](../../docs/graph.md#localization).
+
 ## Extraction and queries
 
 Definitions include functions, classes, methods, variable/assignment bindings

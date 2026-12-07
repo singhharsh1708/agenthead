@@ -7,6 +7,7 @@ import {
   WorkspaceBoundary,
   type EvidenceKind,
   type EvidenceSource,
+  type PackLocalize,
 } from "@agenthead/core";
 import {
   CommandError,
@@ -175,11 +176,47 @@ export function decodeText(bytes: Buffer, name: string): string {
   return bytes.toString("utf8");
 }
 
+/** Positive whole-number limits for localization, validated. */
+export function localizeLimits(values: {
+  "loc-files"?: string;
+  "loc-symbols"?: string;
+}): { files?: number; symbols?: number } {
+  const limit = (flag: "loc-files" | "loc-symbols") => {
+    const value = values[flag];
+    if (value === undefined) return undefined;
+    if (!/^[1-9]\d{0,5}$/.test(value))
+      throw new UsageError(`--${flag} must be a positive whole number`);
+    return Number(value);
+  };
+  return { files: limit("loc-files"), symbols: limit("loc-symbols") };
+}
+
+/** `--localize graph` with its optional limits, validated; undefined when off. */
+export function localizeOption(values: {
+  localize?: string;
+  "loc-files"?: string;
+  "loc-symbols"?: string;
+}): PackLocalize | undefined {
+  const limits = localizeLimits(values);
+  if (values.localize === undefined) {
+    for (const flag of ["loc-files", "loc-symbols"] as const)
+      if (values[flag] !== undefined)
+        throw new UsageError(`--${flag} needs --localize graph`);
+    return undefined;
+  }
+  if (values.localize !== "graph")
+    throw new UsageError('--localize must be "graph"');
+  return { mode: "graph", ...limits };
+}
+
 export async function pack(args: string[], ctx: Context): Promise<void> {
   const { values, positionals } = parse(args, {
     task: { type: "string" },
     budget: { type: "string" },
     "edit-context": { type: "boolean" },
+    localize: { type: "string" },
+    "loc-files": { type: "string" },
+    "loc-symbols": { type: "string" },
   });
   noExtraArguments(positionals, "pack");
   if (!values.task?.trim()) throw new UsageError('--task "<text>" is required');
@@ -189,6 +226,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
   // Without --budget, core sizes the pack and may decide to send none.
   const budget =
     values.budget === undefined ? undefined : Number(values.budget);
+  const localize = localizeOption(values);
   const store = openStore(ctx);
   try {
     const records = store.searchTask(values.task);
@@ -205,6 +243,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
       budget,
       loadGraphSignals(ctx.cwd),
       values["edit-context"],
+      localize,
     );
     recordEvent(ctx.cwd, {
       type: "pack",
@@ -245,11 +284,23 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     } else if (packed.items.length === 0) {
       lines.push("No evidence matched the task.");
     }
+    if (packed.localization?.status === "applied")
+      lines.push(
+        "Graph localization:",
+        ...packed.localization.files.map(
+          (file) => `  ${file.file} (${file.reasons.join("; ")})`,
+        ),
+      );
     lines.push(
       packed.noop
         ? `Task class ${packed.taskClass}; output style ${packed.outputStyle}.`
         : `Used ${packed.usedTokens} of ${packed.budget} tokens; task class ${packed.taskClass}; output style ${packed.outputStyle}.`,
     );
+    if (packed.localization?.status === "fallback" && !values.json) {
+      ctx.stderr.write(
+        `agenthead: --localize graph fell back to ordinary ranking (${packed.localization.reason}); run \`agenthead graph index\` to build or refresh the graph\n`,
+      );
+    }
     if (packed.pinnedOverflow > 0) {
       ctx.stderr.write(
         `agenthead: warning: pinned evidence alone exceeds the budget by ${packed.pinnedOverflow} tokens\n`,
@@ -271,6 +322,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
         pinnedOverflow: packed.pinnedOverflow,
         skippedStale,
         skippedBinary: packed.skippedBinary,
+        ...(packed.localization ? { localization: packed.localization } : {}),
         items: packed.items,
       },
       lines.join("\n").trimEnd(),

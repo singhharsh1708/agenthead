@@ -1153,6 +1153,17 @@ threshold, but must still save at least 16 tokens and fit the remaining budget.
 Pinned items lead; other selected evidence alternates between the start and end,
 with omissions in the middle.
 
+## Graph localization
+
+`agenthead pack --localize graph` (MCP `pack` with `localize: "graph"`, library
+`buildPack({ localize: "graph" })`) adds the code graph's localization score as a
+ranking feature for candidates that share no word with the task. It is off by
+default, and then packs are unchanged. The graph must have been indexed; with no
+graph, a stale one, or a provider error, ranking is unchanged and the pack's
+`localization` says `status: "fallback"` with a `reason`. When it applies, the pack
+reports the ranked files, symbols and lines with their reasons. It applies only when
+the pack has to rank. See [graph](https://singhharsh1708.github.io/agenthead/graph.html#localization).
+
 ## Output style and edit context
 
 Packs expose the task router's `outputStyle`. The defaults are `concise` for
@@ -1464,6 +1475,56 @@ also pass through it. It applies to task path tokens, distance roots and targets
 change roots and outline requests. Results remain canonical graph paths; normal
 boundary and exclusion checks still apply after mapping. Bench, MCP and CLI use
 this loader, with identity mapping by default.
+
+## Localization
+
+Pack quality is capped by whether the right code gets in at all, so the graph can
+also say where to look. Localization ranks files, then functions, then lines, from
+the last indexed graph. It is off unless asked for: `agenthead pack --localize graph`,
+the MCP `pack` option `localize: "graph"`, and `agenthead run --localize graph` for
+the planner. `agenthead localize --task "<text>" --json` and the MCP `localize` tool
+return the candidates without packing.
+
+1. **Files.** Seeds are files the task names, files whose symbol names or path words
+   match the task, files that use identifiers the task writes as code, and, in a
+   pack, files whose own text matches the task. Each seed spreads half its weight
+   to the files it imports and to the files that import it, two hops deep (a
+   truncated personalized PageRank over import and dependent edges). The top 8 are
+   kept (`--loc-files`).
+2. **Functions.** Symbols in those files score by name match to the task, by call
+   edges to and from matched symbols, and by mentions of task identifiers. The top
+   15 are kept (`--loc-symbols`).
+3. **Lines.** Inside the kept functions, spans that mention a task identifier or sit
+   on a stack frame (`file.ts:42`, `at f (file.ts:42:7)`, `File "x.py", line 42`) in
+   the task are marked.
+
+Each candidate has a score and its reasons, such as `imported by src/api.ts` or
+`2 hops from src/pricing.ts`. Plain lowercase words in the task ("flag", "request")
+match symbol names as words only; camelCase, snake_case, dotted names, backticked
+names and `name()` calls count as exact identifiers. The same task and graph always
+give the same result: ties break by path, then line.
+
+In a pack, the file score is one more ranking feature, and it goes only to
+candidates whose text and path share no word with the task. The pack already ranks
+lexical matches, and on the bench's ten coding fixtures boosting them too lost
+recall at small budgets (see [benchmarks](https://singhharsh1708.github.io/agenthead/benchmarks.html#recall-at-a-fixed-pack-size)).
+Localization rescues the files that ranking cannot see, such as a caller two imports
+away. It applies only when the pack has to rank: a pack that fits whole, or is a
+noop, reports no localization.
+
+The graph is a rebuildable hint, so every failure falls back to ordinary ranking:
+
+- No graph, or an unreadable one: `fallback`, reason `no_graph`.
+- A graph that cannot localize, has nothing for the task, or is stale: reason
+  `unavailable`. A pack compares each candidate's bytes with the hash the graph
+  recorded; files that differ are not ranked, and when half or more of the
+  candidates differ the graph is not used. `localize` reports this as stale.
+- A provider error: reason `error`.
+
+Symbols are stored by name, not extent. A function is taken to run to the line
+before the next function at its depth or shallower, so line spans near the end of a
+function can be attributed to the one before it. Localization does not run tests,
+read source text, or rank by failing-versus-passing coverage.
 
 ## Optional language servers
 
@@ -2381,8 +2442,17 @@ are also recorded as inferences.
 | `--verify-timeout <s>`    | `900`                     | Whole seconds per verifier call.                                                                         |
 | `--pricing <file>`        | none                      | Model-keyed USD per million token rates for estimated cost.                                              |
 | `--max-rounds <n>`        | `2`                       | Number of fix rounds after the initial implementation, from `0` to `2`.                                  |
+| `--localize graph`        | off                       | Give the planner ranked files, functions and lines from the code graph; the summary keeps them.          |
 | `--agents <module>`       | `AGENTHEAD_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
 | `--json`                  | off                       | Print one JSON summary with attempts, usage and ledger status.                                           |
+
+`--localize graph` reads the last indexed code graph and adds its ranked file,
+function and line candidates, with reasons, to the planner's prompt as a hint to
+confirm. Library callers set `localize: "graph"` in the run options and pass a
+`localize(task)` function in the dependencies. With no graph, a stale one or an
+error, the run is exactly as without the option, and the summary has no
+`localization`. The candidates are not added to the implementer's or verifier's
+prompt; they reach them only through the plan.
 
 Before dispatch, the conductor checks whether the estimated prompt fits the
 remaining budget. After each call, budget consumption is
@@ -2680,6 +2750,7 @@ exits 0. Non-TTY refusal is a usage error (2).
 | `agenthead ingest <file>`                            | Store a file as `source` evidence.                           |
 | `agenthead ingest -`                                 | Store piped bytes as `tool_output`.                          |
 | `agenthead pack --task "<text>" [--budget <tokens>]` | Select evidence for the task.                                |
+| `agenthead localize --task "<text>"`                 | Rank files, functions and lines from the code graph.         |
 | `agenthead recover <handle>`                         | Write the archived bytes to stdout.                          |
 | `agenthead stats`                                    | Store size, counts by kind, recoveries and CLI pack savings. |
 
@@ -2694,6 +2765,16 @@ returned recovery handle. In JSON recovery, binary data is base64 with an
 headers, task text and omission notes; pinned evidence can overflow it. CLI packs
 recheck matching file hashes and skip stale records. See
 [packing](https://singhharsh1708.github.io/agenthead/packing.html).
+
+`pack --localize graph` also ranks evidence with graph localization, and
+`localize --task "<text>"` prints the candidates themselves: files, functions and
+lines, each with a score and the reasons for it. Both use the last indexed code
+graph, take `--loc-files <n>` (default 8) and `--loc-symbols <n>` (default 15),
+and accept `--json`. `pack` stays as it was unless `--localize graph` is given, and
+says on stderr when the graph was missing or stale and ranking fell back.
+`localize` exits 1 with a hint to run `agenthead graph index` in that case. See
+[graph](https://singhharsh1708.github.io/agenthead/graph.html#localization). `run --localize graph` gives the planner the same
+candidates ([conductor run](https://singhharsh1708.github.io/agenthead/conductor-run.html)).
 
 ## Agent routing
 
@@ -3072,19 +3153,19 @@ such as `./.` and `../app` stay pinned even when they resolve to cwd. If a searc
 finds no store, the server keeps its starting directory. It creates a store in the
 selected directory when needed. Omitting both the argument and `AGENTHEAD_PROJECT`
 is a usage error.
-These are the 22 tools registered in
+These are the 23 tools registered in
 [`packages/mcp/src/server.ts`](https://github.com/singhharsh1708/agenthead/blob/main/packages/mcp/src/server.ts).
 Tool names below are the protocol names; clients may add a server prefix.
 
 ## Evidence tools
 
-| Tool      | Input                                                                                                       | Result                                                             |
-| --------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `search`  | Required `query`; optional `limit` (1–50, default 10).                                                      | Full-text matches, metadata and previews up to 300 characters.     |
-| `recover` | Exactly one of `handle` or `id`.                                                                            | Original filtered text. Binary recovery is refused by MCP.         |
-| `ingest`  | Required `kind`, `content`, `source`, `provenance`; optional `produced_by`, `task_id` (both default `mcp`). | Evidence `id`, recovery `handle`, `content_hash`.                  |
-| `stats`   | No parameters.                                                                                              | Evidence total, stale count and counts by kind.                    |
-| `pack`    | Required `task`; optional `budget`, `ids`, `limit` (1–50, default 20).                                      | Ordered `items`, omission inventory, token counts and noop status. |
+| Tool      | Input                                                                                                        | Result                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `search`  | Required `query`; optional `limit` (1–50, default 10).                                                       | Full-text matches, metadata and previews up to 300 characters.     |
+| `recover` | Exactly one of `handle` or `id`.                                                                             | Original filtered text. Binary recovery is refused by MCP.         |
+| `ingest`  | Required `kind`, `content`, `source`, `provenance`; optional `produced_by`, `task_id` (both default `mcp`).  | Evidence `id`, recovery `handle`, `content_hash`.                  |
+| `stats`   | No parameters.                                                                                               | Evidence total, stale count and counts by kind.                    |
+| `pack`    | Required `task`; optional `budget`, `ids`, `limit` (1–50, default 20), `localize`, `locFiles`, `locSymbols`. | Ordered `items`, omission inventory, token counts and noop status. |
 
 `ingest` kinds are `source`, `tool_output`, `test_result`, `doc`, `decision`,
 `error`, `inference`. Provenance is `observed`, `inferred` or `executed`.
@@ -3110,7 +3191,10 @@ not fetch it. Content and command provenance are supplied by the caller.
 task. `budget` is optional, an integer from 1 to 10,000,000. Without it, adaptive
 packing may return `noop: true`. Omission placeholders occur in both `items` and
 `omitted`; do not concatenate the arrays. Reserve model space for metadata beyond
-the evidence budget. See [packing](https://singhharsh1708.github.io/agenthead/packing.html).
+the evidence budget. `localize: "graph"` also ranks with graph localization; the
+pack then carries a `localization` object (see [graph](https://singhharsh1708.github.io/agenthead/graph.html#localization)),
+whose `status` is `fallback` with a reason when the graph is missing or stale.
+See [packing](https://singhharsh1708.github.io/agenthead/packing.html).
 
 ## Ledger tools
 
@@ -3150,12 +3234,13 @@ for immutable decisions and the credential/reasoning policy.
 
 ## Code navigation tools
 
-| Tool          | Input                              | Result                                             |
-| ------------- | ---------------------------------- | -------------------------------------------------- |
-| `definitions` | Required `file`, `line`, `column`. | Declarations and answering source.                 |
-| `references`  | Required `file`, `line`, `column`. | Uses excluding declarations, and answering source. |
+| Tool          | Input                                                                                      | Result                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `definitions` | Required `file`, `line`, `column`.                                                         | Declarations and answering source.                                             |
+| `references`  | Required `file`, `line`, `column`.                                                         | Uses excluding declarations, and answering source.                             |
+| `localize`    | Required `task`; optional `locFiles` (1–100, default 8), `locSymbols` (1–200, default 15). | Ranked files, symbols and lines with scores and reasons, or a fallback reason. |
 
-Both update the graph before answering. Lines and UTF-16 columns are one-based.
+`definitions` and `references` update the graph before answering. Lines and UTF-16 columns are one-based.
 `source` is `graph` or `lsp`; graph results include `reason`, such as `disabled`.
 Language servers are off unless `AGENTHEAD_LSP=on`; enable them only on trusted
 projects. See [graph](https://singhharsh1708.github.io/agenthead/graph.html).
@@ -3698,6 +3783,36 @@ attempt. Baseline/noop pack tokens are zero; task totals include repeats.
 For the manifest, exact patch-hash command, cache lifecycle and limits, see the
 [harness repo-task guide](https://github.com/singhharsh1708/agenthead/blob/main/packages/bench/README.md#repository-checkout-tasks).
 
+## Recall at a fixed pack size
+
+Pack quality is capped by whether the gold code reaches the pack. The bench
+package has an offline recall utility (`packages/bench/src/recall.ts`) that
+takes gold files, and optionally gold functions, and reports:
+
+- **Pack recall:** the share of gold files (and functions) the pack sends, in full or
+  as a view, at one fixed budget. `filesFull` counts full text only.
+- **Localization recall:** gold files at 1, 3 and 5 and gold functions at 5 and 10
+  within [graph localization](https://singhharsh1708.github.io/agenthead/graph.html#localization)'s own ranking.
+
+It calls no model and costs nothing. On the ten coding fixtures, with each
+solution's files as the gold and a 500-token pack, in
+`packages/bench/src/recall.test.ts` (offline, deterministic):
+
+| Arm                             | Gold files in the pack | Gold files in full |
+| ------------------------------- | ---------------------: | -----------------: |
+| Current ranking                 |                    70% |                30% |
+| Ranking with `--localize graph` |                    80% |                30% |
+
+Localization's own file ranking holds the gold file at rank 1 in 40% of tasks,
+within the top 3 in 90% and within the top 5 in 100%. Ten tasks, one gold file
+each, is a smoke test, not a benchmark: one task is 10 points. At 800 tokens or
+more the two arms send the same gold files. The fixtures have no gold functions,
+so function recall is covered by unit tests only. The research benchmark in the
+[tracking issue](https://github.com/singhharsh1708/agenthead/issues/206)
+(100 SWE-bench tasks at an 8,000-token pack, then end-to-end resolve rate) has not
+been run, so this change does not show that localization raises recall on real
+repositories.
+
 ## Limitations
 
 - **Caching across repeats explains most of the earlier adaptive run's -11%.** The cold-repeat
@@ -3866,8 +3981,8 @@ from. Go, Rust and Java are planned and not built
 ## Extra prompt size
 
 AgentHead adds text to the agent's context before any pack is built. The Claude
-Code skill is 5,138 bytes, about 1,200 tokens by AgentHead's own estimate, and the
-MCP server registers 22 tools whose descriptions the client loads
+Code skill is 5,441 bytes, about 1,300 tokens by AgentHead's own estimate, and the
+MCP server registers 23 tools whose descriptions the client loads
 ([MCP tools](https://singhharsh1708.github.io/agenthead/mcp.html)). The pack itself adds to the first prompt: adaptive-run input
 tokens rose 5.5% and the pilot's 98.6%. The cold runs sent fewer input tokens
 (-6.2%, -35.6% and -25.3%), but that is a measured outcome of three runs, not a

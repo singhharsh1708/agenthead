@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ContextPack } from "@agenthead/core";
+import type { ContextPack, Localization } from "@agenthead/core";
 export interface AgentContext {
   configuration: string;
   pack?: ContextPack;
@@ -50,4 +50,37 @@ export function renderTaskPrompt(
   return context.config.coldCache !== false
     ? `Attempt nonce: ${randomUUID()}\n\n${content}`
     : content;
+}
+
+/**
+ * Graph localization as a hint for a planner: the most likely files, functions
+ * and lines with the reason for each. Empty when nothing was localized.
+ */
+export function renderLocalization(localization: Localization): string {
+  if (localization.files.length === 0) return "";
+  return [
+    "Likely locations from AgentHead's code graph. This is a ranked hint from imports, dependents and name matches, not proof: confirm in the code, and look elsewhere if it is wrong.",
+    "Files:",
+    ...localization.files.map(
+      (file) => `- ${file.file} (${file.reasons.join("; ")})`,
+    ),
+    ...(localization.symbols.length
+      ? [
+          "Symbols:",
+          ...localization.symbols.map(
+            (symbol) =>
+              `- ${symbol.file}:${symbol.line}-${symbol.endLine} ${symbol.qualifiedName} (${symbol.reasons.join("; ")})`,
+          ),
+        ]
+      : []),
+    ...(localization.lines.length
+      ? [
+          "Lines:",
+          ...localization.lines.map(
+            (line) =>
+              `- ${line.file}:${line.startLine}-${line.endLine} in ${line.symbol} (${line.reasons.join("; ")})`,
+          ),
+        ]
+      : []),
+  ].join("\n");
 }

@@ -16,6 +16,7 @@ import {
   type AgentAdapter,
   type RunDependencies,
 } from "@agenthead/conductor";
+import { localizeProject } from "@agenthead/graph";
 import {
   CommandError,
   UsageError,
@@ -126,7 +127,10 @@ export async function conductorRun(
     "plan-timeout": { type: "string" },
     "implement-timeout": { type: "string" },
     "verify-timeout": { type: "string" },
+    localize: { type: "string" },
   });
+  if (values.localize !== undefined && values.localize !== "graph")
+    throw new UsageError('--localize must be "graph"');
   const [task, ...extra] = positionals;
   if (!task?.trim() || extra.length)
     throw new UsageError("agenthead run takes one quoted task");
@@ -180,8 +184,20 @@ export async function conductorRun(
         maxRounds,
         roleTimeoutsMs,
         quotaCooldownMinutes,
+        ...(values.localize ? { localize: "graph" as const } : {}),
       },
-      { ...dependencies, store },
+      {
+        ...dependencies,
+        store,
+        ...(values.localize
+          ? {
+              localize: (text: string) => {
+                const found = localizeProject(ctx.cwd, text);
+                return found.status === "ok" ? found.localization : undefined;
+              },
+            }
+          : {}),
+      },
     );
     emit(
       ctx,

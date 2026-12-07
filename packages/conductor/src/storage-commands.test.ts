@@ -336,6 +336,11 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
             }),
           );
           call(["graph", "index"]);
+          expect(
+            JSON.parse(call(["localize", "--task", "answer"])),
+          ).toMatchObject({
+            files: expect.any(Array),
+          });
           for (const kind of ["modules", "impact", "overview"]) {
             const data = JSON.parse(
               call([
@@ -497,6 +502,11 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
                 reason: "stale",
               }),
             );
+            expect(
+              unenvelope(await tool("localize", { task: "answer" })),
+            ).toMatchObject({
+              status: expect.stringMatching(/^(ok|fallback)$/),
+            });
             for (const command of ["definitions", "references"])
               expect(
                 unenvelope(

@@ -60,6 +60,7 @@ exits 0. Non-TTY refusal is a usage error (2).
 | `agenthead ingest <file>`                            | Store a file as `source` evidence.                           |
 | `agenthead ingest -`                                 | Store piped bytes as `tool_output`.                          |
 | `agenthead pack --task "<text>" [--budget <tokens>]` | Select evidence for the task.                                |
+| `agenthead localize --task "<text>"`                 | Rank files, functions and lines from the code graph.         |
 | `agenthead recover <handle>`                         | Write the archived bytes to stdout.                          |
 | `agenthead stats`                                    | Store size, counts by kind, recoveries and CLI pack savings. |
 
@@ -74,6 +75,16 @@ returned recovery handle. In JSON recovery, binary data is base64 with an
 headers, task text and omission notes; pinned evidence can overflow it. CLI packs
 recheck matching file hashes and skip stale records. See
 [packing](packing.md).
+
+`pack --localize graph` also ranks evidence with graph localization, and
+`localize --task "<text>"` prints the candidates themselves: files, functions and
+lines, each with a score and the reasons for it. Both use the last indexed code
+graph, take `--loc-files <n>` (default 8) and `--loc-symbols <n>` (default 15),
+and accept `--json`. `pack` stays as it was unless `--localize graph` is given, and
+says on stderr when the graph was missing or stale and ranking fell back.
+`localize` exits 1 with a hint to run `agenthead graph index` in that case. See
+[graph](graph.md#localization). `run --localize graph` gives the planner the same
+candidates ([conductor run](conductor-run.md)).
 
 ## Agent routing
 

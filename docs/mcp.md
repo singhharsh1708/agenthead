@@ -15,19 +15,19 @@ such as `./.` and `../app` stay pinned even when they resolve to cwd. If a searc
 finds no store, the server keeps its starting directory. It creates a store in the
 selected directory when needed. Omitting both the argument and `AGENTHEAD_PROJECT`
 is a usage error.
-These are the 22 tools registered in
+These are the 23 tools registered in
 [`packages/mcp/src/server.ts`](https://github.com/singhharsh1708/agenthead/blob/main/packages/mcp/src/server.ts).
 Tool names below are the protocol names; clients may add a server prefix.
 
 ## Evidence tools
 
-| Tool      | Input                                                                                                       | Result                                                             |
-| --------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `search`  | Required `query`; optional `limit` (1–50, default 10).                                                      | Full-text matches, metadata and previews up to 300 characters.     |
-| `recover` | Exactly one of `handle` or `id`.                                                                            | Original filtered text. Binary recovery is refused by MCP.         |
-| `ingest`  | Required `kind`, `content`, `source`, `provenance`; optional `produced_by`, `task_id` (both default `mcp`). | Evidence `id`, recovery `handle`, `content_hash`.                  |
-| `stats`   | No parameters.                                                                                              | Evidence total, stale count and counts by kind.                    |
-| `pack`    | Required `task`; optional `budget`, `ids`, `limit` (1–50, default 20).                                      | Ordered `items`, omission inventory, token counts and noop status. |
+| Tool      | Input                                                                                                        | Result                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `search`  | Required `query`; optional `limit` (1–50, default 10).                                                       | Full-text matches, metadata and previews up to 300 characters.     |
+| `recover` | Exactly one of `handle` or `id`.                                                                             | Original filtered text. Binary recovery is refused by MCP.         |
+| `ingest`  | Required `kind`, `content`, `source`, `provenance`; optional `produced_by`, `task_id` (both default `mcp`).  | Evidence `id`, recovery `handle`, `content_hash`.                  |
+| `stats`   | No parameters.                                                                                               | Evidence total, stale count and counts by kind.                    |
+| `pack`    | Required `task`; optional `budget`, `ids`, `limit` (1–50, default 20), `localize`, `locFiles`, `locSymbols`. | Ordered `items`, omission inventory, token counts and noop status. |
 
 `ingest` kinds are `source`, `tool_output`, `test_result`, `doc`, `decision`,
 `error`, `inference`. Provenance is `observed`, `inferred` or `executed`.
@@ -53,7 +53,10 @@ not fetch it. Content and command provenance are supplied by the caller.
 task. `budget` is optional, an integer from 1 to 10,000,000. Without it, adaptive
 packing may return `noop: true`. Omission placeholders occur in both `items` and
 `omitted`; do not concatenate the arrays. Reserve model space for metadata beyond
-the evidence budget. See [packing](packing.md).
+the evidence budget. `localize: "graph"` also ranks with graph localization; the
+pack then carries a `localization` object (see [graph](graph.md#localization)),
+whose `status` is `fallback` with a reason when the graph is missing or stale.
+See [packing](packing.md).
 
 ## Ledger tools
 
@@ -93,12 +96,13 @@ for immutable decisions and the credential/reasoning policy.
 
 ## Code navigation tools
 
-| Tool          | Input                              | Result                                             |
-| ------------- | ---------------------------------- | -------------------------------------------------- |
-| `definitions` | Required `file`, `line`, `column`. | Declarations and answering source.                 |
-| `references`  | Required `file`, `line`, `column`. | Uses excluding declarations, and answering source. |
+| Tool          | Input                                                                                      | Result                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `definitions` | Required `file`, `line`, `column`.                                                         | Declarations and answering source.                                             |
+| `references`  | Required `file`, `line`, `column`.                                                         | Uses excluding declarations, and answering source.                             |
+| `localize`    | Required `task`; optional `locFiles` (1–100, default 8), `locSymbols` (1–200, default 15). | Ranked files, symbols and lines with scores and reasons, or a fallback reason. |
 
-Both update the graph before answering. Lines and UTF-16 columns are one-based.
+`definitions` and `references` update the graph before answering. Lines and UTF-16 columns are one-based.
 `source` is `graph` or `lsp`; graph results include `reason`, such as `disabled`.
 Language servers are off unless `AGENTHEAD_LSP=on`; enable them only on trusted
 projects. See [graph](graph.md).

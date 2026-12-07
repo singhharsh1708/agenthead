@@ -43,6 +43,10 @@ brief; detailed explains findings, tradeoffs or teaching steps as the task needs
   instead only when the server runs with `AGENTHEAD_LSP=on`, which is off by
   default because a language server can run project code. Each result says
   which source answered.
+- **Where to look**: `localize` ranks the files, functions and lines most likely
+  to matter for a task from the last indexed code graph, with reasons. It is a
+  hint: `pack` takes `localize: "graph"` to rank evidence with it too. If it
+  reports a fallback (no graph, or a stale one), search as usual.
 - **Architecture diagrams**: `diagram` returns Mermaid and summary stats from
   the last indexed code graph, with optional evidence counts. It runs offline
   without model calls. Refresh the graph with agenthead graph index first.

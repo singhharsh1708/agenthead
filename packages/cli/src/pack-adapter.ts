@@ -10,6 +10,7 @@ import {
   type EvidenceStore,
   type GraphSignals,
   type PackItem,
+  type PackLocalize,
   type TaskClass,
 } from "@agenthead/core";
 
@@ -40,6 +41,7 @@ export function packEvidence(
   budget: number | undefined,
   graphSignals?: GraphSignals,
   includeEditContext = false,
+  localize?: PackLocalize,
 ): PackedEvidence {
   const candidates = records.filter((record) => isText(store, record));
   // The store is required: blob records cannot be read, or given durable handles, without it.
@@ -51,6 +53,7 @@ export function packEvidence(
     tokenCounter: approximateTokenCounter,
     graphSignals,
     includeEditContext,
+    localize,
   });
   const kinds = new Map(candidates.map((c) => [c.id, c.kind]));
   let savedTokens = 0;

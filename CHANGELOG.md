@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Add graph localization: ranked file, function and line candidates from the
+  tree-sitter code graph, expanded two hops along import and dependent edges. It is
+  off by default. `agenthead pack --localize graph` and the MCP `pack` option
+  `localize: "graph"` use it as a ranking feature for evidence that shares no word
+  with the task; `agenthead localize --task "<text>" --json` and an MCP `localize`
+  tool return the candidates with reasons; `agenthead run --localize graph` gives
+  them to the planner. With no graph, a stale one or an error, ranking is unchanged.
+- Bench: add an offline recall utility for gold files and functions at a fixed pack
+  size. On the ten coding fixtures at 500 tokens, gold file recall in the pack rose
+  from 70% to 80%.
+
 ## 0.3.0 (2026-12-06)
 
 - Add `agenthead start`, a one-command setup run through npx. It previews every

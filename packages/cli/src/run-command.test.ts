@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EvidenceStore, type RoutingConfig } from "@agenthead/core";
+import { GraphStore } from "@agenthead/graph";
 import type { RunSummary } from "@agenthead/conductor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -102,6 +103,33 @@ describe("agenthead run with native adapters and the real router", () => {
       : [];
     return { summary, calls };
   }
+
+  it("gives the planner graph candidates only with --localize graph, and runs unchanged without a graph", async () => {
+    writeFileSync(join(project, "result.ts"), "export const ready = 1;\n");
+    const planPrompt = (calls: { role: string; prompt: string }[]) =>
+      calls.find((call) => call.role === "plan")!.prompt;
+    // No graph yet: the flag is accepted and the run is the same as without it.
+    const missing = native(undefined, true, {}, ["--localize", "graph"]);
+    expect(missing.summary.status).toBe("ship");
+    expect(missing.summary.localization).toBeUndefined();
+    expect(planPrompt(missing.calls)).not.toContain("Likely locations");
+    const graph = new GraphStore(project);
+    try {
+      await graph.index();
+    } finally {
+      graph.close();
+    }
+    rmSync(join(tools, "native-calls.jsonl"), { force: true });
+    const off = native();
+    expect(off.summary.localization).toBeUndefined();
+    expect(planPrompt(off.calls)).not.toContain("Likely locations");
+    rmSync(join(tools, "native-calls.jsonl"), { force: true });
+    const on = native(undefined, true, {}, ["--localize", "graph"]);
+    expect(on.summary.localization?.files[0]).toMatchObject({
+      file: "result.ts",
+    });
+    expect(planPrompt(on.calls)).toContain("- result.ts (path words: result)");
+  });
 
   it("discovers native agents, maps claude to claude-code, and reads JSON/JSONL responses", () => {
     const { summary, calls } = native();

@@ -1929,6 +1929,120 @@ describe("agenthead graph, definitions and references", () => {
   });
 });
 
+describe("agenthead localize and pack --localize", () => {
+  const task = "route sends the wrong answer";
+  beforeEach(async () => {
+    write(
+      "router.ts",
+      'import { validate } from "./validate";\nexport const route = () => validate();\n',
+    );
+    write("validate.ts", "export const validate = () => 1;\n");
+    await agenthead(["init"]);
+    await agenthead(["ingest", "router.ts"]);
+    await agenthead(["ingest", "validate.ts"]);
+  });
+  const index = async () => {
+    const graph = new GraphStore(project);
+    try {
+      await graph.index();
+    } finally {
+      graph.close();
+    }
+  };
+
+  it("ranks files, symbols and lines from the existing graph", async () => {
+    await index();
+    const found = await json<{
+      files: { file: string; score: number; reasons: string[] }[];
+      symbols: { qualifiedName: string }[];
+      stale: string[];
+    }>(["localize", "--task", task]);
+    expect(found.files.map((file) => file.file)).toEqual([
+      "router.ts",
+      "validate.ts",
+    ]);
+    expect(found.files[0]!.reasons).toEqual(["name words match `route`"]);
+    expect(found.symbols[0]!.qualifiedName).toBe("route");
+    expect(
+      (
+        await json<{ files: unknown[] }>([
+          "localize",
+          "--task",
+          task,
+          "--loc-files",
+          "1",
+        ])
+      ).files,
+    ).toHaveLength(1);
+    const text = await agenthead(["localize", "--task", task]);
+    expect(text.stdout).toContain("Files:\n  router.ts");
+    expect(text.stdout).toContain("route (function)");
+  });
+
+  it("exits 1 with a hint when the graph is missing or stale", async () => {
+    const none = await agenthead(["localize", "--task", task]);
+    expect(none.code).toBe(1);
+    expect(none.stderr).toContain("no readable code graph");
+    expect(none.stderr).toContain("agenthead graph index");
+    await index();
+    write("router.ts", "export const route = 2;\n");
+    write("validate.ts", "export const validate = 2;\n");
+    const stale = await agenthead(["localize", "--task", task]);
+    expect(stale.code).toBe(1);
+    expect(stale.stderr).toContain("no longer matches the files on disk");
+  });
+
+  it("validates its options", async () => {
+    for (const args of [
+      ["localize"],
+      ["localize", "--task", "x", "--loc-files", "0"],
+      ["localize", "--task", "x", "extra"],
+      ["pack", "--task", "x", "--localize", "vector"],
+      ["pack", "--task", "x", "--loc-files", "3"],
+      ["pack", "--task", "x", "--localize", "graph", "--loc-symbols", "-1"],
+    ]) {
+      const result = await agenthead(args);
+      expect(result.code, args.join(" ")).toBe(2);
+    }
+  });
+
+  it("packs as before unless --localize graph is given, and reports a fallback", async () => {
+    // Too small for both files, so the pack must rank them.
+    const base = ["pack", "--task", task, "--budget", "20"];
+    const plain = await json<{ items: unknown[]; localization?: unknown }>(
+      base,
+    );
+    expect(plain.localization).toBeUndefined();
+    const missing = await agenthead([...base, "--localize", "graph"]);
+    expect(missing.code).toBe(0);
+    expect(missing.stderr).toContain(
+      "fell back to ordinary ranking (no_graph)",
+    );
+    expect(missing.stdout).not.toContain("Graph localization");
+    const fallback = await json<{ items: unknown[]; localization: unknown }>([
+      ...base,
+      "--localize",
+      "graph",
+    ]);
+    expect(fallback.localization).toEqual({
+      mode: "graph",
+      status: "fallback",
+      reason: "no_graph",
+    });
+    expect(fallback.items).toEqual(plain.items);
+    await index();
+    const applied = await json<{
+      localization: { status: string; files: { file: string }[] };
+    }>([...base, "--localize", "graph", "--loc-files", "1"]);
+    expect(applied.localization).toMatchObject({ status: "applied" });
+    expect(applied.localization.files).toHaveLength(1);
+    const text = await agenthead([...base, "--localize", "graph"]);
+    expect(text.stdout).toContain(
+      "Graph localization:\n  router.ts (name words match `route`; text matches task)\n  validate.ts (imported by router.ts)",
+    );
+  });
+});
+
 describe("the command line", () => {
   it("aligns the setup cursor help description at column 43", async () => {
     const { stdout } = await agenthead(["--help"]);

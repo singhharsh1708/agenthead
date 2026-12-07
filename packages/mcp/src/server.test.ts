@@ -178,6 +178,7 @@ describe("agenthead-mcp over stdio", () => {
         "ledger_status",
         "links_citing",
         "links_stale",
+        "localize",
         "pack",
         "recover",
         "references",
@@ -410,6 +411,82 @@ describe("agenthead-mcp over stdio", () => {
       ).toMatchObject([{ id: "z-dependency" }]);
       expect(data.omitted).toHaveLength(1);
       expect(data.usedTokens).toBeLessThanOrEqual(request.budget);
+    });
+
+    it("ranks with graph localization only when asked, and says when it fell back", async () => {
+      const files = {
+        "router.ts":
+          'import { validate } from "./validate";\nexport const route = () => validate();\n',
+        "validate.ts": "export const validate = () => 1;\n",
+      };
+      const store = new EvidenceStore(project);
+      try {
+        for (const [path, content] of Object.entries(files)) {
+          writeFileSync(join(project, path), content);
+          store.put({
+            id: path,
+            kind: "source",
+            content,
+            source: { type: "file", path, start_line: 1, end_line: 2 },
+            provenance: "observed",
+            produced_by: "test",
+            task_id: "localize",
+            extracted_at: "2026-01-01T00:00:00Z",
+          });
+        }
+      } finally {
+        store.close();
+      }
+      // Too small for both files, so the pack must rank them.
+      const request = { task: "route sends the wrong answer", budget: 20 };
+      const noGraph = await call(client, "pack", {
+        ...request,
+        localize: "graph",
+      });
+      expect(enveloped(noGraph.text).data.localization).toEqual({
+        mode: "graph",
+        status: "fallback",
+        reason: "no_graph",
+      });
+      const none = await call(client, "localize", { task: request.task });
+      expect(none.isError).toBe(false);
+      expect(enveloped(none.text).data).toEqual({
+        status: "fallback",
+        reason: "no_graph",
+      });
+      const graph = new GraphStore(project);
+      try {
+        await graph.index();
+      } finally {
+        graph.close();
+      }
+      const off = await call(client, "pack", request);
+      expect(enveloped(off.text).data.localization).toBeUndefined();
+      const on = await call(client, "pack", {
+        ...request,
+        localize: "graph",
+        locFiles: 1,
+      });
+      const { localization } = enveloped(on.text).data;
+      expect(localization).toMatchObject({ status: "applied" });
+      expect(localization.files).toHaveLength(1);
+      const tool = await call(client, "localize", { task: request.task });
+      const found = enveloped(tool.text).data;
+      expect(found.status).toBe("ok");
+      expect(
+        found.localization.files.map((f: { file: string }) => f.file),
+      ).toEqual(["router.ts", "validate.ts"]);
+      // Changing a file after indexing makes the graph stale.
+      writeFileSync(
+        join(project, "validate.ts"),
+        "export const validate = 2;\n",
+      );
+      writeFileSync(join(project, "router.ts"), "export const route = 2;\n");
+      const stale = await call(client, "localize", { task: request.task });
+      expect(enveloped(stale.text).data).toEqual({
+        status: "fallback",
+        reason: "stale",
+      });
     });
 
     it.each(["text", "directory", "outside symlink"])(
