@@ -44,6 +44,8 @@ export interface RoutedTelemetry {
   verification: "independent" | "self";
   /** Present only when the run required a reproduction test. */
   repro?: ReproSummary;
+  /** Present when a call's output named grading-only data (see RunConfig.leakGuard). */
+  contamination?: string[];
   calls: (RunAttempt & { cost: number; wallTimeMs: number })[];
 }
 
@@ -97,8 +99,42 @@ function nativeCodex(): NativeAdapter {
   };
 }
 
+/**
+ * Permission deny rules that keep Claude's file tools out of these directories:
+ * Read (which Grep and Glob follow), Edit and Write, for each path and below it.
+ * An absolute path starts with `//` in Claude Code's rule syntax.
+ */
+export function denyRules(paths: readonly string[]): string[] {
+  return paths.flatMap((path) => {
+    const rule = path.startsWith("/") ? `/${path}` : path;
+    return ["Read", "Grep", "Glob", "Edit", "Write"].flatMap((tool) => [
+      `${tool}(${rule})`,
+      `${tool}(${rule.replace(/\/+$/, "")}/**)`,
+    ]);
+  });
+}
+
+/** Add deny rules to the argv, merging into a --settings JSON that is already there. */
+export function withDenyRules(args: string[], paths: readonly string[]): void {
+  if (paths.length === 0) return;
+  const rules = denyRules(paths);
+  const at = args.indexOf("--settings");
+  if (at >= 0) {
+    const settings = JSON.parse(args[at + 1]!) as {
+      permissions?: { deny?: string[] };
+    };
+    settings.permissions = {
+      ...settings.permissions,
+      deny: [...(settings.permissions?.deny ?? []), ...rules],
+    };
+    args[at + 1] = JSON.stringify(settings);
+  } else {
+    args.push("--settings", JSON.stringify({ permissions: { deny: rules } }));
+  }
+}
+
 /** Keep native authentication, but never resume sessions or inherit settings/MCP. */
-function nativeClaude(): NativeAdapter {
+function nativeClaude(denyPaths: () => readonly string[]): NativeAdapter {
   const binary = executable(process.env.AGENTHEAD_BENCH_CLAUDE_BIN || "claude");
   const mcp = executable(
     process.env.AGENTHEAD_BENCH_MCP_BIN || "agenthead-mcp",
@@ -110,6 +146,7 @@ function nativeClaude(): NativeAdapter {
       const args = super.args(options);
       if (!args.includes("--setting-sources"))
         args.push("--setting-sources", "");
+      withDenyRules(args, denyPaths());
       const store = options.env?.AGENTHEAD_BENCH_STORE;
       const agenthead = options.env?.AGENTHEAD_BENCH_CONTEXT === "agenthead";
       args.push(
@@ -130,13 +167,17 @@ function nativeClaude(): NativeAdapter {
 
 export class RoutedAgentAdapter implements AgentAdapter {
   readonly #adapters: readonly NativeAdapter[];
+  #deny: readonly string[] = [];
   constructor(
     readonly name: "team" | "single",
     adapters?: readonly NativeAdapter[],
     readonly signal?: AbortSignal,
   ) {
     // Library callers can still replace the native executors with other/fake adapters.
-    this.#adapters = adapters ?? [nativeCodex(), nativeClaude()];
+    this.#adapters = adapters ?? [
+      nativeCodex(),
+      nativeClaude(() => this.#deny),
+    ];
   }
 
   async run(
@@ -145,6 +186,8 @@ export class RoutedAgentAdapter implements AgentAdapter {
   ): Promise<AgentUsage> {
     const config = context.config;
     validateRoutedConfig(config);
+    this.#deny = config.leakGuard?.paths ?? [];
+    const contamination: string[] = [];
     const routing = config.routing!;
     const agentNames = new Set(
       this.#adapters.map((adapter) =>
@@ -231,6 +274,22 @@ export class RoutedAgentAdapter implements AgentAdapter {
             },
           });
           callTimedOut ||= result.timedOut;
+          if (config.leakGuard) {
+            // Final text and both output tails are all this adapter keeps of a call.
+            const seen = [
+              result.finalMessage,
+              result.stdoutTail,
+              result.stderrTail,
+            ].join("\n");
+            for (const secret of [
+              config.leakGuard.canary,
+              ...config.leakGuard.paths,
+            ])
+              if (secret && seen.includes(secret))
+                contamination.push(
+                  `${options.role ?? "agent"} output names ${secret === config.leakGuard.canary ? "the canary" : "a grading path"}`,
+                );
+          }
           return result;
         } catch (error) {
           if (error instanceof StopRunError) fatal = error;
@@ -282,6 +341,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
       estimatedUsage: summary.estimatedUsage,
       verification: this.name === "single" ? "self" : "independent",
       ...(summary.repro ? { repro: summary.repro } : {}),
+      ...(contamination.length ? { contamination } : {}),
       calls,
     };
     const usage: Usage = {

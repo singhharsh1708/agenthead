@@ -115,6 +115,16 @@ export interface RunConfig {
   readonly localize?: PackLocalize;
   /** Ask the agent to list the evidence items (paths or ids as labelled) it will use, after the task. */
   readonly recite?: boolean;
+  /**
+   * Benchmarks with hidden answers (SWE-bench): paths an agent must never read and
+   * a token that exists only in the answers. Routed Claude calls get permission
+   * deny rules for the paths, and every call's output is scanned for the token and
+   * the paths; a hit is recorded as `conductor.contamination`.
+   */
+  readonly leakGuard?: {
+    readonly canary: string;
+    readonly paths: readonly string[];
+  };
   /** Which configurations to run (default both). */
   readonly configurations?: readonly Configuration[];
   /**
@@ -662,7 +672,7 @@ export async function runTasks(
     const cap = config.maxAttempts ?? CODEX_MAX_ATTEMPTS;
     if (tasks.length * config.repeats * arms.length > cap)
       throw new Error(
-        `Native agent run exceeds the hard cap of ${cap} attempts (both configurations included)`,
+        `Native agent run exceeds the hard cap of ${cap} attempts (every configuration included)`,
       );
   }
   const fixed = Object.freeze({
