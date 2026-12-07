@@ -7,9 +7,16 @@
  * - `edges` applies the alternating order to every pack, including one that
  *   fits whole, and asks renderers to put the task statement last. Long-context
  *   models use the start and end of the input best and the middle worst.
+ * - `descending` is an experimental control arm for the edges A/B, not a
+ *   recommended mode: pinned items, then strict rank order from strongest to
+ *   weakest, then omission placeholders, with the task last like `edges`.
  */
-export const PACK_LAYOUTS = ["ranked", "edges"] as const;
+export const PACK_LAYOUTS = ["ranked", "edges", "descending"] as const;
 export type PackLayout = (typeof PACK_LAYOUTS)[number];
+
+/** Layouts that end on the task statement and show their positions. */
+export const taskLastLayout = (layout: PackLayout): boolean =>
+  layout !== "ranked";
 
 export const DEFAULT_PACK_LAYOUT: PackLayout = "ranked";
 

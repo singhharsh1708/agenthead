@@ -499,6 +499,12 @@ describe("agenthead-mcp over stdio", () => {
       // The task, then the recitation request, close the result.
       expect(Object.keys(edges).slice(-2)).toEqual(["task", "recite"]);
       expect(edges.task).toBe(task);
+      const control = await pack({ layout: "descending" });
+      expect(control.layout).toBe("descending");
+      expect(Object.keys(control).at(-1)).toBe("task");
+      expect(control.items.map((item: { id: string }) => item.id)).toEqual(
+        control.positions.map((entry: { id: string }) => entry.id),
+      );
       const ranked = await pack({});
       expect(ranked).not.toHaveProperty("layout");
       expect(ranked).not.toHaveProperty("positions");

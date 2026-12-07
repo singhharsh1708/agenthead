@@ -6,6 +6,7 @@ import {
   EvidenceStore,
   parsePackLayout,
   RECITE_INSTRUCTION,
+  taskLastLayout,
   WorkspaceBoundary,
   type EvidenceKind,
   type EvidenceSource,
@@ -196,7 +197,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     try {
       layout = parsePackLayout(values.layout);
     } catch {
-      throw new UsageError("--layout must be ranked or edges");
+      throw new UsageError("--layout must be ranked, edges or descending");
     }
   }
   // Without --budget, core sizes the pack and may decide to send none.
@@ -272,7 +273,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     // The edges layout ends on the task, where long-context models attend best.
     // The recitation arm follows it.
     const sent = !packed.noop && packed.items.length > 0;
-    if (layout === "edges" && sent) lines.push("", "## Task", values.task);
+    if (taskLastLayout(layout) && sent) lines.push("", "## Task", values.task);
     if (values.recite && sent) lines.push("", RECITE_INSTRUCTION);
     emit(
       ctx,
@@ -292,7 +293,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
         skippedBinary: packed.skippedBinary,
         items: packed.items,
         // Opt-in fields leave the default layout's JSON as it was.
-        ...(layout === "edges"
+        ...(taskLastLayout(layout)
           ? { layout, positions: packed.positions, task: values.task }
           : {}),
         ...(values.recite && sent ? { recite: RECITE_INSTRUCTION } : {}),

@@ -73,3 +73,10 @@ it("leaves baseline and noop prompts alone", () => {
     }),
   ).toBe(prompt);
 });
+
+it("puts the task last for the descending control too", () => {
+  const config = { coldCache: false, packLayout: "descending" } as const;
+  expect(renderTaskPrompt(prompt, { ...base, config })).toBe(
+    `${renderPack(pack)}\n\n${prompt}`,
+  );
+});

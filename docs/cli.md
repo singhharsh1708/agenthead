@@ -69,7 +69,8 @@ exits 0. Non-TTY refusal is a usage error (2).
 returned recovery handle. In JSON recovery, binary data is base64 with an
 `encoding` field.
 
-`pack --layout ranked|edges` orders the items (default `ranked`, unchanged);
+`pack --layout ranked|edges|descending` orders the items (default `ranked`,
+unchanged; `descending` is an experimental A/B control);
 `edges` ends with the task and `--recite` adds a request to list the evidence ids
 used. See [packing](packing.md#layout). `pack --budget` is a positive whole number. Without it, AgentHead chooses 1,000 to
 4,000 tokens and may send no pack. The budget counts evidence text, excluding

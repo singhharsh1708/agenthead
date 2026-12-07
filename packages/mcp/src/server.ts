@@ -6,6 +6,7 @@ import {
   EvidenceStore,
   PACK_LAYOUTS,
   RECITE_INSTRUCTION,
+  taskLastLayout,
   UnknownRecordError,
   decisionStatuses,
   memoryLimits,
@@ -411,7 +412,7 @@ export function createServer(
         "Then read the files directly, or pass an explicit budget to disable the default noop rules. " +
         "If all candidates fit, every candidate is sent in full in input order, unless includeEditContext is requested. Otherwise, ranking and compression select evidence within the budget; only pinned evidence may overflow it. " +
         "includeEditContext puts pinned failing tests first, then pinned source files with source.path, source.start_line and source.end_line as likely edit locations. outputStyle is the router's requested response detail. " +
-        'layout "edges" orders every pack, even one that fits whole, with the strongest evidence at the start and end and the weakest in the middle, ' +
+        'layout "descending" is an experimental control: strict rank order, omissions last, task last. layout "edges" orders every pack, even one that fits whole, with the strongest evidence at the start and end and the weakest in the middle, ' +
         'adds positions (each item\'s index, role and rank) and ends the result with the task; recite adds an instruction to list the evidence ids to use. The default "ranked" is unchanged. ' +
         "Unrelated generic files are selected last when space is tight. Token estimates use one token per three UTF-8 bytes, about a third more tokens per byte for ASCII than the old four-character estimate.",
       inputSchema: {
@@ -452,19 +453,18 @@ export function createServer(
         // closes on the task, and recite on the instruction, so they come last.
         const { layout: used, positions, ...ranked } = result;
         const sent = !result.noop && result.items.length > 0;
-        const body =
-          used === "edges"
-            ? {
-                ...ranked,
-                layout: used,
-                positions,
-                ...(sent ? { task } : {}),
-                ...(recite && sent ? { recite: RECITE_INSTRUCTION } : {}),
-              }
-            : {
-                ...ranked,
-                ...(recite && sent ? { recite: RECITE_INSTRUCTION } : {}),
-              };
+        const body = taskLastLayout(used)
+          ? {
+              ...ranked,
+              layout: used,
+              positions,
+              ...(sent ? { task } : {}),
+              ...(recite && sent ? { recite: RECITE_INSTRUCTION } : {}),
+            }
+          : {
+              ...ranked,
+              ...(recite && sent ? { recite: RECITE_INSTRUCTION } : {}),
+            };
         return text(warning + untrusted("pack", body));
       },
     ),

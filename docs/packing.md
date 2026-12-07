@@ -56,7 +56,7 @@ with omissions in the middle.
 
 ## Layout
 
-`--layout ranked|edges` (MCP and library `layout`, bench `--pack-layout`) sets
+`--layout ranked|edges|descending` (MCP and library `layout`, bench `--pack-layout`) sets
 the order of a pack's items. It never changes what is selected, how it is
 compressed or what the budget allows.
 
@@ -71,12 +71,18 @@ compressed or what the budget allows.
   after the pack, MCP ends its result with `task`, and the bench and conductor
   prompt follow the pack with the task.
 
+- `descending` is an experimental control arm for the `edges` A/B, not a
+  recommended mode: pinned items, then strict rank order from strongest to
+  weakest, then the omission placeholders, with the task last like `edges`. It
+  holds the same contents and the same task position as `edges`, so the two
+  differ only in item order.
+
 Ties break on evidence id, so the same input gives the same bytes. Every
 pack carries `layout` and `positions`: for each item its zero-based `position`,
 its `role` (`pinned`, `evidence` or `omitted`) and its one-based importance
 `rank`, absent for pinned items and for a fitting `ranked` pack. The CLI prints
-`layout` and `positions` in `--json` only with `edges`, and MCP returns them only
-with `edges`, so default output keeps its shape.
+`layout` and `positions` in `--json` only with `edges` or `descending`, and MCP
+returns them only with those, so default output keeps its shape.
 
 `--recite` (CLI), `recite` (MCP) and bench `--recite` add one instruction after
 the task: list the evidence ids you will use, then do the task. It works with

@@ -89,10 +89,12 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
                                        adaptive, lets core size the pack (1,000 to
                                        4,000 tokens) and send none when it would not
                                        pay; a number packs to that budget, every time
-  --pack-layout ranked|edges           Order of the AgentHead pack (default ranked, unchanged).
+  --pack-layout ranked|edges|descending  Order of the AgentHead pack (default ranked, unchanged).
                                        edges alternates the strongest evidence between the
                                        start and end and puts the task last, for a paired
-                                       A/B on the same tasks and pack contents
+                                       A/B on the same tasks and pack contents; descending
+                                       is an experimental control (strict rank order, task
+                                       last), not a recommended mode
   --recite                             After the task, ask the agent to list the evidence
                                        ids it will use (an arm for either layout)
   --fake-recover                       Let the fake recover files its task names

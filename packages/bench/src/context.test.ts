@@ -125,7 +125,7 @@ it("passes the pack layout to the AgentHead pack and leaves baseline alone", asy
     writeFileSync(join(workspace, `${name}.md`), `retry budget ${name}\n`);
   const task = { id: "layout", prompt: "retry budget" };
   const prepare = async (
-    layout?: "ranked" | "edges",
+    layout?: "ranked" | "edges" | "descending",
     configuration: "agenthead" | "baseline" = "agenthead",
   ) => {
     // The evidence ids are paths, so each preparation needs its own store.
@@ -156,6 +156,11 @@ it("passes the pack layout to the AgentHead pack and leaves baseline alone", asy
     );
     expect(edges.pack?.items.map((item) => item.id)).not.toEqual(
       ranked.pack?.items.map((item) => item.id),
+    );
+    const descending = await prepare("descending");
+    expect(descending.pack?.layout).toBe("descending");
+    expect(descending.pack?.items.map((item) => item.id)).toEqual(
+      descending.pack?.positions.map((entry) => entry.id),
     );
     expect((await prepare("edges", "baseline")).pack).toBeUndefined();
   } finally {

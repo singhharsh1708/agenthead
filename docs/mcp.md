@@ -54,7 +54,8 @@ task. `budget` is optional, an integer from 1 to 10,000,000. Without it, adaptiv
 packing may return `noop: true`. Omission placeholders occur in both `items` and
 `omitted`; do not concatenate the arrays. Reserve model space for metadata beyond
 the evidence budget. `layout: "edges"` orders every pack strongest at the ends,
-adds `positions` and ends the result with `task`; `recite: true` adds an
+adds `positions` and ends the result with `task` (`"descending"` is an
+experimental control that does the same with strict rank order); `recite: true` adds an
 instruction to list the evidence ids to use. See [packing](packing.md#layout).
 
 ## Ledger tools

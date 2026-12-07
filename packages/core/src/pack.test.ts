@@ -1966,12 +1966,78 @@ describe("pack layout", () => {
     ).toMatchObject({ noop: true, layout: "edges", positions: [] });
   });
 
+  describe("descending control", () => {
+    it("lists pinned items, then strict rank order, then omissions", () => {
+      const whole = buildPack({
+        ...options,
+        budget: 10_000,
+        layout: "descending",
+      });
+      expect(whole.items.map((item) => item.id)).toEqual(["failing", ...ids]);
+      const cut = buildPack({ ...options, budget: 62, layout: "descending" });
+      expect(cut.items.map((item) => [item.id, item.mode])).toEqual([
+        ["failing", "full"],
+        ["a1", "full"],
+        ["a3", "full"],
+        ["a5", "full"],
+        ["a2", "omitted"],
+        ["a4", "omitted"],
+      ]);
+      expect(cut.usedTokens).toBe(
+        buildPack({ ...options, budget: 62, layout: "edges" }).usedTokens,
+      );
+    });
+
+    it("is byte-identical across runs and input permutations", () => {
+      for (const budget of [10_000, 62, 40]) {
+        const build = (list: typeof candidates) =>
+          JSON.stringify(
+            buildPack({
+              ...options,
+              candidates: list,
+              budget,
+              layout: "descending",
+            }),
+          );
+        const first = build(candidates);
+        expect(build(candidates)).toBe(first);
+        expect(build([...candidates].reverse())).toBe(first);
+      }
+    });
+
+    it("breaks ties by id and records positions, roles and ranks", () => {
+      const tied = ["d", "b", "e", "a", "c"].map((id) =>
+        record(id, "same text"),
+      );
+      expect(
+        buildPack({
+          task: "",
+          candidates: tied,
+          budget: 1_000,
+          tokenCounter: chars,
+          layout: "descending",
+        }).items.map((item) => item.id),
+      ).toEqual(["a", "b", "c", "d", "e"]);
+      const pack = buildPack({ ...options, budget: 62, layout: "descending" });
+      expect(pack.layout).toBe("descending");
+      expect(pack.positions).toEqual([
+        { id: "failing", position: 0, role: "pinned" },
+        { id: "a1", position: 1, role: "evidence", rank: 1 },
+        { id: "a3", position: 2, role: "evidence", rank: 3 },
+        { id: "a5", position: 3, role: "evidence", rank: 5 },
+        { id: "a2", position: 4, role: "omitted", rank: 2 },
+        { id: "a4", position: 5, role: "omitted", rank: 4 },
+      ]);
+    });
+  });
+
   it("splits ranked items into the two ends and parses the layout name", () => {
     expect(splitEdges([1, 2, 3, 4, 5])).toEqual({
       head: [1, 3, 5],
       tail: [4, 2],
     });
     expect(parsePackLayout("edges")).toBe("edges");
+    expect(parsePackLayout("descending")).toBe("descending");
     expect(() => parsePackLayout("middle")).toThrow(RangeError);
   });
 });

@@ -99,7 +99,7 @@ export interface RunConfig {
    */
   readonly contextBudget: number | "adaptive";
   /**
-   * Pack layout for the AgentHead arm: "ranked" (default) or "edges". Only
+   * Pack layout for the AgentHead arm: "ranked" (default), "edges" or the "descending" control. Only
    * the order changes, so a paired A/B uses the same pack contents.
    */
   readonly packLayout?: PackLayout;

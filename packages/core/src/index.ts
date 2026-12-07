@@ -21,6 +21,7 @@ export {
   PACK_LAYOUTS,
   parsePackLayout,
   RECITE_INSTRUCTION,
+  taskLastLayout,
 } from "./layout.js";
 export type { PackLayout, PackPosition } from "./layout.js";
 export type {

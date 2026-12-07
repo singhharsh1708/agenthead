@@ -89,7 +89,8 @@ export interface BuildPackOptions {
   includeEditContext?: boolean;
   /**
    * Item order. "ranked" (default) is unchanged; "edges" also orders a pack
-   * that fits whole, strongest evidence at the start and end.
+   * that fits whole, strongest evidence at the start and end; "descending" is
+   * a control arm: strict rank order, omissions last.
    */
   layout?: PackLayout;
 }
@@ -691,14 +692,18 @@ export function buildPack({
     );
     let items: PackItem[];
     const ranks = new Map<string, number>();
-    if (layout === "edges") {
+    if (layout !== "ranked") {
       // Same contents, laid out as a cut pack would be: pinned first, then
-      // the rest alternating between the two ends by importance.
+      // the rest by importance, alternating between the two ends for edges
+      // and strongest first for descending.
       const planned = plan();
       planned.selectionOrder.forEach((entry, index) =>
         ranks.set(entry.record.id, index + 1),
       );
-      const { head, tail } = splitEdges(planned.selectionOrder);
+      const { head, tail } =
+        layout === "edges"
+          ? splitEdges(planned.selectionOrder)
+          : { head: planned.selectionOrder, tail: [] };
       items = [
         ...(includeEditContext
           ? editContextFirst(planned.pinned)
@@ -830,9 +835,9 @@ export function buildPack({
     ...(includeEditContext ? editContextFirst(pinned) : pinned).map((entry) =>
       full(entry, includeEditContext),
     ),
-    ...head,
-    ...omitted,
-    ...tail,
+    ...(layout === "descending"
+      ? [...selected, ...omitted]
+      : [...head, ...omitted, ...tail]),
   ];
   return {
     outputStyle,

@@ -8,6 +8,9 @@
   fits whole, and puts the task last. `ranked` stays the default and its output is
   unchanged. Packs now record each item's `position`, `role` and `rank`
   (`positions`); the CLI and MCP show them only with `edges`.
+- Add `--layout descending`, an experimental control arm for the `edges` A/B (not
+  a recommended mode): pinned items, strict rank order, omissions last, task
+  last.
 - Add an optional `--recite` arm (CLI, MCP `recite`, bench) that asks the agent to
   list the evidence ids it will use after the task.
 

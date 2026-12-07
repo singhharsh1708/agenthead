@@ -722,10 +722,23 @@ describe("agenthead pack", () => {
     expect(ranked).not.toHaveProperty("layout");
     expect(ranked).not.toHaveProperty("positions");
     expect((await agenthead(args)).stdout).not.toContain("## Task");
+    const control = await json<
+      PackJson & { layout: string; task: string; positions: unknown[] }
+    >([...args, "--layout", "descending"]);
+    expect(control).toMatchObject({
+      layout: "descending",
+      task: "retry budget",
+    });
+    expect(control.positions).toHaveLength(control.items.length);
+    expect(
+      (await agenthead([...args, "--layout", "descending"])).stdout.trimEnd(),
+    ).toMatch(/\n## Task\nretry budget$/);
     for (const bad of ["middle", ""]) {
       const result = await agenthead([...args, "--layout", bad]);
       expect(result.code).toBe(2);
-      expect(result.stderr).toContain("--layout must be ranked or edges");
+      expect(result.stderr).toContain(
+        "--layout must be ranked, edges or descending",
+      );
     }
   });
 
