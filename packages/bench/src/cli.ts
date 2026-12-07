@@ -132,8 +132,12 @@ swebench run takes the same agent, routing, pricing, budget and pack options, pl
                                        a sample is seeded and stratified by repo
   --arms baseline,agenthead            Arms to run (default both; baseline sends no pack)
   --localize graph                     Rank the pack with graph localization (indexes each checkout)
-  --require-repro                      Team: the verifier's repro runs in the instance's Docker image
-  --image-exec                         Tell the agent how to run code in that image
+  --require-repro                      Team, experimental and not model-tested: the verifier's repro
+                                       runs in the instance's Docker image
+  --image-exec                         Experimental, not model-tested, off by default: tell the agent
+                                       how to run code in that image (it was not shown to work inside
+                                       an agent's sandbox)
+  --keep-grading-logs                  Keep the harness's run directories (they name tests)
   --label <name>                       Names the run in the report (default agent-model)
   --out-dir <dir>                      Run directory (default swebench-run); rerun to resume
   --no-grade                           Collect patches only; grade later with swebench grade
@@ -269,6 +273,7 @@ export async function runCli(
       localize: { type: "string" },
       "require-repro": { type: "boolean", default: false },
       "image-exec": { type: "boolean", default: false },
+      "keep-grading-logs": { type: "boolean", default: false },
       label: { type: "string" },
       "out-dir": { type: "string", default: "swebench-run" },
       "no-grade": { type: "boolean", default: false },
@@ -351,6 +356,7 @@ export async function runCli(
       gradeWorkers: count("--grade-workers", values["grade-workers"]),
       gradeTimeoutSeconds: count("--grade-timeout", values["grade-timeout"]),
       buildWorkers: count("--build-workers", values["build-workers"]),
+      keepGradingLogs: values["keep-grading-logs"],
       log: (line) => process.stderr.write(`swebench: ${line}\n`),
     });
     process.stdout.write(renderSwebenchMarkdown(report));
@@ -385,6 +391,7 @@ export async function runCli(
       "localize",
       "require-repro",
       "image-exec",
+      "keep-grading-logs",
       "label",
       "no-grade",
       "build-workers",
@@ -700,6 +707,7 @@ export async function runCli(
         requireRepro: values["require-repro"] || reproTemplate !== undefined,
         ...(reproTemplate ? { reproCommand: reproTemplate } : {}),
         imageExec: values["image-exec"],
+        keepGradingLogs: values["keep-grading-logs"],
         grade: !values["no-grade"],
         buildWorkers: count("--build-workers", values["build-workers"]),
         gradeWorkers: count("--grade-workers", values["grade-workers"]),

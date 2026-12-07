@@ -214,19 +214,77 @@ describe("runSwebench with the validation agents", () => {
     expect(calls.build.sort()).toEqual(["a__a-1", "b__b-2"]);
   });
 
-  it("indexes each checkout's code graph first when localizing", async () => {
+  it("indexes the pack arm's copy only, so the no-pack arm carries no AgentHead index", async () => {
     const report = await run(fakeHelper(root, ["a__a-1"], newCalls()), "gold", {
       localize: true,
       select: { ids: ["a__a-1"] },
     });
     expect(report!.records.every((r) => r.resolved)).toBe(true);
+    const work = join(root, "work", "a__a-1");
     await expect(
-      access(join(root, "work", "a__a-1", "fixture", ".agenthead", "graph.db")),
+      access(join(work, "fixture-graph", ".agenthead", "graph.db")),
     ).resolves.toBeUndefined();
+    await expect(access(join(work, "fixture", ".agenthead"))).rejects.toThrow();
     const meta = JSON.parse(
       await readFile(join(root, "out", "run.json"), "utf8"),
     );
     expect(meta.localize).toBe(true);
+  });
+
+  it("sets up the public data before anything runs and hands the canary to every collect", async () => {
+    const calls = newCalls();
+    const seen: unknown[] = [];
+    const helper = fakeHelper(root, ["a__a-1"], calls);
+    const collect = helper.collect.bind(helper);
+    helper.collect = async (options) => {
+      seen.push([options.canary, options.denyPaths]);
+      return collect(options);
+    };
+    await run(helper, "gold", { select: { ids: ["a__a-1"] } });
+    expect(calls.setup).toEqual(["setup"]);
+    expect(seen).toEqual([
+      ["agenthead-canary-test", [join(root, "home")]],
+      ["agenthead-canary-test", [join(root, "home")]],
+    ]);
+  });
+
+  it("marks an attempt whose patch carries grading-only data as contaminated and leaves it out of the rate", async () => {
+    const helper = fakeHelper(root, ["a__a-1", "b__b-2"], newCalls());
+    const collect = helper.collect.bind(helper);
+    helper.collect = async (options) => {
+      const result = await collect(options);
+      return options.instanceId === "b__b-2"
+        ? { ...result, leaks: ["agenthead-canary-test"] }
+        : result;
+    };
+    const report = await run(helper, "gold", { arms: ["baseline"] });
+    const leaked = report!.records.find((r) => r.instanceId === "b__b-2")!;
+    expect(leaked.resolved).toBe(true);
+    expect(leaked.contaminated).toEqual([
+      "the patch contains grading-only data (1)",
+    ]);
+    const series = report!.series[0]!;
+    expect([series.attempts, series.attemptsRun, series.contaminated]).toEqual([
+      1, 2, 1,
+    ]);
+    expect(series.resolved).toBe(1);
+    expect(await readFile(join(root, "out", "report.md"), "utf8")).toContain(
+      "| gold-baseline | 1 | 0 | 0 |".replace("gold-baseline", "gold/baseline"),
+    );
+  });
+
+  it("resumes per arm, so a run that stopped between arms does not rerun the first", async () => {
+    const first = newCalls();
+    await run(fakeHelper(root, ["a__a-1"], first), "gold", {
+      arms: ["baseline"],
+      select: { ids: ["a__a-1"] },
+    });
+    const second = newCalls();
+    const report = await run(fakeHelper(root, ["a__a-1"], second), "gold", {
+      select: { ids: ["a__a-1"] },
+    });
+    expect(second.collect).toEqual(["a__a-1:gold-agenthead-r1"]);
+    expect(report!.records).toHaveLength(2);
   });
 
   it("arms can be limited to one", async () => {
@@ -329,6 +387,7 @@ describe("recordOf", () => {
     repeat: 1,
     modelName: "team-agenthead-r1",
     patchBytes: 5,
+    contaminated: [],
     attempt: a,
   });
   const resolved = { status: "resolved" as const, resolved: true };
@@ -366,6 +425,16 @@ describe("recordOf", () => {
     });
     expect(recordOf(line(bad), resolved).verifiedSuccess).toBe(false);
     expect(recordOf(line(good), resolved).verifiedSuccess).toBe(true);
+  });
+
+  it("carries contamination through to the record", () => {
+    expect(
+      recordOf(
+        { ...line(attempt()), contaminated: ["canary in output"] },
+        resolved,
+      ),
+    ).toMatchObject({ contaminated: ["canary in output"] });
+    expect(recordOf(line(attempt()), resolved).contaminated).toBeUndefined();
   });
 
   it("never verifies an unresolved attempt and carries failure notes", () => {

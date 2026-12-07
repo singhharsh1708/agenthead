@@ -29,15 +29,27 @@ export interface SwebenchRecord {
   wallTimeMs: number;
   /** The harness could not run the instance (build or infrastructure failure). */
   infraFailure?: boolean;
+  /** Why the attempt touched grading-only data. Contaminated attempts are not counted. */
+  contaminated?: string[];
   /** Why the attempt did not finish cleanly (timeout, adapter error, budget). */
   attemptError?: string;
 }
 
 export type Interval = [number, number] | null;
 
+/**
+ * An attempt counts toward resolve rates only when the harness gave a verdict
+ * and the agent never touched grading-only data. Spend is kept for every attempt.
+ */
+export const isCounted = (r: SwebenchRecord): boolean =>
+  r.status !== "error" && !r.infraFailure && !(r.contaminated?.length ?? 0);
+
 export interface TaskTotals {
   instanceId: string;
+  /** Counted attempts (see isCounted). */
   attempts: number;
+  /** Every attempt run, counted or not. */
+  ran: number;
   resolved: number;
   verified: number;
   cost: number;
@@ -46,11 +58,18 @@ export interface TaskTotals {
 export interface SeriesSummary {
   series: string;
   tasks: number;
+  /** Attempts that count: graded and clean. The resolve rate's denominator. */
   attempts: number;
+  /** Every attempt run, counted or not; the cost's denominator. */
+  attemptsRun: number;
   resolved: number;
   verifiedSuccesses: number;
-  /** Counts of attempts the harness could not grade, included in `attempts`. */
+  /** Not counted: the agent touched grading-only data. */
+  contaminated: number;
+  /** Not counted: the harness gave no verdict (apart from infrastructure failures). */
   errors: number;
+  /** Not counted: the harness reported an infrastructure failure. */
+  infraFailures: number;
   resolveRate: number;
   resolveRateCi: Interval;
   totalCost: number;
@@ -72,6 +91,8 @@ export interface PairedDifference {
   control: string;
   /** Instances present in both series. */
   tasks: number;
+  /** Instances where the two sides have different numbers of counted attempts. */
+  unequalAttemptTasks: number;
   /** Treatment minus control, in percentage points. */
   resolveRateDiffPp: number;
   resolveRateDiffCi: Interval;
@@ -103,14 +124,18 @@ function groupTasks(records: readonly SwebenchRecord[]): TaskTotals[] {
     const task = by.get(r.instanceId) ?? {
       instanceId: r.instanceId,
       attempts: 0,
+      ran: 0,
       resolved: 0,
       verified: 0,
       cost: 0,
     };
-    task.attempts++;
-    task.resolved += r.resolved ? 1 : 0;
-    task.verified += r.verifiedSuccess ? 1 : 0;
+    task.ran++;
     task.cost += r.cost;
+    if (isCounted(r)) {
+      task.attempts++;
+      task.resolved += r.resolved ? 1 : 0;
+      task.verified += r.verifiedSuccess ? 1 : 0;
+    }
     by.set(r.instanceId, task);
   }
   return [...by.values()].sort((a, b) =>
@@ -120,7 +145,7 @@ function groupTasks(records: readonly SwebenchRecord[]): TaskTotals[] {
 
 const sum = (
   tasks: readonly TaskTotals[],
-  field: "attempts" | "resolved" | "verified" | "cost",
+  field: "attempts" | "ran" | "resolved" | "verified" | "cost",
 ) => tasks.reduce((total, task) => total + task[field], 0);
 
 const ratio = (top: number, bottom: number) =>
@@ -147,15 +172,19 @@ export function summarizeSeries(
     series,
     tasks: tasks.length,
     attempts,
+    attemptsRun: sum(tasks, "ran"),
     resolved,
     verifiedSuccesses: verified,
-    errors: records.filter((r) => r.status === "error").length,
+    contaminated: records.filter((r) => r.contaminated?.length).length,
+    errors: records.filter((r) => r.status === "error" && !r.infraFailure)
+      .length,
+    infraFailures: records.filter((r) => r.infraFailure).length,
     resolveRate: attempts ? resolved / attempts : 0,
     resolveRateCi: clusteredBootstrap(tasks, (s) =>
       ratio(sum(s, "resolved"), sum(s, "attempts")),
     ),
     totalCost,
-    meanCostPerAttempt: attempts ? totalCost / attempts : 0,
+    meanCostPerAttempt: sum(tasks, "ran") ? totalCost / sum(tasks, "ran") : 0,
     costPerResolved: resolved ? totalCost / resolved : null,
     costPerResolvedCi: clusteredBootstrap(tasks, (s) =>
       ratio(sum(s, "cost"), sum(s, "resolved")),
@@ -238,6 +267,8 @@ export function pairedDifference(
     treatment,
     control,
     tasks: pairs.length,
+    unequalAttemptTasks: pairs.filter(({ t, c }) => t.attempts !== c.attempts)
+      .length,
     resolveRateDiffPp: rateDiff(pairs) ?? 0,
     resolveRateDiffCi: clusteredBootstrap(pairs, rateDiff),
     costPerResolvedChangePct: costChange(pairs) ?? null,
@@ -295,6 +326,7 @@ export function buildSwebenchReport(
             )[0] ?? {
               instanceId,
               attempts: 0,
+              ran: 0,
               resolved: 0,
               verified: 0,
               cost: 0,
@@ -316,7 +348,7 @@ const signed = (v: number, digits = 1) =>
 export function renderSwebenchMarkdown(report: SwebenchReport): string {
   const lines = ["# SWE-bench Verified", ""];
   lines.push(
-    "Resolved comes only from the official SWE-bench harness, run locally in Docker. Cost is priced from reported usage and counts every attempt, failures included.",
+    "Resolved comes only from the official SWE-bench harness, run locally in Docker. Cost is priced from reported usage and counts every attempt run, failures and excluded attempts included. Attempts is the number that count: graded by the harness and clean of any contact with grading-only data.",
     "",
     "## Results by series",
     "",
@@ -327,27 +359,49 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
     lines.push(
       `| ${s.series} | ${s.tasks} | ${s.attempts} | ${s.resolved} | ${pct(s.resolveRate)} | ${interval(s.resolveRateCi, pct)} | ${usd(s.totalCost)} | ${usd(s.costPerResolved)} | ${interval(s.costPerResolvedCi, usd)} | ${usd(s.costPerVerifiedSuccess)} | ${s.pareto ? "yes" : ""} |`,
     );
-  if (report.series.some((s) => s.errors))
+  const excluded = report.series.filter(
+    (s) => s.contaminated || s.errors || s.infraFailures,
+  );
+  if (excluded.length)
     lines.push(
       "",
-      `Attempts the harness could not grade count as unresolved: ${report.series
-        .filter((s) => s.errors)
-        .map((s) => `${s.series} ${s.errors}`)
-        .join(", ")}.`,
+      "Not counted in the resolve rate (their cost is):",
+      "",
+      "| Series | Contaminated | Harness error | Infrastructure failure |",
+      "| --- | ---: | ---: | ---: |",
+      ...excluded.map(
+        (s) =>
+          `| ${s.series} | ${s.contaminated} | ${s.errors} | ${s.infraFailures} |`,
+      ),
+      "",
+      "Contaminated means the agent's output or patch named grading-only data (the canary or the grading directories). Empty patches are counted, as unresolved.",
     );
   if (report.paired.length) {
     lines.push(
       "",
       "## Pack against no pack (paired by task)",
       "",
-      "| Run | Tasks | Resolve rate difference (pp) | 95% CI | Cost per resolved change | 95% CI |",
-      "| --- | ---: | ---: | --- | ---: | --- |",
+      "| Run | Tasks | Unequal attempts | Resolve rate difference (pp) | 95% CI | Cost per resolved change | 95% CI |",
+      "| --- | ---: | ---: | ---: | --- | ---: | --- |",
     );
     for (const p of report.paired)
       lines.push(
-        `| ${p.treatment.replace(/\/agenthead$/, "")} | ${p.tasks} | ${signed(p.resolveRateDiffPp)} | ${interval(p.resolveRateDiffCi, (v) => signed(v))} | ${p.costPerResolvedChangePct === null ? "n/a" : `${signed(p.costPerResolvedChangePct)}%`} | ${interval(p.costPerResolvedChangeCi, (v) => `${signed(v)}%`)} |`,
+        `| ${p.treatment.replace(/\/agenthead$/, "")} | ${p.tasks} | ${p.unequalAttemptTasks} | ${signed(p.resolveRateDiffPp)} | ${interval(p.resolveRateDiffCi, (v) => signed(v))} | ${p.costPerResolvedChangePct === null ? "n/a" : `${signed(p.costPerResolvedChangePct)}%`} | ${interval(p.costPerResolvedChangeCi, (v) => `${signed(v)}%`)} |`,
       );
   }
+  if (report.paired.some((p) => p.unequalAttemptTasks))
+    lines.push(
+      "",
+      `Some instances have different numbers of counted attempts on the two sides (excluded or missing attempts): ${report.paired
+        .filter((p) => p.unequalAttemptTasks)
+        .map(
+          (p) =>
+            `${p.treatment.replace(/\/agenthead$/, "")} ${p.unequalAttemptTasks} of ${p.tasks}`,
+        )
+        .join(
+          ", ",
+        )}. The rates compare totals over each side's counted attempts, so those instances weigh differently on each side.`,
+    );
   lines.push(
     "",
     "## Pareto: cost against resolve rate",

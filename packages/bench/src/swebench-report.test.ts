@@ -95,14 +95,34 @@ describe("summarizeSeries", () => {
     expect(high).toBeGreaterThanOrEqual(0.5);
   });
 
-  it("counts ungraded attempts as unresolved errors", () => {
-    const withError = summarizeSeries("x/baseline", [
-      record("a__a-1", "baseline", 1, false, 1, { status: "error" }),
-      record("a__a-2", "baseline", 1, true, 1),
+  it("leaves harness errors, infrastructure failures and contaminated attempts out of the rate, and counts each apart", () => {
+    const s = summarizeSeries("x/baseline", [
+      record("a__a-1", "baseline", 1, true, 1),
+      record("a__a-2", "baseline", 1, false, 1, { status: "error" }),
+      record("a__a-3", "baseline", 1, false, 1, { infraFailure: true }),
+      record("a__a-4", "baseline", 1, true, 1, {
+        contaminated: ["canary in the patch"],
+      }),
+      record("a__a-5", "baseline", 1, false, 1, { status: "empty_patch" }),
     ]);
-    expect(withError.errors).toBe(1);
-    expect(withError.attempts).toBe(2);
-    expect(withError.resolved).toBe(1);
+    expect([s.errors, s.infraFailures, s.contaminated]).toEqual([1, 1, 1]);
+    expect(s.attemptsRun).toBe(5);
+    // Counted: the resolved one and the empty patch, which stays unresolved.
+    expect(s.attempts).toBe(2);
+    expect(s.resolved).toBe(1);
+    expect(s.resolveRate).toBe(0.5);
+    // Spend is real whatever the verdict.
+    expect(s.totalCost).toBe(5);
+    expect(s.meanCostPerAttempt).toBe(1);
+    expect(s.costPerResolved).toBe(5);
+  });
+
+  it("does not let a contaminated success count as verified", () => {
+    const s = summarizeSeries("x/baseline", [
+      record("a__a-1", "baseline", 1, true, 1, { contaminated: ["leak"] }),
+    ]);
+    expect(s.resolved).toBe(0);
+    expect(s.verifiedSuccesses).toBe(0);
   });
 
   it("separates verified successes from resolved", () => {
@@ -178,6 +198,31 @@ describe("pairedDifference", () => {
     expect(partial.tasks).toBe(2);
   });
 
+  it("counts the instances whose two sides have different numbers of counted attempts", () => {
+    const d = pairedDifference("team/agenthead", "team/baseline", [
+      ...baseline,
+      ...agenthead.filter(
+        (r) => !(r.instanceId === "a__a-1" && r.repeat === 2),
+      ),
+    ]);
+    expect(d.unequalAttemptTasks).toBe(1);
+    const dropped = pairedDifference("team/agenthead", "team/baseline", [
+      ...baseline,
+      ...agenthead.map((r) =>
+        r.instanceId === "b__b-1" && r.repeat === 2
+          ? { ...r, status: "error" as const }
+          : r,
+      ),
+    ]);
+    expect(dropped.unequalAttemptTasks).toBe(1);
+    expect(
+      pairedDifference("team/agenthead", "team/baseline", [
+        ...baseline,
+        ...agenthead,
+      ]).unequalAttemptTasks,
+    ).toBe(0);
+  });
+
   it("refuses series that share no instance", () => {
     expect(() =>
       pairedDifference("team/agenthead", "team/baseline", [
@@ -235,6 +280,25 @@ describe("buildSwebenchReport", () => {
     expect(markdown).toContain("| a__a-2 |");
     expect(markdown).toContain("20,000 resamples, seed 1");
     expect(markdown).toContain("official SWE-bench harness");
+  });
+
+  it("reports exclusions and unequal pairs in the markdown", () => {
+    const markdown = renderSwebenchMarkdown(
+      buildSwebenchReport([
+        ...baseline,
+        ...agenthead.map((r) =>
+          r.instanceId === "a__a-2" && r.repeat === 2
+            ? { ...r, contaminated: ["leak"] }
+            : r,
+        ),
+      ]),
+    );
+    expect(markdown).toContain(
+      "| Series | Contaminated | Harness error | Infrastructure failure |",
+    );
+    expect(markdown).toContain("| team/agenthead | 1 | 0 | 0 |");
+    expect(markdown).toContain("different numbers of counted attempts");
+    expect(markdown).toContain("| Unequal attempts |");
   });
 
   it("does not pair a label that ran only one arm", () => {

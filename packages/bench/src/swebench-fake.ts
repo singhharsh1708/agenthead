@@ -19,6 +19,7 @@ export const GOLD = [
 ].join("\n");
 
 export interface Calls {
+  setup: string[];
   prepare: string[];
   build: string[];
   grade: string[];
@@ -33,6 +34,16 @@ export function fakeHelper(
   calls: Calls,
 ): SwebenchHelper {
   return {
+    async setup() {
+      calls.setup.push("setup");
+    },
+    async canary() {
+      return {
+        canary: "agenthead-canary-test",
+        home: join(root, "home"),
+        grading: join(root, "home", "grading"),
+      };
+    },
     async select(options) {
       return {
         dataset: "fake/dataset",
@@ -60,7 +71,7 @@ export function fakeHelper(
       }
       return out;
     },
-    async collect({ instanceId, workspace, model, out }) {
+    async collect({ instanceId, workspace, model, out, canary }) {
       calls.collect.push(`${instanceId}:${model}`);
       const now = await readFile(join(workspace, "pkg", "mod.py"), "utf8");
       const extra = await readdir(workspace);
@@ -80,7 +91,11 @@ export function fakeHelper(
           }) +
           "\n",
       );
-      return { patchBytes: patch.length, empty: patch === "" };
+      return {
+        patchBytes: patch.length,
+        empty: patch === "",
+        leaks: canary && patch.includes(canary) ? [canary] : [],
+      };
     },
     async build(wanted) {
       calls.build.push(...wanted);
@@ -119,6 +134,7 @@ export function fakeHelper(
 }
 
 export const newCalls = (): Calls => ({
+  setup: [],
   prepare: [],
   build: [],
   grade: [],

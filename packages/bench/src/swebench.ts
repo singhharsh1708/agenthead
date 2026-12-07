@@ -1,5 +1,12 @@
 import { execFileSync, spawn } from "node:child_process";
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  cp,
+  mkdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GraphStore } from "@agenthead/graph";
@@ -61,8 +68,19 @@ export interface BuildOutput {
   seconds: number;
 }
 
+export interface CanaryInfo {
+  /** A token that exists only in grading-only data. */
+  canary: string;
+  /** The helper's cache directory and its grading area: agents must never read them. */
+  home: string;
+  grading: string;
+}
+
 /** The Python helper's operations. Replaced in tests; the real one shells out to uv. */
 export interface SwebenchHelper {
+  /** Fetch the public instance list and Dockerfiles; leaves no answers on disk. Idempotent. */
+  setup(): Promise<void>;
+  canary(): Promise<CanaryInfo>;
   select(options: {
     ids?: string[];
     sample?: number;
@@ -76,13 +94,16 @@ export interface SwebenchHelper {
     workspace: string;
     model: string;
     out: string;
-  }): Promise<{ patchBytes: number; empty: boolean }>;
-  build(ids: string[], workers: number): Promise<BuildOutput[]>;
+    canary?: string;
+    denyPaths?: string[];
+  }): Promise<{ patchBytes: number; empty: boolean; leaks: string[] }>;
+  build(ids: string[]): Promise<BuildOutput[]>;
   grade(options: {
     predictions: string;
     runId: string;
     workers?: number;
     timeoutSeconds?: number;
+    keepLogs?: boolean;
   }): Promise<GradeOutput>;
   clean(ids: string[]): Promise<void>;
   /** argv prefix that runs a command in an instance's image; the command follows. */
@@ -138,6 +159,12 @@ export class PythonHelper implements SwebenchHelper {
     return JSON.parse(lines[lines.length - 1]!) as T;
   }
 
+  setup() {
+    return this.#call<unknown>(["setup"]).then(() => undefined);
+  }
+  canary() {
+    return this.#call<CanaryInfo>(["canary"]);
+  }
   select(options: Parameters<SwebenchHelper["select"]>[0]) {
     return this.#call<Selection>([
       "select",
@@ -158,7 +185,7 @@ export class PythonHelper implements SwebenchHelper {
     return this.#call<Record<string, { fixture: string }>>(["prepare", ...ids]);
   }
   collect(o: Parameters<SwebenchHelper["collect"]>[0]) {
-    return this.#call<{ patchBytes: number; empty: boolean }>([
+    return this.#call<{ patchBytes: number; empty: boolean; leaks: string[] }>([
       "collect",
       "--instance",
       o.instanceId,
@@ -168,15 +195,12 @@ export class PythonHelper implements SwebenchHelper {
       o.model,
       "--out",
       o.out,
+      ...(o.canary ? ["--canary", o.canary] : []),
+      ...(o.denyPaths?.length ? ["--deny-path", ...o.denyPaths] : []),
     ]);
   }
-  build(ids: string[], workers: number) {
-    return this.#call<BuildOutput[]>([
-      "build",
-      ...ids,
-      "--workers",
-      String(workers),
-    ]);
+  build(ids: string[]) {
+    return this.#call<BuildOutput[]>(["build", ...ids]);
   }
   grade(o: Parameters<SwebenchHelper["grade"]>[0]) {
     return this.#call<GradeOutput>([
@@ -189,6 +213,7 @@ export class PythonHelper implements SwebenchHelper {
       ...(o.timeoutSeconds === undefined
         ? []
         : ["--timeout", String(o.timeoutSeconds)]),
+      ...(o.keepLogs ? ["--keep-logs"] : []),
     ]);
   }
   async clean(ids: string[]) {
@@ -289,6 +314,8 @@ export interface AttemptLine {
   repeat: number;
   modelName: string;
   patchBytes: number;
+  /** Why this attempt cannot count: it touched grading-only data. Empty when clean. */
+  contaminated: string[];
   attempt: Attempt;
 }
 
@@ -307,15 +334,18 @@ export interface SwebenchRunOptions {
     seed?: number;
     repos?: string[];
   };
+  /** Rank the pack with graph localization; the index goes into the pack arm's copy only. */
   localize?: boolean;
-  /** Have the team verifier's repro run in the instance image. */
+  /** Have the team verifier's repro run in the instance image. Experimental. */
   requireRepro?: boolean;
   /** Replace the default repro command; `{instance}` is the instance id. */
   reproCommand?: readonly string[];
-  /** Tell the agent how to run code in the instance image. */
+  /** Tell the agent how to run code in that image. Experimental, off by default. */
   imageExec?: boolean;
   /** Collect patches and stop, grade later with `swebench grade`. */
   grade?: boolean;
+  /** Keep the harness's run directories, which name tests, after grading. */
+  keepGradingLogs?: boolean;
   buildWorkers?: number;
   gradeWorkers?: number;
   gradeTimeoutSeconds?: number;
@@ -348,7 +378,7 @@ export function startImageBuilds(
       running++;
       try {
         log(`building image for ${id}`);
-        await helper.build([id], 1);
+        await helper.build([id]);
       } finally {
         running--;
         waiting.shift()?.();
@@ -361,6 +391,23 @@ export function startImageBuilds(
   return builds;
 }
 
+/**
+ * A copy of the checkout with the code graph indexed, for the pack arm. The
+ * no-pack arm keeps the plain checkout, so it carries no AgentHead index.
+ */
+async function indexedCopy(fixture: string): Promise<string> {
+  const copy = join(dirname(fixture), "fixture-graph");
+  await rm(copy, { recursive: true, force: true });
+  await cp(fixture, copy, { recursive: true, verbatimSymlinks: true });
+  const graph = new GraphStore(copy);
+  try {
+    await graph.index();
+  } finally {
+    graph.close();
+  }
+  return copy;
+}
+
 /** Run arms on SWE-bench instances, one instance at a time, and grade the patches. */
 export async function runSwebench(
   options: SwebenchRunOptions,
@@ -369,6 +416,10 @@ export async function runSwebench(
   const log = options.log ?? (() => undefined);
   const oracle = isOracleAgent(config.agent);
   await mkdir(join(outDir, "predictions"), { recursive: true });
+  // Before any agent starts: the public instance list and Dockerfiles, nothing else.
+  await helper.setup();
+  const guard = await helper.canary();
+  const leakGuard = { canary: guard.canary, paths: [guard.home] };
   const selection = await helper.select({
     ...options.select,
     withGold: config.agent === "gold",
@@ -416,7 +467,6 @@ export async function runSwebench(
   );
   const attemptsPath = join(outDir, "attempts.jsonl");
   const done = await readLines<AttemptLine>(attemptsPath);
-  const expected = options.arms.length * config.repeats;
 
   // Images take minutes each and agents wait on a model, so build while they run.
   const builds =
@@ -439,16 +489,15 @@ export async function runSwebench(
     : options.adapter;
   let spent = done.reduce((sum, line) => sum + line.attempt.cost, 0);
   let stopped: string | undefined;
-  const attemptsPerInstance = new Map<string, number>();
-  for (const line of done)
-    attemptsPerInstance.set(
-      line.instanceId,
-      (attemptsPerInstance.get(line.instanceId) ?? 0) + 1,
-    );
+  const have = (id: string, arm: Configuration) =>
+    done.filter((line) => line.instanceId === id && line.arm === arm).length;
 
   for (const instance of instances) {
     const id = instance.instance_id;
-    if ((attemptsPerInstance.get(id) ?? 0) >= expected) {
+    const pending = options.arms.filter(
+      (arm) => have(id, arm) < config.repeats,
+    );
+    if (pending.length === 0) {
       log(`${id}: already recorded, skipping`);
       continue;
     }
@@ -458,71 +507,90 @@ export async function runSwebench(
     }
     if (options.requireRepro || options.imageExec) await builds.get(id);
     const prepared = (await helper.prepare([id]))[id]!;
-    if (options.localize) {
-      const graph = new GraphStore(prepared.fixture);
-      try {
-        await graph.index();
-      } finally {
-        graph.close();
-      }
-    }
     const imageExec = options.imageExec ? helper.execPrefix(id) : undefined;
     const reproCommand = options.requireRepro
       ? reproCommandFor(helper, id, options.reproCommand)
       : undefined;
-    const task: Task = {
-      id,
-      group: instance.repo,
-      prompt: swebenchPrompt(instance, imageExec),
-      fixture: prepared.fixture,
-      check: [...PLACEHOLDER_CHECK],
-    };
-    const patches = new Map<string, number>();
-    log(`${id}: running ${options.arms.join(", ")} x${config.repeats}`);
+    const patches = new Map<string, { bytes: number; leaks: string[] }>();
     let reason: string | undefined;
     try {
-      const attempts = await runTasks([task], adapter, {
-        ...config,
-        configurations: options.arms,
-        ...(options.localize ? { localize: "graph" as const } : {}),
-        ...(reproCommand ? { repro: { command: reproCommand } } : {}),
-        ...(config.runBudget === undefined
-          ? {}
-          : { runBudget: Math.max(0, config.runBudget - spent) }),
-        onStop: (why) => {
-          reason = why;
-          config.onStop?.(why);
-        },
-        onWorkspace: async ({ configuration, repeat, workspace }) => {
-          const model = attemptModelName(label, configuration, repeat);
-          const { patchBytes } = await helper.collect({
-            instanceId: id,
-            workspace,
-            model,
-            out: join(outDir, "predictions", `${model}.jsonl`),
-          });
-          patches.set(model, patchBytes);
-        },
-      });
-      for (const attempt of attempts) {
-        const modelName = attemptModelName(
-          label,
-          attempt.configuration,
-          attempt.repeat,
-        );
-        spent += attempt.cost;
-        const line: AttemptLine = {
-          instanceId: id,
-          repo: instance.repo,
-          label,
-          arm: attempt.configuration,
-          repeat: attempt.repeat,
-          modelName,
-          patchBytes: patches.get(modelName) ?? 0,
-          attempt,
+      for (const arm of pending) {
+        if (config.runBudget !== undefined && spent >= config.runBudget) {
+          reason = "The run budget was spent.";
+          break;
+        }
+        log(`${id}: running ${arm} x${config.repeats}`);
+        const task: Task = {
+          id,
+          group: instance.repo,
+          prompt: swebenchPrompt(instance, imageExec),
+          fixture:
+            options.localize && arm === "agenthead"
+              ? await indexedCopy(prepared.fixture)
+              : prepared.fixture,
+          check: [...PLACEHOLDER_CHECK],
         };
-        await appendFile(attemptsPath, JSON.stringify(line) + "\n");
-        done.push(line);
+        const attempts = await runTasks([task], adapter, {
+          ...config,
+          configurations: [arm],
+          leakGuard,
+          ...(options.localize && arm === "agenthead"
+            ? { localize: "graph" as const }
+            : {}),
+          ...(reproCommand ? { repro: { command: reproCommand } } : {}),
+          ...(config.runBudget === undefined
+            ? {}
+            : { runBudget: Math.max(0, config.runBudget - spent) }),
+          onStop: (why) => {
+            reason = why;
+            config.onStop?.(why);
+          },
+          onWorkspace: async ({ configuration, repeat, workspace }) => {
+            const model = attemptModelName(label, configuration, repeat);
+            const collected = await helper.collect({
+              instanceId: id,
+              workspace,
+              model,
+              out: join(outDir, "predictions", `${model}.jsonl`),
+              canary: guard.canary,
+              denyPaths: leakGuard.paths,
+            });
+            patches.set(model, {
+              bytes: collected.patchBytes,
+              leaks: collected.leaks,
+            });
+          },
+        });
+        for (const attempt of attempts) {
+          const modelName = attemptModelName(
+            label,
+            attempt.configuration,
+            attempt.repeat,
+          );
+          spent += attempt.cost;
+          const patch = patches.get(modelName);
+          const line: AttemptLine = {
+            instanceId: id,
+            repo: instance.repo,
+            label,
+            arm: attempt.configuration,
+            repeat: attempt.repeat,
+            modelName,
+            patchBytes: patch?.bytes ?? 0,
+            contaminated: [
+              ...(patch?.leaks.length
+                ? [
+                    `the patch contains grading-only data (${patch.leaks.length})`,
+                  ]
+                : []),
+              ...(attempt.conductor?.contamination ?? []),
+            ],
+            attempt,
+          };
+          await appendFile(attemptsPath, JSON.stringify(line) + "\n");
+          done.push(line);
+        }
+        if (reason) break;
       }
     } finally {
       await helper.clean([id]).catch(() => undefined);
@@ -541,7 +609,12 @@ export async function runSwebench(
 async function gradeRun(
   options: Pick<
     SwebenchRunOptions,
-    "outDir" | "helper" | "gradeWorkers" | "gradeTimeoutSeconds" | "log"
+    | "outDir"
+    | "helper"
+    | "gradeWorkers"
+    | "gradeTimeoutSeconds"
+    | "keepGradingLogs"
+    | "log"
   >,
   builds: ReadonlyMap<string, Promise<void>>,
   lines: readonly AttemptLine[],
@@ -562,6 +635,7 @@ async function gradeRun(
       runId: `${runTag}-${modelName}`,
       workers: options.gradeWorkers,
       timeoutSeconds: options.gradeTimeoutSeconds,
+      keepLogs: options.keepGradingLogs,
     });
     await writeFile(
       join(options.outDir, `grade-${modelName}.json`),
@@ -605,6 +679,7 @@ export function recordOf(line: AttemptLine, entry: GradeEntry): SwebenchRecord {
     (conductor.status === "ship" &&
       (conductor.repro === undefined ||
         conductor.repro.outcome === "verified"));
+  const contaminated = line.contaminated ?? [];
   return {
     instanceId: line.instanceId,
     repo: line.repo,
@@ -621,6 +696,7 @@ export function recordOf(line: AttemptLine, entry: GradeEntry): SwebenchRecord {
     outputTokens: attempt.outputTokens,
     wallTimeMs: attempt.wallTimeMs,
     ...(entry.infra_failure ? { infraFailure: true } : {}),
+    ...(contaminated.length ? { contaminated } : {}),
     ...(attempt.error ? { attemptError: attempt.error } : {}),
   };
 }
@@ -631,6 +707,7 @@ export async function gradeRunDir(options: {
   helper: SwebenchHelper;
   gradeWorkers?: number;
   gradeTimeoutSeconds?: number;
+  keepGradingLogs?: boolean;
   buildWorkers?: number;
   log?: (line: string) => void;
 }): Promise<SwebenchReport> {
