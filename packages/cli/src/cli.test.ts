@@ -2042,6 +2042,38 @@ describe("agenthead localize and pack --localize", () => {
     expect(stale.stderr).toContain("no longer matches the files on disk");
   });
 
+  it("composes with --layout edges: localization ranks, the layout orders and ends on the task", async () => {
+    await index();
+    const base = [
+      "pack",
+      "--task",
+      task,
+      "--budget",
+      "20",
+      "--layout",
+      "edges",
+    ];
+    const plain = await json<{ localization?: unknown; positions: unknown[] }>(
+      base,
+    );
+    expect(plain.localization).toBeUndefined();
+    const both = await json<{
+      localization: { status: string };
+      layout: string;
+      positions: unknown[];
+      task: string;
+    }>([...base, "--localize", "graph"]);
+    expect(both).toMatchObject({
+      layout: "edges",
+      task,
+      localization: { status: "applied" },
+    });
+    expect(both.positions.length).toBeGreaterThan(0);
+    const text = await agenthead([...base, "--localize", "graph"]);
+    expect(text.stdout).toContain("Graph localization:");
+    expect(text.stdout.trimEnd().endsWith(task)).toBe(true);
+  });
+
   it("validates its options", async () => {
     for (const args of [
       ["localize"],
