@@ -8,6 +8,8 @@ export default tseslint.config(
       "coverage/",
       "_site/",
       "packages/graph/test-fixtures/repo/",
+      // The SWE-bench helper's Python environment and caches.
+      "packages/bench/swebench/.venv/",
       // Benchmark repositories, with deliberate bugs, and their reference fixes.
       "packages/bench/tasks/coding/*/fixture/",
       "packages/bench/tasks/coding/*/solution/",

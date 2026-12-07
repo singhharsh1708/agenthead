@@ -12,3 +12,6 @@ export * from "./repo.js";
 export * from "./validate.js";
 export * from "./command.js";
 export * from "./recall.js";
+export * from "./stats.js";
+export * from "./swebench.js";
+export * from "./swebench-report.js";

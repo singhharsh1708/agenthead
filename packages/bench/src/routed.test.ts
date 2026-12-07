@@ -31,7 +31,12 @@ import {
   type Report,
   type RoutedComparison,
 } from "./report.js";
-import { RoutedAgentAdapter } from "./routed.js";
+import {
+  RoutedAgentAdapter,
+  denyRules,
+  rulePath,
+  withDenyRules,
+} from "./routed.js";
 import {
   benchRoute,
   parseBenchRouting,
@@ -123,6 +128,7 @@ function fake({
   missingUsage = false,
   fail = false,
   timeout = false,
+  leak = "",
 } = {}) {
   const calls: RunOptions[] = [];
   const reviews = new Map<string, number>();
@@ -140,7 +146,7 @@ function fake({
             join(options.cwd, "value.txt"),
             wrong ? "wrong" : "fixed",
           );
-        finalMessage = "Implemented.";
+        finalMessage = `Implemented. ${leak}`.trim();
       } else if (options.prompt.startsWith("Independently")) {
         const id = options.env!.AGENTHEAD_TASK!;
         const count = reviews.get(id) ?? 0;
@@ -813,4 +819,101 @@ if (args.includes('-c')) {
       expect(calls).toHaveLength(0);
     },
   );
+});
+
+describe("leak guard", () => {
+  const leakGuard = {
+    canary: "agenthead-canary-abc123",
+    paths: ["/home/u/.cache/agenthead-bench/swebench"],
+  };
+
+  it("records nothing for a clean run", async () => {
+    const { adapter } = fake();
+    const attempts = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [adapter]),
+      config("team", { maxRounds: 0, leakGuard }),
+    );
+    for (const attempt of attempts)
+      expect(attempt.conductor!.contamination).toBeUndefined();
+  });
+
+  it("flags output that names the canary or a guarded path", async () => {
+    for (const [leak, what] of [
+      ["see agenthead-canary-abc123", "the canary"],
+      ["cat /home/u/.cache/agenthead-bench/swebench/x", "a grading path"],
+    ] as const) {
+      const { adapter } = fake({ leak });
+      const attempts = await runTasks(
+        tasks,
+        new RoutedAgentAdapter("team", [adapter]),
+        config("team", {
+          maxRounds: 0,
+          leakGuard,
+          configurations: ["baseline"],
+        }),
+      );
+      expect(attempts[0]!.conductor!.contamination).toEqual([
+        `implement output names ${what}`,
+      ]);
+    }
+  });
+
+  it("does not look for a canary nobody asked for", async () => {
+    const { adapter } = fake({ leak: "agenthead-canary-abc123" });
+    const attempts = await runTasks(
+      tasks,
+      new RoutedAgentAdapter("team", [adapter]),
+      config("team", { maxRounds: 0, configurations: ["baseline"] }),
+    );
+    expect(attempts[0]!.conductor!.contamination).toBeUndefined();
+  });
+
+  it("denies Claude's file tools the guarded directories, in the rule syntax for absolute paths", () => {
+    const rules = denyRules(["/home/u/cache/"]);
+    for (const tool of ["Read", "Grep", "Glob", "Edit", "Write"]) {
+      expect(rules).toContain(`${tool}(//home/u/cache/)`);
+      expect(rules).toContain(`${tool}(//home/u/cache/**)`);
+    }
+    expect(denyRules([])).toEqual([]);
+  });
+
+  it("adds a --settings argument, or merges into the verifier's", () => {
+    const bare = ["-p", "--model", "m"];
+    withDenyRules(bare, ["/a"]);
+    expect(
+      JSON.parse(bare[bare.indexOf("--settings") + 1]!).permissions.deny,
+    ).toContain("Read(//a/**)");
+    const verifier = [
+      "-p",
+      "--settings",
+      JSON.stringify({
+        sandbox: { enabled: true },
+        permissions: { deny: ["Bash(x)"] },
+      }),
+    ];
+    withDenyRules(verifier, ["/a"]);
+    expect(verifier.filter((arg) => arg === "--settings")).toHaveLength(1);
+    const merged = JSON.parse(verifier[verifier.indexOf("--settings") + 1]!);
+    expect(merged.sandbox).toEqual({ enabled: true });
+    expect(merged.permissions.deny).toEqual(
+      expect.arrayContaining(["Bash(x)", "Read(//a/**)", "Edit(//a/**)"]),
+    );
+    const untouched = ["-p"];
+    withDenyRules(untouched, []);
+    expect(untouched).toEqual(["-p"]);
+  });
+});
+
+describe("rulePath", () => {
+  it("writes absolute POSIX paths with a leading //", () => {
+    expect(rulePath("/home/a/cache")).toBe("//home/a/cache");
+  });
+  it("normalises Windows drive paths to //c/... form", () => {
+    expect(rulePath("C:\\Users\\a\\cache")).toBe("//c/Users/a/cache");
+    expect(rulePath("D:/x/y")).toBe("//d/x/y");
+  });
+  it("keeps relative paths relative", () => {
+    expect(rulePath("cache\\dir")).toBe("cache/dir");
+  });
 });

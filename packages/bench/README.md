@@ -654,6 +654,66 @@ arguments, spawn failures, timeouts and output-limit failures); a read-only
 refusal does not start the executor. Native Codex commands are not counted.
 Older reports without these counters render `n/a`.
 
+## SWE-bench Verified
+
+`agenthead-bench swebench` runs the routed arms (`--agent team` or `single`) on
+SWE-bench Verified instances and grades the patches with the official SWE-bench
+harness, locally in Docker. The harness decides what is resolved; the bench only
+prepares a checkout, runs the arm, collects `git diff` and reads the verdict. See
+[SWE-bench Verified](../../docs/benchmarks.md#swe-bench-verified) for setup,
+estimates and results.
+
+```sh
+# Free: no model, no cost. Needs Docker and uv. Builds images the first time.
+sh packages/bench/swebench/scripts/validate-grading.sh
+npm run bench -- swebench run --agent gold --instances django__django-11099,sympy__sympy-20590 --out-dir /tmp/gold
+
+# A real run spends money: --routing and --pricing are as for `run --agent team`.
+npm run bench -- swebench run --agent team --routing routing/team.json --pricing prices.json \
+  --sample 10 --seed 1 --pack-layout edges --out-dir swebench-team
+```
+
+- `swebench run` selects instances (`--instances a,b` or a seeded `--sample N`,
+  stratified by repo), prepares one checkout per instance, runs the arms
+  (`--arms baseline,agenthead`; baseline sends no pack) once per `--repeats`,
+  collects each workspace's diff, builds the instance images in the background
+  while agents run, then grades every arm and repeat.
+- It adds `--localize graph` (the graph is indexed in a copy of the checkout for
+  the pack arm only), `--require-repro` and `--image-exec` (both experimental and
+  not model-tested: they run the verifier's repro, or tell the agent how to run
+  code, in the instance's image),
+  `--pack-layout`, `--context-budget`, `--budget-tokens` and `--max-rounds`, as
+  for `run`.
+- `--agent gold`, `empty` and `touch` call no model. They apply the reference
+  patch, change nothing, or add an unrelated file, to check the whole path for
+  free.
+- A run directory (`--out-dir`) holds `run.json`, `attempts.jsonl` (one line per
+  attempt, written as it finishes), `predictions/`, one `grade-*.json` per arm
+  and repeat, `records.json`, `report.json` and `report.md`. Run again with the
+  same directory to resume; `--no-grade` collects patches only, and
+  `swebench grade --out-dir <dir>` grades them later. `swebench report --run-dir
+  <dir> [--run-dir <dir> ...]` merges runs into one report.
+- The report has per-task results, resolve rate and cost per resolved with
+  task-clustered bootstrap intervals (20,000 resamples, seed 1, the same method
+  as `bench-results/compare.mjs`), pack against no pack paired by task, and a
+  Pareto table of cost against resolve rate.
+
+No answer is on disk while agents run: the run phase reads only a stripped
+instance list and the Dockerfiles, and only one instance's base-commit files
+exist at a time, in an owner-only temporary directory (a later base contains
+earlier fixes); the full dataset is fetched to a temporary directory only to
+grade. Claude calls get deny rules for the cache, and a canary scan marks leaking
+attempts `contaminated`; those, and harness errors, count as unresolved, and a
+series with a contaminated attempt is flagged suspect. Only harness infrastructure
+failures are left out of the rate. See "Leakage controls" in
+[the docs](../../docs/benchmarks.md#leakage-controls).
+
+The Python side lives in `packages/bench/swebench/` and runs through `uv` in its
+own Python 3.12 environment (`uv run --project packages/bench/swebench python
+packages/bench/swebench/swebench_cli.py --help`). Its standard-library parts are
+unit tested by `swebench-python.test.ts`; anything that needs Docker is a script
+in `packages/bench/swebench/scripts/` and is not part of `npm test`.
+
 ## Implementing a real coding agent
 
 Implement the exported `AgentAdapter` interface and pass it to `runTasks(tasks, adapter, config)`. The previous name `Agent` remains an alias. The contract is:

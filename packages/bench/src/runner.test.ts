@@ -833,3 +833,139 @@ it("reports budget as the reason only when the runner budget stops later attempt
   expect(attempts).toHaveLength(1);
   expect(stops).toEqual(["The run budget was spent."]);
 });
+
+describe("per-run arm selection and workspace hook", () => {
+  const writer: Agent = {
+    name: "fake",
+    async run(_, { workspace }) {
+      await writeFile(join(workspace, "answer.txt"), "hello");
+      return { inputTokens: 1, cachedTokens: 0, outputTokens: 1 };
+    },
+  };
+
+  it("runs only the configurations asked for", async () => {
+    const attempts = await runTasks([task], writer, {
+      ...config,
+      repeats: 2,
+      configurations: ["agenthead"],
+    });
+    expect(attempts.map((a) => [a.configuration, a.repeat])).toEqual([
+      ["agenthead", 1],
+      ["agenthead", 2],
+    ]);
+  });
+
+  it("rejects empty, unknown and repeated configurations", async () => {
+    for (const configurations of [[], ["pack"], ["baseline", "baseline"]])
+      await expect(
+        runTasks([task], writer, {
+          ...config,
+          configurations: configurations as never,
+        }),
+      ).rejects.toThrow("configurations must be baseline, agenthead or both");
+  });
+
+  it("hands each finished attempt's workspace to onWorkspace before deleting it", async () => {
+    const seen: { configuration: string; repeat: number; answer: string }[] =
+      [];
+    let workspace = "";
+    await runTasks([task], writer, {
+      ...config,
+      repeats: 2,
+      onWorkspace: async (attempt) => {
+        workspace = attempt.workspace;
+        seen.push({
+          configuration: attempt.configuration,
+          repeat: attempt.repeat,
+          answer: await readFile(join(attempt.workspace, "answer.txt"), "utf8"),
+        });
+      },
+    });
+    expect(seen).toEqual([
+      { configuration: "baseline", repeat: 1, answer: "hello" },
+      { configuration: "agenthead", repeat: 1, answer: "hello" },
+      { configuration: "baseline", repeat: 2, answer: "hello" },
+      { configuration: "agenthead", repeat: 2, answer: "hello" },
+    ]);
+    await expect(access(workspace)).rejects.toThrow();
+  });
+
+  it("calls onWorkspace for an attempt whose agent threw, and still removes the workspace", async () => {
+    let workspace = "";
+    const broken: Agent = {
+      name: "fake",
+      async run(_, context) {
+        await writeFile(join(context.workspace, "partial.txt"), "half");
+        throw new Error("agent crashed");
+      },
+    };
+    const attempts = await runTasks([task], broken, {
+      ...config,
+      configurations: ["baseline"],
+      onWorkspace: async (attempt) => {
+        workspace = attempt.workspace;
+        expect(
+          await readFile(join(attempt.workspace, "partial.txt"), "utf8"),
+        ).toBe("half");
+      },
+    });
+    expect(attempts[0]).toMatchObject({ reason: "agent_error" });
+    await expect(access(workspace)).rejects.toThrow();
+  });
+
+  it("fails the run when onWorkspace throws, without leaving the workspace behind", async () => {
+    let workspace = "";
+    await expect(
+      runTasks([task], writer, {
+        ...config,
+        configurations: ["baseline"],
+        onWorkspace: async (attempt) => {
+          workspace = attempt.workspace;
+          throw new Error("collect failed");
+        },
+      }),
+    ).rejects.toThrow("collect failed");
+    await expect(access(workspace)).rejects.toThrow();
+  });
+
+  it("accepts localize graph and rejects any other mode", async () => {
+    await expect(
+      runTasks([task], writer, { ...config, localize: "nope" as never }),
+    ).rejects.toThrow('localize must be "graph"');
+    const attempts = await runTasks([task], writer, {
+      ...config,
+      localize: "graph",
+      configurations: ["agenthead"],
+    });
+    // No graph in the fixture: the pack ranks as it always did.
+    expect(attempts).toHaveLength(1);
+  });
+});
+
+it("puts attempt workspaces under workspaceRoot when one is given", async () => {
+  const base = await mkdtemp(join(tmpdir(), "bench-workspace-root-"));
+  let seen = "";
+  try {
+    await runTasks(
+      [task],
+      {
+        name: "fake",
+        async run(_, { workspace }) {
+          seen = workspace;
+          await writeFile(join(workspace, "answer.txt"), "hello");
+          return { inputTokens: 1, cachedTokens: 0, outputTokens: 1 };
+        },
+      },
+      {
+        ...config,
+        configurations: ["baseline"],
+        workspaceRoot: join(base, "nested", "workspaces"),
+      },
+    );
+    expect(seen.startsWith(join(base, "nested", "workspaces"))).toBe(true);
+    // The runner's own temporary parent is removed with its attempts.
+    expect(await readdir(join(base, "nested", "workspaces"))).toEqual([]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});

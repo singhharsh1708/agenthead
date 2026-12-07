@@ -18,6 +18,9 @@ import { runCli } from "./cli.js";
 import { calculateCost, type PricingTable } from "./pricing.js";
 import { type Report } from "./report.js";
 import { parseBenchRouting, type BenchRouting } from "./routing-config.js";
+import { RoutedAgentAdapter, rulePath } from "./routed.js";
+import { runTasks } from "./runner.js";
+import { loadTasks } from "./tasks.js";
 
 const claudeModels = [
   "claude-haiku-5-5",
@@ -399,4 +402,60 @@ it("describes native routed agents and separate pricing in run --help", async ()
   expect(help).toContain("claude-haiku-5-5");
   expect(help).toContain("--pricing");
   expect(help).toContain("AGENTHEAD_BENCH_CLAUDE_BIN");
+});
+
+it("gives every Claude call deny rules for the guarded paths, merged into the verifier's sandbox settings", async () => {
+  const route = target(claudeModels[1]);
+  const routing = parseBenchRouting({
+    plan: route,
+    implement: route,
+    verify: route,
+  });
+  const guarded = join(directory, "grading-only");
+  const attempts = await runTasks(
+    await loadTasks(join(directory, "set")),
+    new RoutedAgentAdapter("single"),
+    {
+      agent: "single",
+      model: route.model,
+      routing,
+      pricing,
+      rates: pricing[route.model]!,
+      repeats: 1,
+      budget: Infinity,
+      permissions: "workspace-write",
+      checkTimeoutMs: 10_000,
+      contextBudget: 4000,
+      maxRounds: 0,
+      configurations: ["baseline"],
+      leakGuard: { canary: "agenthead-canary-xyz", paths: [guarded] },
+    },
+  );
+  expect(attempts[0]!.passed).toBe(true);
+  expect(attempts[0]!.conductor!.contamination).toBeUndefined();
+  const calls = (await readFile(log, "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as Call)
+    .filter((call) => call.args.at(-1) !== "status");
+  expect(calls).toHaveLength(3);
+  for (const call of calls) {
+    const settings = JSON.parse(value(call, "--settings")!);
+    expect(call.args.filter((arg) => arg === "--settings")).toHaveLength(1);
+    expect(settings.permissions.deny).toEqual(
+      expect.arrayContaining([
+        `Read(${rulePath(guarded)}/**)`,
+        `Grep(${rulePath(guarded)}/**)`,
+        `Glob(${rulePath(guarded)}/**)`,
+        `Edit(${rulePath(guarded)}/**)`,
+      ]),
+    );
+    expect(value(call, "--setting-sources")).toBe("");
+  }
+  const verifier = calls.find((call) =>
+    call.prompt.startsWith("Independently"),
+  )!;
+  expect(JSON.parse(value(verifier, "--settings")!).sandbox).toEqual(
+    sandboxSettings.sandbox,
+  );
 });

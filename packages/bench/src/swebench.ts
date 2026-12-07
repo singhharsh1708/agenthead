@@ -1,0 +1,762 @@
+import { execFileSync, spawn } from "node:child_process";
+import {
+  appendFile,
+  cp,
+  mkdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { GraphStore } from "@agenthead/graph";
+import {
+  buildSwebenchReport,
+  renderSwebenchMarkdown,
+  type GradeStatus,
+  type SwebenchRecord,
+  type SwebenchReport,
+} from "./swebench-report.js";
+import {
+  runTasks,
+  type AgentAdapter,
+  type Attempt,
+  type Configuration,
+  type RunConfig,
+} from "./runner.js";
+import type { Task } from "./tasks.js";
+
+/** What an agent may see of an instance. The gold patch and tests are separate. */
+export interface SwebenchInstance {
+  instance_id: string;
+  repo: string;
+  base_commit: string;
+  version: string;
+  difficulty: string;
+  problem_statement: string;
+}
+
+/** Present only for the oracle validation agents. */
+export interface GoldInstance extends SwebenchInstance {
+  patch: string;
+}
+
+export interface Selection {
+  dataset: string;
+  datasetSha256: string;
+  seed: number | null;
+  instances: SwebenchInstance[];
+}
+
+export interface GradeEntry {
+  status: GradeStatus;
+  resolved: boolean;
+  infra_failure?: boolean;
+  reason?: string;
+}
+
+export interface GradeOutput {
+  runId: string;
+  results: Record<string, GradeEntry>;
+  counts: Record<string, number>;
+}
+
+export interface BuildOutput {
+  instance_id: string;
+  /** "cached" when the image already existed. */
+  status: "built" | "cached";
+  seconds: number;
+}
+
+export interface CanaryInfo {
+  /** A token that exists only in grading-only data. */
+  canary: string;
+  /** The helper's cache directory and its grading area: agents must never read them. */
+  home: string;
+  grading: string;
+}
+
+/** The Python helper's operations. Replaced in tests; the real one shells out to uv. */
+export interface SwebenchHelper {
+  /** Fetch the public instance list and Dockerfiles; leaves no answers on disk. Idempotent. */
+  setup(): Promise<void>;
+  canary(): Promise<CanaryInfo>;
+  select(options: {
+    ids?: string[];
+    sample?: number;
+    seed?: number;
+    repos?: string[];
+    withGold?: boolean;
+  }): Promise<Selection>;
+  /**
+   * Export one instance's base commit and make its fixture, in an owner-only
+   * directory that holds one instance at a time. Fails if another instance's
+   * files exist.
+   */
+  prepare(
+    id: string,
+  ): Promise<{ fixture: string; pristine: string; instanceDir: string }>;
+  /** Fail closed unless no other instance's files exist on disk. */
+  assertIsolated(id: string): Promise<void>;
+  collect(options: {
+    instanceId: string;
+    workspace: string;
+    model: string;
+    out: string;
+    canary?: string;
+    denyPaths?: string[];
+  }): Promise<{ patchBytes: number; empty: boolean; leaks: string[] }>;
+  build(ids: string[]): Promise<BuildOutput[]>;
+  grade(options: {
+    predictions: string;
+    runId: string;
+    workers?: number;
+    timeoutSeconds?: number;
+    keepLogs?: boolean;
+  }): Promise<GradeOutput>;
+  clean(ids: string[]): Promise<void>;
+  /** argv prefix that runs a command in an instance's image; the command follows. */
+  execPrefix(instanceId: string): string[];
+}
+
+export const SWEBENCH_DIR = fileURLToPath(
+  new URL("../swebench/", import.meta.url),
+);
+
+export class PythonHelper implements SwebenchHelper {
+  readonly #uv: string;
+  readonly #home: string[];
+  readonly #dir: string;
+  constructor(options: { uv?: string; home?: string; dir?: string } = {}) {
+    this.#uv = options.uv ?? process.env.AGENTHEAD_BENCH_UV ?? "uv";
+    this.#home = options.home ? ["--home", options.home] : [];
+    this.#dir = options.dir ?? SWEBENCH_DIR;
+  }
+
+  execPrefix(instanceId: string): string[] {
+    return [...this.#base(), "exec", "--instance", instanceId, "--"];
+  }
+
+  #base(): string[] {
+    return [
+      this.#uv,
+      "run",
+      "--quiet",
+      "--project",
+      this.#dir,
+      "python",
+      join(this.#dir, "swebench_cli.py"),
+      ...this.#home,
+    ];
+  }
+
+  /** Runs one command; stderr (progress) passes through, stdout's last line is JSON. */
+  async #call<T>(args: string[]): Promise<T> {
+    const [command, ...rest] = this.#base();
+    const child = spawn(command!, [...rest, ...args], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const chunks: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    const code = await new Promise<number | null>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", resolve);
+    });
+    if (code !== 0)
+      throw new Error(`swebench helper '${args[0]}' failed (exit ${code})`);
+    const lines = Buffer.concat(chunks).toString("utf8").trim().split("\n");
+    return JSON.parse(lines[lines.length - 1]!) as T;
+  }
+
+  setup() {
+    return this.#call<unknown>(["setup"]).then(() => undefined);
+  }
+  canary() {
+    return this.#call<CanaryInfo>(["canary"]);
+  }
+  select(options: Parameters<SwebenchHelper["select"]>[0]) {
+    return this.#call<Selection>([
+      "select",
+      ...(options.ids ? ["--ids", ...options.ids] : []),
+      ...(options.sample === undefined
+        ? []
+        : [
+            "--sample",
+            String(options.sample),
+            "--seed",
+            String(options.seed ?? 0),
+          ]),
+      ...(options.repos ? ["--repo", ...options.repos] : []),
+      ...(options.withGold ? ["--with-gold"] : []),
+    ]);
+  }
+  async prepare(id: string) {
+    const made = await this.#call<
+      Record<string, { fixture: string; pristine: string; instanceDir: string }>
+    >(["prepare", id]);
+    return made[id]!;
+  }
+  async assertIsolated(id: string) {
+    await this.#call(["isolated", "--instance", id]);
+  }
+  collect(o: Parameters<SwebenchHelper["collect"]>[0]) {
+    return this.#call<{ patchBytes: number; empty: boolean; leaks: string[] }>([
+      "collect",
+      "--instance",
+      o.instanceId,
+      "--workspace",
+      o.workspace,
+      "--model",
+      o.model,
+      "--out",
+      o.out,
+      ...(o.canary ? ["--canary", o.canary] : []),
+      ...(o.denyPaths?.length ? ["--deny-path", ...o.denyPaths] : []),
+    ]);
+  }
+  build(ids: string[]) {
+    return this.#call<BuildOutput[]>(["build", ...ids]);
+  }
+  grade(o: Parameters<SwebenchHelper["grade"]>[0]) {
+    return this.#call<GradeOutput>([
+      "grade",
+      "--predictions",
+      o.predictions,
+      "--run-id",
+      o.runId,
+      ...(o.workers === undefined ? [] : ["--workers", String(o.workers)]),
+      ...(o.timeoutSeconds === undefined
+        ? []
+        : ["--timeout", String(o.timeoutSeconds)]),
+      ...(o.keepLogs ? ["--keep-logs"] : []),
+    ]);
+  }
+  async clean(ids: string[]) {
+    await this.#call(["clean", ...ids]);
+  }
+}
+
+/** Arms that need no model, to validate the harness for free. */
+export const ORACLE_AGENTS = ["gold", "empty", "touch"] as const;
+export type OracleAgent = (typeof ORACLE_AGENTS)[number];
+export const isOracleAgent = (agent: string): agent is OracleAgent =>
+  (ORACLE_AGENTS as readonly string[]).includes(agent);
+
+/**
+ * gold applies the reference patch, empty changes nothing, touch adds one
+ * unrelated file (so tests run and must fail). None calls a model or costs anything.
+ */
+export function oracleAgent(
+  kind: OracleAgent,
+  goldPatches: ReadonlyMap<string, string>,
+): AgentAdapter {
+  return {
+    name: kind,
+    async run(task, { workspace }) {
+      if (kind === "gold") {
+        const patch = goldPatches.get(task.id);
+        if (patch === undefined)
+          throw new Error(`No gold patch loaded for ${task.id}`);
+        // Outside the workspace, so the patch itself is never part of the diff.
+        const file = join(dirname(workspace), "gold.patch");
+        await writeFile(file, patch);
+        execFileSync("git", ["apply", "--whitespace=nowarn", file], {
+          cwd: workspace,
+          stdio: "pipe",
+        });
+      } else if (kind === "touch") {
+        await writeFile(
+          join(workspace, "AGENTHEAD_NOOP.txt"),
+          "A file no test reads.\n",
+        );
+      }
+      return { inputTokens: 0, cachedTokens: 0, outputTokens: 0 };
+    },
+  };
+}
+
+const shellQuote = (word: string) =>
+  /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+
+/** The task text. No hints, no tests: only the issue, as a developer would get it. */
+export function swebenchPrompt(
+  instance: Pick<SwebenchInstance, "repo" | "problem_statement">,
+  imageExec?: readonly string[],
+): string {
+  return [
+    `You are working in a checkout of ${instance.repo}. Resolve the GitHub issue below by changing the source code in the current directory. Make the smallest correct change. Tests that check the fix are hidden, so do not rely on adding your own.`,
+    ...(imageExec
+      ? [
+          `The project's dependencies are not installed on this machine. To run Python or its tests with your current changes, use: ${imageExec.map(shellQuote).join(" ")} <command>`,
+        ]
+      : []),
+    "",
+    "Issue:",
+    instance.problem_statement.trim(),
+  ].join("\n");
+}
+
+/**
+ * The team verifier's repro command for an instance: run in the instance's
+ * image with the agent's changes applied. The default runs the repro file as a
+ * script; the images of django and sympy have no pytest. `{instance}` in a
+ * custom template is replaced by the instance id.
+ */
+export function reproCommandFor(
+  helper: Pick<SwebenchHelper, "execPrefix">,
+  instanceId: string,
+  template?: readonly string[],
+): string[] {
+  return template
+    ? template.map((part) => part.replaceAll("{instance}", instanceId))
+    : [...helper.execPrefix(instanceId), "python", "{file}"];
+}
+
+/** Never a test: the harness grades the patch, so the runner's own check only has to run. */
+const PLACEHOLDER_CHECK = ["node", "-e", "process.exit(0)"] as const;
+
+export const attemptModelName = (
+  label: string,
+  arm: Configuration,
+  repeat: number,
+) => `${label}-${arm}-r${repeat}`;
+
+export interface AttemptLine {
+  instanceId: string;
+  repo: string;
+  label: string;
+  arm: Configuration;
+  repeat: number;
+  modelName: string;
+  patchBytes: number;
+  /** Why this attempt cannot count: it touched grading-only data. Empty when clean. */
+  contaminated: string[];
+  attempt: Attempt;
+}
+
+export interface SwebenchRunOptions {
+  outDir: string;
+  helper: SwebenchHelper;
+  adapter: AgentAdapter;
+  /** Run settings shared by every instance; per-instance repro and arms are set here. */
+  config: RunConfig;
+  arms: readonly Configuration[];
+  /** Names the run in the report: agent and model, plus any switch under test. */
+  label: string;
+  select: {
+    ids?: string[];
+    sample?: number;
+    seed?: number;
+    repos?: string[];
+  };
+  /** Rank the pack with graph localization; the index goes into the pack arm's copy only. */
+  localize?: boolean;
+  /** Have the team verifier's repro run in the instance image. Experimental. */
+  requireRepro?: boolean;
+  /** Replace the default repro command; `{instance}` is the instance id. */
+  reproCommand?: readonly string[];
+  /** Tell the agent how to run code in that image. Experimental, off by default. */
+  imageExec?: boolean;
+  /** Collect patches and stop, grade later with `swebench grade`. */
+  grade?: boolean;
+  /** Keep the harness's run directories, which name tests, after grading. */
+  keepGradingLogs?: boolean;
+  buildWorkers?: number;
+  gradeWorkers?: number;
+  gradeTimeoutSeconds?: number;
+  log?: (line: string) => void;
+}
+
+const readLines = async <T>(path: string): Promise<T[]> =>
+  (await readFile(path, "utf8").catch(() => ""))
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as T);
+
+/**
+ * Build instance images in the background, a few at a time and in the order
+ * given. Each instance's promise settles when its own build does.
+ */
+export function startImageBuilds(
+  helper: Pick<SwebenchHelper, "build">,
+  ids: readonly string[],
+  workers: number,
+  log: (line: string) => void = () => undefined,
+): Map<string, Promise<void>> {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  const builds = new Map<string, Promise<void>>();
+  for (const id of ids) {
+    const build = (async () => {
+      if (running >= Math.max(1, workers))
+        await new Promise<void>((resume) => waiting.push(resume));
+      running++;
+      try {
+        log(`building image for ${id}`);
+        await helper.build([id]);
+      } finally {
+        running--;
+        waiting.shift()?.();
+      }
+    })();
+    // Whoever needs the image sees the failure; nobody else should crash on it.
+    build.catch(() => undefined);
+    builds.set(id, build);
+  }
+  return builds;
+}
+
+/**
+ * A copy of the checkout with the code graph indexed, for the pack arm. The
+ * no-pack arm keeps the plain checkout, so it carries no AgentHead index.
+ */
+async function indexedCopy(fixture: string): Promise<string> {
+  const copy = join(dirname(fixture), "fixture-graph");
+  await rm(copy, { recursive: true, force: true });
+  await cp(fixture, copy, { recursive: true, verbatimSymlinks: true });
+  const graph = new GraphStore(copy);
+  try {
+    await graph.index();
+  } finally {
+    graph.close();
+  }
+  return copy;
+}
+
+/** Run arms on SWE-bench instances, one instance at a time, and grade the patches. */
+export async function runSwebench(
+  options: SwebenchRunOptions,
+): Promise<SwebenchReport | undefined> {
+  const { helper, config, outDir, label } = options;
+  const log = options.log ?? (() => undefined);
+  const oracle = isOracleAgent(config.agent);
+  await mkdir(join(outDir, "predictions"), { recursive: true });
+  // Before any agent starts: the public instance list and Dockerfiles, nothing else.
+  await helper.setup();
+  const guard = await helper.canary();
+  const leakGuard = { canary: guard.canary, paths: [guard.home] };
+  const selection = await helper.select({
+    ...options.select,
+    withGold: config.agent === "gold",
+  });
+  const instances = selection.instances;
+  if (instances.length === 0) throw new Error("No instances selected");
+  // A rerun in the same directory resumes, so it keeps the run tag that names its grades.
+  const runPath = join(outDir, "run.json");
+  const previous = JSON.parse(
+    await readFile(runPath, "utf8").catch(() => "{}"),
+  ) as { runTag?: string; label?: string };
+  if (previous.label !== undefined && previous.label !== label)
+    throw new Error(
+      `${outDir} holds run '${previous.label}', not '${label}'; use another --out-dir`,
+    );
+  const runTag =
+    previous.runTag ??
+    `ah-${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}`;
+  await writeFile(
+    runPath,
+    JSON.stringify(
+      {
+        label,
+        runTag,
+        agent: config.agent,
+        model: config.model,
+        arms: options.arms,
+        repeats: config.repeats,
+        dataset: selection.dataset,
+        datasetSha256: selection.datasetSha256,
+        seed: selection.seed,
+        instanceIds: instances.map((i) => i.instance_id),
+        localize: options.localize ?? false,
+        requireRepro: options.requireRepro ?? false,
+        imageExec: options.imageExec ?? false,
+        packLayout: config.packLayout ?? "ranked",
+        contextBudget: config.contextBudget,
+        routing: config.routing,
+        budgetTokens: config.budgetTokens,
+        maxRounds: config.maxRounds,
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  const attemptsPath = join(outDir, "attempts.jsonl");
+  const done = await readLines<AttemptLine>(attemptsPath);
+
+  // Images take minutes each and agents wait on a model, so build while they run.
+  const builds =
+    options.grade !== false || options.requireRepro || options.imageExec
+      ? startImageBuilds(
+          helper,
+          instances.map((i) => i.instance_id),
+          options.buildWorkers ?? 2,
+          log,
+        )
+      : new Map<string, Promise<void>>();
+
+  const goldPatches = new Map<string, string>(
+    config.agent === "gold"
+      ? (instances as GoldInstance[]).map((i) => [i.instance_id, i.patch])
+      : [],
+  );
+  const adapter = oracle
+    ? oracleAgent(config.agent as OracleAgent, goldPatches)
+    : options.adapter;
+  let spent = done.reduce((sum, line) => sum + line.attempt.cost, 0);
+  let stopped: string | undefined;
+  const have = (id: string, arm: Configuration) =>
+    done.filter((line) => line.instanceId === id && line.arm === arm).length;
+
+  for (const instance of instances) {
+    const id = instance.instance_id;
+    const pending = options.arms.filter(
+      (arm) => have(id, arm) < config.repeats,
+    );
+    if (pending.length === 0) {
+      log(`${id}: already recorded, skipping`);
+      continue;
+    }
+    if (config.runBudget !== undefined && spent >= config.runBudget) {
+      stopped = "The run budget was spent.";
+      break;
+    }
+    if (options.requireRepro || options.imageExec) await builds.get(id);
+    const prepared = await helper.prepare(id);
+    const imageExec = options.imageExec ? helper.execPrefix(id) : undefined;
+    const reproCommand = options.requireRepro
+      ? reproCommandFor(helper, id, options.reproCommand)
+      : undefined;
+    const patches = new Map<string, { bytes: number; leaks: string[] }>();
+    let reason: string | undefined;
+    try {
+      for (const arm of pending) {
+        if (config.runBudget !== undefined && spent >= config.runBudget) {
+          reason = "The run budget was spent.";
+          break;
+        }
+        // Only this instance's files may exist: a later base holds earlier fixes.
+        await helper.assertIsolated(id);
+        log(`${id}: running ${arm} x${config.repeats}`);
+        const task: Task = {
+          id,
+          group: instance.repo,
+          prompt: swebenchPrompt(instance, imageExec),
+          fixture:
+            options.localize && arm === "agenthead"
+              ? await indexedCopy(prepared.fixture)
+              : prepared.fixture,
+          check: [...PLACEHOLDER_CHECK],
+        };
+        const attempts = await runTasks([task], adapter, {
+          ...config,
+          configurations: [arm],
+          leakGuard,
+          // Attempt workspaces live with the instance's other files, and go with them.
+          workspaceRoot: join(prepared.instanceDir, "workspaces"),
+          ...(options.localize && arm === "agenthead"
+            ? { localize: "graph" as const }
+            : {}),
+          ...(reproCommand ? { repro: { command: reproCommand } } : {}),
+          ...(config.runBudget === undefined
+            ? {}
+            : { runBudget: Math.max(0, config.runBudget - spent) }),
+          onStop: (why) => {
+            reason = why;
+            config.onStop?.(why);
+          },
+          onWorkspace: async ({ configuration, repeat, workspace }) => {
+            const model = attemptModelName(label, configuration, repeat);
+            const collected = await helper.collect({
+              instanceId: id,
+              workspace,
+              model,
+              out: join(outDir, "predictions", `${model}.jsonl`),
+              canary: guard.canary,
+              denyPaths: leakGuard.paths,
+            });
+            patches.set(model, {
+              bytes: collected.patchBytes,
+              leaks: collected.leaks,
+            });
+          },
+        });
+        for (const attempt of attempts) {
+          const modelName = attemptModelName(
+            label,
+            attempt.configuration,
+            attempt.repeat,
+          );
+          spent += attempt.cost;
+          const patch = patches.get(modelName);
+          const line: AttemptLine = {
+            instanceId: id,
+            repo: instance.repo,
+            label,
+            arm: attempt.configuration,
+            repeat: attempt.repeat,
+            modelName,
+            patchBytes: patch?.bytes ?? 0,
+            contaminated: [
+              ...(patch?.leaks.length
+                ? [
+                    `the patch contains grading-only data (${patch.leaks.length})`,
+                  ]
+                : []),
+              ...(attempt.conductor?.contamination ?? []),
+            ],
+            attempt,
+          };
+          await appendFile(attemptsPath, JSON.stringify(line) + "\n");
+          done.push(line);
+        }
+        if (reason) break;
+      }
+    } finally {
+      await helper.clean([id]).catch(() => undefined);
+    }
+    if (reason) {
+      stopped = reason;
+      break;
+    }
+  }
+  if (stopped) log(`stopped before every instance ran: ${stopped}`);
+  if (options.grade === false || done.length === 0) return undefined;
+  return gradeRun({ ...options, log }, builds, done, runTag, stopped);
+}
+
+/** Grade every (arm, repeat) predictions file and write results, report.json and report.md. */
+async function gradeRun(
+  options: Pick<
+    SwebenchRunOptions,
+    | "outDir"
+    | "helper"
+    | "gradeWorkers"
+    | "gradeTimeoutSeconds"
+    | "keepGradingLogs"
+    | "log"
+  >,
+  builds: ReadonlyMap<string, Promise<void>>,
+  lines: readonly AttemptLine[],
+  runTag: string,
+  stopped?: string,
+): Promise<SwebenchReport> {
+  const log = options.log ?? (() => undefined);
+  for (const [id, build] of builds)
+    if (lines.some((line) => line.instanceId === id)) await build;
+  const sets = new Map<string, AttemptLine[]>();
+  for (const line of lines)
+    sets.set(line.modelName, [...(sets.get(line.modelName) ?? []), line]);
+  const records: SwebenchRecord[] = [];
+  for (const [modelName, group] of sets) {
+    log(`grading ${modelName} (${group.length} patches)`);
+    const graded = await options.helper.grade({
+      predictions: join(options.outDir, "predictions", `${modelName}.jsonl`),
+      runId: `${runTag}-${modelName}`,
+      workers: options.gradeWorkers,
+      timeoutSeconds: options.gradeTimeoutSeconds,
+      keepLogs: options.keepGradingLogs,
+    });
+    await writeFile(
+      join(options.outDir, `grade-${modelName}.json`),
+      JSON.stringify(graded, null, 2) + "\n",
+    );
+    for (const line of group) {
+      const entry = graded.results[line.instanceId] ?? {
+        status: "error" as const,
+        resolved: false,
+        reason: "not graded",
+      };
+      records.push(recordOf(line, entry));
+    }
+  }
+  const run = JSON.parse(
+    await readFile(join(options.outDir, "run.json"), "utf8"),
+  ) as unknown;
+  const report = buildSwebenchReport(records, [run]);
+  await writeFile(
+    join(options.outDir, "records.json"),
+    JSON.stringify(records, null, 2) + "\n",
+  );
+  await writeFile(
+    join(options.outDir, "report.json"),
+    JSON.stringify({ ...report, ...(stopped ? { stopped } : {}) }, null, 2) +
+      "\n",
+  );
+  await writeFile(
+    join(options.outDir, "report.md"),
+    renderSwebenchMarkdown(report),
+  );
+  return report;
+}
+
+/** A graded attempt: the harness verdict joined to the runner's telemetry. */
+export function recordOf(line: AttemptLine, entry: GradeEntry): SwebenchRecord {
+  const { attempt } = line;
+  const conductor = attempt.conductor;
+  const verifiedByConductor =
+    conductor === undefined ||
+    (conductor.status === "ship" &&
+      (conductor.repro === undefined ||
+        conductor.repro.outcome === "verified"));
+  const contaminated = line.contaminated ?? [];
+  return {
+    instanceId: line.instanceId,
+    repo: line.repo,
+    label: line.label,
+    arm: line.arm,
+    repeat: line.repeat,
+    status: entry.status,
+    resolved: entry.resolved,
+    verifiedSuccess: entry.resolved && verifiedByConductor,
+    cost: attempt.cost,
+    inputTokens: attempt.inputTokens,
+    cachedTokens: attempt.cachedTokens,
+    cacheWriteTokens: attempt.cacheWriteTokens,
+    outputTokens: attempt.outputTokens,
+    wallTimeMs: attempt.wallTimeMs,
+    ...(entry.infra_failure ? { infraFailure: true } : {}),
+    ...(contaminated.length ? { contaminated } : {}),
+    ...(attempt.error ? { attemptError: attempt.error } : {}),
+  };
+}
+
+/** Grade a finished or interrupted run directory again, or for the first time (--no-grade). */
+export async function gradeRunDir(options: {
+  outDir: string;
+  helper: SwebenchHelper;
+  gradeWorkers?: number;
+  gradeTimeoutSeconds?: number;
+  keepGradingLogs?: boolean;
+  buildWorkers?: number;
+  log?: (line: string) => void;
+}): Promise<SwebenchReport> {
+  const lines = await readLines<AttemptLine>(
+    join(options.outDir, "attempts.jsonl"),
+  );
+  if (lines.length === 0) throw new Error(`No attempts in ${options.outDir}`);
+  const run = JSON.parse(
+    await readFile(join(options.outDir, "run.json"), "utf8"),
+  ) as { runTag: string };
+  const builds = startImageBuilds(
+    options.helper,
+    [...new Set(lines.map((line) => line.instanceId))],
+    options.buildWorkers ?? 2,
+    options.log,
+  );
+  return gradeRun(options, builds, lines, run.runTag);
+}
+
+/** Merge the records of several run directories into one report. */
+export async function reportFromRunDirs(
+  dirs: readonly string[],
+): Promise<SwebenchReport> {
+  const records: SwebenchRecord[] = [];
+  const runs: unknown[] = [];
+  for (const dir of dirs) {
+    records.push(
+      ...JSON.parse(await readFile(join(dir, "records.json"), "utf8")),
+    );
+    runs.push(JSON.parse(await readFile(join(dir, "run.json"), "utf8")));
+  }
+  return buildSwebenchReport(records, runs);
+}

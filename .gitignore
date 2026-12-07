@@ -9,3 +9,10 @@ packages/*/LICENSE
 /.jekyll-cache/
 /.github/pages/.bundle/
 /.github/pages/vendor/
+# SWE-bench helper: Python environment, bytecode and harness logs
+packages/bench/swebench/.venv/
+packages/bench/swebench/logs/
+packages/bench/swebench/swebench-run/
+__pycache__/
+*.pyc
+packages/bench/swebench/.cache/

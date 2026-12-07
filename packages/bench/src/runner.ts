@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { rmSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,6 +11,7 @@ import {
   type TaskClass,
   type ContextPack,
   type PackLayout,
+  type PackLocalize,
   type RecoveryHandle,
 } from "@agenthead/core";
 import {
@@ -106,8 +107,39 @@ export interface RunConfig {
    * the order changes, so a paired A/B uses the same pack contents.
    */
   readonly packLayout?: PackLayout;
+  /**
+   * Rank the AgentHead pack with graph localization as well (off by default).
+   * Reads the code graph the task's fixture already carries; without one the
+   * pack ranks as before.
+   */
+  readonly localize?: PackLocalize;
   /** Ask the agent to list the evidence items (paths or ids as labelled) it will use, after the task. */
   readonly recite?: boolean;
+  /**
+   * Benchmarks with hidden answers (SWE-bench): paths an agent must never read and
+   * a token that exists only in the answers. Routed Claude calls get permission
+   * deny rules for the paths, and every call's output is scanned for the token and
+   * the paths; a hit is recorded as `conductor.contamination`.
+   */
+  readonly leakGuard?: {
+    readonly canary: string;
+    readonly paths: readonly string[];
+  };
+  /** Parent of the attempts' temporary workspaces (default: the system temp directory). */
+  readonly workspaceRoot?: string;
+  /** Which configurations to run (default both). */
+  readonly configurations?: readonly Configuration[];
+  /**
+   * Called once per attempt after the agent has finished and before its
+   * workspace is deleted, including when the agent failed. A throw fails the run.
+   * Used to collect what the agent left behind; the workspace is not a copy.
+   */
+  readonly onWorkspace?: (attempt: {
+    taskId: string;
+    configuration: Configuration;
+    repeat: number;
+    workspace: string;
+  }) => Promise<void>;
   /** Let the fake agent recover the views and omissions of files its task names. */
   readonly fakeRecover?: boolean;
   /** Isolate task-content caches between attempts (default true). */
@@ -335,6 +367,7 @@ async function runAttempt(
       config.contextBudget,
       undefined,
       config.packLayout,
+      config.localize,
     );
     let fileRecoveries = 0;
     let commandCalls = 0;
@@ -564,9 +597,21 @@ async function runAttempt(
       },
     };
   } finally {
-    if (store && activeStores.delete(store)) store.close();
-    await rm(directory, { recursive: true, force: true, maxRetries: 10 });
-    activeWorkspaces.delete(directory);
+    try {
+      // After the agent is done, whatever happened to it: the workspace is
+      // all it left. Skipped when the copy itself failed.
+      if (config.onWorkspace && store)
+        await config.onWorkspace({
+          taskId: task.id,
+          configuration,
+          repeat,
+          workspace,
+        });
+    } finally {
+      if (store && activeStores.delete(store)) store.close();
+      await rm(directory, { recursive: true, force: true, maxRetries: 10 });
+      activeWorkspaces.delete(directory);
+    }
   }
 }
 
@@ -614,13 +659,22 @@ export async function runTasks(
     );
   }
   if (config.packLayout !== undefined) parsePackLayout(config.packLayout);
+  if (config.localize !== undefined && config.localize !== "graph")
+    throw new Error('localize must be "graph"');
+  const arms = config.configurations ?? configurations;
+  if (
+    arms.length === 0 ||
+    arms.some((arm) => !configurations.includes(arm)) ||
+    new Set(arms).size !== arms.length
+  )
+    throw new Error("configurations must be baseline, agenthead or both");
   if (config.agent === "codex" || isRoutedAgent(config.agent)) {
     if (isRoutedAgent(config.agent)) validateRoutedConfig(config);
     else validateCodexConfig(config);
     const cap = config.maxAttempts ?? CODEX_MAX_ATTEMPTS;
-    if (tasks.length * config.repeats * configurations.length > cap)
+    if (tasks.length * config.repeats * arms.length > cap)
       throw new Error(
-        `Native agent run exceeds the hard cap of ${cap} attempts (both configurations included)`,
+        `Native agent run exceeds the hard cap of ${cap} attempts (every configuration included)`,
       );
   }
   const fixed = Object.freeze({
@@ -666,7 +720,11 @@ export async function runTasks(
     : undefined;
   let workspaceParent: string | undefined;
   try {
-    workspaceParent = await mkdtemp(join(tmpdir(), "agenthead-workspaces-"));
+    const workspaceRoot = fixed.workspaceRoot ?? tmpdir();
+    await mkdir(workspaceRoot, { recursive: true });
+    workspaceParent = await mkdtemp(
+      join(workspaceRoot, "agenthead-workspaces-"),
+    );
     activeWorkspaces.add(workspaceParent);
     const resolved: Task[] = [];
     for (const task of tasks)
@@ -745,7 +803,7 @@ export async function runTasks(
     );
     run: for (const task of resolved) {
       for (let repeat = 1; repeat <= fixed.repeats; repeat++) {
-        for (const configuration of configurations) {
+        for (const configuration of arms) {
           if (spent >= runBudget) {
             fixed.onStop?.("The run budget was spent.");
             break run;

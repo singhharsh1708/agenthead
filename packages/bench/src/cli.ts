@@ -52,12 +52,25 @@ import {
   type AgentAdapter,
   type RunConfig,
 } from "./runner.js";
+import {
+  gradeRunDir,
+  isOracleAgent,
+  type SwebenchHelper,
+  ORACLE_AGENTS,
+  PythonHelper,
+  reportFromRunDirs,
+  runSwebench,
+} from "./swebench.js";
+import { renderSwebenchMarkdown } from "./swebench-report.js";
 import { renderValidation, validateTasks } from "./validate.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, loadTasks } from "./tasks.js";
 
 const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
        agenthead-bench validate --tasks <dir> [--cache-dir <dir>] [--check-timeout <seconds>] [--out <report.json>]
        agenthead-bench compare --team <report.json> --single <report.json> [--out comparison.json]
+       agenthead-bench swebench run [options]    run arms on SWE-bench Verified and grade them locally
+       agenthead-bench swebench grade --out-dir <dir>
+       agenthead-bench swebench report --run-dir <dir> [--run-dir <dir> ...] [--out <file>]
 
   --agent fake|claude|codex|team|single
                                        fake is offline (default); claude uses the API;
@@ -113,6 +126,27 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
   --cache-dir <dir>                    Parent directory for run-private repo caches
   --out <file>                         JSON report path (default report.json)
 
+swebench run takes the same agent, routing, pricing, budget and pack options, plus:
+  --instances <id,id,...> | --sample <n> [--seed <n>] [--repo <owner/name,...>]
+                                       Which Verified instances (default: --sample 10 --seed 0);
+                                       a sample is seeded and stratified by repo
+  --arms baseline,agenthead            Arms to run (default both; baseline sends no pack)
+  --localize graph                     Rank the pack with graph localization (indexes each checkout)
+  --require-repro                      Team, experimental and not model-tested: the verifier's repro
+                                       runs in the instance's Docker image
+  --image-exec                         Experimental, not model-tested, off by default: tell the agent
+                                       how to run code in that image (it was not shown to work inside
+                                       an agent's sandbox)
+  --keep-grading-logs                  Keep the harness's run directories (they name tests)
+  --label <name>                       Names the run in the report (default agent-model)
+  --out-dir <dir>                      Run directory (default swebench-run); rerun to resume
+  --no-grade                           Collect patches only; grade later with swebench grade
+  --build-workers, --grade-workers <n>  Image builds and graded instances in parallel (default 2 / 4)
+  --grade-timeout <seconds>            Per-instance test run (default 1800)
+  --home <dir>                         Dataset, mirror and image-log cache (~/.cache/agenthead-bench/swebench)
+  Validation agents, no model and no cost: --agent gold (reference patches), empty, touch.
+Needs Docker and uv; see docs/benchmarks.md#swe-bench-verified.
+
 Each task/repeat runs baseline and agenthead (core buildPack). The fake gets raw
 context in baseline; Claude and Codex start from the prompt alone and explore.
 The side-by-side Markdown table is written to stdout.
@@ -122,10 +156,21 @@ AGENTHEAD_BENCH_CODEX_BIN and AGENTHEAD_BENCH_MCP_BIN also apply.
 `;
 
 export interface CliOptions {
+  /** Replaces the Python helper, so tests need no Docker, uv or network. */
+  swebenchHelper?: SwebenchHelper;
   /** Replaces the Anthropic client, so tests never reach the network. */
   claudeClient?: MessagesClient;
   /** Inject fake conductor adapters for offline tests. */
   conductorAdapters?: readonly NativeAdapter[];
+}
+
+/** Repeated flags and comma-separated values both work. */
+const list = (values: readonly string[]) =>
+  values.flatMap((value) => value.split(",")).filter(Boolean);
+
+function parseLocalize(value: string): "graph" {
+  if (value !== "graph") throw new Error("--localize must be graph");
+  return value;
 }
 
 const bundledTasks = (set: string) =>
@@ -145,6 +190,11 @@ async function writeJsonReport(path: string, json: string): Promise<void> {
 }
 
 const numericFlags = new Set([
+  "--sample",
+  "--seed",
+  "--build-workers",
+  "--grade-workers",
+  "--grade-timeout",
   "--budget",
   "--budget-usd",
   "--repeats",
@@ -215,6 +265,23 @@ export async function runCli(
       "edit-tool": { type: "boolean", default: false },
       "prefix-cache": { type: "boolean", default: false },
       out: { type: "string", default: "report.json" },
+      instances: { type: "string", multiple: true },
+      sample: { type: "string" },
+      seed: { type: "string" },
+      repo: { type: "string", multiple: true },
+      arms: { type: "string" },
+      localize: { type: "string" },
+      "require-repro": { type: "boolean", default: false },
+      "image-exec": { type: "boolean", default: false },
+      "keep-grading-logs": { type: "boolean", default: false },
+      label: { type: "string" },
+      "out-dir": { type: "string", default: "swebench-run" },
+      "no-grade": { type: "boolean", default: false },
+      "build-workers": { type: "string" },
+      "grade-workers": { type: "string" },
+      "grade-timeout": { type: "string" },
+      "run-dir": { type: "string", multiple: true },
+      home: { type: "string" },
     },
   });
   if (values.help) {
@@ -271,10 +338,72 @@ export async function runCli(
     process.stdout.write(renderRoutedComparison(comparison));
     return;
   }
-  if (positionals.length !== 1 || positionals[0] !== "run") {
-    throw new Error("Expected 'run'. See --help for options.");
+  const swebench = positionals[0] === "swebench";
+  const helper = () =>
+    options.swebenchHelper ??
+    new PythonHelper({ ...(values.home ? { home: values.home } : {}) });
+  const count = (flag: string, value: string | undefined) => {
+    if (value === undefined) return undefined;
+    const n = Number(value);
+    if (!Number.isSafeInteger(n) || n < 0)
+      throw new Error(`${flag} must be a non-negative integer`);
+    return n;
+  };
+  if (swebench && positionals.length === 2 && positionals[1] === "grade") {
+    const report = await gradeRunDir({
+      outDir: values["out-dir"],
+      helper: helper(),
+      gradeWorkers: count("--grade-workers", values["grade-workers"]),
+      gradeTimeoutSeconds: count("--grade-timeout", values["grade-timeout"]),
+      buildWorkers: count("--build-workers", values["build-workers"]),
+      keepGradingLogs: values["keep-grading-logs"],
+      log: (line) => process.stderr.write(`swebench: ${line}\n`),
+    });
+    process.stdout.write(renderSwebenchMarkdown(report));
+    return;
+  }
+  if (swebench && positionals.length === 2 && positionals[1] === "report") {
+    if (!values["run-dir"]?.length)
+      throw new Error("swebench report requires --run-dir <dir>");
+    const report = await reportFromRunDirs(values["run-dir"]);
+    if (args.some((arg) => arg === "--out" || arg.startsWith("--out=")))
+      await writeJsonReport(values.out, JSON.stringify(report, null, 2) + "\n");
+    process.stdout.write(renderSwebenchMarkdown(report));
+    return;
+  }
+  if (
+    swebench
+      ? positionals.length !== 2 || positionals[1] !== "run"
+      : positionals.length !== 1 || positionals[0] !== "run"
+  ) {
+    throw new Error(
+      "Expected 'run' or 'swebench run|grade|report'. See --help for options.",
+    );
   }
   const { agent } = values;
+  if (!swebench) {
+    for (const flag of [
+      "instances",
+      "sample",
+      "seed",
+      "repo",
+      "arms",
+      "localize",
+      "require-repro",
+      "image-exec",
+      "keep-grading-logs",
+      "label",
+      "no-grade",
+      "build-workers",
+      "grade-workers",
+      "grade-timeout",
+      "home",
+    ] as const)
+      if (values[flag] !== undefined && values[flag] !== false)
+        throw new Error(`--${flag} applies only to the swebench command`);
+  }
+  if (isOracleAgent(agent) && !swebench)
+    throw new Error(`--agent ${agent} applies only to the swebench command`);
   if (values["run-command"] && agent !== "claude")
     throw new Error("--run-command applies only to --agent claude");
   if (values["allow-unsandboxed-run-command"] && !values["run-command"])
@@ -283,12 +412,21 @@ export async function runCli(
     agent !== "fake" &&
     agent !== "claude" &&
     agent !== "codex" &&
-    !isRoutedAgent(agent)
+    !isRoutedAgent(agent) &&
+    !isOracleAgent(agent)
   ) {
     throw new Error(
-      `Unknown agent '${agent}'. Available agents: fake, claude, codex, team, single.`,
+      `Unknown agent '${agent}'. Available agents: fake, claude, codex, team, single${swebench ? `, ${ORACLE_AGENTS.join(", ")}` : ""}.`,
     );
   }
+  if (swebench && !isRoutedAgent(agent) && !isOracleAgent(agent))
+    throw new Error(
+      `swebench supports --agent team or single, and the validation agents ${ORACLE_AGENTS.join(", ")}: the other agents get a task check that does not exist here, as the official harness grades after the run`,
+    );
+  if (values["require-repro"] && agent !== "team")
+    throw new Error(
+      "--require-repro needs --agent team: single verifies itself",
+    );
   if (
     values.permissions !== "read-only" &&
     values.permissions !== "workspace-write"
@@ -355,7 +493,9 @@ export async function runCli(
         : "routed-team"
       : agent === "claude"
         ? DEFAULT_CLAUDE_MODEL
-        : "fake");
+        : isOracleAgent(agent)
+          ? "oracle"
+          : "fake");
   let rates: Rates | undefined;
   let pricing: PricingTable | undefined;
   if (agent === "claude") {
@@ -373,6 +513,9 @@ export async function runCli(
         `Unsupported Claude model '${model}'. Supported: ${Object.keys(claudePricing).join(", ")}.`,
       );
     }
+  } else if (isOracleAgent(agent)) {
+    // Oracle agents call no model, so nothing is billed.
+    rates = { input: 0, output: 0, cached: 0 };
   } else {
     pricing =
       values.pricing === undefined
@@ -461,6 +604,9 @@ export async function runCli(
     ...(values["pack-layout"] === undefined
       ? {}
       : { packLayout: parsePackLayout(values["pack-layout"]) }),
+    ...(values.localize === undefined
+      ? {}
+      : { localize: parseLocalize(values.localize) }),
     ...(values.recite ? { recite: true } : {}),
     ...(agent === "fake" || routed
       ? { fakeRecover: values["fake-recover"] }
@@ -471,9 +617,11 @@ export async function runCli(
         : checkTimeoutSeconds * 1000,
   };
   if (routed) validateRoutedConfig(config);
-  const tasks = await loadTasks(
-    values.tasks ?? bundledTasks(agent === "fake" ? "dry-run" : "coding"),
-  );
+  const tasks = swebench
+    ? []
+    : await loadTasks(
+        values.tasks ?? bundledTasks(agent === "fake" ? "dry-run" : "coding"),
+      );
   // The key is read, and checked, before any task runs.
   const cancellation = new AbortController();
   const adapter: AgentAdapter = routed
@@ -525,6 +673,57 @@ export async function runCli(
   });
   let report;
   try {
+    if (swebench) {
+      const arms = (values.arms ?? "baseline,agenthead")
+        .split(",")
+        .map((arm) => arm.trim());
+      if (arms.some((arm) => arm !== "baseline" && arm !== "agenthead"))
+        throw new Error("--arms must list baseline and/or agenthead");
+      const seed = count("--seed", values.seed);
+      const sample =
+        count("--sample", values.sample) ?? (values.instances ? undefined : 10);
+      const label =
+        values.label ?? `${agent}-${model}`.replace(/[^A-Za-z0-9._+-]/g, "-");
+      const reproTemplate = values["repro-command"]?.trim().split(/\s+/);
+      running = runSwebench({
+        outDir: values["out-dir"],
+        helper: helper(),
+        adapter: observed,
+        config: {
+          ...config,
+          onStop: (reason) => {
+            stopReason = reason;
+          },
+        },
+        arms: arms as ("baseline" | "agenthead")[],
+        label,
+        select: {
+          ...(values.instances
+            ? { ids: list(values.instances) }
+            : { sample, seed: seed ?? 0 }),
+          ...(values.repo ? { repos: list(values.repo) } : {}),
+        },
+        localize: values.localize !== undefined,
+        requireRepro: values["require-repro"] || reproTemplate !== undefined,
+        ...(reproTemplate ? { reproCommand: reproTemplate } : {}),
+        imageExec: values["image-exec"],
+        keepGradingLogs: values["keep-grading-logs"],
+        grade: !values["no-grade"],
+        buildWorkers: count("--build-workers", values["build-workers"]),
+        gradeWorkers: count("--grade-workers", values["grade-workers"]),
+        gradeTimeoutSeconds: count("--grade-timeout", values["grade-timeout"]),
+        log: (line) => process.stderr.write(`swebench: ${line}\n`),
+      }).then((result) => {
+        if (stopReason)
+          process.stderr.write(
+            `agenthead-bench: stopped early: ${stopReason}\n`,
+          );
+        if (result) process.stdout.write(renderSwebenchMarkdown(result));
+        return [];
+      });
+      await running;
+      return;
+    }
     running = runTasks(tasks, observed, {
       ...config,
       onStop: (reason) => {
