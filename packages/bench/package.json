@@ -18,6 +18,11 @@
     "bin",
     "dist",
     "tasks",
+    "swebench/agenthead_swebench",
+    "swebench/swebench_cli.py",
+    "swebench/pyproject.toml",
+    "swebench/uv.lock",
+    "swebench/.python-version",
     "THIRD_PARTY_NOTICES.md"
   ],
   "dependencies": {

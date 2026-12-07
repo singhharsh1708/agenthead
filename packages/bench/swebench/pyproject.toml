@@ -1,0 +1,11 @@
+[project]
+name = "agenthead-swebench"
+version = "0.1.0"
+description = "Run AgentHead arms on SWE-bench Verified and grade them with the official harness, locally in Docker."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "datasets>=5.2.0",
+    # The harness is the grader, so its version is part of the result. 5.x grades
+    # from per-instance task Dockerfiles (see harness.py); 4.x is a different design.
+    "swebench==5.0.2",
+]
