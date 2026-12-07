@@ -2325,12 +2325,19 @@ With the flag on, the run does this:
 
 1. After planning, a verifier writes a reproduction test to
    `.agenthead/verify/<task>/repro.<ext>`. It runs in the verifier's disposable
-   copy and its edits are collected from there. The verifier must run on a model
-   that differs from the implementer's (`requireDistinctModel`, default true, so
-   two agents that share a model do not count as independent). Implementation does
-   not start if no such verifier is available.
+   copy and the repro directory is collected from there. Exactly one `repro.*`
+   file is allowed; two or more make the draft invalid. The verifier must run on a
+   model that differs from the implementer's (`requireDistinctModel`, default
+   true, so two agents that share a model do not count as independent). Models
+   compare by family: `opus`, `claude-opus-5-5`,
+   `anthropic/claude-opus-5-5-20261101` and `claude-opus-5-5[1m]` are one model,
+   `claude-sonnet-*` another. Other models compare by lowercase id without a
+   provider prefix, `-latest` or a date. Implementation does not start if no such
+   verifier is available.
 2. The conductor runs `--repro-command` (argv, no shell; `{file}` is the repro's
-   path) on a clean copy of the project before any change. It must fail with an
+   path) on a clean copy of the project before any change. The task's repro
+   directory is removed from that copy first, so a stale repro from an earlier run
+   cannot affect the base suite. It must fail with an
    assertion failure. A test that passes, times out, or fails on a syntax, import,
    collection or setup error is recorded as `repro_invalid` and the verifier
    writes another draft, up to two more times. After three invalid drafts the run
@@ -2347,17 +2354,27 @@ With the flag on, the run does this:
    change. A suite that passed on base and fails after stops the run with
    `regression`. A suite that already failed on base is recorded but not compared.
 
-Failure is an assertion failure when the exit status is nonzero, the output has no
-load-error signature (`SyntaxError`, `Cannot find module`, `ImportError`,
-`collection error`, `No test files found` and similar) and matches
-`AssertionError`, `assert`, `assertion failed` or `expect(received)`. That covers
-vitest, jest, `node:test`, pytest and Rust. Programmatic callers can supply
-`assertionPattern` for other runners.
+A failure counts as an assertion failure when the exit status is nonzero, no
+line of the output is a load or setup error, and some line is an assertion marker.
+Load errors are matched only on a line that starts with the error (after pytest's
+`E` gutter or `Error:`), so a path or an echoed `assert` line cannot trigger them:
+`SyntaxError`, `ReferenceError`, `ImportError`, `ModuleNotFoundError`, `NameError`,
+`AttributeError ... has no attribute`, `Cannot find module`, `ERR_MODULE_NOT_FOUND`,
+`ENOENT`, `Failed to resolve import`, TypeScript `error TS...`, and runner
+messages such as `No test files found`. Assertion markers are per framework:
+`AssertionError` (node:assert, unittest, vitest), pytest `E   assert ...`, jest and
+vitest `expect(received)`, Rust ``assertion `left ...` failed`` and
+`assertion failed`, and Go `--- FAIL:`. A load error wins over an assertion marker.
+`--assertion-pattern <regex>` (case-insensitive; write `--assertion-pattern=<regex>`
+if it starts with a dash) replaces the markers for other runners but not the load
+error check. A Go test that panics also prints `--- FAIL:` and is accepted.
 
 **Protected tests.** Files that exist before an implementer call and match
 `--protected-tests` (repeatable; default `**/*.test.*`, `**/*.spec.*`, `**/test/**`,
 `**/tests/**`, `**/__tests__/**`, `**/test_*.py`, `**/*_test.py`, `**/*_test.go`)
-may not change. A modified, deleted or mode-changed protected file stops the run
+may not change. Only files that existed when the run started are protected: a test
+file an implementer created earlier in the same run may be edited. A modified,
+deleted or mode-changed protected file stops the run
 with status `block` and a reason starting `blocked_protected_edit`, naming the
 files, before any review or fallback. New test files are allowed. The conductor
 records each file's hash before and after in the ledger and does not roll the edit
@@ -2375,17 +2392,30 @@ line `SPEC_CONFLICT: <why>`. The run then stops with `block` and a reason starti
 `baseDigest` and `afterDigest` (SHA-256 over the project files before and after
 the change; the change is not committed, so these stand in for an "after" SHA),
 `reproPath`, `reproHash`, the author's agent and model, the base and after exit
-codes, `regenerations`, and any protected edits. The ledger gets `executed` checks
+codes, `regenerations`, and any protected edits. The repro stays in the project
+directory only when the run ends in SHIP. On any other ending (block, failed,
+budget) the conductor deletes `.agenthead/verify/<task>/` from your working tree;
+the repro remains in the ledger fact. The ledger gets `executed` checks
 for the repro on base (nonzero exit), the repro after the change and the suite
 runs, each with its output archived, plus a fact holding the repro's file contents
 and hashes. Because these checks are run by the conductor, a SHIP with a passing
 repro after the last change can make `ledger.verified` true. Verifier calls that
 write the repro show `purpose: "repro"` in `attempts`.
 
-The repro and suite commands run in disposable copies with your user's access, like
-the agents. They run unsandboxed, and the repro is code an agent wrote, so use this
-on projects where you would already let an agent run checks. `agenthead run` with
-`--require-repro` needs `--repro-command`; the other flags need `--require-repro`.
+**Where the commands run.** The repro and regression commands are not covered by
+the Claude verifier sandbox. The conductor runs them itself, as your user, with
+your user's file and network access, in disposable copies of the project, and the
+repro is code an agent wrote. Use `--require-repro` only on projects where you
+would already let an agent run checks. The conductor removes provider API keys
+(`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `CODEX_API_KEY`,
+`CURSOR_API_KEY`, `DEVIN_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`) from their
+environment and redacts environment credentials from their output; the rest of
+your environment is passed through. Commands run with no shell, in their own
+process group: a timeout (`timeoutMs`, default 300 s) kills the whole group,
+grandchildren included, and Ctrl-C or SIGTERM on `agenthead run` stops them
+before it exits. On Windows, PATH shims such as `npx` are resolved like agent
+binaries. `agenthead run` with `--require-repro` needs `--repro-command`; the
+other flags need `--require-repro`.
 Programmatic callers pass `repro: { command, regressionCommand, protectedGlobs,
 allowTestEdits, requireDistinctModel, timeoutMs, assertionPattern }` in
 `RunTaskOptions`. There is no routing-file key yet.
@@ -2470,6 +2500,7 @@ are also recorded as inferences.
 | `--regression-command`     | none                      | Optional suite run on base and after; a pass on base must stay a pass.                                   |
 | `--protected-tests <glob>` | common test globs         | Test paths the implementer may not edit; repeatable.                                                     |
 | `--allow-test-edits`       | off                       | Permit protected edits; they are recorded as evidence.                                                   |
+| `--assertion-pattern`      | built-in markers          | Regex that replaces the assertion markers for the base-failure check.                                    |
 
 Before dispatch, the conductor checks whether the estimated prompt fits the
 remaining budget. After each call, budget consumption is

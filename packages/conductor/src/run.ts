@@ -37,6 +37,7 @@ import { parseReview, reviewerVerdict, type Review } from "./review.js";
 import { responseText } from "./response.js";
 import { messageTail, scrubFinalMessage } from "./output.js";
 import { verificationWorkspace } from "./verification-workspace.js";
+import { runCheckCommand } from "./check-command.js";
 import {
   DEFAULT_PROTECTED_GLOBS,
   DEFAULT_REPRO_TIMEOUT_MS,
@@ -50,7 +51,7 @@ import {
   reproEntry,
   reproHash,
   reproSha256,
-  runCommand,
+  modelKey,
   specConflict,
   tail,
   validateReproOptions,
@@ -299,7 +300,8 @@ export async function runTask(
   // With distinct models required, a verifier may not share any model with an
   // implementer or a writer, whatever agent runs it.
   const barredModels = new Set<string>();
-  const modelOf = (step: RunStep) => step.model.toLowerCase();
+  const modelOf = (step: RunStep) =>
+    distinctModels ? modelKey(step.model) : step.model.toLowerCase();
   const sameModel = (a: RunStep, b: RunStep) =>
     identity(a) === identity(b) ||
     (distinctModels && modelOf(a) === modelOf(b));
@@ -311,6 +313,9 @@ export async function runTask(
     set.add(identity(step));
     barredModels.add(modelOf(step));
   };
+  // Files an implementer created during this run; only files that existed when
+  // the run started are protected.
+  const createdInRun = new Set<string>();
   let reproState: ReproSummary | undefined;
   let reproFiles: ReproFile[] = [];
   let reproDir = "";
@@ -325,6 +330,14 @@ export async function runTask(
   let trustedLedger = store.taskStatus(taskId);
 
   function finish(status: RunSummary["status"], reason: string): RunSummary {
+    // The repro stays archived in the ledger; only a SHIP leaves it in the project.
+    if (reproDir && status !== "ship") {
+      try {
+        rmSync(join(cwd, reproDir), { recursive: true, force: true });
+      } catch {
+        /* best effort: the evidence is in the ledger */
+      }
+    }
     if (!storageFailure)
       store.ledgerAdd({
         kind: "inference",
@@ -606,11 +619,15 @@ export async function runTask(
         stderr: result?.stderrTail,
       }),
     });
-    // Only files that existed before this call count: adding a test is fine,
+    // Only files that existed before the run count: adding a test is fine,
     // changing or deleting an existing one is not.
     if (repro && step.role === "implement") {
+      for (const file of delta.files)
+        if (!before.has(file) && afterSnapshot.has(file))
+          createdInRun.add(file);
       const touched = delta.files.filter(
-        (file) => before.has(file) && isProtected(file),
+        (file) =>
+          before.has(file) && isProtected(file) && !createdInRun.has(file),
       );
       if (touched.length) {
         const shown = touched.map(clean);
@@ -852,18 +869,22 @@ export async function runTask(
         let regression: ReproCommandResult | undefined;
         let result: ReproCommandResult;
         try {
-          // Suite first, so the draft itself is not part of what it measures.
+          // Suite first, so the draft itself is not part of what it measures. A
+          // stale repro directory from an earlier run of this task would fail
+          // the suite on base and silently disable the regression gate.
+          rmSync(join(workspace.cwd, reproDir), {
+            recursive: true,
+            force: true,
+          });
           if (repro!.regressionCommand)
-            regression = await runCommand(
-              repro!.regressionCommand,
-              workspace.cwd,
-              reproTimeout,
-            );
+            regression = await runCheckCommand(repro!.regressionCommand, {
+              cwd: workspace.cwd,
+              timeoutMs: reproTimeout,
+            });
           writeRepro(workspace.cwd, reproDir, draft.files);
-          result = await runCommand(
+          result = await runCheckCommand(
             renderCommand(repro!.command, entry.path),
-            workspace.cwd,
-            reproTimeout,
+            { cwd: workspace.cwd, timeoutMs: reproTimeout },
           );
         } finally {
           workspace.dispose();
@@ -937,17 +958,15 @@ export async function runTask(
       // Use the conductor's own bytes, whatever is in the project directory.
       rmSync(join(workspace.cwd, reproDir), { recursive: true, force: true });
       if (repro!.regressionCommand)
-        regression = await runCommand(
-          repro!.regressionCommand,
-          workspace.cwd,
-          reproTimeout,
-        );
+        regression = await runCheckCommand(repro!.regressionCommand, {
+          cwd: workspace.cwd,
+          timeoutMs: reproTimeout,
+        });
       writeRepro(workspace.cwd, reproDir, reproFiles);
-      result = await runCommand(
-        renderCommand(repro!.command, reproPath),
-        workspace.cwd,
-        reproTimeout,
-      );
+      result = await runCheckCommand(renderCommand(repro!.command, reproPath), {
+        cwd: workspace.cwd,
+        timeoutMs: reproTimeout,
+      });
     } finally {
       workspace.dispose();
     }

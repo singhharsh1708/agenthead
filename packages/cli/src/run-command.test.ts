@@ -693,6 +693,18 @@ it.each([
   [["task", "--allow-test-edits"], "--require-repro"],
   [["task", "--require-repro", "--repro-command", "node check"], "{file}"],
   [["task", "--require-repro", "--repro-command", "node '{file}"], "quote"],
+  [["task", "--assertion-pattern", "x"], "--require-repro"],
+  [
+    [
+      "task",
+      "--require-repro",
+      "--repro-command",
+      "node {file}",
+      "--assertion-pattern",
+      "(",
+    ],
+    "valid regex",
+  ],
 ])("rejects repro flags %j before dispatch", (args, message) => {
   const result = invoke(args);
   expect(result.code).toBe(2);

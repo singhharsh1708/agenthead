@@ -8,6 +8,7 @@ import type { AgentAdapter } from "./adapters.js";
 import {
   globToRegExp,
   isAssertionFailure,
+  modelKey,
   protectedMatcher,
   specConflict,
 } from "./repro.js";
@@ -32,27 +33,95 @@ describe("repro helpers", () => {
     expect(globToRegExp("a?.txt").test("a/.txt")).toBe(false);
   });
 
-  it("separates assertion failures from load errors", () => {
-    const run = (output: string, exitCode: number | null = 1) => ({
-      command: "x",
-      exitCode,
-      timedOut: false,
-      output,
-    });
-    expect(isAssertionFailure(run("AssertionError: expected 1 to be 2"))).toBe(
+  const failing = (output: string, exitCode: number | null = 1) => ({
+    command: "x",
+    exitCode,
+    timedOut: false,
+    output,
+  });
+
+  it.each([
+    [
+      "node:assert",
+      "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal",
+    ],
+    [
+      "vitest, with a load-error phrase inside the message",
+      " FAIL  a.test.ts > a\nAssertionError: expected 'Unexpected token' to be 'x'",
+    ],
+    [
+      "pytest assert line",
+      ">       assert f() == 2\nE       assert 1 == 2\nE        +  where 1 = f()",
+    ],
+    ["pytest AssertionError", "E   AssertionError: boom"],
+    ["jest", "expect(received).toBe(expected) // Object.is equality"],
+    [
+      "rust assert_eq",
+      "thread 'x' panicked at src/lib.rs:1:\nassertion `left == right` failed",
+    ],
+    ["rust assert!", "thread 'x' panicked\nassertion failed: x == 1"],
+    ["go", "--- FAIL: TestX (0.00s)\n    x_test.go:9: got 1, want 2"],
+    ["unittest", "AssertionError: 1 != 2"],
+  ])("accepts an assertion failure: %s", (_name, output) => {
+    expect(isAssertionFailure(failing(output))).toBe(true);
+  });
+
+  it.each([
+    [
+      "pytest AttributeError under an echoed assert",
+      ">       assert foo.bar == 1\nE       AttributeError: module 'foo' has no attribute 'bar'",
+    ],
+    [
+      "pytest NameError under an echoed assert",
+      ">       assert helper() == 1\nE       NameError: name 'helper' is not defined",
+    ],
+    [
+      "ENOENT with assert in the path",
+      "Error: ENOENT: no such file or directory, open '/work/assert/data.json'",
+    ],
+    ["a path with assert and no marker", "failed in /work/assert/run.sh"],
+    ["ModuleNotFoundError", "E   ModuleNotFoundError: No module named 'x'"],
+    ["ImportError", "E   ImportError: cannot import name 'y'"],
+    ["SyntaxError", "SyntaxError: Unexpected token '}'"],
+    ["Cannot find module", "Error: Cannot find module './x.js'"],
+    [
+      "ERR_MODULE_NOT_FOUND",
+      "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/x.mjs'",
+    ],
+    ["vite import", "Error: Failed to resolve import './x' from 'a.test.ts'"],
+    ["TypeScript", "a.ts(1,2): error TS2304: Cannot find name 'x'."],
+    ["go build failure", "FAIL\tpkg [build failed]"],
+    ["no tests", "No test files found"],
+  ])("rejects a load or setup error: %s", (_name, output) => {
+    expect(isAssertionFailure(failing(output))).toBe(false);
+  });
+
+  it("needs a failing, finished run and honors a custom pattern", () => {
+    expect(isAssertionFailure(failing("AssertionError", 0))).toBe(false);
+    expect(isAssertionFailure(failing("AssertionError", null))).toBe(false);
+    expect(
+      isAssertionFailure({ ...failing("AssertionError"), timedOut: true }),
+    ).toBe(false);
+    expect(isAssertionFailure(failing("mismatch on line 3"), "mismatch")).toBe(
       true,
     );
-    expect(isAssertionFailure(run("E   assert 1 == 2"))).toBe(true);
-    expect(isAssertionFailure(run("expect(received).toBe(expected)"))).toBe(
-      true,
-    );
-    expect(isAssertionFailure(run("Error: Cannot find module './x'"))).toBe(
-      false,
-    );
-    expect(isAssertionFailure(run("SyntaxError: AssertionError"))).toBe(false);
-    expect(isAssertionFailure(run("AssertionError", 0))).toBe(false);
-    expect(isAssertionFailure(run("AssertionError", null))).toBe(false);
-    expect(isAssertionFailure(run("--- FAIL: TestX"), "--- FAIL")).toBe(true);
+    // A custom pattern does not excuse a load error.
+    expect(
+      isAssertionFailure(failing("SyntaxError: mismatch"), "mismatch"),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["opus", "claude-opus"],
+    ["claude-opus-5-5", "claude-opus"],
+    ["Claude-Opus-5-5[1m]", "claude-opus"],
+    ["anthropic/claude-opus-5-5-20261101", "claude-opus"],
+    ["us.anthropic.claude-sonnet-5-5-v1:0", "claude-sonnet"],
+    ["claude-haiku-5-5", "claude-haiku"],
+    ["gpt-6.1-sol", "gpt-6.1-sol"],
+    ["openai/gpt-6.1-sol-latest", "gpt-6.1-sol"],
+  ])("normalizes model %s", (model, key) => {
+    expect(modelKey(model)).toBe(key);
   });
 
   it("reads the escape hatch", () => {
@@ -104,6 +173,8 @@ const reproSource = (expected: string) =>
 interface Script {
   /** Expected value in each repro draft, in order; the last one repeats. */
   drafts?: string[];
+  /** A second repro.* file next to the first. */
+  extraFile?: boolean;
   /** Syntax-broken draft instead of an assertion. */
   brokenDraft?: boolean;
   /** Implementer behavior per call, in order; the last one repeats. */
@@ -138,6 +209,11 @@ function fake(script: Script = {}) {
           join(options.cwd, directory, "repro.mjs"),
           script.brokenDraft ? "this is not (valid" : reproSource(expected),
         );
+        if (script.extraFile)
+          await writeFile(
+            join(options.cwd, directory, "repro.other.mjs"),
+            reproSource("fixed"),
+          );
         message = "Checks that value.txt is fixed.";
       } else if (kind === "implement") {
         const steps = script.implement ?? [
@@ -509,6 +585,90 @@ describe("runTask with a required repro", () => {
     expect(summary.status).toBe("block");
     expect(summary.reason).toMatch(/^regression: /);
     expect(summary.repro!.regression).toEqual({ base: 0, after: 1 });
+  });
+
+  it("rejects a draft with more than one repro file", async () => {
+    const { summary } = await run({ extraFile: true });
+    expect(summary.status).toBe("block");
+    expect(summary.reason).toContain("More than one repro.* file");
+    expect(summary.repro!.outcome).toBe("repro_invalid");
+  });
+
+  it("removes a stale repro directory before the base suite runs", async () => {
+    const stale = join(cwd, ".agenthead", "verify", "stale-task");
+    await mkdir(stale, { recursive: true });
+    await writeFile(join(stale, "repro.mjs"), "// left over\n");
+    await writeFile(
+      join(cwd, "suite.mjs"),
+      'import { existsSync } from "node:fs";\nprocess.exit(existsSync(".agenthead/verify/stale-task") ? 1 : 0);\n',
+    );
+    const { summary } = await run(
+      {},
+      {
+        taskId: "stale-task",
+        repro: repro({ regressionCommand: [process.execPath, "suite.mjs"] }),
+      },
+    );
+    // With the stale file in the base copy the suite would fail there and the
+    // comparison would be skipped.
+    expect(summary.repro!.regression).toEqual({ base: 0, after: 0 });
+    expect(summary.status).toBe("ship");
+  });
+
+  it("leaves the repro in the project only after a SHIP", async () => {
+    const directory = join(cwd, ".agenthead", "verify");
+    const shipped = await run({}, { taskId: "kept" });
+    expect(shipped.summary.status).toBe("ship");
+    await readFile(join(directory, "kept", "repro.mjs"), "utf8");
+    await writeFile(join(cwd, "value.txt"), "broken");
+    const blocked = await run(
+      {
+        implement: [
+          (root) => writeFile(join(root, "value.txt"), "still wrong"),
+        ],
+      },
+      { taskId: "dropped", maxRounds: 0 },
+    );
+    expect(blocked.summary.status).toBe("block");
+    await expect(
+      readFile(join(directory, "dropped", "repro.mjs"), "utf8"),
+    ).rejects.toThrow();
+    // The repro is still recoverable from the ledger.
+    expect(
+      blocked.entries.some((entry) => entry.text?.includes('"event":"repro"')),
+    ).toBe(true);
+  });
+
+  it("lets an implementer keep editing a test file it created in this run", async () => {
+    const { summary } = await run({
+      implement: [
+        async (root) => {
+          await writeFile(join(root, "value.txt"), "still wrong");
+          await writeFile(join(root, "test", "mine.test.js"), "// v1\n");
+        },
+        async (root) => {
+          await writeFile(join(root, "value.txt"), "fixed");
+          await writeFile(join(root, "test", "mine.test.js"), "// v2\n");
+        },
+      ],
+    });
+    expect(summary.status).toBe("ship");
+    expect(summary.fixRounds).toBe(1);
+    expect(summary.repro!.protectedEdits).toBeUndefined();
+  });
+
+  it("treats a model alias as the implementer's model", async () => {
+    const { summary } = await run(
+      {},
+      {},
+      {
+        plan: "planner-model",
+        implement: "opus",
+        verify: "anthropic/claude-opus-5-5-20261101",
+      },
+    );
+    expect(summary.status).toBe("failed");
+    expect(summary.reason).toContain("different agent/model verifier");
   });
 
   it("rejects invalid options and self-verification", async () => {

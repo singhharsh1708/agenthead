@@ -10,6 +10,9 @@
   protected test files (`--protected-tests`, `--allow-test-edits`) stop the run
   with `blocked_protected_edit`, and an implementer can stop with `spec_conflict`.
   The summary's `repro` object and the ledger record base-fail and after-pass.
+  Repro and suite commands run in their own process group (a timeout or Ctrl-C
+  kills the whole tree) without provider API keys; `agenthead run` now stops
+  running agents on SIGINT and SIGTERM.
   Runs without the flag are unchanged.
 - Bench: report verified successes and cost per verified success next to cost per
   success; `--repro-command` on team runs requires the repro to verify.

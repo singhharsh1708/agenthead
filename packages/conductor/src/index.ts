@@ -53,6 +53,12 @@ export {
 } from "./run.js";
 
 export {
+  runCheckCommand,
+  checkEnvironment,
+  type CheckCommandOptions,
+  type CheckCommandResult,
+} from "./check-command.js";
+export {
   DEFAULT_PROTECTED_GLOBS,
   MAX_REPRO_REGENERATIONS,
   type ReproOptions,

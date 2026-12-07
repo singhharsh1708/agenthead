@@ -77,6 +77,7 @@ export const help = `Usage: agenthead <command> [options]
       --protected-tests <glob>            Test paths the implementer may not edit (repeatable;
                                           default: common test globs)
       --allow-test-edits                  Permit protected edits; they are recorded as evidence
+      --assertion-pattern <regex>         Replace the built-in assertion markers (case-insensitive)
   parallel <plan.json>                    Run independent parts in isolated git worktrees,
                                           then merge serially. See docs/conductor-parallel.md.
   ledger add <kind> --task <id> ...       Record a fact, inference, change, check or claim for

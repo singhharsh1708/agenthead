@@ -1,3 +1,4 @@
+import { constants } from "node:os";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,6 +13,7 @@ import {
   agentRegistry,
   discoverAgents,
   DevinAgentAdapter,
+  killActiveAgents,
   runTask,
   type AgentAdapter,
   type RunDependencies,
@@ -157,6 +159,7 @@ export async function conductorRun(
     "regression-command": { type: "string" },
     "protected-tests": { type: "string", multiple: true },
     "allow-test-edits": { type: "boolean" },
+    "assertion-pattern": { type: "string" },
   });
   const [task, ...extra] = positionals;
   if (!task?.trim() || extra.length)
@@ -206,6 +209,7 @@ export async function conductorRun(
     "regression-command",
     "protected-tests",
     "allow-test-edits",
+    "assertion-pattern",
   ] as const)
     if (values[flag] !== undefined && !values["require-repro"])
       throw new UsageError(`--${flag} requires --require-repro`);
@@ -232,9 +236,28 @@ export async function conductorRun(
         ? { protectedGlobs: values["protected-tests"] }
         : {}),
       ...(values["allow-test-edits"] ? { allowTestEdits: true } : {}),
+      ...(values["assertion-pattern"] === undefined
+        ? {}
+        : { assertionPattern: values["assertion-pattern"] }),
     };
+    if (repro.assertionPattern !== undefined)
+      try {
+        new RegExp(repro.assertionPattern);
+      } catch {
+        throw new UsageError("--assertion-pattern must be a valid regex");
+      }
   }
   const store = openStore(ctx);
+  // Agents and repro commands run in their own process groups, which a
+  // terminal's Ctrl-C does not reach: stop them before exiting.
+  const stop = (["SIGINT", "SIGTERM"] as const).map((signal) => {
+    const handler = () => {
+      killActiveAgents();
+      process.exit(128 + constants.signals[signal]);
+    };
+    process.on(signal, handler);
+    return [signal, handler] as const;
+  });
   try {
     const summary = await runTask(
       {
@@ -276,6 +299,7 @@ export async function conductorRun(
     );
     return summary.status === "ship" ? 0 : 1;
   } finally {
+    for (const [signal, handler] of stop) process.off(signal, handler);
     store.close();
   }
 }

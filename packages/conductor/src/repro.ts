@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   lstatSync,
@@ -10,6 +9,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Snapshot } from "./changes.js";
+import type { CheckCommandResult } from "./check-command.js";
 
 /** Test files an implementer may not edit unless `allowTestEdits` is set. */
 export const DEFAULT_PROTECTED_GLOBS: readonly string[] = [
@@ -29,7 +29,6 @@ export const MAX_REPRO_REGENERATIONS = 2;
 export const DEFAULT_REPRO_TIMEOUT_MS = 300_000;
 const MAX_FILES = 10;
 const MAX_FILE_BYTES = 64 * 1024;
-const OUTPUT_BYTES = 64 * 1024;
 
 export interface ReproOptions {
   /**
@@ -66,12 +65,7 @@ export type ReproOutcome =
   | "blocked_protected_edit"
   | "spec_conflict";
 
-export interface ReproCommandResult {
-  command: string;
-  exitCode: number | null;
-  timedOut: boolean;
-  output: string;
-}
+export type ReproCommandResult = CheckCommandResult;
 
 export interface ReproSummary {
   outcome: ReproOutcome;
@@ -103,6 +97,28 @@ export interface ReproFile {
 
 const sha256 = (value: Buffer | string) =>
   createHash("sha256").update(value).digest("hex");
+
+/**
+ * Compare models by family, so an alias and a dated or provider-prefixed id of
+ * the same Claude model count as one: `opus`, `claude-opus-5-5`,
+ * `anthropic/claude-opus-5-5-20261101` and `claude-opus-5-5[1m]` all become
+ * `claude-opus`. Other models compare by lowercase id, minus a provider prefix,
+ * a `-latest` suffix, an eight-digit date and a bracketed suffix.
+ */
+export function modelKey(model: string): string {
+  const id = model
+    .trim()
+    .toLowerCase()
+    .replace(/\[[^\]]*\]$/, "")
+    .replace(
+      /^(?:[a-z0-9-]+\/|(?:us|eu|apac|global)\.anthropic\.|anthropic\.)/,
+      "",
+    )
+    .replace(/-v\d+:\d+$/, "")
+    .replace(/(?:-latest|-\d{8})$/, "");
+  const family = /^(?:claude-)?(haiku|sonnet|opus)(?:$|[-.\d])/.exec(id);
+  return family ? `claude-${family[1]}` : id;
+}
 
 /** Names a task's repro directory; never trusts the task ID as a path. */
 export function reproDirectory(taskId: string): string {
@@ -191,14 +207,29 @@ export function reproHash(files: readonly ReproFile[]): string {
   return hash.digest("hex");
 }
 
-/** The file the command runs: the first `repro.*` in the repro directory. */
+/** The `repro.*` files directly in the repro directory; exactly one is run. */
+export function reproEntries(
+  files: readonly ReproFile[],
+  directory: string,
+): ReproFile[] {
+  return files
+    .filter((file) => {
+      const name = file.path.slice(directory.length + 1);
+      return (
+        file.path.startsWith(`${directory}/`) &&
+        !name.includes("/") &&
+        name.startsWith("repro.")
+      );
+    })
+    .sort((a, b) => a.path.localeCompare(b.path));
+}
+
 export function reproEntry(
   files: readonly ReproFile[],
   directory: string,
 ): ReproFile | undefined {
-  return [...files]
-    .sort((a, b) => a.path.localeCompare(b.path))
-    .find((file) => file.path.startsWith(`${directory}/repro.`));
+  const entries = reproEntries(files, directory);
+  return entries.length === 1 ? entries[0] : undefined;
 }
 
 /** Read the repro the verifier wrote. Anything but plain small files is refused. */
@@ -222,8 +253,13 @@ export function collectRepro(root: string, directory: string): ReproFile[] {
       throw new Error(`Repro has more than ${MAX_FILES} files`);
   };
   walk(directory);
-  if (!reproEntry(files, directory))
+  const entries = reproEntries(files, directory);
+  if (!entries.length)
     throw new Error(`No repro.* file was written in ${directory}/`);
+  if (entries.length > 1)
+    throw new Error(
+      `More than one repro.* file in ${directory}/ (${entries.map((e) => e.path.slice(directory.length + 1)).join(", ")}); write exactly one`,
+    );
   return files;
 }
 
@@ -245,67 +281,64 @@ export function renderCommand(argv: readonly string[], file: string): string[] {
   return argv.map((part) => part.replaceAll("{file}", file));
 }
 
-/** Run argv with no shell; exit status and combined output tail are kept. */
-export function runCommand(
-  argv: readonly string[],
-  cwd: string,
-  timeoutMs: number,
-): Promise<ReproCommandResult> {
-  const [binary, ...args] = argv;
-  const command = argv.join(" ");
-  return new Promise((done) => {
-    execFile(
-      binary!,
-      args,
-      {
-        cwd,
-        timeout: timeoutMs,
-        killSignal: "SIGKILL",
-        maxBuffer: 16 * 1024 * 1024,
-        encoding: "utf8",
-        env: process.env,
-      },
-      (error, stdout, stderr) => {
-        const failure = error as
-          (NodeJS.ErrnoException & { killed?: boolean; code?: unknown }) | null;
-        const text = `${stdout ?? ""}${stderr ?? ""}`;
-        const tail =
-          text.length > OUTPUT_BYTES ? text.slice(-OUTPUT_BYTES) : text;
-        done({
-          command,
-          exitCode: !failure
-            ? 0
-            : typeof failure.code === "number"
-              ? failure.code
-              : null,
-          timedOut: Boolean(failure?.killed),
-          output:
-            failure && typeof failure.code === "string" && !text
-              ? `${failure.code}: ${failure.message}`
-              : tail,
-        });
-      },
-    );
-  });
+// Load, import and setup errors, matched on a line that starts with the error
+// itself (after pytest's "E" gutter and node's "Error:" prefix). A path or an
+// echoed source line that merely contains one of these words does not count.
+const LOAD_ERROR_LINES: readonly RegExp[] = [
+  /^(?:[\w.]+\.)?(?:SyntaxError|ReferenceError|IndentationError|ImportError|ModuleNotFoundError|NameError)\b/,
+  /^AttributeError\b.*\bhas no attribute\b/,
+  /^Cannot find (?:module|package)\b/,
+  /^Error \[ERR_(?:MODULE_NOT_FOUND|UNSUPPORTED_DIR_IMPORT|REQUIRE_ESM)\]/,
+  /^ERR_MODULE_NOT_FOUND\b/,
+  /^ENOENT\b/,
+  /^Failed to (?:resolve import|load url|load module)\b/,
+  /^(?:Transform failed|No test files found|ERROR collecting|ERROR: file or directory not found)\b/,
+  /^(?:collected 0 items|no tests? (?:found|collected))\b/i,
+  /^=+ ERRORS =+$/,
+  /\berror TS\d+:/,
+];
+
+// Assertion failures, matched per framework: node:assert, unittest and vitest
+// (AssertionError), pytest (an "E" line that starts with assert), jest and
+// vitest (expect(received)), Rust (assertion `left ...` failed) and Go.
+const ASSERTION_LINES: readonly RegExp[] = [
+  /^(?:Error:\s+)?(?:[\w.]+\.)?AssertionError\b/,
+  /^E\s+\+?\s*assert\b/,
+  /^expect\(received\)/,
+  /\bassertion (?:`left|failed)/,
+  /^--- FAIL:/,
+];
+
+function errorLine(line: string): string {
+  return line.trim().replace(/^(?:E\s+|>\s*|Uncaught\s+|Error:\s+)+/, "");
 }
 
-// A run that cannot even load the test is not a demonstration of the bug.
-const NOT_AN_ASSERTION =
-  /SyntaxError|ReferenceError|Cannot find (?:module|package)|ERR_MODULE_NOT_FOUND|ModuleNotFoundError|ImportError|Failed to resolve import|Failed to load (?:url|module)|collection error|No test files found|no tests? (?:found|collected)|error TS\d+|Transform failed|Unexpected token/i;
-const DEFAULT_ASSERTION =
-  /AssertionError|AssertError|assertion (?:failed|`)|expect\(received\)|\bassert\b/i;
-
-/** True only for a failing run caused by an assertion, not a load or setup error. */
+/**
+ * True only for a failing run caused by an assertion, not a load or setup
+ * error. Load errors win: a pytest AttributeError under an echoed `assert`
+ * line is not an assertion failure. `pattern` replaces the assertion markers.
+ */
 export function isAssertionFailure(
   result: ReproCommandResult,
   pattern?: string,
 ): boolean {
   if (result.timedOut || result.exitCode === null || result.exitCode === 0)
     return false;
-  if (NOT_AN_ASSERTION.test(result.output)) return false;
-  return (pattern ? new RegExp(pattern, "i") : DEFAULT_ASSERTION).test(
-    result.output,
-  );
+  const lines = result.output.split(/\r?\n/);
+  if (
+    lines.some((line) =>
+      LOAD_ERROR_LINES.some((load) => load.test(errorLine(line))),
+    )
+  )
+    return false;
+  if (pattern) return new RegExp(pattern, "i").test(result.output);
+  return lines.some((line) => {
+    // pytest's gutter is part of the marker; the other patterns want it gone.
+    const trimmed = line.trim();
+    return ASSERTION_LINES.some(
+      (marker) => marker.test(trimmed) || marker.test(errorLine(line)),
+    );
+  });
 }
 
 /** `SPEC_CONFLICT: reason` on its own line is the implementer's way out. */
