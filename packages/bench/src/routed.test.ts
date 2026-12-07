@@ -31,7 +31,12 @@ import {
   type Report,
   type RoutedComparison,
 } from "./report.js";
-import { RoutedAgentAdapter, denyRules, withDenyRules } from "./routed.js";
+import {
+  RoutedAgentAdapter,
+  denyRules,
+  rulePath,
+  withDenyRules,
+} from "./routed.js";
 import {
   benchRoute,
   parseBenchRouting,
@@ -897,5 +902,18 @@ describe("leak guard", () => {
     const untouched = ["-p"];
     withDenyRules(untouched, []);
     expect(untouched).toEqual(["-p"]);
+  });
+});
+
+describe("rulePath", () => {
+  it("writes absolute POSIX paths with a leading //", () => {
+    expect(rulePath("/home/a/cache")).toBe("//home/a/cache");
+  });
+  it("normalises Windows drive paths to //c/... form", () => {
+    expect(rulePath("C:\\Users\\a\\cache")).toBe("//c/Users/a/cache");
+    expect(rulePath("D:/x/y")).toBe("//d/x/y");
+  });
+  it("keeps relative paths relative", () => {
+    expect(rulePath("cache\\dir")).toBe("cache/dir");
   });
 });

@@ -18,7 +18,7 @@ import { runCli } from "./cli.js";
 import { calculateCost, type PricingTable } from "./pricing.js";
 import { type Report } from "./report.js";
 import { parseBenchRouting, type BenchRouting } from "./routing-config.js";
-import { RoutedAgentAdapter } from "./routed.js";
+import { RoutedAgentAdapter, rulePath } from "./routed.js";
 import { runTasks } from "./runner.js";
 import { loadTasks } from "./tasks.js";
 
@@ -444,10 +444,10 @@ it("gives every Claude call deny rules for the guarded paths, merged into the ve
     expect(call.args.filter((arg) => arg === "--settings")).toHaveLength(1);
     expect(settings.permissions.deny).toEqual(
       expect.arrayContaining([
-        `Read(/${guarded}/**)`,
-        `Grep(/${guarded}/**)`,
-        `Glob(/${guarded}/**)`,
-        `Edit(/${guarded}/**)`,
+        `Read(${rulePath(guarded)}/**)`,
+        `Grep(${rulePath(guarded)}/**)`,
+        `Glob(${rulePath(guarded)}/**)`,
+        `Edit(${rulePath(guarded)}/**)`,
       ]),
     );
     expect(value(call, "--setting-sources")).toBe("");

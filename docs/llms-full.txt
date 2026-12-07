@@ -4131,7 +4131,8 @@ first two are structural, the rest catch mistakes.
      `grading/runs/` and is deleted after grading unless `--keep-grading-logs`.
 2. **Deny rules.** Every routed Claude call gets permission rules that deny
    Read, Grep, Glob, Edit and Write on the helper's cache directory (merged into
-   the verifier's sandbox settings). Codex has no equivalent: its sandbox limits
+   the verifier's sandbox settings; Windows paths are written in Claude Code's
+   POSIX form, `//c/Users/...`). Codex has no equivalent: its sandbox limits
    writes, not reads, so for Codex roles only layer 1 and the canary apply. Codex
    is the default in both routing files.
 3. **A canary.** `grading/CANARY.txt` holds a unique token, and every row of the

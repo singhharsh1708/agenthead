@@ -104,9 +104,18 @@ function nativeCodex(): NativeAdapter {
  * Read (which Grep and Glob follow), Edit and Write, for each path and below it.
  * An absolute path starts with `//` in Claude Code's rule syntax.
  */
+export function rulePath(path: string): string {
+  // Claude Code matches Windows paths in POSIX form: C:\Users\a -> /c/Users/a.
+  const drive = /^([A-Za-z]):[\\/]/.exec(path);
+  const posix = drive
+    ? `/${drive[1]!.toLowerCase()}/${path.slice(3).replace(/\\/g, "/")}`
+    : path.replace(/\\/g, "/");
+  return posix.startsWith("/") ? `/${posix}` : posix;
+}
+
 export function denyRules(paths: readonly string[]): string[] {
   return paths.flatMap((path) => {
-    const rule = path.startsWith("/") ? `/${path}` : path;
+    const rule = rulePath(path);
     return ["Read", "Grep", "Glob", "Edit", "Write"].flatMap((tool) => [
       `${tool}(${rule})`,
       `${tool}(${rule.replace(/\/+$/, "")}/**)`,
