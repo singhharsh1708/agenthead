@@ -56,7 +56,7 @@ export const help = `Usage: agenthead <command> [options]
                                           Default ranked is unchanged. descending is an
                                           experimental A/B control: strict rank order,
                                           omissions last, task last. --recite then asks
-                                          the agent to list the evidence ids it will use.
+                                          the agent to list the evidence items it will use.
   recover <handle>                        Print the original behind a recovery handle
   stats                                   Store size, records by kind, recoveries, tokens saved
   route "<task>" [--size <size>] [--risk <risk>]

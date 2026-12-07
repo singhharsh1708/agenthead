@@ -1184,7 +1184,8 @@ its `role` (`pinned`, `evidence` or `omitted`) and its one-based importance
 returns them only with those, so default output keeps its shape.
 
 `--recite` (CLI), `recite` (MCP) and bench `--recite` add one instruction after
-the task: list the evidence ids you will use, then do the task. It works with
+the task: list the evidence items you will use, as labelled (`<file path=...>` in
+bench and conductor prompts, the `##` heading in CLI output), then do the task. It works with
 either layout.
 
 Whether `edges` should become the default depends on a paired benchmark of the
@@ -2729,8 +2730,8 @@ returned recovery handle. In JSON recovery, binary data is base64 with an
 
 `pack --layout ranked|edges|descending` orders the items (default `ranked`,
 unchanged; `descending` is an experimental A/B control);
-`edges` ends with the task and `--recite` adds a request to list the evidence ids
-used. See [packing](https://singhharsh1708.github.io/agenthead/packing.html#layout). `pack --budget` is a positive whole number. Without it, AgentHead chooses 1,000 to
+`edges` and `descending` end with the task and `--recite` adds a request to list the evidence items
+used, as labelled. See [packing](https://singhharsh1708.github.io/agenthead/packing.html#layout). `pack --budget` is a positive whole number. Without it, AgentHead chooses 1,000 to
 4,000 tokens and may send no pack. The budget counts evidence text, excluding
 headers, task text and omission notes; pinned evidence can overflow it. CLI packs
 recheck matching file hashes and skip stale records. See
@@ -3154,7 +3155,7 @@ packing may return `noop: true`. Omission placeholders occur in both `items` and
 the evidence budget. `layout: "edges"` orders every pack strongest at the ends,
 adds `positions` and ends the result with `task` (`"descending"` is an
 experimental control that does the same with strict rank order); `recite: true` adds an
-instruction to list the evidence ids to use. See [packing](https://singhharsh1708.github.io/agenthead/packing.html#layout).
+instruction to list the evidence items to use, as labelled. See [packing](https://singhharsh1708.github.io/agenthead/packing.html#layout).
 
 ## Ledger tools
 

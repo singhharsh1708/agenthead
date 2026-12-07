@@ -12,7 +12,7 @@ export interface AgentContext {
     coldCache?: boolean;
     /** Pack layout; "edges" and "descending" put the task after the pack. Default "ranked". */
     packLayout?: PackLayout;
-    /** After the task, ask the agent to list the evidence ids it will use. */
+    /** After the task, ask the agent to list the evidence items (paths as labelled) it will use. */
     recite?: boolean;
   };
 }
@@ -59,11 +59,12 @@ export function renderTaskPrompt(
   const pack = sentPack(context);
   const recite =
     pack && context.config.recite ? `\n\n${RECITE_INSTRUCTION}` : "";
-  // Edges puts the task last, where models attend to it best.
+  // Edges puts the task last, where models attend to it best. The pack knows
+  // the layout it was built with, so that wins over the config.
+  const layout = pack?.layout ?? context.config.packLayout;
   const content = !pack
     ? prompt
-    : context.config.packLayout !== undefined &&
-        taskLastLayout(context.config.packLayout)
+    : layout !== undefined && taskLastLayout(layout)
       ? `${renderPack(pack)}\n\n${prompt}${recite}`
       : `${prompt}\n\n${renderPack(pack)}${recite}`;
   return context.config.coldCache !== false

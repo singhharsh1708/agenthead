@@ -85,7 +85,8 @@ its `role` (`pinned`, `evidence` or `omitted`) and its one-based importance
 returns them only with those, so default output keeps its shape.
 
 `--recite` (CLI), `recite` (MCP) and bench `--recite` add one instruction after
-the task: list the evidence ids you will use, then do the task. It works with
+the task: list the evidence items you will use, as labelled (`<file path=...>` in
+bench and conductor prompts, the `##` heading in CLI output), then do the task. It works with
 either layout.
 
 Whether `edges` should become the default depends on a paired benchmark of the

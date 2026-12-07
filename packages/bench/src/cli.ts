@@ -96,7 +96,7 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
                                        is an experimental control (strict rank order, task
                                        last), not a recommended mode
   --recite                             After the task, ask the agent to list the evidence
-                                       ids it will use (an arm for either layout)
+                                       items it will use (an arm for either layout)
   --fake-recover                       Let the fake recover files its task names
                                        when AgentHead shows a view or omits them
   --cold-cache                         Isolate task caches per attempt (default)

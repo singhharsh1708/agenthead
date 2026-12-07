@@ -31,17 +31,45 @@ const pack = buildPack({
 });
 const base = { configuration: "agenthead", pack };
 
+const rankedPack = buildPack({
+  task: prompt,
+  candidates: [record("a", "retry notes"), record("b", "budget notes")],
+  budget: 1_000,
+});
+
 it("keeps the task first by default, as before", () => {
   const config = { coldCache: false };
-  expect(renderTaskPrompt(prompt, { ...base, config })).toBe(
-    `${prompt}\n\n${renderPack(pack)}`,
+  const ranked = { configuration: "agenthead", pack: rankedPack };
+  expect(renderTaskPrompt(prompt, { ...ranked, config })).toBe(
+    `${prompt}\n\n${renderPack(rankedPack)}`,
   );
   expect(
     renderTaskPrompt(prompt, {
-      ...base,
+      ...ranked,
       config: { ...config, packLayout: "ranked" },
     }),
-  ).toBe(`${prompt}\n\n${renderPack(pack)}`);
+  ).toBe(`${prompt}\n\n${renderPack(rankedPack)}`);
+});
+
+it("follows the layout the pack was built with, so it cannot drift from the config", () => {
+  // An edges pack puts the task last even when the config says ranked or nothing.
+  expect(
+    renderTaskPrompt(prompt, {
+      ...base,
+      config: { coldCache: false, packLayout: "ranked" },
+    }),
+  ).toBe(`${renderPack(pack)}\n\n${prompt}`);
+  expect(
+    renderTaskPrompt(prompt, { ...base, config: { coldCache: false } }),
+  ).toBe(`${renderPack(pack)}\n\n${prompt}`);
+  // A ranked pack keeps the task first even when the config says edges.
+  expect(
+    renderTaskPrompt(prompt, {
+      configuration: "agenthead",
+      pack: rankedPack,
+      config: { coldCache: false, packLayout: "edges" },
+    }),
+  ).toBe(`${prompt}\n\n${renderPack(rankedPack)}`);
 });
 
 it("puts the task last for edges, then the recitation request", () => {

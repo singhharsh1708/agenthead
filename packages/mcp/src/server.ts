@@ -412,8 +412,8 @@ export function createServer(
         "Then read the files directly, or pass an explicit budget to disable the default noop rules. " +
         "If all candidates fit, every candidate is sent in full in input order, unless includeEditContext is requested. Otherwise, ranking and compression select evidence within the budget; only pinned evidence may overflow it. " +
         "includeEditContext puts pinned failing tests first, then pinned source files with source.path, source.start_line and source.end_line as likely edit locations. outputStyle is the router's requested response detail. " +
-        'layout "descending" is an experimental control: strict rank order, omissions last, task last. layout "edges" orders every pack, even one that fits whole, with the strongest evidence at the start and end and the weakest in the middle, ' +
-        'adds positions (each item\'s index, role and rank) and ends the result with the task; recite adds an instruction to list the evidence ids to use. The default "ranked" is unchanged. ' +
+        'layout "descending" is an experimental control: strict rank order, omissions last, task last. layout "edges" orders every pack, even one that fits whole, with the strongest evidence at the start and end and the weakest in the middle. ' +
+        'Both "edges" and "descending" add positions (each item\'s index, role and rank) and end the result with the task; recite adds an instruction to list the evidence items to use, as labelled. The default "ranked" is unchanged. ' +
         "Unrelated generic files are selected last when space is tight. Token estimates use one token per three UTF-8 bytes, about a third more tokens per byte for ASCII than the old four-character estimate.",
       inputSchema: {
         task: z.string().min(1).max(10_000),

@@ -103,7 +103,7 @@ export interface RunConfig {
    * the order changes, so a paired A/B uses the same pack contents.
    */
   readonly packLayout?: PackLayout;
-  /** Ask the agent to list the evidence ids it will use, after the task. */
+  /** Ask the agent to list the evidence items (paths or ids as labelled) it will use, after the task. */
   readonly recite?: boolean;
   /** Let the fake agent recover the views and omissions of files its task names. */
   readonly fakeRecover?: boolean;

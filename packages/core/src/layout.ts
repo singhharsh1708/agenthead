@@ -33,7 +33,7 @@ export function parsePackLayout(value: string): PackLayout {
  * it acts. Renderers append this after the task statement.
  */
 export const RECITE_INSTRUCTION =
-  "Before you act, list the ids of the evidence items above that you will use, then do the task.";
+  "Before you act, list the evidence items above that you will use, each exactly as labelled (the path in its <file path=...> tag, or the id in its ## heading), then do the task.";
 
 /**
  * Split items given in descending importance into the two ends of a pack: the

@@ -56,7 +56,7 @@ packing may return `noop: true`. Omission placeholders occur in both `items` and
 the evidence budget. `layout: "edges"` orders every pack strongest at the ends,
 adds `positions` and ends the result with `task` (`"descending"` is an
 experimental control that does the same with strict rank order); `recite: true` adds an
-instruction to list the evidence ids to use. See [packing](packing.md#layout).
+instruction to list the evidence items to use, as labelled. See [packing](packing.md#layout).
 
 ## Ledger tools
 
