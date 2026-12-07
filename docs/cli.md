@@ -69,7 +69,10 @@ exits 0. Non-TTY refusal is a usage error (2).
 returned recovery handle. In JSON recovery, binary data is base64 with an
 `encoding` field.
 
-`pack --budget` is a positive whole number. Without it, AgentHead chooses 1,000 to
+`pack --layout ranked|edges|descending` orders the items (default `ranked`,
+unchanged; `descending` is an experimental A/B control);
+`edges` and `descending` end with the task and `--recite` adds a request to list the evidence items
+used, as labelled. See [packing](packing.md#layout). `pack --budget` is a positive whole number. Without it, AgentHead chooses 1,000 to
 4,000 tokens and may send no pack. The budget counts evidence text, excluding
 headers, task text and omission notes; pinned evidence can overflow it. CLI packs
 recheck matching file hashes and skip stale records. See

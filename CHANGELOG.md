@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Add `--layout ranked|edges` to `agenthead pack`, `layout` to the MCP `pack`
+  tool and `buildPack`, and `--pack-layout` to the bench. `edges` alternates the
+  strongest evidence between the start and end of every pack, including one that
+  fits whole, and puts the task last. `ranked` stays the default and its output is
+  unchanged. Packs now record each item's `position`, `role` and `rank`
+  (`positions`); the CLI and MCP show them only with `edges` or `descending`. `ContextPack` gains
+  required `layout` and `positions` fields, a type change for code that
+  constructs `ContextPack` literals.
+- Add `--layout descending`, an experimental control arm for the `edges` A/B (not
+  a recommended mode): pinned items, strict rank order, omissions last, task
+  last.
+- Add an optional `--recite` arm (CLI, MCP `recite`, bench) that asks the agent to
+  list the evidence items it will use, as labelled, after the task.
+
 ## 0.3.0 (2026-12-06)
 
 - Add `agenthead start`, a one-command setup run through npx. It previews every

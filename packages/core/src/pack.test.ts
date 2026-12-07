@@ -17,7 +17,9 @@ import {
   type PackItem,
   policyFor,
   classifyTask,
+  parsePackLayout,
 } from "./index.js";
+import { splitEdges } from "./layout.js";
 
 const chars = { count: (text: string) => text.length };
 const metadata = {
@@ -641,7 +643,13 @@ describe("target-first selection", () => {
       // A fitting pack preserves input order; tight packs use stable ranking.
       expect(reversed).toEqual(
         pack.candidateTokens <= budget
-          ? { ...pack, items: [...pack.items].reverse() }
+          ? {
+              ...pack,
+              items: [...pack.items].reverse(),
+              positions: [...pack.positions]
+                .reverse()
+                .map((entry, position) => ({ ...entry, position })),
+            }
           : pack,
       );
     }
@@ -685,6 +693,12 @@ describe("context pack", () => {
         budget: tokens,
         candidateTokens: tokens,
         pinnedOverflow: 0,
+        layout: "ranked",
+        positions: candidates.map((item, position) => ({
+          id: item.id,
+          position,
+          role: item.id === "first" ? "pinned" : "evidence",
+        })),
       });
       expect(candidates).toEqual(before);
       expect(spy).not.toHaveBeenCalled();
@@ -703,6 +717,8 @@ describe("context pack", () => {
       budget: 0,
       candidateTokens: 0,
       pinnedOverflow: 0,
+      layout: "ranked",
+      positions: [],
     });
     const pack = buildPack({
       task: "",
@@ -1381,6 +1397,8 @@ describe("noop decision and adaptive budget", () => {
         budget: 1_000,
         candidateTokens: 5_999,
         pinnedOverflow: 0,
+        layout: "ranked",
+        positions: [],
       });
       expect(spy).not.toHaveBeenCalled();
       // At the threshold, AgentHead packs within the adaptive budget.
@@ -1790,4 +1808,236 @@ it("returns a bounded recoverable document excerpt when one prose line exceeds t
   expect(pack.items[0]!.mode !== "omitted" && pack.items[0]!.text).toContain(
     "Document excerpt",
   );
+});
+
+describe("pack layout", () => {
+  // Importance follows task word matches, so the order is easy to read off.
+  const words = ["alpha", "beta", "gamma", "delta", "epsilon"];
+  const task = words.join(" ");
+  const evidence = (ids: readonly string[]) =>
+    ids.map((id, index) =>
+      record(id, words.slice(0, words.length - index).join(" ")),
+    );
+  const ids = ["a1", "a2", "a3", "a4", "a5"];
+  const candidates = [
+    record("failing", "FAIL parser", { kind: "error" }),
+    ...evidence(ids),
+  ];
+  const options = { task, candidates, tokenCounter: chars };
+
+  it("alternates ranks across both ends and keeps pinned items first", () => {
+    const whole = buildPack({ ...options, budget: 10_000, layout: "edges" });
+    // Rank 1 leads, rank 2 closes, rank 3 is second and so on, so the weakest
+    // meet in the middle.
+    expect(whole.items.map((item) => item.id)).toEqual([
+      "failing",
+      "a1",
+      "a3",
+      "a5",
+      "a4",
+      "a2",
+    ]);
+    // Cut to 62 tokens, a2 and a4 no longer fit; the survivors alternate and
+    // the omission placeholders sit between the two halves.
+    const cut = buildPack({ ...options, budget: 62, layout: "edges" });
+    expect(cut.items.map((item) => [item.id, item.mode])).toEqual([
+      ["failing", "full"],
+      ["a1", "full"],
+      ["a5", "full"],
+      ["a2", "omitted"],
+      ["a4", "omitted"],
+      ["a3", "full"],
+    ]);
+  });
+
+  it("applies the edge order to a pack that fits whole, which ranked leaves in input order", () => {
+    const reversed = [...candidates].reverse();
+    const ranked = buildPack({
+      ...options,
+      candidates: reversed,
+      budget: 10_000,
+    });
+    expect(ranked.items.map((item) => item.id)).toEqual(
+      reversed.map((item) => item.id),
+    );
+    const edges = buildPack({
+      ...options,
+      candidates: reversed,
+      budget: 10_000,
+      layout: "edges",
+    });
+    expect(edges.items.map((item) => item.id)).toEqual([
+      "failing",
+      "a1",
+      "a3",
+      "a5",
+      "a4",
+      "a2",
+    ]);
+    expect(edges.usedTokens).toBe(ranked.usedTokens);
+  });
+
+  it("is byte-identical for the same input and across input permutations", () => {
+    for (const budget of [10_000, 62, 40]) {
+      const build = (list: typeof candidates) =>
+        JSON.stringify(
+          buildPack({ ...options, candidates: list, budget, layout: "edges" }),
+        );
+      const first = build(candidates);
+      expect(build(candidates)).toBe(first);
+      expect(build([...candidates].reverse())).toBe(first);
+      expect(build([...candidates.slice(3), ...candidates.slice(0, 3)])).toBe(
+        first,
+      );
+    }
+  });
+
+  it("breaks score ties by evidence id", () => {
+    const tied = ["d", "b", "e", "a", "c"].map((id) => record(id, "same text"));
+    const pack = buildPack({
+      task: "",
+      candidates: tied,
+      budget: 1_000,
+      tokenCounter: chars,
+      layout: "edges",
+    });
+    // Identical text costs each a duplicate penalty but ids still order them.
+    expect(pack.items.map((item) => item.id)).toEqual([
+      "a",
+      "c",
+      "e",
+      "d",
+      "b",
+    ]);
+  });
+
+  it("records every item's position, role and rank in the manifest", () => {
+    const pack = buildPack({ ...options, budget: 62, layout: "edges" });
+    expect(pack.layout).toBe("edges");
+    expect(pack.positions.map((entry) => entry.id)).toEqual(
+      pack.items.map((item) => item.id),
+    );
+    expect(pack.positions.map((entry) => entry.position)).toEqual(
+      pack.items.map((_, index) => index),
+    );
+    expect(pack.positions[0]).toEqual({
+      id: "failing",
+      position: 0,
+      role: "pinned",
+    });
+    const byId = new Map(pack.positions.map((entry) => [entry.id, entry]));
+    expect(byId.get("a1")).toMatchObject({ role: "evidence", rank: 1 });
+    expect(byId.get("a3")).toMatchObject({ role: "evidence", rank: 3 });
+    expect(byId.get("a2")).toMatchObject({ role: "omitted", rank: 2 });
+    for (const item of pack.omitted)
+      expect(byId.get(item.id)?.role).toBe("omitted");
+    expect(pack.omitted.length).toBeGreaterThan(0);
+  });
+
+  it("keeps ranked output unchanged and records its positions too", () => {
+    const defaulted = buildPack({ ...options, budget: 62 });
+    const ranked = buildPack({ ...options, budget: 62, layout: "ranked" });
+    expect(ranked).toEqual(defaulted);
+    expect(defaulted.layout).toBe("ranked");
+    // A cut pack already alternates, so the two layouts agree on its items.
+    expect(
+      buildPack({ ...options, budget: 62, layout: "edges" }).items,
+    ).toEqual(defaulted.items);
+    expect(defaulted.positions.map((entry) => entry.id)).toEqual(
+      defaulted.items.map((item) => item.id),
+    );
+  });
+
+  it("leads with edit context in edges layout too, and does not touch noop packs", () => {
+    const pack = buildPack({
+      ...options,
+      budget: 10_000,
+      layout: "edges",
+      includeEditContext: true,
+    });
+    expect(pack.items[0]?.id).toBe("failing");
+    expect(
+      buildPack({
+        task: "Fix the parser",
+        candidates: [source("src/parser.ts", "x")],
+        layout: "edges",
+        tokenCounter: chars,
+      }),
+    ).toMatchObject({ noop: true, layout: "edges", positions: [] });
+  });
+
+  describe("descending control", () => {
+    it("lists pinned items, then strict rank order, then omissions", () => {
+      const whole = buildPack({
+        ...options,
+        budget: 10_000,
+        layout: "descending",
+      });
+      expect(whole.items.map((item) => item.id)).toEqual(["failing", ...ids]);
+      const cut = buildPack({ ...options, budget: 62, layout: "descending" });
+      expect(cut.items.map((item) => [item.id, item.mode])).toEqual([
+        ["failing", "full"],
+        ["a1", "full"],
+        ["a3", "full"],
+        ["a5", "full"],
+        ["a2", "omitted"],
+        ["a4", "omitted"],
+      ]);
+      expect(cut.usedTokens).toBe(
+        buildPack({ ...options, budget: 62, layout: "edges" }).usedTokens,
+      );
+    });
+
+    it("is byte-identical across runs and input permutations", () => {
+      for (const budget of [10_000, 62, 40]) {
+        const build = (list: typeof candidates) =>
+          JSON.stringify(
+            buildPack({
+              ...options,
+              candidates: list,
+              budget,
+              layout: "descending",
+            }),
+          );
+        const first = build(candidates);
+        expect(build(candidates)).toBe(first);
+        expect(build([...candidates].reverse())).toBe(first);
+      }
+    });
+
+    it("breaks ties by id and records positions, roles and ranks", () => {
+      const tied = ["d", "b", "e", "a", "c"].map((id) =>
+        record(id, "same text"),
+      );
+      expect(
+        buildPack({
+          task: "",
+          candidates: tied,
+          budget: 1_000,
+          tokenCounter: chars,
+          layout: "descending",
+        }).items.map((item) => item.id),
+      ).toEqual(["a", "b", "c", "d", "e"]);
+      const pack = buildPack({ ...options, budget: 62, layout: "descending" });
+      expect(pack.layout).toBe("descending");
+      expect(pack.positions).toEqual([
+        { id: "failing", position: 0, role: "pinned" },
+        { id: "a1", position: 1, role: "evidence", rank: 1 },
+        { id: "a3", position: 2, role: "evidence", rank: 3 },
+        { id: "a5", position: 3, role: "evidence", rank: 5 },
+        { id: "a2", position: 4, role: "omitted", rank: 2 },
+        { id: "a4", position: 5, role: "omitted", rank: 4 },
+      ]);
+    });
+  });
+
+  it("splits ranked items into the two ends and parses the layout name", () => {
+    expect(splitEdges([1, 2, 3, 4, 5])).toEqual({
+      head: [1, 3, 5],
+      tail: [4, 2],
+    });
+    expect(parsePackLayout("edges")).toBe("edges");
+    expect(parsePackLayout("descending")).toBe("descending");
+    expect(() => parsePackLayout("middle")).toThrow(RangeError);
+  });
 });

@@ -15,6 +15,13 @@ import type {
   EvidenceStore,
   RecoveryHandle,
 } from "./evidence-store.js";
+import {
+  buildPositions,
+  DEFAULT_PACK_LAYOUT,
+  splitEdges,
+  type PackLayout,
+  type PackPosition,
+} from "./layout.js";
 import { classifyTask, policyFor, type OutputStyle } from "./router.js";
 
 /** Pack ranking, compression and noop settings, independent of task routing. */
@@ -80,6 +87,12 @@ export interface BuildPackOptions {
   changedFiles?: readonly string[];
   /** Lead with pinned failing tests and source files, including their exact recorded line ranges. */
   includeEditContext?: boolean;
+  /**
+   * Item order. "ranked" (default) is unchanged; "edges" also orders a pack
+   * that fits whole, strongest evidence at the start and end; "descending" is
+   * a control arm: strict rank order, omissions last.
+   */
+  layout?: PackLayout;
 }
 
 export interface OmittedPackItem {
@@ -129,6 +142,10 @@ export interface ContextPack {
   candidateTokens: number;
   /** Tokens by which pinned evidence alone exceeds the budget. */
   pinnedOverflow: number;
+  /** The layout the items were ordered with. */
+  layout: PackLayout;
+  /** Where each item sits, in item order; empty for a noop pack. */
+  positions: PackPosition[];
 }
 
 interface Candidate {
@@ -460,6 +477,7 @@ export function buildPack({
   graphSignals,
   changedFiles,
   includeEditContext = false,
+  layout = DEFAULT_PACK_LAYOUT,
 }: BuildPackOptions): ContextPack {
   const adaptive = requested === undefined;
   if (!adaptive && (!Number.isSafeInteger(requested) || requested < 0))
@@ -542,112 +560,178 @@ export function buildPack({
       budget,
       candidateTokens: total,
       pinnedOverflow: 0,
+      layout,
+      positions: [],
     };
   }
+  /**
+   * Rank the candidates and fix the order in which selection tries them. Ranked
+   * packs compute this only when evidence must be cut; edges packs always do.
+   */
+  const plan = () => {
+    const graphScores = new Map<string, number>();
+    if (graphSignals) {
+      try {
+        const resolved = graphSignals.resolveTaskFiles(task);
+        const explicitNames = [...names].filter((name) =>
+          /[/\\]|[\p{L}_]\.[\p{L}_]/u.test(name),
+        );
+        const explicit = explicitNames.length
+          ? graphSignals.resolveTaskFiles(explicitNames.join(" "))
+          : [];
+        // Task prose often names behavior rather than a symbol. The strongest
+        // lexical implementations also anchor graph traversal to their helpers.
+        const inferred = explicit.length
+          ? []
+          : entries
+              .filter((entry) => sourceFile(entry) && entry.relevance > 0)
+              .sort(
+                (a, b) =>
+                  6 * b.pathRelevance +
+                    4 * b.relevance -
+                    (6 * a.pathRelevance + 4 * a.relevance) || compare(a, b),
+              )
+              .slice(0, 2)
+              .map((entry) => sourceText(entry.record));
+        const anchors = [
+          ...new Set([...resolved, ...inferred, ...(changedFiles ?? [])]),
+        ].sort();
+        const changeRoots =
+          changedFiles ??
+          (["bug_fix", "feature", "refactor"].includes(taskClass)
+            ? anchors
+            : []);
+        const impacted = changeRoots.length
+          ? graphSignals.impacted(changeRoots)
+          : [];
+        function distance(fromFiles: readonly string[], toFile: string) {
+          if (!fromFiles.length) return undefined;
+          const value = graphSignals!.distance(fromFiles, toFile);
+          if (
+            value !== undefined &&
+            (!Number.isSafeInteger(value) || value < 0)
+          )
+            throw new RangeError(
+              "Graph distance must be a nonnegative safe integer or undefined",
+            );
+          return value;
+        }
+        for (const entry of entries) {
+          if (entry.record.source.type !== "file") continue;
+          const file = entry.record.source.path;
+          const steps = distance(anchors, file);
+          // A direct dependency outweighs a single shared path word (6 points).
+          let score = steps === undefined ? 0 : 16 / (1 + steps);
+          // A zero distance is identity after the provider's path normalization.
+          if (distance(impacted, file) === 0) score += 8;
+          graphScores.set(entry.record.id, score);
+        }
+      } catch {
+        // Discard partial results too: every candidate uses no-graph scoring if
+        // any provider call fails, independent of candidate iteration order.
+        graphScores.clear();
+      }
+    }
+
+    // Relative age avoids wall-clock dependence, even when timestamps are invalid.
+    const newest = entries.reduce(
+      (latest, entry) =>
+        Number.isFinite(entry.timestamp)
+          ? Math.max(latest, entry.timestamp)
+          : latest,
+      -Infinity,
+    );
+    for (const entry of entries) {
+      const recency =
+        Number.isFinite(entry.timestamp) && !entry.record.stale
+          ? 1 / (1 + (newest - entry.timestamp) / 86_400_000)
+          : 0;
+      entry.score =
+        6 * entry.pathRelevance +
+        4 * entry.relevance +
+        (graphScores.get(entry.record.id) ?? 0) +
+        recency +
+        (settings.kindWeights[entry.record.kind] ?? 0);
+    }
+    const ranked = [...entries].sort(compare);
+    const seen = new Set<string>();
+    // Keep the best representative; pinning still overrides a duplicate penalty.
+    for (const entry of ranked) {
+      if (seen.has(entry.hash)) entry.score -= 2;
+      seen.add(entry.hash);
+    }
+    ranked.sort(compare);
+    const pinned = ranked.filter((entry) => entry.pinned);
+    // Reserve the first choice of space for up to two relevant implementation files.
+    // These are not pins: only pinned evidence may overflow the budget.
+    const reserved = ranked
+      .filter(
+        (entry) =>
+          !entry.pinned &&
+          sourceFile(entry) &&
+          (entry.relevance > 0 || (graphScores.get(entry.record.id) ?? 0) > 0),
+      )
+      .slice(0, 2);
+    const remaining = ranked.filter(
+      (entry) => !entry.pinned && !reserved.includes(entry),
+    );
+    const isFiller = (entry: Candidate) =>
+      filler(entry, names, taskWords) && !graphScores.get(entry.record.id);
+    const selectionOrder = [
+      ...reserved,
+      ...remaining.filter((entry) => !isFiller(entry)),
+      ...remaining.filter(isFiller),
+    ];
+    return { pinned, reserved, selectionOrder };
+  };
+
   // Everything fits: preserve input order unless edit context was requested.
   if (total <= budget) {
+    const pinnedIds = new Set(
+      entries.filter((entry) => entry.pinned).map((entry) => entry.record.id),
+    );
+    let items: PackItem[];
+    const ranks = new Map<string, number>();
+    if (layout !== "ranked") {
+      // Same contents, laid out as a cut pack would be: pinned first, then
+      // the rest by importance, alternating between the two ends for edges
+      // and strongest first for descending.
+      const planned = plan();
+      planned.selectionOrder.forEach((entry, index) =>
+        ranks.set(entry.record.id, index + 1),
+      );
+      const { head, tail } =
+        layout === "edges"
+          ? splitEdges(planned.selectionOrder)
+          : { head: planned.selectionOrder, tail: [] };
+      items = [
+        ...(includeEditContext
+          ? editContextFirst(planned.pinned)
+          : planned.pinned
+        ).map((entry) => full(entry, includeEditContext)),
+        ...head.map((entry) => full(entry)),
+        ...tail.map((entry) => full(entry)),
+      ];
+    } else {
+      items = (includeEditContext ? editContextFirst(entries) : entries).map(
+        (entry) => full(entry, includeEditContext),
+      );
+    }
     return {
       outputStyle,
-      items: (includeEditContext ? editContextFirst(entries) : entries).map(
-        (entry) => full(entry, includeEditContext),
-      ),
+      items,
       usedTokens: total,
       omitted: [],
       noop: false,
       budget,
       candidateTokens: total,
       pinnedOverflow: 0,
+      layout,
+      positions: buildPositions(items, pinnedIds, ranks),
     };
   }
 
-  const graphScores = new Map<string, number>();
-  if (graphSignals) {
-    try {
-      const resolved = graphSignals.resolveTaskFiles(task);
-      const explicitNames = [...names].filter((name) =>
-        /[/\\]|[\p{L}_]\.[\p{L}_]/u.test(name),
-      );
-      const explicit = explicitNames.length
-        ? graphSignals.resolveTaskFiles(explicitNames.join(" "))
-        : [];
-      // Task prose often names behavior rather than a symbol. The strongest
-      // lexical implementations also anchor graph traversal to their helpers.
-      const inferred = explicit.length
-        ? []
-        : entries
-            .filter((entry) => sourceFile(entry) && entry.relevance > 0)
-            .sort(
-              (a, b) =>
-                6 * b.pathRelevance +
-                  4 * b.relevance -
-                  (6 * a.pathRelevance + 4 * a.relevance) || compare(a, b),
-            )
-            .slice(0, 2)
-            .map((entry) => sourceText(entry.record));
-      const anchors = [
-        ...new Set([...resolved, ...inferred, ...(changedFiles ?? [])]),
-      ].sort();
-      const changeRoots =
-        changedFiles ??
-        (["bug_fix", "feature", "refactor"].includes(taskClass) ? anchors : []);
-      const impacted = changeRoots.length
-        ? graphSignals.impacted(changeRoots)
-        : [];
-      function distance(fromFiles: readonly string[], toFile: string) {
-        if (!fromFiles.length) return undefined;
-        const value = graphSignals!.distance(fromFiles, toFile);
-        if (value !== undefined && (!Number.isSafeInteger(value) || value < 0))
-          throw new RangeError(
-            "Graph distance must be a nonnegative safe integer or undefined",
-          );
-        return value;
-      }
-      for (const entry of entries) {
-        if (entry.record.source.type !== "file") continue;
-        const file = entry.record.source.path;
-        const steps = distance(anchors, file);
-        // A direct dependency outweighs a single shared path word (6 points).
-        let score = steps === undefined ? 0 : 16 / (1 + steps);
-        // A zero distance is identity after the provider's path normalization.
-        if (distance(impacted, file) === 0) score += 8;
-        graphScores.set(entry.record.id, score);
-      }
-    } catch {
-      // Discard partial results too: every candidate uses no-graph scoring if
-      // any provider call fails, independent of candidate iteration order.
-      graphScores.clear();
-    }
-  }
-
-  // Relative age avoids wall-clock dependence, even when timestamps are invalid.
-  const newest = entries.reduce(
-    (latest, entry) =>
-      Number.isFinite(entry.timestamp)
-        ? Math.max(latest, entry.timestamp)
-        : latest,
-    -Infinity,
-  );
-  for (const entry of entries) {
-    const recency =
-      Number.isFinite(entry.timestamp) && !entry.record.stale
-        ? 1 / (1 + (newest - entry.timestamp) / 86_400_000)
-        : 0;
-    entry.score =
-      6 * entry.pathRelevance +
-      4 * entry.relevance +
-      (graphScores.get(entry.record.id) ?? 0) +
-      recency +
-      (settings.kindWeights[entry.record.kind] ?? 0);
-  }
-  const ranked = [...entries].sort(compare);
-  const seen = new Set<string>();
-  // Keep the best representative; pinning still overrides a duplicate penalty.
-  for (const entry of ranked) {
-    if (seen.has(entry.hash)) entry.score -= 2;
-    seen.add(entry.hash);
-  }
-  ranked.sort(compare);
-  const pinned = ranked.filter((entry) => entry.pinned);
+  const { pinned, reserved, selectionOrder } = plan();
   const pinnedTokens = pinned.reduce((sum, entry) => sum + entry.tokens, 0);
   let usedTokens = pinnedTokens;
 
@@ -671,26 +755,6 @@ export function buildPack({
   const registry = new CompressorRegistry(source, counter);
   const selected: PackItem[] = [];
   const omitted: OmittedPackItem[] = [];
-  // Reserve the first choice of space for up to two relevant implementation files.
-  // These are not pins: only pinned evidence may overflow the budget.
-  const reserved = ranked
-    .filter(
-      (entry) =>
-        !entry.pinned &&
-        sourceFile(entry) &&
-        (entry.relevance > 0 || (graphScores.get(entry.record.id) ?? 0) > 0),
-    )
-    .slice(0, 2);
-  const remaining = ranked.filter(
-    (entry) => !entry.pinned && !reserved.includes(entry),
-  );
-  const isFiller = (entry: Candidate) =>
-    filler(entry, names, taskWords) && !graphScores.get(entry.record.id);
-  const selectionOrder = [
-    ...reserved,
-    ...remaining.filter((entry) => !isFiller(entry)),
-    ...remaining.filter(isFiller),
-  ];
   for (const entry of selectionOrder) {
     if (usedTokens + entry.tokens <= budget) {
       selected.push(full(entry));
@@ -766,23 +830,31 @@ export function buildPack({
 
   // Preserve the pinned prefix, then alternate descending importance between
   // the beginning and end. Omission placeholders sit in the middle.
-  const left = selected.filter((_, index) => index % 2 === 0);
-  const right = selected.filter((_, index) => index % 2 === 1).reverse();
+  const { head, tail } = splitEdges(selected);
+  const items = [
+    ...(includeEditContext ? editContextFirst(pinned) : pinned).map((entry) =>
+      full(entry, includeEditContext),
+    ),
+    ...(layout === "descending"
+      ? [...selected, ...omitted]
+      : [...head, ...omitted, ...tail]),
+  ];
   return {
     outputStyle,
-    items: [
-      ...(includeEditContext ? editContextFirst(pinned) : pinned).map((entry) =>
-        full(entry, includeEditContext),
-      ),
-      ...left,
-      ...omitted,
-      ...right,
-    ],
+    items,
     usedTokens,
     omitted,
     noop: false,
     budget,
     candidateTokens: total,
     pinnedOverflow: Math.max(0, pinnedTokens - budget),
+    layout,
+    positions: buildPositions(
+      items,
+      new Set(pinned.map((entry) => entry.record.id)),
+      new Map(
+        selectionOrder.map((entry, index) => [entry.record.id, index + 1]),
+      ),
+    ),
   };
 }

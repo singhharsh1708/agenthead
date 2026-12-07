@@ -9,6 +9,7 @@ import {
   type EvidenceRecord,
   type EvidenceStore,
   type GraphSignals,
+  type PackLayout,
   type PackItem,
   type TaskClass,
 } from "@agenthead/core";
@@ -40,6 +41,7 @@ export function packEvidence(
   budget: number | undefined,
   graphSignals?: GraphSignals,
   includeEditContext = false,
+  layout: PackLayout = "ranked",
 ): PackedEvidence {
   const candidates = records.filter((record) => isText(store, record));
   // The store is required: blob records cannot be read, or given durable handles, without it.
@@ -51,6 +53,7 @@ export function packEvidence(
     tokenCounter: approximateTokenCounter,
     graphSignals,
     includeEditContext,
+    layout,
   });
   const kinds = new Map(candidates.map((c) => [c.id, c.kind]));
   let savedTokens = 0;

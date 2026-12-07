@@ -116,3 +116,54 @@ it("keeps the named worker log from the incident fixture at 35,000 calibrated to
     rmSync(project, { recursive: true, force: true, maxRetries: 10 });
   }
 });
+
+it("passes the pack layout to the AgentHead pack and leaves baseline alone", async () => {
+  const project = mkdtempSync(join(tmpdir(), "agenthead-bench-layout-"));
+  const workspace = join(project, "workspace");
+  mkdirSync(workspace, { recursive: true });
+  for (const name of ["a", "b", "c", "d", "e"])
+    writeFileSync(join(workspace, `${name}.md`), `retry budget ${name}\n`);
+  const task = { id: "layout", prompt: "retry budget" };
+  const prepare = async (
+    layout?: "ranked" | "edges" | "descending",
+    configuration: "agenthead" | "baseline" = "agenthead",
+  ) => {
+    // The evidence ids are paths, so each preparation needs its own store.
+    const store = new EvidenceStore(project);
+    try {
+      return await prepareContext(
+        store,
+        workspace,
+        task,
+        configuration,
+        5_000,
+        undefined,
+        layout,
+      );
+    } finally {
+      store.close();
+      rmSync(join(project, ".agenthead"), { recursive: true, force: true });
+    }
+  };
+  try {
+    const ranked = await prepare();
+    const edges = await prepare("edges");
+    expect(ranked.pack?.layout).toBe("ranked");
+    expect(edges.pack?.layout).toBe("edges");
+    // The same contents in a different order, which the input shows.
+    expect(edges.pack?.items.map((item) => item.id).sort()).toEqual(
+      ranked.pack?.items.map((item) => item.id).sort(),
+    );
+    expect(edges.pack?.items.map((item) => item.id)).not.toEqual(
+      ranked.pack?.items.map((item) => item.id),
+    );
+    const descending = await prepare("descending");
+    expect(descending.pack?.layout).toBe("descending");
+    expect(descending.pack?.items.map((item) => item.id)).toEqual(
+      descending.pack?.positions.map((entry) => entry.id),
+    );
+    expect((await prepare("edges", "baseline")).pack).toBeUndefined();
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});

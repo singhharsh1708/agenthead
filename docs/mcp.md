@@ -27,7 +27,7 @@ Tool names below are the protocol names; clients may add a server prefix.
 | `recover` | Exactly one of `handle` or `id`.                                                                            | Original filtered text. Binary recovery is refused by MCP.         |
 | `ingest`  | Required `kind`, `content`, `source`, `provenance`; optional `produced_by`, `task_id` (both default `mcp`). | Evidence `id`, recovery `handle`, `content_hash`.                  |
 | `stats`   | No parameters.                                                                                              | Evidence total, stale count and counts by kind.                    |
-| `pack`    | Required `task`; optional `budget`, `ids`, `limit` (1–50, default 20).                                      | Ordered `items`, omission inventory, token counts and noop status. |
+| `pack`    | Required `task`; optional `budget`, `ids`, `limit` (1–50, default 20), `layout`, `recite`.                  | Ordered `items`, omission inventory, token counts and noop status. |
 
 `ingest` kinds are `source`, `tool_output`, `test_result`, `doc`, `decision`,
 `error`, `inference`. Provenance is `observed`, `inferred` or `executed`.
@@ -53,7 +53,10 @@ not fetch it. Content and command provenance are supplied by the caller.
 task. `budget` is optional, an integer from 1 to 10,000,000. Without it, adaptive
 packing may return `noop: true`. Omission placeholders occur in both `items` and
 `omitted`; do not concatenate the arrays. Reserve model space for metadata beyond
-the evidence budget. See [packing](packing.md).
+the evidence budget. `layout: "edges"` orders every pack strongest at the ends,
+adds `positions` and ends the result with `task` (`"descending"` is an
+experimental control that does the same with strict rank order); `recite: true` adds an
+instruction to list the evidence items to use, as labelled. See [packing](packing.md#layout).
 
 ## Ledger tools
 

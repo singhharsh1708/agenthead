@@ -7,8 +7,10 @@ import { join } from "node:path";
 import {
   EvidenceStore,
   classifyTask,
+  parsePackLayout,
   type TaskClass,
   type ContextPack,
+  type PackLayout,
   type RecoveryHandle,
 } from "@agenthead/core";
 import {
@@ -96,6 +98,13 @@ export interface RunConfig {
    * "adaptive" for core's adaptive budget and its decision to send no pack.
    */
   readonly contextBudget: number | "adaptive";
+  /**
+   * Pack layout for the AgentHead arm: "ranked" (default), "edges" or the "descending" control. Only
+   * the order changes, so a paired A/B uses the same pack contents.
+   */
+  readonly packLayout?: PackLayout;
+  /** Ask the agent to list the evidence items (paths or ids as labelled) it will use, after the task. */
+  readonly recite?: boolean;
   /** Let the fake agent recover the views and omissions of files its task names. */
   readonly fakeRecover?: boolean;
   /** Isolate task-content caches between attempts (default true). */
@@ -321,6 +330,8 @@ async function runAttempt(
       task,
       configuration,
       config.contextBudget,
+      undefined,
+      config.packLayout,
     );
     let fileRecoveries = 0;
     let commandCalls = 0;
@@ -599,6 +610,7 @@ export async function runTasks(
       'Context budget must be a nonnegative safe integer or "adaptive"',
     );
   }
+  if (config.packLayout !== undefined) parsePackLayout(config.packLayout);
   if (config.agent === "codex" || isRoutedAgent(config.agent)) {
     if (isRoutedAgent(config.agent)) validateRoutedConfig(config);
     else validateCodexConfig(config);
