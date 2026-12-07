@@ -77,36 +77,93 @@ def symlink_paths(root: Path) -> list[str]:
     return sorted(found)
 
 
-def pristine_path(home: Path, instance_id: str) -> Path:
-    return home / "pristine" / instance_id
+def run_root() -> Path:
+    """Where the instance in progress lives: an owner-only directory outside the cache.
+
+    AGENTHEAD_SWEBENCH_RUN_ROOT overrides it, for tests.
+    """
+    override = os.environ.get("AGENTHEAD_SWEBENCH_RUN_ROOT")
+    if override:
+        return Path(override)
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    return Path(tempfile.gettempdir()) / f"agenthead-swebench-run-{uid}"
+
+
+def ensure_run_root() -> Path:
+    root = run_root()
+    root.mkdir(parents=True, exist_ok=True)
+    if hasattr(os, "getuid") and root.stat().st_uid != os.getuid():
+        raise RuntimeError(f"{root} belongs to another user")
+    root.chmod(0o700)
+    return root
+
+
+def instance_dir(instance_id: str) -> Path:
+    return run_root() / instance_id
+
+
+def pristine_path(instance_id: str) -> Path:
+    return instance_dir(instance_id) / "pristine"
+
+
+def assert_isolated(home: Path, instance_id: str) -> None:
+    """Fail closed unless this instance's files are the only ones on disk.
+
+    A later instance's base commit contains the fixes of earlier ones, so a copy
+    of any other instance (its base files, fixture or an attempt's workspace)
+    would hand an agent answers. Arms of the same instance share a directory.
+    """
+    others = []
+    root = run_root()
+    if root.is_dir():
+        others = sorted(p.name for p in root.iterdir() if p.name != instance_id)
+    if others:
+        raise RuntimeError(
+            f"files of other instances exist under {root}: {', '.join(others)}; "
+            "remove them with `clean --all` before running another instance"
+        )
+    # Exports older versions of this helper kept forever.
+    if (home / "pristine").exists():
+        raise RuntimeError(f"{home / 'pristine'} holds base-commit copies of every instance; delete it")
 
 
 def prepare(home: Path, instance: dict) -> dict[str, str]:
-    """Pristine export (kept between runs) and a fresh plain fixture for one instance."""
+    """Export one instance's base commit and make its fixture, in the run root.
+
+    Both go when the instance is done (`remove`): nothing about an instance is
+    kept between runs, and no other instance's files may exist while it runs.
+    """
     instance_id = instance["instance_id"]
-    pristine = pristine_path(home, instance_id)
-    if not pristine.is_dir():
-        pristine.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            export_base(instance["repo"], instance["base_commit"], pristine)
-        except BaseException:
-            shutil.rmtree(pristine, ignore_errors=True)
-            raise
-    fixture = home / "work" / instance_id / "fixture"
-    if fixture.exists():
-        shutil.rmtree(fixture)
-    fixture.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(pristine, fixture, symlinks=True)
-    # A link to nothing cannot be followed when the runner copies the fixture.
-    for link in symlink_paths(fixture):
-        path = fixture / link
-        if not path.exists():
-            path.unlink()
-    return {"fixture": str(fixture), "pristine": str(pristine)}
+    ensure_run_root()
+    assert_isolated(home, instance_id)
+    shutil.rmtree(instance_dir(instance_id), ignore_errors=True)
+    pristine = pristine_path(instance_id)
+    pristine.parent.mkdir(parents=True)
+    try:
+        export_base(instance["repo"], instance["base_commit"], pristine)
+        fixture = instance_dir(instance_id) / "fixture"
+        shutil.copytree(pristine, fixture, symlinks=True)
+        # A link to nothing cannot be followed when the runner copies the fixture.
+        for link in symlink_paths(fixture):
+            path = fixture / link
+            if not path.exists():
+                path.unlink()
+    except BaseException:
+        shutil.rmtree(instance_dir(instance_id), ignore_errors=True)
+        raise
+    return {
+        "fixture": str(fixture),
+        "pristine": str(pristine),
+        "instanceDir": str(instance_dir(instance_id)),
+    }
 
 
-def remove(home: Path, instance_id: str) -> None:
-    shutil.rmtree(home / "work" / instance_id, ignore_errors=True)
+def remove(instance_id: str) -> None:
+    shutil.rmtree(instance_dir(instance_id), ignore_errors=True)
+
+
+def remove_all() -> None:
+    shutil.rmtree(run_root(), ignore_errors=True)
 
 
 def collect_patch(pristine: Path, workspace: Path) -> str:

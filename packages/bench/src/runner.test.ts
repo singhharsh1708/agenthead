@@ -941,3 +941,31 @@ describe("per-run arm selection and workspace hook", () => {
     expect(attempts).toHaveLength(1);
   });
 });
+
+it("puts attempt workspaces under workspaceRoot when one is given", async () => {
+  const base = await mkdtemp(join(tmpdir(), "bench-workspace-root-"));
+  let seen = "";
+  try {
+    await runTasks(
+      [task],
+      {
+        name: "fake",
+        async run(_, { workspace }) {
+          seen = workspace;
+          await writeFile(join(workspace, "answer.txt"), "hello");
+          return { inputTokens: 1, cachedTokens: 0, outputTokens: 1 };
+        },
+      },
+      {
+        ...config,
+        configurations: ["baseline"],
+        workspaceRoot: join(base, "nested", "workspaces"),
+      },
+    );
+    expect(seen.startsWith(join(base, "nested", "workspaces"))).toBe(true);
+    // The runner's own temporary parent is removed with its attempts.
+    expect(await readdir(join(base, "nested", "workspaces"))).toEqual([]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});

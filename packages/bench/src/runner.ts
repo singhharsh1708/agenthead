@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { rmSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -125,6 +125,8 @@ export interface RunConfig {
     readonly canary: string;
     readonly paths: readonly string[];
   };
+  /** Parent of the attempts' temporary workspaces (default: the system temp directory). */
+  readonly workspaceRoot?: string;
   /** Which configurations to run (default both). */
   readonly configurations?: readonly Configuration[];
   /**
@@ -718,7 +720,11 @@ export async function runTasks(
     : undefined;
   let workspaceParent: string | undefined;
   try {
-    workspaceParent = await mkdtemp(join(tmpdir(), "agenthead-workspaces-"));
+    const workspaceRoot = fixed.workspaceRoot ?? tmpdir();
+    await mkdir(workspaceRoot, { recursive: true });
+    workspaceParent = await mkdtemp(
+      join(workspaceRoot, "agenthead-workspaces-"),
+    );
     activeWorkspaces.add(workspaceParent);
     const resolved: Task[] = [];
     for (const task of tasks)

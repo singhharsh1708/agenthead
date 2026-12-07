@@ -2,14 +2,16 @@
 
   setup    fetch the public instance list and the Dockerfiles once (temporary downloads)
   select   pick instances (by id, or a seeded sample stratified by repo)
-  prepare  export each instance's base commit (alone, no history) and make a fixture
+  prepare  export an instance's base commit (alone, no history) and make a fixture, in a
+           temporary owner-only directory that holds one instance at a time
   collect  turn a finished workspace into one line of a predictions file
   build    build instance images locally (missing ones only)
   grade    grade a predictions file with the official harness
   exec     run a command in an instance image with a patch applied (experimental)
   validate grade gold, empty and unrelated patches (free check of the grading path)
   canary   print the leak canary (grading-only data carries it)
-  clean    remove an instance's fixture (and optionally its image)
+  isolated fail unless only one instance's files are on disk
+  clean    remove an instance's files (and optionally its image)
 """
 
 from __future__ import annotations
@@ -62,11 +64,11 @@ def cmd_select(args: argparse.Namespace) -> None:
 
 def cmd_prepare(args: argparse.Namespace) -> None:
     by_id = _rows_by_id(args.home)
-    _emit({i: repos.prepare(args.home, by_id[i]) for i in args.ids})
+    _emit({args.id: repos.prepare(args.home, by_id[args.id])})
 
 
 def cmd_collect(args: argparse.Namespace) -> None:
-    patch = repos.collect_patch(repos.pristine_path(args.home, args.instance), Path(args.workspace))
+    patch = repos.collect_patch(repos.pristine_path(args.instance), Path(args.workspace))
     # Anything of grading's in the patch means the agent got at it.
     leaks = [s for s in [args.canary, *(args.deny_path or [])] if s and s in patch]
     record = predictions.make_prediction(args.instance, args.model, patch)
@@ -104,7 +106,7 @@ def cmd_grade(args: argparse.Namespace) -> None:
 
 
 def cmd_exec(args: argparse.Namespace) -> None:
-    patch = repos.collect_patch(repos.pristine_path(args.home, args.instance), Path(args.workspace))
+    patch = repos.collect_patch(repos.pristine_path(args.instance), Path(args.workspace))
     argv = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
     if not argv:
         raise SystemExit("exec needs a command after --")
@@ -126,9 +128,16 @@ def cmd_canary(args: argparse.Namespace) -> None:
     _emit({"canary": harness.canary(args.home), "home": str(args.home.resolve()), "grading": str(harness.grading_dir(args.home).resolve())})
 
 
+def cmd_isolated(args: argparse.Namespace) -> None:
+    repos.assert_isolated(args.home, args.instance)
+    _emit({"isolated": args.instance})
+
+
 def cmd_clean(args: argparse.Namespace) -> None:
+    if args.all:
+        repos.remove_all()
     for instance_id in args.ids:
-        repos.remove(args.home, instance_id)
+        repos.remove(instance_id)
         if args.images and harness.image_exists(instance_id):
             subprocess.run(["docker", "rmi", harness.image_name(instance_id)], check=False)
     _emit({"cleaned": args.ids})
@@ -152,7 +161,7 @@ def parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_select)
 
     s = sub.add_parser("prepare")
-    s.add_argument("ids", nargs="+")
+    s.add_argument("id", help="one instance: only one instance's files may exist at a time")
     s.set_defaults(func=cmd_prepare)
 
     s = sub.add_parser("collect")
@@ -193,8 +202,13 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("canary")
     s.set_defaults(func=cmd_canary)
 
+    s = sub.add_parser("isolated", help="fail unless only this instance's files exist")
+    s.add_argument("--instance", required=True)
+    s.set_defaults(func=cmd_isolated)
+
     s = sub.add_parser("clean")
-    s.add_argument("ids", nargs="+")
+    s.add_argument("ids", nargs="*")
+    s.add_argument("--all", action="store_true", help="remove every instance's files")
     s.add_argument("--images", action="store_true", help="also remove the instance images")
     s.set_defaults(func=cmd_clean)
     return p

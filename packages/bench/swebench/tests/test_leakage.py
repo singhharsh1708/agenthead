@@ -11,9 +11,13 @@ from unittest import mock
 
 from agenthead_swebench import dataset, harness, repos
 
-GOLD_LINE = "return normalized_value_after_the_fix(secret_gold_marker)"
-TEST_NAME = "test_secret_hidden_regression_case"
+FIX1_LINE = "return normalized_value_after_the_fix(secret_gold_marker_one)"
+FIX2_LINE = "return second_fix_that_a_later_commit_makes(secret_gold_marker_two)"
+GOLD_LINE = FIX1_LINE  # used by the task-repo strip test below
+TEST1 = "test_secret_hidden_regression_case_one"
+TEST2 = "test_secret_hidden_regression_case_two"
 HINT = "a hint that gives the answer away"
+BASE1_ONLY = "BASE1_ONLY_MARKER_FILE_CONTENT"
 
 
 def git(*args, cwd):
@@ -23,9 +27,15 @@ def git(*args, cwd):
     )
 
 
+def head(cwd) -> str:
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd, capture_output=True, text=True).stdout.strip()
+
+
 def tree_text(root: Path) -> str:
     """Everything readable under root: file names and file contents."""
     parts = []
+    if not root.exists():
+        return ""
     for directory, dirs, files in os.walk(root):
         parts.extend(dirs)
         for name in files:
@@ -37,90 +47,168 @@ def tree_text(root: Path) -> str:
 
 
 class RunPhaseTest(unittest.TestCase):
+    """Two instances of one repo, the later one's base containing the earlier one's fix."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        # An origin whose history holds the fix and its tests after the base commit.
         self.origin = root / "origin"
         (self.origin / "pkg").mkdir(parents=True)
         git("init", "-q", cwd=self.origin)
         (self.origin / "pkg" / "mod.py").write_text("def f(x):\n    return x\n")
+        (self.origin / "only_in_base1.txt").write_text(BASE1_ONLY)
         (self.origin / "link").symlink_to("pkg/mod.py")
         git("add", "-A", cwd=self.origin)
-        git("commit", "-qm", "base", cwd=self.origin)
-        self.base = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=self.origin, capture_output=True, text=True
-        ).stdout.strip()
-        (self.origin / "pkg" / "mod.py").write_text(f"def f(x):\n    {GOLD_LINE}\n")
-        (self.origin / "pkg" / f"{TEST_NAME}.py").write_text(f"def {TEST_NAME}():\n    assert True\n")
+        git("commit", "-qm", "base one", cwd=self.origin)
+        self.base1 = head(self.origin)
+        # Fix one: lands in history, and so in every later base commit.
+        (self.origin / "pkg" / "mod.py").write_text(f"def f(x):\n    {FIX1_LINE}\n")
+        (self.origin / "pkg" / f"{TEST1}.py").write_text(f"def {TEST1}():\n    assert True\n")
+        (self.origin / "only_in_base1.txt").unlink()
         git("add", "-A", cwd=self.origin)
-        git("commit", "-qm", "fix: the answer", cwd=self.origin)
+        git("commit", "-qm", "fix one: the first answer", cwd=self.origin)
+        (self.origin / "base2_extra.txt").write_text("BASE2_EXTRA_FILE")
+        git("add", "-A", cwd=self.origin)
+        git("commit", "-qm", "base two", cwd=self.origin)
+        self.base2 = head(self.origin)
+        (self.origin / "pkg" / "mod.py").write_text(f"def f(x):\n    {FIX2_LINE}\n")
+        (self.origin / "pkg" / f"{TEST2}.py").write_text(f"def {TEST2}():\n    assert True\n")
+        git("add", "-A", cwd=self.origin)
+        git("commit", "-qm", "fix two: the second answer", cwd=self.origin)
         git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=self.origin)
 
         self.home = root / "home"
-        self.full_row = {
-            "instance_id": "pkg__pkg-1", "repo": "pkg/pkg", "base_commit": self.base,
-            "version": "1.0", "difficulty": "<15 min fix", "problem_statement": "f is wrong.",
-            "environment_setup_commit": "e" * 40, "image": "swebench/sweb.eval.x86_64.pkg_1776_pkg-1:latest",
-            "patch": f"+    {GOLD_LINE}", "test_patch": f"+def {TEST_NAME}():",
-            "FAIL_TO_PASS": json.dumps([TEST_NAME]), "PASS_TO_PASS": "[]",
-            "hints_text": HINT, "eval_script": "run-hidden-tests",
-        }
+        self.run_root = root / "run"
+        self.patchers = [
+            mock.patch.dict(
+                os.environ,
+                {
+                    "AGENTHEAD_SWEBENCH_REMOTE": f"file://{self.origin}",
+                    "AGENTHEAD_SWEBENCH_RUN_ROOT": str(self.run_root),
+                },
+            )
+        ]
+        for patcher in self.patchers:
+            patcher.start()
+
+        def row(number, base, patch, test):
+            return {
+                "instance_id": f"pkg__pkg-{number}", "repo": "pkg/pkg", "base_commit": base,
+                "version": "1.0", "difficulty": "<15 min fix", "problem_statement": f"f is wrong ({number}).",
+                "environment_setup_commit": "e" * 40,
+                "image": f"swebench/sweb.eval.x86_64.pkg_1776_pkg-{number}:latest",
+                "patch": f"+    {patch}", "test_patch": f"+def {test}():",
+                "FAIL_TO_PASS": json.dumps([test]), "PASS_TO_PASS": "[]",
+                "hints_text": HINT, "eval_script": "run-hidden-tests",
+            }
+
+        self.rows = [row(1, self.base1, FIX1_LINE, TEST1), row(2, self.base2, FIX2_LINE, TEST2)]
         public = dataset.public_path(self.home)
         public.parent.mkdir(parents=True)
-        public.write_text(json.dumps(dataset.strip(self.full_row)) + "\n")
+        public.write_text("".join(json.dumps(dataset.strip(r)) + "\n" for r in self.rows))
 
     def tearDown(self):
+        for patcher in self.patchers:
+            patcher.stop()
         self.tmp.cleanup()
 
-    def prepare(self):
-        with mock.patch.dict(os.environ, {"AGENTHEAD_SWEBENCH_REMOTE": f"file://{self.origin}"}):
-            return repos.prepare(self.home, dataset.load(self.home)[0])
+    def prepare(self, number):
+        return repos.prepare(self.home, dataset.load(self.home)[number - 1])
 
-    def test_nothing_reachable_from_the_cache_or_a_workspace_holds_an_answer(self):
-        made = self.prepare()
+    def reachable(self, *extra):
+        """What an agent could read: the cache, the run root and its own workspace."""
+        return "\n".join(tree_text(r) for r in (self.home, self.run_root, *extra))
+
+    ANSWERS = (FIX1_LINE, FIX2_LINE, TEST1, TEST2, HINT, "run-hidden-tests", "fix one: the first", "fix two: the second")
+
+    def test_while_the_earlier_instance_runs_nothing_reachable_holds_any_answer(self):
+        made = self.prepare(1)
         workspace = Path(self.tmp.name) / "workspace"
         shutil.copytree(made["fixture"], workspace)  # what the runner does per attempt
-        for root in (self.home, workspace):
-            text = tree_text(root)
-            for secret in (GOLD_LINE, TEST_NAME, HINT, "run-hidden-tests", "fix: the answer"):
-                self.assertNotIn(secret, text, f"{secret!r} found under {root}")
+        text = self.reachable(workspace)
+        for secret in self.ANSWERS:
+            self.assertNotIn(secret, text, f"{secret!r} is reachable")
         # The base files are there, so the checks above are not vacuous.
-        self.assertIn("def f(x):", tree_text(workspace))
-        self.assertIn("f is wrong.", tree_text(self.home))
+        self.assertIn(BASE1_ONLY, text)
+        self.assertIn("f is wrong (1).", text)
+
+    def test_a_later_base_with_the_earlier_fix_is_not_on_disk_while_the_earlier_runs(self):
+        self.prepare(1)
+        self.assertEqual([p.name for p in self.run_root.iterdir()], ["pkg__pkg-1"])
+        text = self.reachable()
+        # base2 carries fix one; it must not exist anywhere while instance 1 runs.
+        self.assertNotIn(FIX1_LINE, text)
+        self.assertNotIn("BASE2_EXTRA_FILE", text)
+        with self.assertRaisesRegex(RuntimeError, "files of other instances"):
+            self.prepare(2)
+        self.assertEqual([p.name for p in self.run_root.iterdir()], ["pkg__pkg-1"])
+
+    def test_a_later_fix_is_not_visible_while_the_earlier_runs(self):
+        self.prepare(1)
+        text = self.reachable()
+        self.assertNotIn(FIX2_LINE, text)
+        self.assertNotIn(TEST2, text)
+
+    def test_after_the_earlier_instance_nothing_of_it_remains_for_the_later_one(self):
+        self.prepare(1)
+        repos.remove("pkg__pkg-1")
+        made = self.prepare(2)
+        text = self.reachable(Path(made["fixture"]))
+        # Instance 1's own files (its base, its fixture) are gone ...
+        self.assertNotIn(BASE1_ONLY, text)
+        self.assertEqual([p.name for p in self.run_root.iterdir()], ["pkg__pkg-2"])
+        # ... and instance 2's answer was never fetched. Its base does hold fix one:
+        # that is the repository's own past, and part of what the instance is.
+        self.assertNotIn(FIX2_LINE, text)
+        self.assertNotIn(TEST2, text)
+        self.assertNotIn("fix two: the second", text)
+        self.assertIn(FIX1_LINE, text)
+
+    def test_nothing_is_kept_between_instances(self):
+        self.prepare(1)
+        repos.remove("pkg__pkg-1")
+        self.assertEqual(list(self.run_root.iterdir()), [])
+        self.assertFalse((self.home / "pristine").exists())
+        self.prepare(1)
+        repos.remove_all()
+        self.assertFalse(self.run_root.exists())
+
+    def test_old_cache_exports_fail_closed(self):
+        (self.home / "pristine" / "pkg__pkg-9").mkdir(parents=True)
+        with self.assertRaisesRegex(RuntimeError, "base-commit copies"):
+            self.prepare(1)
+        with self.assertRaises(RuntimeError):
+            repos.assert_isolated(self.home, "pkg__pkg-1")
+
+    def test_a_stale_workspace_of_another_instance_fails_closed(self):
+        (self.run_root / "pkg__pkg-7" / "workspaces").mkdir(parents=True)
+        with self.assertRaisesRegex(RuntimeError, "pkg__pkg-7"):
+            repos.assert_isolated(self.home, "pkg__pkg-1")
+        repos.remove_all()
+        repos.assert_isolated(self.home, "pkg__pkg-1")
+
+    @unittest.skipIf(os.name == "nt", "POSIX permissions")
+    def test_the_run_root_is_owner_only(self):
+        self.prepare(1)
+        self.assertEqual(self.run_root.stat().st_mode & 0o777, 0o700)
 
     def test_no_git_directory_and_no_history_anywhere(self):
-        made = self.prepare()
-        for root in (self.home, Path(made["fixture"])):
-            gits = [p for p in root.rglob(".git*")]
-            self.assertEqual(gits, [], f"git metadata under {root}")
-        # The fix commit was never fetched: it is not in any object the cache holds.
-        self.assertNotIn(
-            "fix: the answer",
-            "".join(p.read_bytes().decode("latin-1") for p in self.home.rglob("*") if p.is_file()),
-        )
+        made = self.prepare(1)
+        for root in (self.home, self.run_root, Path(made["fixture"])):
+            self.assertEqual([p for p in root.rglob(".git*")], [], f"git metadata under {root}")
+        self.assertNotIn("fix one: the first", self.reachable())
 
     def test_the_public_file_has_no_private_fields(self):
         text = dataset.public_path(self.home).read_text()
         for field in dataset.PRIVATE_FIELDS:
             self.assertNotIn(f'"{field}"', text)
-        row = dataset.load(self.home)[0]
-        self.assertEqual(set(row), set(dataset.PUBLIC_FIELDS))
+        self.assertEqual(set(dataset.load(self.home)[0]), set(dataset.PUBLIC_FIELDS))
 
-    def test_the_pristine_export_survives_for_reuse_but_a_failed_export_leaves_nothing(self):
-        self.prepare()
-        self.assertTrue(repos.pristine_path(self.home, "pkg__pkg-1").is_dir())
-        broken = {**dataset.load(self.home)[0], "instance_id": "pkg__pkg-2", "base_commit": "f" * 40}
-        with mock.patch.dict(os.environ, {"AGENTHEAD_SWEBENCH_REMOTE": f"file://{self.origin}"}):
-            with self.assertRaises(RuntimeError):
-                repos.prepare(self.home, broken)
-        self.assertFalse(repos.pristine_path(self.home, "pkg__pkg-2").exists())
-
-    def test_clean_removes_the_fixture_only(self):
-        self.prepare()
-        repos.remove(self.home, "pkg__pkg-1")
-        self.assertFalse((self.home / "work" / "pkg__pkg-1").exists())
-        self.assertTrue(repos.pristine_path(self.home, "pkg__pkg-1").is_dir())
+    def test_a_failed_export_leaves_nothing(self):
+        broken = {**dataset.load(self.home)[0], "instance_id": "pkg__pkg-3", "base_commit": "f" * 40}
+        with self.assertRaises(RuntimeError):
+            repos.prepare(self.home, broken)
+        self.assertFalse(repos.instance_dir("pkg__pkg-3").exists())
 
 
 class TaskRepoStripTest(unittest.TestCase):

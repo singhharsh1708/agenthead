@@ -20,6 +20,7 @@ export const GOLD = [
 
 export interface Calls {
   setup: string[];
+  isolated: string[];
   prepare: string[];
   build: string[];
   grade: string[];
@@ -60,16 +61,16 @@ export function fakeHelper(
         })),
       };
     },
-    async prepare(wanted) {
-      calls.prepare.push(...wanted);
-      const out: Record<string, { fixture: string }> = {};
-      for (const id of wanted) {
-        const fixture = join(root, "work", id, "fixture");
-        await mkdir(join(fixture, "pkg"), { recursive: true });
-        await writeFile(join(fixture, "pkg", "mod.py"), ORIGINAL);
-        out[id] = { fixture };
-      }
-      return out;
+    async prepare(id) {
+      calls.prepare.push(id);
+      const instanceDir = join(root, "work", id);
+      const fixture = join(instanceDir, "fixture");
+      await mkdir(join(fixture, "pkg"), { recursive: true });
+      await writeFile(join(fixture, "pkg", "mod.py"), ORIGINAL);
+      return { fixture, pristine: join(instanceDir, "pristine"), instanceDir };
+    },
+    async assertIsolated(id) {
+      calls.isolated.push(id);
     },
     async collect({ instanceId, workspace, model, out, canary }) {
       calls.collect.push(`${instanceId}:${model}`);
@@ -135,6 +136,7 @@ export function fakeHelper(
 
 export const newCalls = (): Calls => ({
   setup: [],
+  isolated: [],
   prepare: [],
   build: [],
   grade: [],

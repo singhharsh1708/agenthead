@@ -88,7 +88,16 @@ export interface SwebenchHelper {
     repos?: string[];
     withGold?: boolean;
   }): Promise<Selection>;
-  prepare(ids: string[]): Promise<Record<string, { fixture: string }>>;
+  /**
+   * Export one instance's base commit and make its fixture, in an owner-only
+   * directory that holds one instance at a time. Fails if another instance's
+   * files exist.
+   */
+  prepare(
+    id: string,
+  ): Promise<{ fixture: string; pristine: string; instanceDir: string }>;
+  /** Fail closed unless no other instance's files exist on disk. */
+  assertIsolated(id: string): Promise<void>;
   collect(options: {
     instanceId: string;
     workspace: string;
@@ -181,8 +190,14 @@ export class PythonHelper implements SwebenchHelper {
       ...(options.withGold ? ["--with-gold"] : []),
     ]);
   }
-  prepare(ids: string[]) {
-    return this.#call<Record<string, { fixture: string }>>(["prepare", ...ids]);
+  async prepare(id: string) {
+    const made = await this.#call<
+      Record<string, { fixture: string; pristine: string; instanceDir: string }>
+    >(["prepare", id]);
+    return made[id]!;
+  }
+  async assertIsolated(id: string) {
+    await this.#call(["isolated", "--instance", id]);
   }
   collect(o: Parameters<SwebenchHelper["collect"]>[0]) {
     return this.#call<{ patchBytes: number; empty: boolean; leaks: string[] }>([
@@ -506,7 +521,7 @@ export async function runSwebench(
       break;
     }
     if (options.requireRepro || options.imageExec) await builds.get(id);
-    const prepared = (await helper.prepare([id]))[id]!;
+    const prepared = await helper.prepare(id);
     const imageExec = options.imageExec ? helper.execPrefix(id) : undefined;
     const reproCommand = options.requireRepro
       ? reproCommandFor(helper, id, options.reproCommand)
@@ -519,6 +534,8 @@ export async function runSwebench(
           reason = "The run budget was spent.";
           break;
         }
+        // Only this instance's files may exist: a later base holds earlier fixes.
+        await helper.assertIsolated(id);
         log(`${id}: running ${arm} x${config.repeats}`);
         const task: Task = {
           id,
@@ -534,6 +551,8 @@ export async function runSwebench(
           ...config,
           configurations: [arm],
           leakGuard,
+          // Attempt workspaces live with the instance's other files, and go with them.
+          workspaceRoot: join(prepared.instanceDir, "workspaces"),
           ...(options.localize && arm === "agenthead"
             ? { localize: "graph" as const }
             : {}),
