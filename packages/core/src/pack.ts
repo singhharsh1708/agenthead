@@ -788,15 +788,10 @@ export function buildPack({
       let tokens = counter.count(view, kind);
       let outline: string | undefined;
       let excerpt = false;
-      if (
-        entry.record.kind === "source" &&
-        entry.record.source.type === "file"
-      ) {
+      const whole = wholeFileHash(entry);
+      if (whole) {
         try {
-          outline = graphSignals?.outline?.(
-            entry.record.source.path,
-            entry.hash,
-          );
+          outline = graphSignals?.outline?.(whole.path, whole.hash);
         } catch {
           // Optional graph views fail back to compression or a reserved excerpt.
         }
@@ -870,6 +865,24 @@ export function buildPack({
   };
 }
 
+/**
+ * The path and SHA-256 of a candidate that holds a whole file: a `source`
+ * record from line 1. Excerpts from a later line and records of other kinds
+ * (a security finding with a file source, say) describe part of a file or
+ * something about it, so their hash says nothing about whether the graph still
+ * matches the file. Used for outlines and for localization's stale check.
+ */
+function wholeFileHash(
+  entry: Candidate,
+): { path: string; hash: string } | undefined {
+  const { record } = entry;
+  return record.kind === "source" &&
+    record.source.type === "file" &&
+    record.source.start_line === 1
+    ? { path: record.source.path, hash: entry.hash }
+    : undefined;
+}
+
 /** Ask the provider to localize; any failure is a fallback to graph-free ranking. */
 function localizeEntries(
   signals: GraphSignals | undefined,
@@ -883,10 +896,13 @@ function localizeEntries(
   if (!signals.localize)
     return { mode: "graph", status: "fallback", reason: "unavailable" };
   try {
-    const fileHashes: Record<string, string> = {};
-    for (const entry of entries)
-      if (entry.record.source.type === "file")
-        fileHashes[entry.record.source.path] = entry.hash;
+    // Every whole-file copy counts, so an excerpt or a finding for the same
+    // path can neither hide a matching copy nor mark the graph stale.
+    const fileHashes: Record<string, string[]> = {};
+    for (const entry of entries) {
+      const whole = wholeFileHash(entry);
+      if (whole) (fileHashes[whole.path] ??= []).push(whole.hash);
+    }
     // The graph holds names, not text; the pack's own match scores bring text in.
     const seedScores: Record<string, number> = {};
     for (const entry of entries) {
@@ -901,8 +917,14 @@ function localizeEntries(
       seedScores,
       fileHashes,
     });
-    if (!found || found.files.length === 0)
+    if (!found)
       return { mode: "graph", status: "fallback", reason: "unavailable" };
+    if (found.files.length === 0)
+      return {
+        mode: "graph",
+        status: "fallback",
+        reason: found.stale.length > 0 ? "stale" : "unavailable",
+      };
     if (
       found.files.some((file) => !Number.isFinite(file.score) || file.score < 0)
     )

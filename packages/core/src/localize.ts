@@ -21,11 +21,12 @@ export interface LocalizeOptions {
    */
   seedScores?: Readonly<Record<string, number>>;
   /**
-   * File path to SHA-256 of the bytes the caller holds. A graph entry whose
-   * hash differs is stale and is not ranked; if half or more of the known
-   * files are stale, the provider returns nothing.
+   * File path to the SHA-256 of each whole-file copy the caller holds. A graph
+   * entry matching none of a path's hashes is stale and is not ranked. If half
+   * or more of the files the caller named are stale, the provider returns no
+   * files and lists them in `stale`.
    */
-  fileHashes?: Readonly<Record<string, string>>;
+  fileHashes?: Readonly<Record<string, string | readonly string[]>>;
 }
 
 export interface FileCandidate {
@@ -61,7 +62,10 @@ export interface Localization {
   files: FileCandidate[];
   symbols: SymbolCandidate[];
   lines: LineCandidate[];
-  /** Supplied files whose graph entry did not match their hash; they were not ranked. */
+  /**
+   * Supplied files whose graph entry matched none of their hashes; they were
+   * not ranked. With no files, the graph as a whole was judged stale.
+   */
   stale: string[];
 }
 
@@ -70,7 +74,8 @@ export const DEFAULT_LOCALIZE_SYMBOLS = 15;
 export const DEFAULT_LOCALIZE_HOPS = 2;
 
 /** Why a pack carries no localization even though it was requested. */
-export type LocalizationFallback = "no_graph" | "unavailable" | "error";
+export type LocalizationFallback =
+  "no_graph" | "stale" | "unavailable" | "error";
 
 /** What a pack records when localization was requested. */
 export type PackLocalization =

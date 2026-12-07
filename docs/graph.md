@@ -78,8 +78,8 @@ return the candidates without packing.
    edges to and from matched symbols, and by mentions of task identifiers. The top
    15 are kept (`--loc-symbols`).
 3. **Lines.** Inside the kept functions, spans that mention a task identifier or sit
-   on a stack frame (`file.ts:42`, `at f (file.ts:42:7)`, `File "x.py", line 42`) in
-   the task are marked.
+   on a stack frame (`file.ts:42`, `at f (file.ts:42:7)`,
+   `file:///abs/file.ts:42:7`, `File "x.py", line 42`) in the task are marked.
 
 Each candidate has a score and its reasons, such as `imported by src/api.ts` or
 `2 hops from src/pricing.ts`. Plain lowercase words in the task ("flag", "request")
@@ -98,11 +98,23 @@ noop, reports no localization.
 The graph is a rebuildable hint, so every failure falls back to ordinary ranking:
 
 - No graph, or an unreadable one: `fallback`, reason `no_graph`.
-- A graph that cannot localize, has nothing for the task, or is stale: reason
-  `unavailable`. A pack compares each candidate's bytes with the hash the graph
-  recorded; files that differ are not ranked, and when half or more of the
-  candidates differ the graph is not used. `localize` reports this as stale.
+- A graph that cannot localize or has nothing for the task: reason `unavailable`.
+- A stale graph: reason `stale`. A pack compares the SHA-256 of each whole-file
+  `source` record (one that starts at line 1) with the hash the graph recorded.
+  Excerpts from a later line and records of other kinds, such as a security
+  finding with a file source, are not copies of the file and are ignored; a path
+  with several whole copies is fresh if any one matches. Files that match none
+  are not ranked, and when half or more of the checked files differ the graph is
+  not used. A partial record that starts at line 1 looks like a whole file, so
+  evidence that holds only such excerpts of a file can read as stale.
+  `agenthead localize` and the MCP `localize` tool hash the files on disk and report
+  `stale` the same way.
 - A provider error: reason `error`.
+
+Only the first 10,000 characters of the task are read, and at most 50 stack frames,
+so a pasted log cannot make localization slow. With a path mapper, as the bench
+uses, candidates are limited to files the caller holds evidence for, because the
+mapper cannot turn a graph path back into the caller's.
 
 Symbols are stored by name, not extent. A function is taken to run to the line
 before the next function at its depth or shallower, so line spans near the end of a

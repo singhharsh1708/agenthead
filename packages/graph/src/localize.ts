@@ -28,6 +28,10 @@ const MAX_SEEDS = 20;
 // Seed weight of the caller's strongest text match, as for a path the task names.
 const SEED_TEXT_WEIGHT = 4;
 const MAX_LINE_SPANS = 30;
+// The task is prose a person or an agent wrote. Past this, the text only costs
+// time in the matching below, so the rest is ignored.
+const MAX_TASK_CHARS = 10_000;
+const MAX_FRAMES = 50;
 const MAX_SPANS_PER_SYMBOL = 3;
 
 const stopWords = new Set(
@@ -70,16 +74,30 @@ interface Frame {
   line: number;
 }
 
-/** File:line frames from JS/TS, Python and plain `path:line` mentions. */
+/**
+ * File:line frames from JS/TS, Python and plain `path:line` mentions, including
+ * `file:///abs/path.ts:2:10` URLs as V8 prints them for ES modules.
+ */
 function frames(task: string, input: LocalizeInput): Frame[] {
   const found: Frame[] = [];
+  const text = task.replace(/file:\/\/(?:localhost)?(?=\/)/g, "");
   const patterns = [
-    /([\p{L}\p{N}_@./\\-]+\.(?:[cm]?[jt]sx?|py)):(\d+)/gu,
+    /((?:[A-Za-z]:)?[\p{L}\p{N}_@./\\%-]+\.(?:[cm]?[jt]sx?|py)):(\d+)/gu,
     /File "([^"]+)", line (\d+)/g,
   ];
   for (const pattern of patterns)
-    for (const match of task.matchAll(pattern)) {
-      const raw = match[1]!.replaceAll("\\", "/").replace(/^\.\//, "");
+    for (const match of text.matchAll(pattern)) {
+      if (found.length >= MAX_FRAMES) return found;
+      let raw = match[1]!;
+      try {
+        raw = decodeURIComponent(raw);
+      } catch {
+        // Not percent-encoded after all.
+      }
+      raw = raw
+        .replaceAll("\\", "/")
+        .replace(/^\/(?=[A-Za-z]:\/)/, "")
+        .replace(/^\.\//, "");
       const direct = input.knownFile(raw);
       const suffix = [...input.dependencies.keys()]
         .filter((file) => file === raw || file.endsWith("/" + raw))
@@ -148,6 +166,7 @@ export function localize(
   task: string,
   options: LocalizeOptions = {},
 ): Localization | undefined {
+  task = task.slice(0, MAX_TASK_CHARS);
   const keepFiles = options.files ?? DEFAULT_LOCALIZE_FILES;
   const keepSymbols = options.symbols ?? DEFAULT_LOCALIZE_SYMBOLS;
   const hops = options.hops ?? DEFAULT_LOCALIZE_HOPS;
@@ -164,17 +183,26 @@ export function localize(
   // A graph entry that no longer matches the caller's bytes describes other code.
   const byFile = new Map(input.snapshot.map((graph) => [graph.file, graph]));
   const stale = new Set<string>();
-  let checked = 0;
-  for (const [path, hash] of Object.entries(options.fileHashes ?? {}).sort(
-    ([a], [b]) => byText(a, b),
-  )) {
+  // Different spellings of one path pool their hashes; any match is fresh.
+  const held = new Map<string, Set<string>>();
+  for (const [path, hashes] of Object.entries(options.fileHashes ?? {})) {
     const file = input.knownFile(path);
-    const graph = file ? byFile.get(file) : undefined;
-    if (!graph) continue;
-    checked++;
-    if (graph.hash !== hash) stale.add(graph.file);
+    if (!file || !byFile.has(file)) continue;
+    const set = held.get(file) ?? new Set<string>();
+    for (const hash of typeof hashes === "string" ? [hashes] : hashes)
+      set.add(hash);
+    if (set.size > 0) held.set(file, set);
   }
-  if (checked > 0 && stale.size * 2 >= checked) return undefined;
+  for (const [file, hashes] of held)
+    if (!hashes.has(byFile.get(file)!.hash)) stale.add(file);
+  // Half or more stale: the graph describes other code.
+  if (held.size > 0 && stale.size * 2 >= held.size)
+    return {
+      files: [],
+      symbols: [],
+      lines: [],
+      stale: [...stale].sort(byText),
+    };
 
   const snapshot = [...input.snapshot]
     .filter((graph) => !stale.has(graph.file))

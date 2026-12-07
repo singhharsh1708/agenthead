@@ -224,7 +224,13 @@ it("returns nothing when no seed matches, or the graph is stale", async () => {
   const most = Object.fromEntries(
     Object.keys(hashes).map((path) => [path, "0".repeat(64)]),
   );
-  expect(signals.localize!(task, { fileHashes: most })).toBeUndefined();
+  // No files, and the stale list says why, so callers can tell it from no match.
+  expect(signals.localize!(task, { fileHashes: most })).toEqual({
+    files: [],
+    symbols: [],
+    lines: [],
+    stale: Object.keys(hashes).sort(),
+  });
 });
 
 const budget = 2200;
@@ -318,7 +324,7 @@ it("falls back when the indexed graph is stale", async () => {
   expect(pack.localization).toEqual({
     mode: "graph",
     status: "fallback",
-    reason: "unavailable",
+    reason: "stale",
   });
   expect(pack.items).toEqual(
     buildPack({ task, candidates: edited, budget, graphSignals: signals })
@@ -378,4 +384,166 @@ it("maps evidence paths through the loader and back", async () => {
     fileHashes: { ...hashes, [`workspace/${gold}`]: "0".repeat(64) },
   })!;
   expect(stale.stale).toEqual([`workspace/${gold}`]);
+});
+
+const withLocalization = (extra: EvidenceRecord[], signals: GraphSignals) =>
+  buildPack({
+    task,
+    candidates: [...candidates, ...extra],
+    budget,
+    graphSignals: signals,
+    localize: "graph",
+  });
+
+/** Evidence that is not a whole copy of the file it names. */
+function partial(
+  path: string,
+  overrides: Partial<EvidenceRecord> & { start?: number } = {},
+): EvidenceRecord {
+  const { start = 1, ...rest } = overrides;
+  const content = files[path]!.split("\n").slice(0, 2).join("\n");
+  return {
+    ...record(path, content),
+    id: `${path}#excerpt`,
+    source: { type: "file", path, start_line: start, end_line: start + 1 },
+    ...rest,
+  };
+}
+
+it("keeps localization applied when a whole file also has an excerpt or a finding", async () => {
+  const signals = await index();
+  const plain = withLocalization([], signals);
+  expect(plain.localization).toMatchObject({ status: "applied" });
+  for (const extra of [
+    // The last record for a path must not decide whether the graph is stale.
+    [partial("src/api/router.ts", { start: 2 })],
+    [partial("src/api/router.ts")],
+    Object.keys(files).map((path) => partial(path)),
+    // A security finding keeps its file source but is not a copy of the file.
+    [
+      partial("src/api/router.ts", {
+        kind: "error",
+        source: {
+          type: "file",
+          path: "src/api/router.ts",
+          start_line: 1,
+          end_line: 1,
+        },
+      }),
+    ],
+    Object.keys(files).map((path) =>
+      partial(path, {
+        kind: "inference",
+        content: "finding",
+        content_hash: "0",
+      }),
+    ),
+  ]) {
+    const pack = withLocalization(extra, signals);
+    expect(pack.localization).toMatchObject({ status: "applied", stale: [] });
+    expect(pack.localization).toEqual(plain.localization);
+  }
+});
+
+it("reports stale when no whole-file copy matches, and not when none is held", async () => {
+  const signals = await index();
+  const edited = Object.keys(files).map((path) =>
+    record(path, files[path] + "\n// edited\n"),
+  );
+  // Whole copies that differ from the indexed bytes: stale, with the right reason.
+  const staleOnly = buildPack({
+    task,
+    candidates: edited,
+    budget,
+    graphSignals: signals,
+    localize: "graph",
+  });
+  expect(staleOnly.localization).toEqual({
+    mode: "graph",
+    status: "fallback",
+    reason: "stale",
+  });
+  // Only excerpts from a later line: nothing is known about staleness, so the
+  // graph is used as is.
+  const later = buildPack({
+    task,
+    candidates: Object.keys(files).map((path) => partial(path, { start: 3 })),
+    budget: 50,
+    graphSignals: signals,
+    localize: "graph",
+  });
+  expect(later.localization).toMatchObject({ status: "applied", stale: [] });
+});
+
+it("pools the hashes of every spelling of one path", async () => {
+  const signals = await index();
+  const edited = record(gold, files[gold] + "\n// edited\n");
+  const found = signals.localize!(task, {
+    fileHashes: {
+      [gold]: [
+        edited.content_hash,
+        candidates.find((c) => c.id === gold)!.content_hash,
+      ],
+      "./src/api/router.ts": "0".repeat(64),
+    },
+  })!;
+  expect(found.stale).toEqual([]);
+});
+
+it("drops candidates with no evidence when paths are mapped, instead of mixing path shapes", async () => {
+  await index();
+  graph!.close();
+  graph = undefined;
+  const signals = loadGraphSignals(project, {
+    mapPath: (path) => path.replace(/^workspace\//, ""),
+  })!;
+  // The caller holds evidence for the leaf only; its callers two hops up are
+  // graph files with no evidence, so they have no `workspace/` path to report.
+  const leaf = candidates.find((entry) => entry.id === downGold)!;
+  const found = signals.localize!(downTask, {
+    seedFiles: [`workspace/${downGold}`],
+    fileHashes: { [`workspace/${downGold}`]: leaf.content_hash },
+  })!;
+  expect(found.files.map((entry) => entry.file)).toEqual([
+    `workspace/${downGold}`,
+  ]);
+  for (const entry of [...found.symbols, ...found.lines])
+    expect(entry.file.startsWith("workspace/")).toBe(true);
+});
+
+it("reads stack frames written as file URLs", async () => {
+  const signals = await index();
+  const absolute = join(project, "src/domain/pricing.ts");
+  for (const frame of [
+    `file://${absolute}:2:10`,
+    `file://localhost${absolute}:2:10`,
+    `at applyRounding (file://${absolute.replaceAll("/", "/")}:2:10)`,
+    `file://${absolute.replace("src/domain", "src/%64omain")}:2:10`,
+  ]) {
+    const found = signals.localize!(`Crash\n  ${frame}`)!;
+    expect(found.files[0]!.file, frame).toBe("src/domain/pricing.ts");
+    expect(found.files[0]!.reasons).toContain("stack frame in task");
+    expect(found.lines.map((line) => line.reasons).flat()).toContain(
+      "stack frame at line 2",
+    );
+  }
+});
+
+it("bounds the work on a very long task", async () => {
+  const signals = await index();
+  const hostile = [
+    "a".repeat(2_000_000),
+    "a/".repeat(1_000_000),
+    "a.b".repeat(700_000),
+    "x ".repeat(1_000_000),
+  ];
+  for (const text of hostile) {
+    const started = performance.now();
+    signals.localize!(`route() ${text}`);
+    expect(performance.now() - started).toBeLessThan(3_000);
+  }
+  // Text past the cap does not change the answer.
+  expect(
+    signals.localize!(`${downTask} ${" ".repeat(20_000)} applyRounding`),
+  ).toEqual(signals.localize!(downTask));
 });

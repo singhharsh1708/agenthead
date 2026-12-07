@@ -441,6 +441,10 @@ export function createServer(
         locFiles,
         locSymbols,
       }) => {
+        if (!localize && (locFiles !== undefined || locSymbols !== undefined))
+          throw new Error(
+            'locFiles and locSymbols need localize: "graph"; they are ignored without it',
+          );
         const candidates =
           ids?.map((id) => {
             const record = store.get(id);

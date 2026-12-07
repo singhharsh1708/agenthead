@@ -51,15 +51,11 @@ export function localizeProject(
     const found = store
       .signals()
       .localize?.(task, { ...localizeOptions, fileHashes });
-    if (found) return { status: "ok", localization: found };
-    // The provider refuses a graph when half or more of its files changed.
-    const changed = snapshot.filter(
-      (graph) => fileHashes[graph.file] !== graph.hash,
-    ).length;
+    if (found?.files.length) return { status: "ok", localization: found };
+    // The provider returns no files and the stale list when the graph is stale.
     return {
       status: "fallback",
-      reason:
-        changed > 0 && changed * 2 >= snapshot.length ? "stale" : "no_match",
+      reason: found?.stale.length ? "stale" : "no_match",
     };
   } catch {
     return { status: "fallback", reason: "no_graph" };

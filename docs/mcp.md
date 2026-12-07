@@ -56,6 +56,8 @@ packing may return `noop: true`. Omission placeholders occur in both `items` and
 the evidence budget. `localize: "graph"` also ranks with graph localization; the
 pack then carries a `localization` object (see [graph](graph.md#localization)),
 whose `status` is `fallback` with a reason when the graph is missing or stale.
+`locFiles` and `locSymbols` need `localize: "graph"`; without it the call is
+refused.
 See [packing](packing.md).
 
 ## Ledger tools

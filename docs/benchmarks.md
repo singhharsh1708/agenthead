@@ -528,7 +528,8 @@ solution's files as the gold and a 500-token pack, in
 
 Localization's own file ranking holds the gold file at rank 1 in 40% of tasks,
 within the top 3 in 90% and within the top 5 in 100%. Ten tasks, one gold file
-each, is a smoke test, not a benchmark: one task is 10 points. At 800 tokens or
+each, is a smoke test, not a benchmark: one task is 10 points, and the boost weight
+was chosen on these same fixtures, so the gain is in-sample. At 800 tokens or
 more the two arms send the same gold files. The fixtures have no gold functions,
 so function recall is covered by unit tests only. The research benchmark in the
 [tracking issue](https://github.com/singhharsh1708/agenthead/issues/206)

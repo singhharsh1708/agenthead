@@ -1850,6 +1850,11 @@ describe("graph localization option", () => {
     ["nothing localized", provider(() => undefined), "unavailable"],
     ["no files", provider(() => found()), "unavailable"],
     [
+      "a stale graph",
+      provider(() => ({ ...found(), stale: ["src/a.ts"] })),
+      "stale",
+    ],
+    [
       "a throwing provider",
       provider(() => {
         throw new Error("boom");

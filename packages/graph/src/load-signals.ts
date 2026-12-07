@@ -44,14 +44,18 @@ export function loadGraphSignals(
           };
           // Hashes come first: their keys are evidence paths, which win over
           // the graph paths that task resolution may have put in seedFiles.
-          const fileHashes =
-            localizeOptions?.fileHashes &&
-            Object.fromEntries(
-              Object.entries(localizeOptions.fileHashes).map(([path, hash]) => [
-                mapped(path),
-                hash,
-              ]),
-            );
+          let fileHashes: Record<string, string[]> | undefined;
+          for (const [path, hashes] of Object.entries(
+            localizeOptions?.fileHashes ?? {},
+          )) {
+            // Two evidence paths can map to one graph path; keep every hash.
+            fileHashes ??= {};
+            const graphPath = mapped(path);
+            fileHashes[graphPath] = [
+              ...(fileHashes[graphPath] ?? []),
+              ...(typeof hashes === "string" ? [hashes] : hashes),
+            ];
+          }
           const result = signals.localize(
             task.replace(/[\p{L}\p{N}_$@./\\-]+/gu, (path) => map(path)),
             localizeOptions && {
@@ -67,21 +71,21 @@ export function loadGraphSignals(
               fileHashes,
             },
           );
+          // With a mapper, candidates must be addressable by the caller's own
+          // paths. A neighbour the caller holds no evidence for has no such
+          // path (the mapper only goes one way), so it is dropped rather than
+          // shown under a path of a different shape.
+          const known = (file: string) => original.has(file);
           const back = (file: string) => original.get(file) ?? file;
+          const keep = <T extends { file: string }>(entries: T[]) =>
+            entries
+              .filter((entry) => original.size === 0 || known(entry.file))
+              .map((entry) => ({ ...entry, file: back(entry.file) }));
           return (
             result && {
-              files: result.files.map((entry) => ({
-                ...entry,
-                file: back(entry.file),
-              })),
-              symbols: result.symbols.map((entry) => ({
-                ...entry,
-                file: back(entry.file),
-              })),
-              lines: result.lines.map((entry) => ({
-                ...entry,
-                file: back(entry.file),
-              })),
+              files: keep(result.files),
+              symbols: keep(result.symbols),
+              lines: keep(result.lines),
               stale: result.stale.map(back),
             }
           );

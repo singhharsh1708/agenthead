@@ -11,7 +11,9 @@
   them to the planner. With no graph, a stale one or an error, ranking is unchanged.
 - Bench: add an offline recall utility for gold files and functions at a fixed pack
   size. On the ten coding fixtures at 500 tokens, gold file recall in the pack rose
-  from 70% to 80%.
+  from 70% to 80%. That is an in-sample smoke test: the pack boost weight was
+  chosen on the same ten fixtures, and one task is 10 points. It is not evidence of
+  a gain on real repositories.
 
 ## 0.3.0 (2026-12-06)
 

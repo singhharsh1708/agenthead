@@ -476,6 +476,12 @@ describe("agenthead-mcp over stdio", () => {
       expect(
         found.localization.files.map((f: { file: string }) => f.file),
       ).toEqual(["router.ts", "validate.ts"]);
+      // The limits mean nothing without localize; say so instead of ignoring them.
+      for (const limits of [{ locFiles: 1 }, { locSymbols: 2 }]) {
+        const refused = await call(client, "pack", { ...request, ...limits });
+        expect(refused.isError).toBe(true);
+        expect(refused.text).toContain('need localize: "graph"');
+      }
       // Changing a file after indexing makes the graph stale.
       writeFileSync(
         join(project, "validate.ts"),
