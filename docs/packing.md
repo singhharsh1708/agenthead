@@ -184,6 +184,34 @@ Read those files directly. Command output and other non-file evidence prevent
 the size rule; pinned non-file evidence also prevents the named-files rule.
 Passing `--budget` in the CLI, or `budget` to MCP, forces packing at that budget.
 
+## Pack size: fill, adaptive and minimal
+
+`buildPack` takes a `size` option. The default, `fill`, is what `agenthead pack`
+does: add evidence in rank order until the budget is used. Two other sizes treat
+the budget as a ceiling, because evidence below some relevance adds tokens and
+distraction but not signal:
+
+- `adaptive` stops adding evidence when relevance drops. It ranks as usual, then
+  keeps unpinned items while the score is at least `max(minScore, relCutoff x top
+score)` (defaults 3 and 0.3) and stops at the first gap between neighbouring
+  scores larger than `kneeGap` times the top score (default 0.4). Pinned evidence
+  (failing tests, errors, files the task names) always stays. When nothing
+  unpinned clears the cutoff and nothing is pinned the pack is a noop
+  (`noopReason: "no_relevant"`). Items cut by relevance are not listed as omitted:
+  the agent can still read them in the worktree.
+- `minimal` keeps pinned evidence and only the files graph localization names,
+  or the best lexical matches among implementation files when there is no graph
+  (`stop.source` says which), at most 5 files and 1,500 tokens (`minimalTokens`,
+  `minimalFiles`). It asks for localization itself.
+
+A sized pack carries `stop`: the mode, `reason` (`all` when nothing was cut,
+`budget` when the budget left evidence out, `cutoff`, `knee`, or `minimal`), the
+threshold and top score, and how many items were kept and dropped. A fill pack has
+no `stop`. The defaults are first guesses, not calibrated: the bench's
+`--pack-size` runs the comparison
+([benchmarks](benchmarks.md#pack-size-session-reuse-and-cache-stable-prompts)).
+`agenthead pack` and MCP do not expose the size yet.
+
 ## Reading the result
 
 Core and MCP results include `items`, `omitted`, `usedTokens`, `budget`,

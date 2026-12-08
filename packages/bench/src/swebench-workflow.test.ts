@@ -46,6 +46,8 @@ it("offers the agreed inputs with their defaults", () => {
     ["pack_layout", "ranked"],
     ["localize", '"off"'],
     ["pack_roles", '"plan,implement"'],
+    ["pack_size", "adaptive"],
+    ["reuse_session", '"on"'],
     ["verifier_sandbox", "auto"],
     ["image_exec", "true"],
   ] as const)
@@ -177,6 +179,31 @@ it("preflights the verifier before the paid run and hands the chosen sandbox mod
   const runStep = workflow.slice(run);
   expect(runStep).toContain('--verifier-sandbox "$VERIFIER_SANDBOX"');
   expect(runStep).toContain('--pack-roles "$PACK_ROLES"');
+});
+
+it("validates pack_size and reuse_session through env and hands them to the run, in the label too", () => {
+  const plan = workflow.slice(
+    workflow.indexOf("- id: shards"),
+    workflow.indexOf("  shard:"),
+  );
+  expect(plan).toContain("PACK_SIZE: ${{ inputs.pack_size }}");
+  expect(plan).toContain("REUSE_SESSION: ${{ inputs.reuse_session }}");
+  expect(plan).toMatch(/case "\$PACK_SIZE" in adaptive\|fixed\|minimal\)/);
+  expect(plan).toMatch(/case "\$REUSE_SESSION" in on\|off\)/);
+  const run = workflow.slice(workflow.indexOf("- id: run"));
+  expect(run).toContain('--pack-size "$PACK_SIZE"');
+  expect(run).toContain('--reuse-session "$REUSE_SESSION"');
+  // Two runs on one seed with different settings are different series in one report.
+  expect(run).toContain('-$PACK_SIZE-reuse-$REUSE_SESSION"');
+  // Inputs reach a script through env, never interpolated into it.
+  const lines = workflow
+    .split("\n")
+    .filter((line) => /inputs\.(pack_size|reuse_session)/.test(line));
+  expect(lines).toHaveLength(4);
+  for (const line of lines)
+    expect(line).toMatch(
+      /^ +(PACK_SIZE|REUSE_SESSION): \$\{\{ inputs\.\w+ \}\}$/,
+    );
 });
 
 it("lifts both Ubuntu restrictions that stop the sandbox's nested user namespace", () => {

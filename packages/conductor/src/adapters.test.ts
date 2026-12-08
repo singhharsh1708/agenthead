@@ -28,6 +28,7 @@ import {
   CursorAgentAdapter,
   UNSANDBOXED_BASH_DENY,
 } from "./adapters.js";
+import { differenceUsage } from "./usage.js";
 import { activeAgents } from "./processes.js";
 import { FINAL_MESSAGE_BYTES } from "./output.js";
 
@@ -1195,3 +1196,341 @@ it.each([ClaudeAgentAdapter, CodexAgentAdapter, CursorAgentAdapter])(
     expect(env.DEVIN_API_KEY).toBe("parent-devin-secret");
   },
 );
+
+describe("Claude session resume (fake binary only)", () => {
+  const result = (extra: Record<string, unknown> = {}) =>
+    emit({
+      type: "result",
+      session_id: "sess-1",
+      total_cost_usd: 0.5,
+      usage: claudeUsage,
+      ...extra,
+    });
+
+  it("keeps the session on request and returns its handle with what the CLI reported", async () => {
+    await fake(record + result());
+    const out = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+      keepSession: true,
+    });
+    const args = (await recordings()).args;
+    expect(args).not.toContain("--no-session-persistence");
+    expect(args).not.toContain("--resume");
+    expect(out.session).toEqual({
+      id: "sess-1",
+      usage: {
+        inputTokens: 125,
+        outputTokens: 12,
+        cachedTokens: 20,
+        cacheWriteTokens: 5,
+      },
+      costUsd: 0.5,
+    });
+    expect(out.resumed).toBeUndefined();
+    expect(out.usageDifferenced).toBeUndefined();
+  });
+
+  it("is non-persistent and returns no session unless asked, as before", async () => {
+    await fake(record + result());
+    const out = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+    });
+    expect((await recordings()).args).toContain("--no-session-persistence");
+    expect(out.session).toBeUndefined();
+  });
+
+  it("resumes by exact id, never --last, and bills only what the call added", async () => {
+    // The CLI reports the whole conversation: the earlier 125 + 12 and this call's own.
+    await fake(
+      record +
+        result({
+          total_cost_usd: 0.8,
+          usage: {
+            input_tokens: 130,
+            output_tokens: 40,
+            cache_read_input_tokens: 220,
+            cache_creation_input_tokens: 30,
+          },
+          modelUsage: {
+            "claude-sonnet-5-5": {
+              inputTokens: 130,
+              outputTokens: 40,
+              cacheReadInputTokens: 220,
+              cacheCreationInputTokens: 30,
+            },
+          },
+        }),
+    );
+    const out = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "feedback only",
+      cwd,
+      resume: {
+        id: "sess-1",
+        usage: {
+          inputTokens: 125,
+          outputTokens: 12,
+          cachedTokens: 20,
+          cacheWriteTokens: 5,
+        },
+        costUsd: 0.5,
+      },
+    });
+    const call = await recordings();
+    expect(call.args).toContain("--resume");
+    expect(call.args[call.args.indexOf("--resume") + 1]).toBe("sess-1");
+    expect(call.args).not.toContain("--continue");
+    expect(call.args).not.toContain("--no-session-persistence");
+    expect(call.prompt).toBe("feedback only");
+    expect(out.resumed).toBe(true);
+    expect(out.usageDifferenced).toBe(true);
+    // modelUsage's session total equals the report, so the subtraction is corroborated.
+    expect(out.usageLowerBound).toBeUndefined();
+    expect(out.usage).toEqual({
+      inputTokens: 380 - 125,
+      outputTokens: 28,
+      cachedTokens: 200,
+      cacheWriteTokens: 25,
+    });
+    // The next resume subtracts this report, not the difference.
+    expect(out.session).toMatchObject({
+      id: "sess-1",
+      costUsd: 0.8,
+      usage: { inputTokens: 380, outputTokens: 40 },
+    });
+  });
+
+  const perModel = (
+    input: number,
+    output: number,
+    read: number,
+    write: number,
+  ) => ({
+    "claude-sonnet-5-5": {
+      inputTokens: input,
+      outputTokens: output,
+      cacheReadInputTokens: read,
+      cacheCreationInputTokens: write,
+      costUSD: 1,
+    },
+  });
+  const earlier = {
+    id: "sess-1",
+    usage: {
+      inputTokens: 125,
+      outputTokens: 12,
+      cachedTokens: 20,
+      cacheWriteTokens: 5,
+    },
+    costUsd: 0.5,
+  };
+  // 130 + 220 + 30 input, 40 output, 220 read, 30 write: the whole conversation.
+  const conversation = {
+    input_tokens: 130,
+    output_tokens: 40,
+    cache_read_input_tokens: 220,
+    cache_creation_input_tokens: 30,
+  };
+
+  it("trusts the difference without a lower-bound mark when modelUsage shows the report is the whole conversation, even with no cost", async () => {
+    await fake(
+      record +
+        emit({
+          type: "result",
+          session_id: "sess-1",
+          usage: conversation,
+          modelUsage: perModel(130, 40, 220, 30),
+        }),
+    );
+    const out = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "x",
+      cwd,
+      resume: earlier,
+    });
+    expect(out.usageDifferenced).toBe(true);
+    expect(out.usageLowerBound).toBeUndefined();
+    expect(out.usage?.inputTokens).toBe(380 - 125);
+  });
+
+  it("does not subtract when modelUsage shows the report is this call's own", async () => {
+    // The session total is this call's usage plus the earlier report.
+    await fake(
+      record +
+        emit({
+          type: "result",
+          session_id: "sess-1",
+          total_cost_usd: 0.8,
+          usage: conversation,
+          modelUsage: perModel(130 + 100, 40 + 12, 220 + 20, 30 + 5),
+        }),
+    );
+    const out = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "x",
+      cwd,
+      resume: earlier,
+    });
+    expect(out.usageDifferenced).toBeUndefined();
+    expect(out.usageLowerBound).toBeUndefined();
+    expect(out.usage).toEqual({
+      inputTokens: 380,
+      outputTokens: 40,
+      cachedTokens: 220,
+      cacheWriteTokens: 30,
+    });
+  });
+
+  it("marks the difference a lower bound when the cost rose but modelUsage settles nothing", async () => {
+    await fake(
+      record +
+        result({
+          total_cost_usd: 0.8,
+          usage: conversation,
+          modelUsage: perModel(1, 1, 1, 1),
+        }),
+    );
+    const out = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "x",
+      cwd,
+      resume: earlier,
+    });
+    expect(out.usageDifferenced).toBe(true);
+    expect(out.usageLowerBound).toBe(true);
+  });
+
+  it("does not confirm a resume when the CLI answers with another session", async () => {
+    await fake(record + result({ session_id: "other-session" }));
+    const out = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "x",
+      cwd,
+      resume: { id: "sess-1" },
+    });
+    expect(out.resumed).toBe(false);
+  });
+
+  it("refuses an id that could be read as an option", async () => {
+    await fake(record + result());
+    await expect(
+      new ClaudeAgentAdapter({ binary, env }).run({
+        prompt: "x",
+        cwd,
+        resume: { id: "--last" },
+      }),
+    ).rejects.toThrow("Invalid session id");
+  });
+
+  it("does not offer resume for Codex, Cursor or a command adapter", () => {
+    expect(new ClaudeAgentAdapter({ binary }).resumable).toBe(true);
+    expect(new CodexAgentAdapter({ binary }).resumable).toBe(false);
+    expect(new CursorAgentAdapter({ binary }).resumable).toBe(false);
+    expect(new CommandAgentAdapter({ command: [binary] }).resumable).toBe(
+      false,
+    );
+  });
+});
+
+describe("differenceUsage", () => {
+  const usage = (
+    inputTokens: number,
+    outputTokens: number,
+    cachedTokens: number,
+    cacheWriteTokens: number,
+  ) => ({ inputTokens, outputTokens, cachedTokens, cacheWriteTokens });
+  const prior = { usage: usage(100, 10, 40, 20), costUsd: 1 };
+
+  it("returns the report as it is with nothing to difference against", () => {
+    const now = usage(100, 10, 40, 20);
+    expect(differenceUsage(now, undefined, 1)).toEqual({
+      usage: now,
+      differenced: false,
+      lowerBound: false,
+    });
+  });
+
+  it("subtracts a cumulative-looking report but, with only the cost to go on, marks it a lower bound", () => {
+    expect(differenceUsage(usage(300, 30, 150, 50), prior, 1.8)).toEqual({
+      usage: usage(200, 20, 110, 30),
+      differenced: true,
+      lowerBound: true,
+    });
+  });
+
+  it("marks the difference a lower bound with no cost either", () => {
+    expect(differenceUsage(usage(300, 30, 150, 50), prior, undefined)).toEqual({
+      usage: usage(200, 20, 110, 30),
+      differenced: true,
+      lowerBound: true,
+    });
+    expect(
+      differenceUsage(usage(300, 30, 150, 50), { usage: prior.usage }, 2),
+    ).toMatchObject({ differenced: true, lowerBound: true });
+  });
+
+  it("takes the report as this call's when the cost fell: totals were not carried over", () => {
+    const now = usage(300, 30, 150, 50);
+    expect(differenceUsage(now, prior, 0.2)).toEqual({
+      usage: now,
+      differenced: false,
+      lowerBound: false,
+    });
+  });
+
+  it("takes a report with a smaller count as per call, and flags a cost that disagrees", () => {
+    const now = usage(90, 30, 10, 5);
+    expect(differenceUsage(now, prior, undefined)).toMatchObject({
+      usage: now,
+      differenced: false,
+      lowerBound: false,
+    });
+    expect(differenceUsage(now, prior, 2)).toMatchObject({
+      usage: now,
+      differenced: false,
+      lowerBound: true,
+    });
+  });
+
+  it("lets modelUsage's session total settle whether the report is cumulative", () => {
+    const now = usage(300, 30, 150, 50);
+    // The total equals the report: cumulative, exact, whatever the cost says.
+    expect(
+      differenceUsage(now, { usage: prior.usage }, undefined, now),
+    ).toEqual({
+      usage: usage(200, 20, 110, 30),
+      differenced: true,
+      lowerBound: false,
+    });
+    // The total is the report plus the earlier one: the report is this call's own.
+    expect(differenceUsage(now, prior, 2, usage(400, 40, 190, 70))).toEqual({
+      usage: now,
+      differenced: false,
+      lowerBound: false,
+    });
+    // It fits neither, as with a subagent's tokens: subtract, and say it is a guess.
+    expect(
+      differenceUsage(
+        now,
+        { usage: prior.usage },
+        undefined,
+        usage(900, 90, 1, 1),
+      ),
+    ).toMatchObject({
+      differenced: true,
+      lowerBound: true,
+    });
+    // A cost that fell still means the totals were not carried over.
+    expect(differenceUsage(now, prior, 0.2, now)).toEqual({
+      usage: now,
+      differenced: false,
+      lowerBound: false,
+    });
+  });
+
+  it("keeps the report when subtracting would leave the cache above the input", () => {
+    const now = usage(110, 20, 100, 25);
+    expect(differenceUsage(now, prior, 2)).toEqual({
+      usage: now,
+      differenced: false,
+      lowerBound: false,
+    });
+  });
+});

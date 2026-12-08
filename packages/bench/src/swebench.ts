@@ -21,6 +21,7 @@ import {
   type SwebenchReport,
 } from "./swebench-report.js";
 import {
+  effectivePackSize,
   runTasks,
   type AgentAdapter,
   type Attempt,
@@ -677,10 +678,13 @@ export async function runSwebench(
             }
           : {}),
         packLayout: config.packLayout ?? "ranked",
+        packSize: effectivePackSize(config),
         ...(isRoutedAgent(config.agent)
           ? {
               packRoles: config.packRoles ?? DEFAULT_PACK_ROLES,
               verifierSandbox: config.verifierSandbox ?? "on",
+              reuseSession: config.reuseSession ?? true,
+              promptOrder: config.promptOrder ?? "stable",
             }
           : {}),
         contextBudget: config.contextBudget,
@@ -973,6 +977,30 @@ export function recordOf(line: AttemptLine, entry: GradeEntry): SwebenchRecord {
             role: call.role,
             round: call.round,
             tokens: call.tokens,
+            // Per-call cache reads and writes; lines from older runs lack them.
+            ...(call.usage
+              ? {
+                  inputTokens: call.usage.inputTokens,
+                  cachedTokens: call.usage.cachedTokens,
+                  cacheWriteTokens: call.usage.cacheWriteTokens,
+                  outputTokens: call.usage.outputTokens,
+                }
+              : {}),
+            ...(call.session
+              ? {
+                  session: {
+                    requested: true as const,
+                    resumed: call.session.resumed,
+                    ...(call.session.differenced
+                      ? { differenced: true as const }
+                      : {}),
+                    ...(call.session.fresh
+                      ? { fresh: call.session.fresh }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(call.usageLowerBound ? { usageLowerBound: true as const } : {}),
             ...(call.turns === undefined ? {} : { turns: call.turns }),
             ...(call.outputChars === undefined
               ? {}

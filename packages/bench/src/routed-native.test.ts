@@ -168,16 +168,29 @@ if (prompt.includes('rev-parse HEAD')) {
   result = process.env.BENCH_TEST_BLIND
     ? "I couldn't run any checks: apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted): Permission denied"
     : fs.readFileSync('probe.txt', 'utf8').trim();
-} else if (/^(Implement|Fix the review)/.test(prompt)) {
+} else if (/^(Implement the task|Fix the review)/m.test(prompt)) {
   fs.writeFileSync('value.txt', 'fixed');
   result = 'Implemented';
-} else if (prompt.startsWith('Independently')) {
+} else if (/^Independently/m.test(prompt)) {
   fs.writeFileSync('value.txt', 'verifier-only');
-  result = 'Inspected value.txt; the fix is correct.\nCHECK: {"command":"local check","exitCode":0,"output":"passed"}\nVERDICT: SHIP';
+  const blocked = path.join(path.dirname(${JSON.stringify(log)}), 'blocked');
+  const block = process.env.BENCH_TEST_BLOCK_ONCE && prompt.includes('AgentHead selected') && !fs.existsSync(blocked);
+  if (block) fs.writeFileSync(blocked, '1');
+  result = 'Inspected value.txt; the fix is ' + (block ? 'wrong' : 'correct') + '.\nCHECK: {"command":"local check","exitCode":' + (block ? 1 : 0) + ',"output":"x"}\nVERDICT: ' + (block ? 'BLOCK' : 'SHIP');
 }
 if (kind === 'claude') {
-  console.log(JSON.stringify({type: 'result', result, total_cost_usd: 999,
-    usage: {input_tokens: 100, output_tokens: 12, cache_read_input_tokens: 20, cache_creation_input_tokens: 5}}));
+  // Like Claude Code: the session id is echoed, and a resumed run reports the whole conversation.
+  const at = args.indexOf('--resume') >= 0 ? args.indexOf('--resume') : args.indexOf('--session-id');
+  const session = at >= 0 ? args[at + 1] : undefined;
+  let turns = 1;
+  if (session) {
+    const file = path.join(path.dirname(${JSON.stringify(log)}), 'session-' + session);
+    fs.appendFileSync(file, 'x');
+    turns = fs.readFileSync(file, 'utf8').length;
+  }
+  console.log(JSON.stringify({type: 'result', result, session_id: session, total_cost_usd: 999 * turns,
+    usage: {input_tokens: 100 * turns, output_tokens: 12 * turns, cache_read_input_tokens: 20 * turns, cache_creation_input_tokens: 5 * turns},
+    modelUsage: {'claude-sonnet-5-5': {inputTokens: 100 * turns, outputTokens: 12 * turns, cacheReadInputTokens: 20 * turns, cacheCreationInputTokens: 5 * turns}}}));
 } else {
   console.log(JSON.stringify({type: 'item.completed', item: {type: 'agent_message', text: result}}));
   console.log(JSON.stringify({type: 'turn.completed', usage: {input_tokens: 100, output_tokens: 12, cached_input_tokens: 20, reasoning_output_tokens: 4}}));
@@ -320,7 +333,11 @@ it.each([
         if (call.kind === "claude") {
           expect(value(call, "--effort")).toBe(route.effort);
           expect(value(call, "--setting-sources")).toBe("");
-          expect(call.args).toContain("--no-session-persistence");
+          // Only the implementer keeps its session, so a fix round could resume it.
+          expect(call.args.includes("--no-session-persistence")).toBe(
+            role !== "implement",
+          );
+          expect(call.args).not.toContain("--resume");
           expect(call.args).toContain("--strict-mcp-config");
           const session = value(call, "--session-id")!;
           expect(session).toMatch(/^[\da-f-]{36}$/);
@@ -376,7 +393,7 @@ it.each(["unavailable", "read-only"])(
       selection === "read-only" ? ["--permissions", "read-only"] : [],
     );
     for (const call of agents.filter((call) =>
-      call.prompt.startsWith("Independently"),
+      /^Independently/m.test(call.prompt),
     )) {
       expect(value(call, "--permission-mode")).toBe("plan");
       expect(value(call, "--setting-sources")).toBe("");
@@ -470,9 +487,7 @@ it("gives every Claude call deny rules for the guarded paths, merged into the ve
     );
     expect(value(call, "--setting-sources")).toBe("");
   }
-  const verifier = calls.find((call) =>
-    call.prompt.startsWith("Independently"),
-  )!;
+  const verifier = calls.find((call) => /^Independently/m.test(call.prompt))!;
   expect(JSON.parse(value(verifier, "--settings")!).sandbox).toEqual(
     sandboxSettings.sandbox,
   );
@@ -483,7 +498,7 @@ describe("verifier sandbox and pack roles on the command line", () => {
   const single = () =>
     parseBenchRouting({ plan: route, implement: route, verify: route });
   const verifierCalls = (agents: Call[]) =>
-    agents.filter((call) => call.prompt.startsWith("Independently"));
+    agents.filter((call) => /^Independently/m.test(call.prompt));
 
   it("runs the verifier unsandboxed with --verifier-sandbox off, and records it", async () => {
     const { report, calls, agents } = await run("single", single(), [
@@ -501,7 +516,7 @@ describe("verifier sandbox and pack roles on the command line", () => {
     }
     // Planner and implementer calls are unchanged.
     for (const call of agents.filter(
-      (call) => !call.prompt.startsWith("Independently"),
+      (call) => !/^Independently/m.test(call.prompt),
     ))
       expect(call.args).not.toContain("--allowedTools");
     expect(report.config.verifierSandbox).toBe("off");
@@ -600,9 +615,7 @@ describe("verifier sandbox and pack roles on the command line", () => {
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line) as Call);
-    const verifier = calls.find((call) =>
-      call.prompt.startsWith("Independently"),
-    )!;
+    const verifier = calls.find((call) => /^Independently/m.test(call.prompt))!;
     const settings = JSON.parse(value(verifier, "--settings")!);
     expect(settings.sandbox).toEqual({ enabled: false });
     expect(settings.permissions.deny).toEqual(
@@ -773,5 +786,128 @@ describe("verifier-preflight", () => {
     const deny = JSON.parse(value(call, "--settings")!).permissions.deny;
     expect(deny).toContain(`Read(${rulePath(home)}/**)`);
     expect(deny).toContain(`Bash(*${home}*)`);
+  });
+});
+
+describe("session reuse and prompt order", () => {
+  const solo = () => {
+    const route = target(claudeModels[1]);
+    return parseBenchRouting({ plan: route, implement: route, verify: route });
+  };
+  const claudeCalls = (calls: Call[]) =>
+    calls.filter(
+      (call) =>
+        call.kind === "claude" &&
+        call.args.at(-1) !== "status" &&
+        call.context === "agenthead",
+    );
+
+  it("resumes the implementer's session for the fix round, bills only what that call added, and gives no other call the id", async () => {
+    vi.stubEnv("BENCH_TEST_BLOCK_ONCE", "1");
+    const { report, agents } = await run("single", solo(), [
+      "--max-rounds",
+      "1",
+    ]);
+    const claude = claudeCalls(agents);
+    const roles = claude.map((call) =>
+      /^Independently/m.test(call.prompt)
+        ? "verify"
+        : /^Plan this task/m.test(call.prompt)
+          ? "plan"
+          : /^Fix the review/m.test(call.prompt)
+            ? "fix"
+            : "implement",
+    );
+    expect(roles).toEqual(["plan", "implement", "verify", "fix", "verify"]);
+    const sessionOf = (call: Call) =>
+      value(call, "--session-id") ?? value(call, "--resume");
+    const implement = claude[1]!;
+    const fix = claude[3]!;
+    expect(value(implement, "--session-id")).toMatch(/^[\da-f-]{36}$/);
+    expect(implement.args).not.toContain("--no-session-persistence");
+    // The fix call continues that exact session and sends no new id.
+    expect(value(fix, "--resume")).toBe(value(implement, "--session-id"));
+    expect(fix.args).not.toContain("--session-id");
+    expect(fix.args).not.toContain("--continue");
+    expect(fix.args).not.toContain("--no-session-persistence");
+    expect(fix.prompt).toContain("Verifier findings:");
+    expect(fix.prompt).not.toContain("AgentHead selected");
+    expect(fix.prompt).not.toContain("Plan: fix value.txt");
+    // The planner and both verifiers are fresh and non-persistent.
+    for (const call of [claude[0]!, claude[2]!, claude[4]!]) {
+      expect(call.args).toContain("--no-session-persistence");
+      expect(call.args).not.toContain("--resume");
+      expect(sessionOf(call)).not.toBe(sessionOf(implement));
+    }
+    const attempt = report.attempts.find(
+      (a) => a.configuration === "agenthead",
+    )!;
+    const calls = attempt.conductor!.calls;
+    const fixCall = calls.find(
+      (call) => call.round === 1 && call.role === "implement",
+    )!;
+    // The CLI reported the whole conversation (twice the first call's usage); the call is billed the difference.
+    expect(fixCall.usage).toEqual(claudeUsage);
+    expect(fixCall.session).toEqual({
+      requested: true,
+      resumed: true,
+      differenced: true,
+    });
+    expect(attempt.costLowerBound).toBeUndefined();
+    expect(attempt.inputTokens).toBe(5 * 125);
+  }, 30_000);
+
+  it("starts every call fresh with --reuse-session off", async () => {
+    vi.stubEnv("BENCH_TEST_BLOCK_ONCE", "1");
+    const { report, agents } = await run("single", solo(), [
+      "--max-rounds",
+      "1",
+      "--reuse-session",
+      "off",
+    ]);
+    for (const call of claudeCalls(agents)) {
+      expect(call.args).toContain("--no-session-persistence");
+      expect(call.args).not.toContain("--resume");
+    }
+    expect(
+      report.attempts
+        .find((a) => a.configuration === "agenthead")!
+        .conductor!.calls.every((call) => !call.session),
+    ).toBe(true);
+  }, 30_000);
+
+  it("leads with each call's instruction under --prompt-order legacy, and with the task by default", async () => {
+    const legacy = await run("single", solo(), ["--prompt-order", "legacy"]);
+    expect(
+      claudeCalls(legacy.agents).map((call) => call.prompt.split("\n")[0]),
+    ).toEqual([
+      expect.stringMatching(/^Plan this task/),
+      expect.stringMatching(/^Implement the task/),
+      expect.stringMatching(/^Independently review/),
+    ]);
+    const stable = await run("single", solo(), []);
+    // A routed run records what it ran, so a saved report is never mistaken for an older one.
+    expect(stable.report.config).toMatchObject({
+      packSize: "adaptive",
+      reuseSession: true,
+      promptOrder: "stable",
+    });
+    for (const call of claudeCalls(stable.agents).slice(-3))
+      expect(call.prompt.startsWith("Task:\nAttempt nonce: ")).toBe(true);
+  }, 30_000);
+
+  it("rejects the new switches on other agents and with bad values", async () => {
+    await expect(runCli(["run", "--reuse-session", "on"])).rejects.toThrow(
+      "require --agent team or single",
+    );
+    await expect(
+      run("single", solo(), ["--reuse-session", "maybe"]),
+    ).rejects.toThrow("--reuse-session must be on or off");
+    await expect(
+      run("single", solo(), ["--prompt-order", "random"]),
+    ).rejects.toThrow("--prompt-order must be stable or legacy");
+    await expect(
+      run("single", solo(), ["--pack-size", "huge"]),
+    ).rejects.toThrow("--pack-size must be one of");
   });
 });

@@ -37,7 +37,13 @@ import {
   repoIdentity,
   RepoCache,
 } from "./repo.js";
-import { packRecord, prepareContext, type PackRecord } from "./context.js";
+import {
+  PACK_SIZES,
+  packRecord,
+  prepareContext,
+  type PackRecord,
+  type PackSize,
+} from "./context.js";
 import {
   calculateCost,
   type CompleteUsage,
@@ -122,6 +128,24 @@ export interface RunConfig {
    * pack ranks as before.
    */
   readonly localize?: PackLocalize;
+  /**
+   * How the AgentHead pack is sized: "fixed" fills the budget, "adaptive" stops
+   * when relevance drops (the budget is then a ceiling), "minimal" sends only
+   * localized files up to a small cap. Default "adaptive" for routed runs and
+   * "fixed" for the others.
+   */
+  readonly packSize?: PackSize;
+  /**
+   * Routed runs: resume the implementer's Claude Code session for fix rounds,
+   * sending only the feedback. Default true; false starts every call fresh.
+   */
+  readonly reuseSession?: boolean;
+  /**
+   * Routed runs: "stable" orders each prompt with what repeats first and what
+   * changes last, for provider prompt caching (default); "legacy" leads with
+   * the instruction, as before.
+   */
+  readonly promptOrder?: "stable" | "legacy";
   /** Ask the agent to list the evidence items (paths or ids as labelled) it will use, after the task. */
   readonly recite?: boolean;
   /**
@@ -370,13 +394,20 @@ export class TaskFilesChangedError extends Error {
   override readonly name = "TaskFilesChangedError";
 }
 
+/** The pack size an attempt uses: routed runs default to adaptive, the others to fixed. */
+export function effectivePackSize(config: RunConfig): PackSize {
+  return (
+    config.packSize ?? (isRoutedAgent(config.agent) ? "adaptive" : "fixed")
+  );
+}
+
 /** Flags for a routed attempt whose cost is not the whole spend. */
 function costFlags(conductor: RoutedTelemetry | undefined) {
   return {
     ...(conductor?.calls.some((call) => call.estimated)
       ? { costEstimated: true as const }
       : {}),
-    ...(conductor?.calls.some((call) => call.timedOut)
+    ...(conductor?.calls.some((call) => call.timedOut || call.usageLowerBound)
       ? { costLowerBound: true as const }
       : {}),
   };
@@ -434,6 +465,7 @@ async function runAttempt(
       undefined,
       config.packLayout,
       config.localize,
+      effectivePackSize(config),
     );
     let fileRecoveries = 0;
     let commandCalls = 0;
@@ -441,7 +473,13 @@ async function runAttempt(
       ? 0
       : (prepared.pack?.usedTokens ?? 0);
     const packInfo = prepared.pack
-      ? { pack: packRecord(prepared.pack, config.contextBudget) }
+      ? {
+          pack: packRecord(
+            prepared.pack,
+            config.contextBudget,
+            effectivePackSize(config),
+          ),
+        }
       : {};
     const requests: RequestUsage[] = [];
     const telemetry = () => ({
@@ -734,6 +772,24 @@ export async function runTasks(
     );
   }
   if (config.packLayout !== undefined) parsePackLayout(config.packLayout);
+  if (
+    config.packSize !== undefined &&
+    !(PACK_SIZES as readonly string[]).includes(config.packSize)
+  )
+    throw new Error(`packSize must be one of: ${PACK_SIZES.join(", ")}`);
+  if (
+    (config.reuseSession !== undefined || config.promptOrder !== undefined) &&
+    !isRoutedAgent(config.agent)
+  )
+    throw new Error(
+      "reuseSession and promptOrder apply only to team or single",
+    );
+  if (
+    config.promptOrder !== undefined &&
+    config.promptOrder !== "stable" &&
+    config.promptOrder !== "legacy"
+  )
+    throw new Error("promptOrder must be stable or legacy");
   if (
     (config.packRoles !== undefined ||
       config.verifierSandbox !== undefined ||

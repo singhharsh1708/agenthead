@@ -10,6 +10,8 @@ import {
   type PackItem,
   type PackLayout,
   type PackLocalize,
+  type PackSizeMode,
+  type PackStop,
   type RecoveryHandle,
 } from "@agenthead/core";
 import { loadGraphSignals } from "@agenthead/graph";
@@ -23,6 +25,26 @@ export interface ContextItem {
   /** Present on view and omitted items. */
   handle?: RecoveryHandle;
 }
+
+/**
+ * How the AgentHead pack is sized. "fixed" fills the budget, as the bench always
+ * did. "adaptive" treats the budget as a ceiling and stops when relevance drops.
+ * "minimal" sends only the localized files, up to a small cap.
+ */
+export const PACK_SIZES = ["adaptive", "fixed", "minimal"] as const;
+export type PackSize = (typeof PACK_SIZES)[number];
+
+export function parsePackSize(value: string): PackSize {
+  if (!(PACK_SIZES as readonly string[]).includes(value))
+    throw new Error(`--pack-size must be one of: ${PACK_SIZES.join(", ")}`);
+  return value as PackSize;
+}
+
+const coreSize: Record<PackSize, PackSizeMode> = {
+  adaptive: "adaptive",
+  fixed: "fill",
+  minimal: "minimal",
+};
 
 const heading = "\n\nContext:\n";
 
@@ -99,6 +121,7 @@ export async function prepareContext(
   layout: PackLayout = "ranked",
   /** Rank with graph localization as well; off by default. */
   localize?: PackLocalize,
+  size: PackSize = "fixed",
 ) {
   const candidates = await collectEvidence(
     store,
@@ -115,6 +138,7 @@ export async function prepareContext(
           store,
           layout,
           localize,
+          size: coreSize[size],
           graphSignals: loadGraphSignals(workspace, {
             mapPath: (path) =>
               sourcePrefix && path.startsWith(sourcePrefix)
@@ -150,6 +174,10 @@ const LOCALIZED = 20;
 
 /** What the AgentHead arm was shown, for diagnosing a pack that did not help. */
 export interface PackRecord {
+  /** The size mode asked for; absent in records from before it existed (fixed). */
+  size?: PackSize;
+  /** The size mode's own account of what it kept and why; absent for a fixed pack. */
+  stop?: PackStop;
   /** Whether core sized the pack ("adaptive") or the caller gave a token budget. */
   budgetMode: "adaptive" | "fixed";
   budget: number;
@@ -191,11 +219,14 @@ const noopReasons: Record<string, string> = {
     "the candidates are too small for a pack to pay for itself, so none was sent",
   named_files:
     "the task names its files, so a pack would add nothing, and none was sent",
+  no_relevant:
+    "no candidate was relevant enough to send (adaptive or minimal pack size), so none was sent",
 };
 
 export function packRecord(
   pack: ContextPack,
   budget: number | "adaptive",
+  size: PackSize = "fixed",
 ): PackRecord {
   const positions = new Map(pack.positions.map((p) => [p.id, p]));
   const sent = pack.items.filter((item) => item.mode !== "omitted");
@@ -207,6 +238,8 @@ export function packRecord(
   ];
   const localization = pack.localization;
   return {
+    ...(size === "fixed" ? {} : { size }),
+    ...(pack.stop ? { stop: pack.stop } : {}),
     budgetMode: budget === "adaptive" ? "adaptive" : "fixed",
     budget: pack.budget,
     usedTokens: pack.usedTokens,
@@ -216,7 +249,7 @@ export function packRecord(
       ? (noopReasons[pack.noopReason ?? ""] ?? "no pack was sent")
       : `a ${pack.budget}-token pack of ${pack.candidateTokens} candidate tokens${
           pack.omitted.length ? `, ${pack.omitted.length} files omitted` : ""
-        }`,
+        }${pack.stop ? `; ${size} size stopped on ${pack.stop.reason} (${pack.stop.kept} kept, ${pack.stop.dropped} dropped)` : ""}`,
     layout: pack.layout,
     items: sent.slice(0, PACK_RECORD_ITEMS).map((item) => {
       const position = positions.get(item.id);

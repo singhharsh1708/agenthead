@@ -12,7 +12,12 @@ import { join } from "node:path";
 import { approximateTokenCounter, EvidenceStore } from "@agenthead/core";
 import { GraphStore } from "@agenthead/graph";
 import { expect, it } from "vitest";
-import { packRecord, prepareContext, PACK_RECORD_OMITTED } from "./context.js";
+import {
+  packRecord,
+  parsePackSize,
+  prepareContext,
+  PACK_RECORD_OMITTED,
+} from "./context.js";
 
 it("uses an existing workspace graph with evidence paths prefixed by workspace/", async () => {
   const project = mkdtempSync(join(tmpdir(), "agenthead-bench-graph-"));
@@ -280,4 +285,96 @@ it("caps the paths a pack record lists and keeps the totals", () => {
   );
   expect(record.omitted).toHaveLength(PACK_RECORD_OMITTED);
   expect(record.omittedTotal).toBe(PACK_RECORD_OMITTED + 50);
+});
+
+it("sizes the AgentHead pack as asked, and records the size, what stopped it and why", async () => {
+  const project = mkdtempSync(join(tmpdir(), "agenthead-bench-size-"));
+  const workspace = join(project, "workspace");
+  mkdirSync(workspace, { recursive: true });
+  writeFileSync(join(workspace, "cursor.ts"), "export const cursor = 1;\n");
+  writeFileSync(join(workspace, "order.ts"), "export const order = 1;\n");
+  for (const name of ["alpha", "beta", "gamma", "delta"])
+    writeFileSync(join(workspace, `${name}.ts`), `export const ${name} = 2;\n`);
+  const task = { id: "size", prompt: "Fix the cursor bug in order paging" };
+  const prepare = async (size?: "adaptive" | "fixed" | "minimal") => {
+    const store = new EvidenceStore(project);
+    try {
+      return await prepareContext(
+        store,
+        workspace,
+        task,
+        "agenthead",
+        100_000,
+        undefined,
+        undefined,
+        undefined,
+        size,
+      );
+    } finally {
+      store.close();
+      rmSync(join(project, ".agenthead"), { recursive: true, force: true });
+    }
+  };
+  try {
+    // Fixed fills the budget, as before: every file is in, and no stop is recorded.
+    const fixed = await prepare();
+    expect(fixed.pack?.items).toHaveLength(6);
+    expect(packRecord(fixed.pack!, 100_000, "fixed")).not.toHaveProperty(
+      "size",
+    );
+    expect(packRecord(fixed.pack!, 100_000, "fixed")).not.toHaveProperty(
+      "stop",
+    );
+    // Adaptive keeps what the task's words match and says why it stopped.
+    const adaptive = await prepare("adaptive");
+    expect(adaptive.pack?.items.map((item) => item.id).sort()).toEqual([
+      "cursor.ts",
+      "order.ts",
+    ]);
+    const record = packRecord(adaptive.pack!, 100_000, "adaptive");
+    expect(record).toMatchObject({
+      size: "adaptive",
+      stop: { mode: "adaptive", reason: "cutoff", kept: 2, dropped: 4 },
+      decision: "pack",
+    });
+    expect(record.reason).toContain("adaptive size stopped on cutoff");
+    // Minimal without a graph: the best lexical matches, labelled as such.
+    const minimal = await prepare("minimal");
+    expect(packRecord(minimal.pack!, 100_000, "minimal")).toMatchObject({
+      size: "minimal",
+      stop: { mode: "minimal", source: "lexical" },
+    });
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});
+
+it("records a pack that was not sent for want of relevance, and parses the sizes", async () => {
+  expect(parsePackSize("minimal")).toBe("minimal");
+  expect(() => parsePackSize("tiny")).toThrow("--pack-size must be one of");
+  const project = mkdtempSync(join(tmpdir(), "agenthead-bench-size-none-"));
+  const workspace = join(project, "workspace");
+  mkdirSync(workspace, { recursive: true });
+  writeFileSync(join(workspace, "alpha.ts"), "export const alpha = 2;\n");
+  const store = new EvidenceStore(project);
+  try {
+    const { pack } = await prepareContext(
+      store,
+      workspace,
+      { id: "none", prompt: "Explain the zebra crossing" },
+      "agenthead",
+      100_000,
+      undefined,
+      undefined,
+      undefined,
+      "adaptive",
+    );
+    expect(pack?.noop).toBe(true);
+    const record = packRecord(pack!, 100_000, "adaptive");
+    expect(record).toMatchObject({ decision: "none", size: "adaptive" });
+    expect(record.reason).toContain("no candidate was relevant enough");
+  } finally {
+    store.close();
+    rmSync(project, { recursive: true, force: true });
+  }
 });

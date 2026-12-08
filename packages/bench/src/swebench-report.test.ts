@@ -426,3 +426,122 @@ describe("run health in the report", () => {
     ).toEqual(["shard stopped early"]);
   });
 });
+
+describe("cache share, tokens per resolved, session reuse and pack size", () => {
+  const call = (
+    role: string,
+    round: number,
+    inputTokens: number,
+    cachedTokens: number,
+    extra: object = {},
+  ) => ({
+    role,
+    round,
+    tokens: inputTokens,
+    inputTokens,
+    cachedTokens,
+    cacheWriteTokens: 0,
+    outputTokens: 0,
+    ...extra,
+  });
+  const packOf = (decision: "pack" | "none", used: number, stop?: object) =>
+    ({
+      decision,
+      usedTokens: used,
+      ...(stop ? { stop } : {}),
+    }) as never;
+  const records = [
+    record("a__a-1", "agenthead", 1, true, 1, {
+      inputTokens: 1000,
+      cachedTokens: 600,
+      cacheWriteTokens: 100,
+      outputTokens: 100,
+      calls: [
+        call("plan", 0, 200, 0),
+        call("implement", 0, 300, 100),
+        call("implement", 1, 400, 300, {
+          session: { requested: true, resumed: true, differenced: true },
+        }),
+        call("verify", 0, 100, 0, { usageLowerBound: true }),
+        // An older line with no per-call usage counts for nothing here.
+        { role: "verify", round: 0, tokens: 5 },
+      ],
+      pack: packOf("pack", 800, { reason: "cutoff", kept: 2, dropped: 9 }),
+    }),
+    record("a__a-1", "agenthead", 2, false, 1, {
+      inputTokens: 1000,
+      cachedTokens: 200,
+      cacheWriteTokens: 300,
+      outputTokens: 100,
+      calls: [
+        call("implement", 1, 600, 100, {
+          session: { requested: true, resumed: false, fresh: "lost" },
+        }),
+      ],
+      pack: packOf("none", 0),
+    }),
+  ];
+  const s = summarizeSeries("team/agenthead", records);
+
+  it("reports the cache-read share of input, writes included in the input", () => {
+    expect(s.cache.cacheReadShare).toBeCloseTo(800 / 2000, 12);
+    expect(s.cache.cacheWriteShare).toBeCloseTo(400 / 2000, 12);
+  });
+
+  it("reports the share by kind of call, the first implement call apart from fix rounds", () => {
+    const by = s.cache.cacheReadShareByCall;
+    expect(by.plan).toBe(0);
+    expect(by.implement).toBeCloseTo(100 / 300, 12);
+    expect(by.fix).toBeCloseTo((300 + 100) / (400 + 600), 12);
+    expect(by.verify).toBe(0);
+    expect(
+      summarizeSeries("x", [record("a__a-1", "baseline", 1, true, 1)]).cache
+        .cacheReadShareByCall.fix,
+    ).toBeNull();
+  });
+
+  it("gives tokens per resolved with and without cache reads, and none when nothing resolved", () => {
+    // One resolved of two: all input plus output over it.
+    expect(s.cache.tokensPerResolved).toBe(2200);
+    expect(s.cache.newTokensPerResolved).toBe(2200 - 800);
+    const none = summarizeSeries("x", [
+      record("a__a-1", "baseline", 1, false, 1),
+    ]);
+    expect(none.cache.tokensPerResolved).toBeNull();
+    expect(none.cache.newTokensPerResolved).toBeNull();
+  });
+
+  it("counts reuse requested and confirmed apart, and the calls that may understate", () => {
+    expect(s.sessions).toEqual({
+      requested: 2,
+      confirmed: 1,
+      differenced: 1,
+      lowerBound: 1,
+      fixCalls: 2,
+    });
+    expect(summarizeSeries("x", baseline).sessions).toBeUndefined();
+  });
+
+  it("summarizes the pack the size chose: how many were sent, how large, and why they stopped", () => {
+    expect(s.packSize).toEqual({
+      attempts: 2,
+      sent: 1,
+      meanTokens: 800,
+      byReason: { cutoff: 1, "none sent": 1 },
+    });
+    expect(summarizeSeries("x", baseline).packSize).toBeUndefined();
+  });
+
+  it("renders them, and tolerates records from before they existed", () => {
+    const md = renderSwebenchMarkdown(
+      buildSwebenchReport([...records, ...baseline]),
+    );
+    expect(md).toContain("## Cache and tokens per resolved");
+    expect(md).toContain("| team/agenthead | 40.0% | 20.0% |");
+    expect(md).toContain("| team/baseline | 50.0% |");
+    expect(md).toContain("| team/agenthead | 2 | 2 | 1 | 1 | 1 |");
+    expect(md).toContain(
+      "| team/agenthead | 2 | 1 | 800 | cutoff 1, none sent 1 |",
+    );
+  });
+});

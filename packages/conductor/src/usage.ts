@@ -57,3 +57,114 @@ export function parseClaudeUsage(value: unknown): TokenUsage {
     cacheWriteTokens,
   };
 }
+
+/** What a CLI reported for a session on its last call, kept to difference the next one against. */
+export interface SessionReport {
+  /** As reported, unadjusted: the whole session so far once a call has resumed it. */
+  usage: TokenUsage;
+  /** The CLI's running USD estimate for the session, when it reports one. */
+  costUsd?: number;
+}
+
+export interface DifferencedUsage {
+  /** This call's own usage. */
+  usage: TokenUsage;
+  /** The prior report was subtracted. */
+  differenced: boolean;
+  /** The figures may understate what the call used. */
+  lowerBound: boolean;
+}
+
+const COST_EPSILON = 1e-9;
+const near = (a: number, b: number) =>
+  Math.abs(a - b) <= Math.max(1, 0.02 * Math.max(a, b));
+
+/**
+ * Whether `usage` is the session's running total, judged against the session
+ * total the result's `modelUsage` carries (documented to include a resumed
+ * session's earlier spend and subagents): true when they match, false when the
+ * total is `usage` plus the earlier report, undefined when neither fits (a
+ * subagent's tokens, say).
+ */
+function usageIsCumulative(
+  now: TokenUsage,
+  prior: TokenUsage,
+  session: TokenUsage,
+): boolean | undefined {
+  if (
+    near(now.outputTokens, session.outputTokens) &&
+    near(now.inputTokens, session.inputTokens)
+  )
+    return true;
+  if (
+    near(session.outputTokens, now.outputTokens + prior.outputTokens) &&
+    near(session.inputTokens, now.inputTokens + prior.inputTokens)
+  )
+    return false;
+  return undefined;
+}
+
+/**
+ * This call's usage from what a resumed Claude Code run reported. The docs say
+ * a resumed run's cost and `modelUsage` cover the whole conversation, earlier
+ * runs included, and are silent on whether `usage` does, so this decides, and
+ * says when it is guessing.
+ *
+ * - The cost fell: the CLI did not carry totals over (versions before 2.1.277
+ *   started at zero), so the counts are this call's own.
+ * - `modelUsage`'s total (`session`) is given and settles it: `usage` equal to
+ *   it is cumulative, so the previous report is subtracted; `usage` plus the
+ *   previous report equal to it is per call, and is taken as it is. Either way
+ *   the figure is exact.
+ * - Otherwise: when every count is at least the previous one the report looks
+ *   cumulative, so the previous report is subtracted. If the counts were per call
+ *   after all this understates, so the result is marked a lower bound. (A cost that
+ *   rose shows the CLI carries the session's cost over, not its token counts.)
+ * - A count fell without a cost to say otherwise: not cumulative, taken as it is.
+ *   With a cost that rose the two disagree, and the result is marked.
+ * - Subtracting would leave the cache subsets above the input: taken as it is,
+ *   which overstates at worst.
+ */
+export function differenceUsage(
+  now: TokenUsage,
+  prior: SessionReport | undefined,
+  cost?: number,
+  /** `modelUsage` summed over models: the session's total as the CLI reports it. */
+  session?: TokenUsage,
+): DifferencedUsage {
+  if (!prior) return { usage: now, differenced: false, lowerBound: false };
+  const costRose =
+    cost !== undefined && prior.costUsd !== undefined
+      ? cost >= prior.costUsd - COST_EPSILON
+      : undefined;
+  if (costRose === false)
+    return { usage: now, differenced: false, lowerBound: false };
+  const cumulative = session
+    ? usageIsCumulative(now, prior.usage, session)
+    : undefined;
+  if (cumulative === false)
+    return { usage: now, differenced: false, lowerBound: false };
+  const counts = [
+    "inputTokens",
+    "outputTokens",
+    "cachedTokens",
+    "cacheWriteTokens",
+  ] as const;
+  if (counts.some((key) => now[key] < prior.usage[key]))
+    return { usage: now, differenced: false, lowerBound: costRose === true };
+  const usage: TokenUsage = {
+    inputTokens: now.inputTokens - prior.usage.inputTokens,
+    outputTokens: now.outputTokens - prior.usage.outputTokens,
+    cachedTokens: now.cachedTokens - prior.usage.cachedTokens,
+    cacheWriteTokens: now.cacheWriteTokens - prior.usage.cacheWriteTokens,
+  };
+  if (usage.cachedTokens + usage.cacheWriteTokens > usage.inputTokens)
+    return { usage: now, differenced: false, lowerBound: false };
+  return {
+    usage,
+    differenced: true,
+    // A rising cost shows the CLI carries the session's cost over, not that it
+    // carries the token counts: only modelUsage can say that.
+    lowerBound: cumulative !== true,
+  };
+}

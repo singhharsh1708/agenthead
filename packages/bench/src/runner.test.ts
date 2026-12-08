@@ -16,6 +16,7 @@ import { fakeAgent } from "./fake.js";
 import { buildReport, renderMarkdown, serializeReport } from "./report.js";
 import {
   BudgetExhaustedError,
+  effectivePackSize,
   runTasks,
   StopRunError,
   TaskFilesChangedError,
@@ -968,4 +969,39 @@ it("puts attempt workspaces under workspaceRoot when one is given", async () => 
   } finally {
     await rm(base, { recursive: true, force: true });
   }
+});
+
+describe("pack size default", () => {
+  it("is adaptive for routed runs and fixed for the others, and an explicit size wins", () => {
+    const base = {} as RunConfig;
+    expect(effectivePackSize({ ...base, agent: "team" })).toBe("adaptive");
+    expect(effectivePackSize({ ...base, agent: "single" })).toBe("adaptive");
+    for (const agent of ["fake", "claude", "codex"])
+      expect(effectivePackSize({ ...base, agent })).toBe("fixed");
+    expect(
+      effectivePackSize({ ...base, agent: "team", packSize: "fixed" }),
+    ).toBe("fixed");
+    expect(
+      effectivePackSize({ ...base, agent: "fake", packSize: "minimal" }),
+    ).toBe("minimal");
+  });
+
+  it("rejects an unknown size and routed-only switches on other agents", async () => {
+    const config = {
+      agent: "fake",
+      model: "fake",
+      budget: 1,
+      permissions: "workspace-write",
+      repeats: 1,
+      rates: { input: 1, output: 1, cached: 0 },
+      checkTimeoutMs: 1000,
+      contextBudget: "adaptive",
+    } as RunConfig;
+    await expect(
+      runTasks([], fakeAgent, { ...config, packSize: "tiny" as "fixed" }),
+    ).rejects.toThrow("packSize must be one of");
+    await expect(
+      runTasks([], fakeAgent, { ...config, reuseSession: true }),
+    ).rejects.toThrow("only to team or single");
+  });
 });
