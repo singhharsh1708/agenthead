@@ -186,7 +186,7 @@ export interface RunAttempt {
   /**
    * Present on a fix call when session reuse was requested: whether the session
    * was actually resumed, and if it was not, why this call started fresh.
-   * `differenced` says the usage is the session's total minus its earlier one.
+   * `differenced` says the usage is the session's modelUsage totals minus the previous call's.
    */
   session?: {
     requested: true;

@@ -111,7 +111,7 @@ export interface SessionSummary {
   requested: number;
   /** Of those, the calls whose CLI continued that session. */
   confirmed: number;
-  /** Confirmed calls whose usage was the session's total minus its earlier report. */
+  /** Confirmed calls whose usage was the session's modelUsage totals now minus the previous call's. */
   differenced: number;
   /** Calls whose usage may understate what they used. */
   lowerBound: number;
@@ -579,6 +579,26 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
   }
   if (policies.size)
     lines.push(...[...policies].map((p) => `**Tool policy** (${p})`), "");
+  // The pack size decides what the AgentHead arm was shown; say which, per run.
+  const sizes = new Set<string>();
+  for (const run of report.runs) {
+    const { label, packSize } = (run ?? {}) as {
+      label?: string;
+      packSize?: string;
+    };
+    if (packSize)
+      sizes.add(
+        `${label ?? "run"}: ${
+          packSize === "fixed"
+            ? "fixed, which fills the budget"
+            : packSize === "adaptive"
+              ? "adaptive, which stops adding evidence when relevance drops; its thresholds (minimum score 3, cutoff 0.3 of the top score, knee gap 0.4 of the top score) are uncalibrated first guesses"
+              : "minimal, which sends only localized files up to 1,500 tokens; the lexical fallback when there is no graph is an uncalibrated first guess"
+        }`,
+      );
+  }
+  if (sizes.size)
+    lines.push(...[...sizes].map((p) => `**Pack size** (${p})`), "");
   for (const series of report.suspect) {
     const s = report.series.find((x) => x.series === series)!;
     lines.push(
@@ -706,7 +726,7 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
   if (withSessions.length)
     lines.push(
       "",
-      "Session reuse, requested and confirmed apart. A confirmed resume is one the CLI answered with the same session; differenced means the usage is the session's total minus its earlier report, and a lower bound means a figure may understate.",
+      "Session reuse, requested and confirmed apart. A confirmed resume is one the CLI answered with the same session; differenced means the usage is the session's modelUsage totals now minus the previous call's, and a lower bound means a figure may understate.",
       "",
       "| Series | Fix calls | Reuse requested | Resumed (confirmed) | Usage differenced | Usage lower bound |",
       "| --- | ---: | ---: | ---: | ---: | ---: |",

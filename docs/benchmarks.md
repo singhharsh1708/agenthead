@@ -681,16 +681,19 @@ only the feedback, the files changed and what changed in the worktree since the
 implementer last wrote (usually nothing, which it says). The planner, the verifier,
 a fallback implementer and any call after a failed or timed-out one start fresh. If
 the resumed call fails, the same model is tried fresh with the whole prompt, and both
-calls' usage counts. A resumed call is billed what it added, not the session's total: the Claude Code docs say a resumed run's cost and `modelUsage` cover
-the whole conversation and are silent on whether `usage` does. The adapter compares
-`usage` with `modelUsage`'s session total. If they match, `usage` is cumulative and
-the earlier report is subtracted. If the total is `usage` plus the earlier report,
-`usage` is the call's own and is taken as it is. If neither fits (a subagent's tokens,
-say, or no `modelUsage`) and every count is at least the earlier one, it subtracts and
-marks the call a lower bound (`usageLowerBound`, which makes the attempt's cost a lower
-bound). If the reported cost fell, the CLI did not carry totals over (versions before
-2.1.277) and the counts are the call's own. A cost that rose does not settle the token
-counts, so it does not clear the mark.
+calls' usage counts. On a resumed call Claude Code 2.1.328 reports `usage` for that
+call alone, but `modelUsage` and `total_cost_usd` for the whole session (measured on
+real calls; `packages/conductor/src/__fixtures__/claude-resume` holds them). The
+adapter stores each call's session totals and bills a resumed call the current
+`modelUsage` totals minus the stored ones, never less than the call's own `usage` in
+any field. That includes the small side call `modelUsage` carries and any subagent
+tokens, so it can over-count slightly but not under-count. Its cost is the session
+cost now minus the previous one. Without `modelUsage` (an older CLI), or if a session
+total fell, `usage` is taken as it is and nothing is subtracted. `usageLowerBound` is
+set only when neither source gives usage, and makes the attempt's cost a lower bound.
+Each run directory also keeps the first resumed call's raw result event
+(`resume-event.json`, reply text left out) so a paid run shows the real field shapes
+for the model it used; the workflow uploads it.
 
 Codex is not resumed: `codex exec resume` exists, but the bench gives each Codex call
 a disposable `CODEX_HOME`, and what a resumed turn reports as usage has not been checked, so a fix round with a Codex implementer is a fresh call and says so

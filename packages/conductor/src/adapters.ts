@@ -115,6 +115,13 @@ export interface RunResult {
   resumed?: boolean;
   /** `usage` is a resumed call's report minus the session's earlier one. */
   usageDifferenced?: true;
+  /** This call's USD, the session's `total_cost_usd` now minus the previous one. */
+  costUsd?: number;
+  /**
+   * A resumed call's result event as the CLI printed it, without the reply
+   * text, so a run can keep one and show its shape (usage, modelUsage, cost).
+   */
+  resumeEvent?: Record<string, unknown>;
   /** `usage` may understate what the call used (see differenceUsage). */
   usageLowerBound?: true;
   /** Paths whose Git status changed during the run, relative to cwd. */
@@ -384,6 +391,7 @@ class UsageReader {
   #sessionId?: string;
   #costUsd?: number;
   #modelUsage?: TokenUsage;
+  #raw?: Record<string, unknown>;
   constructor(readonly kind: string) {}
 
   append(chunk: string): void {
@@ -437,6 +445,11 @@ class UsageReader {
           )
             this.#costUsd = event.total_cost_usd;
           this.#modelUsage = sumModelUsage(event.modelUsage);
+          const { result: reply, ...rest } = event;
+          this.#raw = {
+            ...rest,
+            ...(typeof reply === "string" ? { resultChars: reply.length } : {}),
+          };
         }
         if (
           this.kind === "claude" &&
@@ -499,6 +512,10 @@ class UsageReader {
 
   get costUsd(): number | undefined {
     return this.#costUsd;
+  }
+
+  get rawResult(): Record<string, unknown> | undefined {
+    return this.#raw;
   }
 
   get modelUsage(): TokenUsage | undefined {
@@ -760,24 +777,25 @@ class NativeAdapter implements AgentAdapter {
     }
     let differenced: ReturnType<typeof differenceUsage> | undefined;
     let session: SessionHandle | undefined;
-    if (this.resumable && usage && (options.resume || options.keepSession)) {
-      const reported = { usage, costUsd: reader.costUsd };
-      // What the CLI said is kept as it is for the next difference; this call
-      // is billed what it added.
-      if (options.resume?.usage)
+    if (this.resumable && (options.resume || options.keepSession)) {
+      // modelUsage and total_cost_usd are the session's totals, kept for the next
+      // call to difference against; `usage` is this call's own.
+      const now = reader.modelUsage
+        ? { usage: reader.modelUsage, costUsd: reader.costUsd }
+        : undefined;
+      if (options.resume)
         differenced = differenceUsage(
           usage,
-          { usage: options.resume.usage, costUsd: options.resume.costUsd },
-          reader.costUsd,
-          reader.modelUsage,
+          options.resume.usage
+            ? { usage: options.resume.usage, costUsd: options.resume.costUsd }
+            : undefined,
+          now,
         );
-      if (reader.sessionId)
+      if (reader.sessionId && (usage || now))
         session = {
           id: reader.sessionId,
-          usage: reported.usage,
-          ...(reported.costUsd === undefined
-            ? {}
-            : { costUsd: reported.costUsd }),
+          ...(now ? { usage: now.usage } : {}),
+          ...(reader.costUsd === undefined ? {} : { costUsd: reader.costUsd }),
         };
       if (differenced) usage = differenced.usage;
     }
@@ -791,6 +809,13 @@ class NativeAdapter implements AgentAdapter {
         : {}),
       ...(differenced?.differenced ? { usageDifferenced: true as const } : {}),
       ...(differenced?.lowerBound ? { usageLowerBound: true as const } : {}),
+      ...(differenced?.costUsd === undefined
+        ? {}
+        : { costUsd: differenced.costUsd }),
+      // One raw result event of a resumed call, to confirm its shape in a paid run.
+      ...(options.resume && reader.rawResult
+        ? { resumeEvent: reader.rawResult }
+        : {}),
       ...(reader.turns === undefined ? {} : { turns: reader.turns }),
       finalMessage: scrubFinalMessage(reader.finalMessage, env, secrets),
       changedFiles,

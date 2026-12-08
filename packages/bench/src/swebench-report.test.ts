@@ -532,6 +532,27 @@ describe("cache share, tokens per resolved, session reuse and pack size", () => 
     expect(summarizeSeries("x", baseline).packSize).toBeUndefined();
   });
 
+  it("states each run's pack size in the header, and that the adaptive thresholds are uncalibrated", () => {
+    const report = buildSwebenchReport(records, [
+      { label: "a", packSize: "adaptive" },
+      { label: "b", packSize: "fixed" },
+      { label: "c", packSize: "minimal" },
+      { label: "old" },
+    ]);
+    const md = renderSwebenchMarkdown(report);
+    expect(md).toContain(
+      "**Pack size** (a: adaptive, which stops adding evidence",
+    );
+    expect(md).toContain("uncalibrated first guesses");
+    expect(md).toContain(
+      "minimum score 3, cutoff 0.3 of the top score, knee gap 0.4",
+    );
+    expect(md).toContain("**Pack size** (b: fixed, which fills the budget)");
+    expect(md).toContain("**Pack size** (c: minimal");
+    // A run from before the setting existed says nothing.
+    expect(md).not.toContain("(old:");
+  });
+
   it("renders them, and tolerates records from before they existed", () => {
     const md = renderSwebenchMarkdown(
       buildSwebenchReport([...records, ...baseline]),

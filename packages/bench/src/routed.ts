@@ -368,6 +368,24 @@ export class RoutedAgentAdapter implements AgentAdapter {
             },
           });
           callTimedOut ||= result.timedOut;
+          if (result.resumeEvent && config.resumeEventPath)
+            // The first one only: "wx" leaves an existing file alone.
+            await writeFile(
+              config.resumeEventPath,
+              JSON.stringify(
+                {
+                  model: options.model,
+                  effort: options.effort,
+                  role: options.role,
+                  event: result.resumeEvent,
+                },
+                null,
+                2,
+              ) + "\n",
+              { flag: "wx" },
+            ).catch((error: NodeJS.ErrnoException) => {
+              if (error.code !== "EEXIST") throw error;
+            });
           if (config.leakGuard) {
             // Final text and both output tails are all this adapter keeps of a call.
             const seen = [

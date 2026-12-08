@@ -23,10 +23,12 @@
     feedback, the changed files and what changed since its last turn. Planner,
     verifier, fallback implementers and calls after a failure are always fresh; a
     failed resume retries fresh on the same model and keeps both calls' usage. A
-    resumed run's usage is differenced against the session's earlier report
-    (`differenceUsage`) after checking it against the result's `modelUsage`
-    session total, and marked `usageLowerBound` (so the attempt's cost is a
-    lower bound) when that cannot settle whether it is cumulative. Requested, confirmed and
+    resumed call is billed the session's `modelUsage` totals now minus the ones stored
+    from the previous call (measured on Claude Code 2.1.328: `usage` is per call,
+    `modelUsage` and `total_cost_usd` are session totals), never below its own `usage`,
+    and `usage` as it is when `modelUsage` is missing. `usageLowerBound` only when
+    neither is usable. The first resumed call's raw result event is kept per run
+    directory (`resume-event.json`). Requested, confirmed and
     differenced reuse are recorded per call and reported separately. Codex is not
     resumed (its calls use a disposable `CODEX_HOME`) and says so.
   - Adaptive pack size. New core `buildPack({ size })`: `fill` (default,

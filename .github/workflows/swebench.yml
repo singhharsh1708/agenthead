@@ -326,6 +326,7 @@ jobs:
             ${{ env.OUT }}/records.json
             ${{ env.OUT }}/report.json
             ${{ env.OUT }}/report.md
+            ${{ env.OUT }}/resume-event.json
             ${{ env.OUT }}/grade-*.json
             ${{ env.OUT }}/predictions/
           if-no-files-found: warn

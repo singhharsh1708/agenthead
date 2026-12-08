@@ -179,7 +179,7 @@ if (prompt.includes('rev-parse HEAD')) {
   result = 'Inspected value.txt; the fix is ' + (block ? 'wrong' : 'correct') + '.\nCHECK: {"command":"local check","exitCode":' + (block ? 1 : 0) + ',"output":"x"}\nVERDICT: ' + (block ? 'BLOCK' : 'SHIP');
 }
 if (kind === 'claude') {
-  // Like Claude Code: the session id is echoed, and a resumed run reports the whole conversation.
+  // Like Claude Code 2.1.328: the session id is echoed, usage is this call alone, and modelUsage and the cost are session totals.
   const at = args.indexOf('--resume') >= 0 ? args.indexOf('--resume') : args.indexOf('--session-id');
   const session = at >= 0 ? args[at + 1] : undefined;
   let turns = 1;
@@ -189,7 +189,7 @@ if (kind === 'claude') {
     turns = fs.readFileSync(file, 'utf8').length;
   }
   console.log(JSON.stringify({type: 'result', result, session_id: session, total_cost_usd: 999 * turns,
-    usage: {input_tokens: 100 * turns, output_tokens: 12 * turns, cache_read_input_tokens: 20 * turns, cache_creation_input_tokens: 5 * turns},
+    usage: {input_tokens: 100, output_tokens: 12, cache_read_input_tokens: 20, cache_creation_input_tokens: 5},
     modelUsage: {'claude-sonnet-5-5': {inputTokens: 100 * turns, outputTokens: 12 * turns, cacheReadInputTokens: 20 * turns, cacheCreationInputTokens: 5 * turns}}}));
 } else {
   console.log(JSON.stringify({type: 'item.completed', item: {type: 'agent_message', text: result}}));

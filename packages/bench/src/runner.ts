@@ -146,6 +146,13 @@ export interface RunConfig {
    * the instruction, as before.
    */
   readonly promptOrder?: "stable" | "legacy";
+  /**
+   * Routed runs: keep the first resumed call's result event here (a JSON file,
+   * the reply text left out), so a paid run shows the CLI's real usage,
+   * modelUsage and cost fields for the model it used. Written once, never over
+   * an existing file.
+   */
+  readonly resumeEventPath?: string;
   /** Ask the agent to list the evidence items (paths or ids as labelled) it will use, after the task. */
   readonly recite?: boolean;
   /**

@@ -1,4 +1,5 @@
 import {
+  mkdir,
   mkdtemp,
   readFile,
   readdir,
@@ -699,7 +700,14 @@ describe("swebench run with a routed team", () => {
               ? { session: { id: "fake-session", usage, costUsd: turns } }
               : {}),
             ...(options.resume
-              ? { resumed: true, usageDifferenced: true as const }
+              ? {
+                  resumed: true,
+                  usageDifferenced: true as const,
+                  resumeEvent: {
+                    session_id: "fake-session",
+                    total_cost_usd: 2,
+                  },
+                }
               : {}),
             changedFiles: [],
             timedOut: false,
@@ -803,8 +811,35 @@ describe("swebench run with a routed team", () => {
         confirmed: 1,
         differenced: 1,
       });
+      // The first resumed call's raw result event is kept in the run directory.
+      const raw = JSON.parse(
+        await readFile(join(root, "run", "resume-event.json"), "utf8"),
+      );
+      expect(raw).toMatchObject({
+        role: "implement",
+        event: { session_id: "fake-session", total_cost_usd: 2 },
+      });
+      expect(written).toContain("**Pack size** (");
+      expect(written).toContain("uncalibrated first guesses");
       expect(written).toContain("## Cache and tokens per resolved");
       expect(written).toContain("Session reuse, requested and confirmed apart");
+    });
+
+    it("resumes a run directory from before these switches with fixed, off and legacy, not the new defaults", async () => {
+      await mkdir(join(root, "run"), { recursive: true });
+      await writeFile(
+        join(root, "run", "run.json"),
+        JSON.stringify({ label: "old", runTag: "ah-1" }),
+      );
+      const { native, meta } = await run(["--label", "old"]);
+      expect(meta).toMatchObject({
+        label: "old",
+        packSize: "fixed",
+        reuseSession: false,
+        promptOrder: "legacy",
+      });
+      expect(native.calls.every((c) => !c.keepSession && !c.resume)).toBe(true);
+      expect(native.calls[0]!.prompt.startsWith("Plan this task")).toBe(true);
     });
 
     it("sends only the first implement call a session to keep, and nothing is resumed, with --reuse-session off", async () => {
