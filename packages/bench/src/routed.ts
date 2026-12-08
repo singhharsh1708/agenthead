@@ -145,6 +145,13 @@ export function rulePath(path: string): string {
   return posix.startsWith("/") ? `/${posix}` : posix;
 }
 
+/** Drop trailing slashes without a regex (linear time on any input). */
+function trimTrailingSlashes(path: string): string {
+  let end = path.length;
+  while (end > 0 && path[end - 1] === "/") end--;
+  return path.slice(0, end);
+}
+
 export function denyRules(
   paths: readonly string[],
   /**
@@ -159,10 +166,10 @@ export function denyRules(
     return [
       ...["Read", "Grep", "Glob", "Edit", "Write"].flatMap((tool) => [
         `${tool}(${rule})`,
-        `${tool}(${rule.replace(/\/+$/, "")}/**)`,
+        `${tool}(${trimTrailingSlashes(rule)}/**)`,
       ]),
       ...(bash && !/[()*]/.test(path)
-        ? [`Bash(*${path.replace(/\/+$/, "")}*)`]
+        ? [`Bash(*${trimTrailingSlashes(path)}*)`]
         : []),
     ];
   });

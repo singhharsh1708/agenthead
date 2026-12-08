@@ -2688,8 +2688,8 @@ current `git diff` of tracked files against the starting commit (cut at 16 KiB) 
 they need not re-read what the first calls saw. Without `shortTask` every call gets
 `task`, as before. Each attempt records `fullTask` (true or false) when `shortTask`
 was given. The benchmarks use this to send the pack to the planner and the first
-implement call only, see [Which calls get the
-pack](https://singhharsh1708.github.io/agenthead/benchmarks.html#which-calls-get-the-pack).
+implement call only; see
+[pack roles](https://singhharsh1708.github.io/agenthead/benchmarks.html#which-calls-get-the-pack).
 
 **An implementer that times out with a patch.** If an implement call hits its time
 limit after changing files and no fallback implementer completes, the conductor

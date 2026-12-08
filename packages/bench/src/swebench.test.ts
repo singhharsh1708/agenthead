@@ -437,7 +437,7 @@ describe("swebenchPrompt", () => {
   });
 });
 
-describe("imageExecCheck", () => {
+describe.skipIf(process.platform === "win32")("imageExecCheck", () => {
   async function script(body: string) {
     const path = join(root, "fake-exec.sh");
     await writeFile(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
@@ -490,7 +490,7 @@ describe("imageExecCheck", () => {
   });
 });
 
-describe("writeExecWrapper", () => {
+describe.skipIf(process.platform === "win32")("writeExecWrapper", () => {
   it("writes an executable script that runs its arguments after the helper's prefix, quoting each word", async () => {
     const path = await writeExecWrapper(join(root, "w"), [
       "uv",

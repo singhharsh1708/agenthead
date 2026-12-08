@@ -456,7 +456,7 @@ describe("swebench run with a routed team", () => {
     expect(written).toContain("| ci-claude-team/baseline | 1 | 1 | 1 |");
   });
 
-  describe("--image-exec", () => {
+  describe.skipIf(process.platform === "win32")("--image-exec", () => {
     const claudeRouting = join(
       process.cwd(),
       "bench-results/routing/claude-team.json",

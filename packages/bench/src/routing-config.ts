@@ -184,6 +184,10 @@ export function validateImageExec(config: {
   routing?: BenchRouting;
   verifierSandbox?: string;
 }): void {
+  if (process.platform === "win32")
+    throw new Error(
+      "--image-exec runs a bash wrapper around Docker and is supported on Linux and macOS runners only",
+    );
   const routing = parseBenchRouting(config.routing);
   const other = roles.filter((role) => routing[role].agent !== "claude-code");
   if (other.length)
