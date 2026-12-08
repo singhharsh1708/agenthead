@@ -1283,6 +1283,34 @@ Read those files directly. Command output and other non-file evidence prevent
 the size rule; pinned non-file evidence also prevents the named-files rule.
 Passing `--budget` in the CLI, or `budget` to MCP, forces packing at that budget.
 
+## Pack size: fill, adaptive and minimal
+
+`buildPack` takes a `size` option. The default, `fill`, is what `agenthead pack`
+does: add evidence in rank order until the budget is used. Two other sizes treat
+the budget as a ceiling, because evidence below some relevance adds tokens and
+distraction but not signal:
+
+- `adaptive` stops adding evidence when relevance drops. It ranks as usual, then
+  keeps unpinned items while the score is at least `max(minScore, relCutoff x top
+score)` (defaults 3 and 0.3) and stops at the first gap between neighbouring
+  scores larger than `kneeGap` times the top score (default 0.4). Pinned evidence
+  (failing tests, errors, files the task names) always stays. When nothing
+  unpinned clears the cutoff and nothing is pinned the pack is a noop
+  (`noopReason: "no_relevant"`). Items cut by relevance are not listed as omitted:
+  the agent can still read them in the worktree.
+- `minimal` keeps pinned evidence and only the files graph localization names,
+  or the best lexical matches among implementation files when there is no graph
+  (`stop.source` says which), at most 5 files and 1,500 tokens (`minimalTokens`,
+  `minimalFiles`). It asks for localization itself.
+
+A sized pack carries `stop`: the mode, `reason` (`all` when nothing was cut,
+`budget` when the budget left evidence out, `cutoff`, `knee`, or `minimal`), the
+threshold and top score, and how many items were kept and dropped. A fill pack has
+no `stop`. The defaults are first guesses, not calibrated: the bench's
+`--pack-size` runs the comparison
+([benchmarks](https://singhharsh1708.github.io/agenthead/benchmarks.html#pack-size-session-reuse-and-cache-stable-prompts)).
+`agenthead pack` and MCP do not expose the size yet.
+
 ## Reading the result
 
 Core and MCP results include `items`, `omitted`, `usedTokens`, `budget`,
@@ -4138,7 +4166,8 @@ switches from earlier work apply as they do to `run`: `--pack-layout`,
 or `--require-repro` for the team's verifier. `--localize graph` indexes each
 checkout's code graph and ranks the pack with graph localization. `--arms`
 limits the run to one arm. `--pack-roles` and `--verifier-sandbox` are
-described [below](#which-calls-get-the-pack).
+described [below](#which-calls-get-the-pack); `--pack-size`, `--reuse-session` and
+`--prompt-order` [after it](#pack-size-session-reuse-and-cache-stable-prompts).
 
 #### Which calls get the pack
 
@@ -4166,6 +4195,92 @@ refuse to compare a team and a single run that used different `packRoles`.
 The saving is not measured here: it needs a paid run with the same sample, and a
 verifier that now reads the pack's files itself may spend some of it back. Compare
 `--pack-roles all` with the default on the same seed before trusting either.
+
+#### Pack size, session reuse and cache-stable prompts
+
+A 20-task, 2-repeat Actions run of the Claude team (haiku plan, sonnet implement,
+opus verify) resolved the same tasks with and without the pack, but the pack arm
+cost 60% more per resolved task (35% to 90% over the repeats). Its cache writes were
+6.0M tokens against 1.7M, and its input 39.6M against 22.2M. Sending the full pack
+to the planner and the first implement call (above) did not fix that. Three
+switches, on by default for routed runs (`--agent team` or `single`), go after the
+rest. None has been measured yet: they are there to be compared on one seed.
+
+**`--prompt-order stable|legacy` (default `stable`).** Every prompt now leads with
+what repeats and ends with what changes: the task and its pack (or pack summary),
+then the plan, then the call's instruction, then the change so far, the feedback
+and the implementation report. Text is moved, not added. The same pack bytes go to
+the planner and the first implement call, and the cold-cache nonce (one per attempt,
+so unchanged between its calls) sits inside the task, ahead of them. Two reviews of
+one attempt are identical up to the implementer's report, whose delimiter nonce is
+at the end. Provider caches match a prefix, per model and tool set. That limits
+what ordering can do. The planner runs with write and shell tools removed, so its
+tool list is not the implementer's. In the team routing each role is its own
+model, so nothing is shared across roles. Reuse that remains is the implementer's
+fresh fix call, a second review by the same model, and a `single` run's calls where
+the tools match. `legacy` leads with the instruction, as before.
+
+**`--reuse-session on|off` (default `on`).** The implementer's Claude Code session
+is kept after its first call (`--session-id`, no `--no-session-persistence`), and a
+fix round resumes it by exact id (`claude --resume <id>`, never `--continue`) with
+only the feedback, the files changed and what changed in the worktree since the
+implementer last wrote (usually nothing, which it says). The planner, the verifier,
+a fallback implementer and any call after a failed or timed-out one start fresh. If
+the resumed call fails, the same model is tried fresh with the whole prompt, and both
+calls' usage counts. On a resumed call Claude Code 2.1.328 reports `usage` for that
+call alone, but `modelUsage` and `total_cost_usd` for the whole session (measured on
+real calls; `packages/conductor/src/__fixtures__/claude-resume` holds them). The
+adapter stores each call's session totals and bills a resumed call the current
+`modelUsage` totals minus the stored ones, never less than the call's own `usage` in
+any field. That includes the small side call `modelUsage` carries and any subagent
+tokens, so it can over-count slightly but not under-count. Its cost is the session
+cost now minus the previous one. Without `modelUsage` (an older CLI), or if a session
+total fell, `usage` is taken as it is and nothing is subtracted. `usageLowerBound` is
+set only when neither source gives usage, and makes the attempt's cost a lower bound.
+The first call of a kept session is billed its own `usage`, as every call was before,
+so that call's side-call tokens (about 1.2k input and 15 output on Haiku) are not
+counted. Each run directory also keeps the first resumed call's result event
+(`resume-event.json`) so a paid run shows the real field shapes for the model it used;
+the workflow uploads it. Only usage and shape fields are kept: no reply text, no denied
+tool inputs (`permission_denials` is reduced to a count) and no other fields.
+
+Codex is not resumed: `codex exec resume` exists, but the bench gives each Codex call
+a disposable `CODEX_HOME`, and what a resumed turn reports as usage has not been checked, so a fix round with a Codex implementer is a fresh call and says so
+(`session.fresh`). Each fix call records `session` (`requested`, `resumed` when the
+CLI answered with the same session, `differenced`, and `fresh` with the reason).
+
+**`--pack-size adaptive|fixed|minimal` (default `adaptive` for routed runs,
+`fixed` otherwise).** `fixed` fills `--context-budget`, as before. `adaptive`
+treats the budget as a ceiling and stops at the relevance cutoff or knee
+([packing](https://singhharsh1708.github.io/agenthead/packing.html#pack-size-fill-adaptive-and-minimal)), so a pack can be small
+or none. `minimal` sends only the localized files (the best lexical matches without
+`--localize graph`), up to 1,500 tokens, for the A/B. Each attempt's `pack` record
+has `size`, the `stop` (reason, threshold, kept, dropped) and a reason sentence.
+
+**What the report adds.** Per call, the record keeps input, cache read, cache write
+and output tokens (`calls[]`). Per series, the report adds the cache-read share of
+input (reads over input, which includes reads and writes), the write share, the read
+share of plan, first implement, fix and verify calls apart, tokens per resolved task
+(input plus output over resolved attempts) and the same without cache reads, the
+session counts (fix calls, reuse requested, confirmed, differenced, lower bound), and
+the pack counts (sent, mean tokens, stopped on). `swebench report` prints them in
+"Cache and tokens per resolved", "Session reuse" and "Pack size" tables.
+
+**Comparing on one seed.** Run the workflow twice with the same `sample`, `seed` and
+`repeats` and different `pack_size` or `reuse_session`. The label carries the
+settings (`ci-claude-team-adaptive-reuse-on`), so the series have different names
+and the runs merge:
+
+```sh
+npm run bench -- swebench report \
+  --run-dir shards-a/swebench-shard-1 --run-dir shards-a/swebench-shard-2 ... \
+  --run-dir shards-b/swebench-shard-1 ...
+```
+
+The win to look for, from the issues: at least 20% lower cost per resolved with the
+resolve-rate lower bound above -2 points for session reuse, and at least as many
+resolved at no more tokens for adaptive size. Set a default only from that, on at
+least 50 tasks and three repeats.
 
 The run directory records every attempt as it finishes, so a run that stops
 (budget, Ctrl-C, a crash) resumes from the same `--out-dir`, and `--no-grade`
@@ -4288,21 +4403,23 @@ repository secret, **`ANTHROPIC_API_KEY`**, which only the input check, the
 preflight and the run step receive. Only one SWE-bench run is active at a time: a second dispatch
 waits for the first.
 
-| Input                  | Default                                  | Meaning                                                                               |
-| ---------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------- |
-| `sample`               | `20`                                     | Instances in the seeded sample, stratified by repo                                    |
-| `seed`                 | `3`                                      | Sample seed                                                                           |
-| `repeats`              | `2`                                      | Attempts per instance and arm                                                         |
-| `shards`               | `5`                                      | Parallel jobs; each takes every n-th instance of the sample (at most the sample size) |
-| `routing`              | `bench-results/routing/claude-team.json` | Role assignments, a file under `bench-results/routing/`                               |
-| `budget_usd_per_shard` | `24`                                     | Hard USD cap per shard, checked between attempts                                      |
-| `budget_tokens`        | `2000000`                                | Conductor token budget per attempt                                                    |
-| `arms`                 | `both`                                   | `both`, `baseline` or `agenthead`                                                     |
-| `pack_layout`          | `ranked`                                 | `ranked`, `edges` or `descending`                                                     |
-| `localize`             | `off`                                    | `graph` ranks the pack with graph localization                                        |
-| `pack_roles`           | `plan,implement`                         | Calls that get the full pack; `all` sends it to every call                            |
-| `verifier_sandbox`     | `auto`                                   | `auto` uses Claude Code's sandbox if it works and falls back to off; `on`, `off`      |
-| `image_exec`           | `true`                                   | Agents run the repository's tests in the instance's Docker image; see below           |
+| Input                  | Default                                  | Meaning                                                                                              |
+| ---------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `sample`               | `20`                                     | Instances in the seeded sample, stratified by repo                                                   |
+| `seed`                 | `3`                                      | Sample seed                                                                                          |
+| `repeats`              | `2`                                      | Attempts per instance and arm                                                                        |
+| `shards`               | `5`                                      | Parallel jobs; each takes every n-th instance of the sample (at most the sample size)                |
+| `routing`              | `bench-results/routing/claude-team.json` | Role assignments, a file under `bench-results/routing/`                                              |
+| `budget_usd_per_shard` | `24`                                     | Hard USD cap per shard, checked between attempts                                                     |
+| `budget_tokens`        | `2000000`                                | Conductor token budget per attempt                                                                   |
+| `arms`                 | `both`                                   | `both`, `baseline` or `agenthead`                                                                    |
+| `pack_layout`          | `ranked`                                 | `ranked`, `edges` or `descending`                                                                    |
+| `localize`             | `off`                                    | `graph` ranks the pack with graph localization                                                       |
+| `pack_roles`           | `plan,implement`                         | Calls that get the full pack; `all` sends it to every call                                           |
+| `pack_size`            | `adaptive`                               | `adaptive`, `fixed` or `minimal`; see [pack size](#pack-size-session-reuse-and-cache-stable-prompts) |
+| `reuse_session`        | `on`                                     | `on` resumes the implementer's session for fix rounds; `off` starts every call fresh                 |
+| `verifier_sandbox`     | `auto`                                   | `auto` uses Claude Code's sandbox if it works and falls back to off; `on`, `off`                     |
+| `image_exec`           | `true`                                   | Agents run the repository's tests in the instance's Docker image; see below                          |
 
 Prices come from
 [`bench-results/prices/claude-5-5.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/prices/claude-5-5.json),

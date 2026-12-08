@@ -140,14 +140,14 @@ function fake({
       expect(await readdir(options.cwd)).not.toContain("check.mjs");
       expect(options.prompt).not.toContain("HIDDEN CHECK");
       let finalMessage = "Plan: fix value and run local checks.";
-      if (/^(Implement|Fix the review)/.test(options.prompt)) {
+      if (/^(Implement the task|Fix the review)/m.test(options.prompt)) {
         if (fix)
           await writeFile(
             join(options.cwd, "value.txt"),
             wrong ? "wrong" : "fixed",
           );
         finalMessage = `Implemented. ${leak}`.trim();
-      } else if (options.prompt.startsWith("Independently")) {
+      } else if (/^Independently/m.test(options.prompt)) {
         const id = options.env!.AGENTHEAD_TASK!;
         const count = reviews.get(id) ?? 0;
         reviews.set(id, count + 1);
@@ -264,7 +264,7 @@ describe("routed conductor benchmark", () => {
         return result.finalMessage.startsWith("Implemented") &&
           role === "implement"
           ? { ...result, exitCode: null, timedOut: true, usage: reported }
-          : options.prompt.startsWith("Plan") && role === "plan"
+          : /^Plan this task/m.test(options.prompt) && role === "plan"
             ? { ...result, exitCode: null, timedOut: true, usage: reported }
             : result;
       };
@@ -410,6 +410,37 @@ describe("routed conductor benchmark", () => {
     expect(() =>
       buildRoutedComparison(report, single({ verifierSandbox: "off" })),
     ).toThrow("Comparison settings differ: verifierSandbox");
+    // A report without these fields predates them: it ran fixed, fresh and legacy.
+    expect(() =>
+      buildRoutedComparison(
+        report,
+        single({
+          packSize: "fixed",
+          reuseSession: false,
+          promptOrder: "legacy",
+        }),
+      ),
+    ).not.toThrow();
+    for (const [key, value] of [
+      ["packSize", "adaptive"],
+      ["reuseSession", true],
+      ["promptOrder", "stable"],
+    ] as const)
+      expect(() =>
+        buildRoutedComparison(report, single({ [key]: value })),
+      ).toThrow(`Comparison settings differ: ${key}`);
+    // Two runs of the new defaults pair.
+    const now = {
+      packSize: "adaptive",
+      reuseSession: true,
+      promptOrder: "stable",
+    };
+    expect(() =>
+      buildRoutedComparison(
+        { ...report, config: { ...report.config, ...now } } as typeof report,
+        single(now),
+      ),
+    ).not.toThrow();
   });
 
   it.each([
@@ -914,7 +945,7 @@ if (args.includes('-c')) {
         expect(reports.at(-1)!.config.attemptTimeoutMs).toBe(expectedTimeoutMs);
         expect(calls).toHaveLength(6);
         for (const call of calls) {
-          const perCall = call.prompt.startsWith("Independently")
+          const perCall = /^Independently/m.test(call.prompt)
             ? 900_000
             : 300_000;
           expect(call.timeoutMs).toBe(Math.min(perCall, expectedTimeoutMs));
@@ -1123,11 +1154,11 @@ describe("rulePath", () => {
 
 describe("pack roles", () => {
   const kindOf = (prompt: string) =>
-    prompt.startsWith("Plan")
+    /^Plan this task/m.test(prompt)
       ? "plan"
-      : prompt.startsWith("Implement")
+      : /^Implement the task/m.test(prompt)
         ? "implement"
-        : prompt.startsWith("Fix")
+        : /^Fix the /m.test(prompt)
           ? "fix"
           : "verify";
   const FULL = "AgentHead selected this context";

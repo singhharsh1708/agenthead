@@ -574,6 +574,14 @@ export function buildRoutedComparison(
     (single.config.verifierSandbox ?? "on")
   )
     throw new Error("Comparison settings differ: verifierSandbox");
+  // A report without these predates them: it ran fixed, fresh and legacy.
+  for (const [key, fallback] of [
+    ["packSize", "fixed"],
+    ["reuseSession", false],
+    ["promptOrder", "legacy"],
+  ] as const)
+    if ((team.config[key] ?? fallback) !== (single.config[key] ?? fallback))
+      throw new Error(`Comparison settings differ: ${key}`);
   if (
     (["plan", "implement", "verify"] as const).some(
       (role) =>

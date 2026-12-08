@@ -50,6 +50,90 @@ export interface PackPolicy {
   noopNamedFiles: boolean;
 }
 
+/**
+ * How a pack is sized within its budget.
+ *
+ * - `fill` (the default, and what `agenthead pack` does) adds evidence in rank
+ *   order until the budget is used.
+ * - `adaptive` treats the budget as a ceiling and stops adding evidence when
+ *   relevance drops: below `relCutoff` times the top score, below `minScore`,
+ *   or at the first score gap larger than `kneeGap` times the top score.
+ *   Pinned evidence stays. A pack may be near empty.
+ * - `minimal` keeps pinned evidence and only the files graph localization
+ *   names (the best lexical matches when there is no graph), up to
+ *   `minimalTokens`.
+ */
+export type PackSizeMode = "fill" | "adaptive" | "minimal";
+
+export interface PackSizeOptions {
+  mode?: PackSizeMode;
+  /** Adaptive: keep items scoring at least this share of the top score. */
+  relCutoff?: number;
+  /** Adaptive: keep nothing scoring below this, whatever the top score is. */
+  minScore?: number;
+  /** Adaptive: stop at a gap between neighbouring scores above this share of the top score. */
+  kneeGap?: number;
+  /** Minimal: the evidence token cap. */
+  minimalTokens?: number;
+  /** Minimal: the most files kept. */
+  minimalFiles?: number;
+}
+
+export const DEFAULT_PACK_REL_CUTOFF = 0.3;
+export const DEFAULT_PACK_MIN_SCORE = 3;
+export const DEFAULT_PACK_KNEE_GAP = 0.4;
+export const DEFAULT_MINIMAL_TOKENS = 1_500;
+export const DEFAULT_MINIMAL_FILES = 5;
+
+/** Why a sized pack holds what it holds. */
+export interface PackStop {
+  mode: "adaptive" | "minimal";
+  /**
+   * budget: the budget left evidence out. cutoff and knee: relevance dropped
+   * first. minimal: only localized files were wanted. all: nothing was cut.
+   */
+  reason: "all" | "budget" | "cutoff" | "knee" | "minimal";
+  /** Adaptive: the score an unpinned item needed, and the best score. */
+  threshold?: number;
+  topScore?: number;
+  /** Minimal: where the files came from. */
+  source?: "graph" | "lexical";
+  /** Unpinned items the sizing kept. */
+  kept: number;
+  /** Items left out by relevance, not listed as omitted: the agent can still read them. */
+  dropped: number;
+}
+
+function resolveSize(size: PackSizeMode | PackSizeOptions | undefined) {
+  const options = typeof size === "string" ? { mode: size } : (size ?? {});
+  const mode = options.mode ?? "fill";
+  if (!["fill", "adaptive", "minimal"].includes(mode))
+    throw new RangeError("Pack size must be fill, adaptive or minimal");
+  const resolved = {
+    mode,
+    relCutoff: options.relCutoff ?? DEFAULT_PACK_REL_CUTOFF,
+    minScore: options.minScore ?? DEFAULT_PACK_MIN_SCORE,
+    kneeGap: options.kneeGap ?? DEFAULT_PACK_KNEE_GAP,
+    minimalTokens: options.minimalTokens ?? DEFAULT_MINIMAL_TOKENS,
+    minimalFiles: options.minimalFiles ?? DEFAULT_MINIMAL_FILES,
+  };
+  if (
+    !Number.isFinite(resolved.relCutoff) ||
+    resolved.relCutoff < 0 ||
+    resolved.relCutoff > 1 ||
+    !Number.isFinite(resolved.minScore) ||
+    resolved.minScore < 0 ||
+    !Number.isFinite(resolved.kneeGap) ||
+    resolved.kneeGap <= 0 ||
+    !Number.isSafeInteger(resolved.minimalTokens) ||
+    resolved.minimalTokens < 0 ||
+    !Number.isSafeInteger(resolved.minimalFiles) ||
+    resolved.minimalFiles < 1
+  )
+    throw new RangeError("Invalid pack size option");
+  return resolved;
+}
+
 /** Candidate tokens below which an adaptive pack is a noop by default. */
 export const DEFAULT_NOOP_BELOW_TOKENS = 6_000;
 const ADAPTIVE_BUDGET_MIN = 1_000;
@@ -123,6 +207,8 @@ export interface BuildPackOptions {
    * a control arm: strict rank order, omissions last.
    */
   layout?: PackLayout;
+  /** Pack size: "fill" (default, unchanged), "adaptive" or "minimal"; see PackSizeMode. */
+  size?: PackSizeMode | PackSizeOptions;
 }
 
 export interface OmittedPackItem {
@@ -150,8 +236,11 @@ export type PackItem =
     }
   | OmittedPackItem;
 
-/** Why a pack would not pay: the candidates are small, or the task names its files. */
-export type NoopReason = "small" | "named_files";
+/**
+ * Why a pack would not pay: the candidates are small, the task names its
+ * files, or (adaptive and minimal sizes) nothing was relevant enough.
+ */
+export type NoopReason = "small" | "named_files" | "no_relevant";
 
 export interface ContextPack {
   /** The task router's requested response detail. */
@@ -182,6 +271,8 @@ export interface ContextPack {
   layout: PackLayout;
   /** Where each item sits, in item order; empty for a noop pack. */
   positions: PackPosition[];
+  /** Present only with an adaptive or minimal size: what was kept and why. */
+  stop?: PackStop;
 }
 
 interface Candidate {
@@ -515,7 +606,9 @@ export function buildPack({
   includeEditContext = false,
   localize,
   layout = DEFAULT_PACK_LAYOUT,
+  size,
 }: BuildPackOptions): ContextPack {
+  const sizing = resolveSize(size);
   const adaptive = requested === undefined;
   if (!adaptive && (!Number.isSafeInteger(requested) || requested < 0))
     throw new RangeError("Budget must be a nonnegative safe integer");
@@ -530,21 +623,24 @@ export function buildPack({
     kindWeights: { ...retention, ...policy?.kindWeights },
   };
   validatePolicy(settings);
+  // A minimal pack is the localized files, so it asks for localization itself.
+  const localizing =
+    localize ?? (sizing.mode === "minimal" ? "graph" : undefined);
   const localizeSettings =
-    localize === undefined
+    localizing === undefined
       ? undefined
       : {
           files:
-            (typeof localize === "object" ? localize.files : undefined) ??
+            (typeof localizing === "object" ? localizing.files : undefined) ??
             DEFAULT_LOCALIZE_FILES,
           symbols:
-            (typeof localize === "object" ? localize.symbols : undefined) ??
+            (typeof localizing === "object" ? localizing.symbols : undefined) ??
             DEFAULT_LOCALIZE_SYMBOLS,
         };
   if (
     localizeSettings &&
-    ((localize !== "graph" &&
-      (typeof localize !== "object" || localize.mode !== "graph")) ||
+    ((localizing !== "graph" &&
+      (typeof localizing !== "object" || localizing.mode !== "graph")) ||
       !Number.isSafeInteger(localizeSettings.files) ||
       localizeSettings.files < 1 ||
       !Number.isSafeInteger(localizeSettings.symbols) ||
@@ -605,7 +701,11 @@ export function buildPack({
   const total = entries.reduce((sum, entry) => sum + entry.tokens, 0);
   if (!Number.isSafeInteger(total))
     throw new RangeError("Token total is too large");
-  const budget = requested ?? adaptiveBudget(total);
+  const ceiling = requested ?? adaptiveBudget(total);
+  const budget =
+    sizing.mode === "minimal"
+      ? Math.min(ceiling, sizing.minimalTokens)
+      : ceiling;
   const reason = noopReason(entries, total, names, settings);
   if (reason) {
     return {
@@ -768,13 +868,127 @@ export function buildPack({
       ...remaining.filter((entry) => !isFiller(entry)),
       ...remaining.filter(isFiller),
     ];
-    return { pinned, reserved, selectionOrder, localization };
+    return { pinned, reserved, selectionOrder, localization, ranked };
   };
 
+  // Adaptive and minimal sizes decide first which unpinned items are wanted at
+  // all; the budget then limits what is sent of them, as it always did.
+  let planned: ReturnType<typeof plan> | undefined;
+  let stop: PackStop | undefined;
+  let wanted: Set<string> | undefined;
+  if (sizing.mode !== "fill") {
+    planned = plan();
+    const pool = planned.ranked.filter((entry) => !entry.pinned);
+    if (sizing.mode === "adaptive") {
+      const top = pool[0]?.score ?? 0;
+      const threshold = Math.max(sizing.minScore, sizing.relCutoff * top);
+      let keep = 0;
+      let why: "cutoff" | "knee" | undefined;
+      for (const [index, entry] of pool.entries()) {
+        if (entry.score < threshold) {
+          why = "cutoff";
+          break;
+        }
+        if (
+          index > 0 &&
+          pool[index - 1]!.score - entry.score > sizing.kneeGap * top
+        ) {
+          why = "knee";
+          break;
+        }
+        keep = index + 1;
+      }
+      wanted = new Set(pool.slice(0, keep).map((entry) => entry.record.id));
+      stop = {
+        mode: "adaptive",
+        reason: why ?? "all",
+        threshold,
+        topScore: top,
+        kept: keep,
+        dropped: pool.length - keep,
+      };
+    } else {
+      // Localized files in rank order; without a usable graph, the best lexical
+      // matches among implementation files, as the pack reserves them.
+      const byPath = new Map(
+        pool
+          .filter((entry) => entry.record.source.type === "file")
+          .map((entry) => [
+            normalizePath((entry.record.source as { path: string }).path),
+            entry,
+          ]),
+      );
+      const fromGraph =
+        planned.localization?.status === "applied"
+          ? planned.localization.files
+              .map((file) => byPath.get(normalizePath(file.file)))
+              .filter((entry): entry is Candidate => entry !== undefined)
+          : [];
+      const chosen = (
+        fromGraph.length
+          ? fromGraph
+          : pool.filter(
+              (entry) =>
+                sourceFile(entry) &&
+                (entry.relevance > 0 || entry.pathRelevance > 0),
+            )
+      ).slice(0, sizing.minimalFiles);
+      wanted = new Set(chosen.map((entry) => entry.record.id));
+      // Localization order, not score order: the graph ranked these.
+      planned = {
+        ...planned,
+        reserved: chosen,
+        selectionOrder: chosen,
+      };
+      stop = {
+        mode: "minimal",
+        reason: "minimal",
+        source: fromGraph.length ? "graph" : "lexical",
+        kept: chosen.length,
+        dropped: pool.length - chosen.length,
+      };
+    }
+    if (planned.pinned.length === 0 && wanted.size === 0)
+      return {
+        outputStyle,
+        items: [],
+        usedTokens: 0,
+        omitted: [],
+        noop: true,
+        noopReason: "no_relevant",
+        budget,
+        candidateTokens: total,
+        pinnedOverflow: 0,
+        ...(planned.localization ? { localization: planned.localization } : {}),
+        layout,
+        positions: [],
+        stop,
+      };
+    if (sizing.mode === "adaptive") {
+      const keptSet = wanted;
+      planned = {
+        ...planned,
+        reserved: planned.reserved.filter((entry) =>
+          keptSet.has(entry.record.id),
+        ),
+        selectionOrder: planned.selectionOrder.filter((entry) =>
+          keptSet.has(entry.record.id),
+        ),
+      };
+    }
+  }
+  // What the pack may draw on: everything for a fill pack.
+  const pool = wanted
+    ? entries.filter((entry) => entry.pinned || wanted.has(entry.record.id))
+    : entries;
+  const poolTotal = wanted
+    ? pool.reduce((sum, entry) => sum + entry.tokens, 0)
+    : total;
+
   // Everything fits: preserve input order unless edit context was requested.
-  if (total <= budget) {
+  if (poolTotal <= budget) {
     const pinnedIds = new Set(
-      entries.filter((entry) => entry.pinned).map((entry) => entry.record.id),
+      pool.filter((entry) => entry.pinned).map((entry) => entry.record.id),
     );
     let items: PackItem[];
     let fitLocalization: PackLocalization | undefined;
@@ -783,44 +997,48 @@ export function buildPack({
       // Same contents, laid out as a cut pack would be: pinned first, then
       // the rest by importance, alternating between the two ends for edges
       // and strongest first for descending.
-      const planned = plan();
-      fitLocalization = planned.localization;
-      planned.selectionOrder.forEach((entry, index) =>
+      const fitted = planned ?? plan();
+      fitLocalization = fitted.localization;
+      fitted.selectionOrder.forEach((entry, index) =>
         ranks.set(entry.record.id, index + 1),
       );
       const { head, tail } =
         layout === "edges"
-          ? splitEdges(planned.selectionOrder)
-          : { head: planned.selectionOrder, tail: [] };
+          ? splitEdges(fitted.selectionOrder)
+          : { head: fitted.selectionOrder, tail: [] };
       items = [
         ...(includeEditContext
-          ? editContextFirst(planned.pinned)
-          : planned.pinned
+          ? editContextFirst(fitted.pinned)
+          : fitted.pinned
         ).map((entry) => full(entry, includeEditContext)),
         ...head.map((entry) => full(entry)),
         ...tail.map((entry) => full(entry)),
       ];
     } else {
-      items = (includeEditContext ? editContextFirst(entries) : entries).map(
+      items = (includeEditContext ? editContextFirst(pool) : pool).map(
         (entry) => full(entry, includeEditContext),
       );
     }
     return {
       outputStyle,
       items,
-      usedTokens: total,
+      usedTokens: poolTotal,
       omitted: [],
       noop: false,
       budget,
       candidateTokens: total,
       pinnedOverflow: 0,
       ...(fitLocalization ? { localization: fitLocalization } : {}),
+      ...(planned?.localization && !fitLocalization
+        ? { localization: planned.localization }
+        : {}),
       layout,
       positions: buildPositions(items, pinnedIds, ranks),
+      ...(stop ? { stop } : {}),
     };
   }
 
-  const { pinned, reserved, selectionOrder, localization } = plan();
+  const { pinned, reserved, selectionOrder, localization } = planned ?? plan();
   const pinnedTokens = pinned.reduce((sum, entry) => sum + entry.tokens, 0);
   let usedTokens = pinnedTokens;
 
@@ -941,6 +1159,15 @@ export function buildPack({
         selectionOrder.map((entry, index) => [entry.record.id, index + 1]),
       ),
     ),
+    ...(stop
+      ? {
+          // The budget, not relevance, is what stopped a pack that had to omit.
+          stop:
+            stop.mode === "adaptive" && omitted.length > 0
+              ? { ...stop, reason: "budget" as const }
+              : stop,
+        }
+      : {}),
   };
 }
 

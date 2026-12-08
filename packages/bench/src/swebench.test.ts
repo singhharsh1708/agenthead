@@ -974,6 +974,47 @@ describe("recordOf, run health", () => {
     });
   });
 
+  it("carries each call's cache reads and writes and its session reuse, and leaves older lines alone", () => {
+    const usage = {
+      inputTokens: 1000,
+      cachedTokens: 600,
+      cacheWriteTokens: 100,
+      outputTokens: 50,
+    };
+    const record = recordOf(
+      line({
+        conductor: {
+          status: "ship",
+          tokensByRole: { plan: 1, implement: 1, verify: 1 },
+          calls: [
+            { role: "plan", round: 0, tokens: 1050, usage },
+            {
+              role: "implement",
+              round: 1,
+              tokens: 1050,
+              usage,
+              session: { requested: true, resumed: true, differenced: true },
+              usageLowerBound: true,
+            },
+            { role: "verify", round: 0, tokens: 5 },
+          ],
+        } as unknown as Attempt["conductor"],
+      }),
+      resolved,
+    );
+    expect(record.calls![0]).toMatchObject({
+      inputTokens: 1000,
+      cachedTokens: 600,
+      cacheWriteTokens: 100,
+      outputTokens: 50,
+    });
+    expect(record.calls![1]).toMatchObject({
+      session: { requested: true, resumed: true, differenced: true },
+      usageLowerBound: true,
+    });
+    expect(record.calls![2]).not.toHaveProperty("inputTokens");
+  });
+
   it("carries the pack record, and nothing when there is none", () => {
     const pack = {
       budgetMode: "adaptive",

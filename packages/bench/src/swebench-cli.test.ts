@@ -1,4 +1,5 @@
 import {
+  mkdir,
   mkdtemp,
   readFile,
   readdir,
@@ -280,7 +281,9 @@ describe("swebench run with a routed team", () => {
       name,
       async run(options) {
         calls.push(options);
-        const implement = /^(Implement|Fix the review)/.test(options.prompt);
+        const implement = /^(Implement the task|Fix the review)/m.test(
+          options.prompt,
+        );
         if (implement)
           await writeFile(join(options.cwd, "pkg", "mod.py"), "x = 2\n");
         return {
@@ -295,7 +298,7 @@ describe("swebench run with a routed team", () => {
           timedOut: false,
           stdoutTail: "",
           stderrTail: "",
-          finalMessage: options.prompt.startsWith("Independently")
+          finalMessage: /^Independently/m.test(options.prompt)
             ? 'CHECK: {"command":"t","exitCode":0,"output":"ok"}\nVERDICT: SHIP'
             : "A plan, or a change.",
         };
@@ -438,6 +441,10 @@ describe("swebench run with a routed team", () => {
           "ranked",
           "--pack-roles",
           "plan,implement",
+          "--pack-size",
+          "adaptive",
+          "--reuse-session",
+          "on",
           "--verifier-sandbox",
           "off",
           "--image-exec",
@@ -462,6 +469,9 @@ describe("swebench run with a routed team", () => {
         shard: { index: 2, count: 5 },
         runBudget: 24,
         budgetTokens: 2_000_000,
+        packSize: "adaptive",
+        reuseSession: true,
+        promptOrder: "stable",
       });
       expect(written).toContain("| ci-claude-team/agenthead | 1 | 1 | 1 |");
       expect(written).toContain("| ci-claude-team/baseline | 1 | 1 | 1 |");
@@ -652,6 +662,211 @@ describe("swebench run with a routed team", () => {
       ).toBe(true);
       expect(native.calls.some((c) => c.prompt.includes("run-in-image"))).toBe(
         false,
+      );
+    });
+  });
+
+  describe("cache-stable prompts, session reuse and pack size, end to end with a fake Claude", () => {
+    // Plans, implements, blocks the first review and approves the second. Like
+    // Claude Code it reports the whole conversation for a resumed session.
+    function resumableClaude() {
+      const calls: RunOptions[] = [];
+      let reviews = 0;
+      let turns = 0;
+      const adapter: NativeAdapter = {
+        name: "claude",
+        resumable: true,
+        async run(options) {
+          calls.push(options);
+          const implement = /^(Implement the task|Fix the review)/m.test(
+            options.prompt,
+          );
+          if (implement)
+            await writeFile(join(options.cwd, "pkg", "mod.py"), "x = 2\n");
+          const verify = /^Independently/m.test(options.prompt);
+          const block = verify && reviews++ === 0;
+          const keeps = implement && options.keepSession;
+          if (keeps) turns = options.resume ? turns + 1 : 1;
+          const usage = {
+            inputTokens: 1000,
+            outputTokens: 10,
+            cachedTokens: options.resume ? 800 : 200,
+            cacheWriteTokens: options.resume ? 20 : 300,
+          };
+          return {
+            exitCode: 0,
+            usage,
+            ...(keeps
+              ? { session: { id: "fake-session", usage, costUsd: turns } }
+              : {}),
+            ...(options.resume
+              ? {
+                  resumed: true,
+                  usageDifferenced: true as const,
+                  resumeEvent: {
+                    session_id: "fake-session",
+                    total_cost_usd: 2,
+                  },
+                }
+              : {}),
+            changedFiles: [],
+            timedOut: false,
+            stdoutTail: "",
+            stderrTail: "",
+            finalMessage: verify
+              ? `Inspected the change.\nCHECK: {"command":"t","exitCode":${block ? 1 : 0},"output":"x"}\nVERDICT: ${block ? "BLOCK" : "SHIP"}`
+              : "A plan, or a change.",
+          };
+        },
+      };
+      return { adapter, calls };
+    }
+    const run = async (extra: string[]) => {
+      const native = resumableClaude();
+      await runCli(
+        [
+          "swebench",
+          "run",
+          "--agent",
+          "team",
+          "--routing",
+          join(process.cwd(), "bench-results/routing/claude-team.json"),
+          "--pricing",
+          join(process.cwd(), "bench-results/prices/claude-5-5.json"),
+          "--instances",
+          "a__a-1",
+          "--arms",
+          "agenthead",
+          "--max-rounds",
+          "1",
+          "--context-budget",
+          "4000",
+          "--out-dir",
+          join(root, "run"),
+          ...extra,
+        ],
+        {
+          swebenchHelper: fakeHelper(root, ["a__a-1"], newCalls()),
+          conductorAdapters: [native.adapter],
+        },
+      );
+      const read = async (name: string) =>
+        JSON.parse(await readFile(join(root, "run", name), "utf8"));
+      return {
+        native,
+        meta: await read("run.json"),
+        records: await read("records.json"),
+        report: await read("report.json"),
+      };
+    };
+
+    it("wires the defaults through: stable order, a resumed fix call, per-call cache tokens and the report's cache section", async () => {
+      const { native, meta, records, report } = await run([]);
+      expect(meta).toMatchObject({
+        packSize: "adaptive",
+        reuseSession: true,
+        promptOrder: "stable",
+      });
+      const roles = native.calls.map((call) => call.role);
+      expect(roles).toEqual([
+        "plan",
+        "implement",
+        "verify",
+        "implement",
+        "verify",
+      ]);
+      const [plan, implement, , fix] = native.calls;
+      expect(plan!.prompt.startsWith("Task:\n")).toBe(true);
+      expect(implement!.keepSession).toBe(true);
+      expect(fix!.resume).toMatchObject({ id: "fake-session" });
+      for (const call of native.calls.filter((c) => c.role !== "implement")) {
+        expect(call.resume).toBeUndefined();
+        expect(call.keepSession).toBeUndefined();
+      }
+      const [record] = records;
+      expect(record.calls).toHaveLength(5);
+      expect(record.calls[0]).toMatchObject({
+        role: "plan",
+        inputTokens: 1000,
+        cachedTokens: 200,
+        cacheWriteTokens: 300,
+        outputTokens: 10,
+      });
+      expect(record.calls[3]).toMatchObject({
+        role: "implement",
+        round: 1,
+        cachedTokens: 800,
+        session: { requested: true, resumed: true, differenced: true },
+      });
+      const series = report.series[0];
+      expect(series.cache.cacheReadShare).toBeCloseTo(
+        (200 + 200 + 800 + 200 + 200) / 5000,
+        10,
+      );
+      expect(series.cache.cacheReadShareByCall.fix).toBeCloseTo(0.8, 10);
+      expect(series.cache.cacheReadShareByCall.implement).toBeCloseTo(0.2, 10);
+      expect(series.sessions).toMatchObject({
+        fixCalls: 1,
+        requested: 1,
+        confirmed: 1,
+        differenced: 1,
+      });
+      // The first resumed call's raw result event is kept in the run directory.
+      const raw = JSON.parse(
+        await readFile(join(root, "run", "resume-event.json"), "utf8"),
+      );
+      expect(raw).toMatchObject({
+        role: "implement",
+        event: { session_id: "fake-session", total_cost_usd: 2 },
+      });
+      expect(written).toContain("**Pack size** (");
+      expect(written).toContain("uncalibrated first guesses");
+      expect(written).toContain("## Cache and tokens per resolved");
+      expect(written).toContain("Session reuse, requested and confirmed apart");
+    });
+
+    it("resumes a run directory from before these switches with fixed, off and legacy, not the new defaults", async () => {
+      await mkdir(join(root, "run"), { recursive: true });
+      await writeFile(
+        join(root, "run", "run.json"),
+        JSON.stringify({ label: "old", runTag: "ah-1" }),
+      );
+      const { native, meta } = await run(["--label", "old"]);
+      expect(meta).toMatchObject({
+        label: "old",
+        packSize: "fixed",
+        reuseSession: false,
+        promptOrder: "legacy",
+      });
+      expect(native.calls.every((c) => !c.keepSession && !c.resume)).toBe(true);
+      expect(native.calls[0]!.prompt.startsWith("Plan this task")).toBe(true);
+    });
+
+    it("sends only the first implement call a session to keep, and nothing is resumed, with --reuse-session off", async () => {
+      const { native, meta, report } = await run(["--reuse-session", "off"]);
+      expect(meta.reuseSession).toBe(false);
+      expect(
+        native.calls.every((call) => !call.keepSession && !call.resume),
+      ).toBe(true);
+      expect(report.series[0].sessions).toBeUndefined();
+      // A fix call that is not resumed carries the whole prompt.
+      expect(native.calls[3]!.prompt).toContain("Plan:");
+    });
+
+    it("records the pack size asked for and what it chose, with --pack-size", async () => {
+      for (const size of ["fixed", "minimal"]) {
+        await rm(join(root, "run"), { recursive: true, force: true });
+        const { meta, records } = await run(["--pack-size", size]);
+        expect(meta.packSize).toBe(size);
+        expect(records[0].pack.size).toBe(size === "fixed" ? undefined : size);
+        if (size === "minimal")
+          expect(
+            records[0].pack.stop ?? records[0].pack.decision,
+          ).toBeDefined();
+      }
+      await rm(join(root, "run"), { recursive: true, force: true });
+      await expect(run(["--pack-size", "tiny"])).rejects.toThrow(
+        "--pack-size must be one of",
       );
     });
   });

@@ -53,6 +53,20 @@ export interface SwebenchRecord {
     role: string;
     round: number;
     tokens: number;
+    /** Input tokens including the cache reads and writes below; absent in older reports. */
+    inputTokens?: number;
+    cachedTokens?: number;
+    cacheWriteTokens?: number;
+    outputTokens?: number;
+    /** Present on a fix call that was asked to resume the implementer's session. */
+    session?: {
+      requested: true;
+      resumed: boolean;
+      differenced?: true;
+      fresh?: string;
+    };
+    /** The call's usage may understate what it used. */
+    usageLowerBound?: true;
     turns?: number;
     outputChars?: number;
     timedOut?: true;
@@ -60,6 +74,61 @@ export interface SwebenchRecord {
   }[];
   /** What the AgentHead arm was shown; paths and sizes, never file text. */
   pack?: PackRecord;
+}
+
+/** Calls grouped the way a cache sees them: the implementer's first call apart from its fix rounds. */
+export const CALL_KINDS = ["plan", "implement", "fix", "verify"] as const;
+export type CallKind = (typeof CALL_KINDS)[number];
+const callKind = (call: {
+  role: string;
+  round: number;
+}): CallKind | undefined =>
+  call.role === "implement"
+    ? call.round > 0
+      ? "fix"
+      : "implement"
+    : call.role === "plan" || call.role === "verify"
+      ? call.role
+      : undefined;
+
+/** The cache's share of a series' input, and what a resolved task cost in tokens. */
+export interface CacheSummary {
+  /** Cache reads over input tokens (input includes reads and writes). Null with no input. */
+  cacheReadShare: number | null;
+  /** Cache writes over input tokens. */
+  cacheWriteShare: number | null;
+  /** Cache-read share of the calls of each kind that recorded their usage; null when none did. */
+  cacheReadShareByCall: Record<CallKind, number | null>;
+  /** Input plus output tokens of every attempt, over resolved attempts; null with none resolved. */
+  tokensPerResolved: number | null;
+  /** The same without cache reads, which cost a tenth of an uncached input token: the tokens that were paid for at full or write price. */
+  newTokensPerResolved: number | null;
+}
+
+/** Session reuse, requested and confirmed apart, over the fix calls that asked for it. */
+export interface SessionSummary {
+  /** Fix calls that were asked to resume the implementer's session. */
+  requested: number;
+  /** Of those, the calls whose CLI continued that session. */
+  confirmed: number;
+  /** Confirmed calls whose usage was the session's modelUsage totals now minus the previous call's. */
+  differenced: number;
+  /** Calls whose usage may understate what they used. */
+  lowerBound: number;
+  /** Fix calls the series ran, whether or not reuse was requested. */
+  fixCalls: number;
+}
+
+/** What the pack size chose, over the series' AgentHead attempts that recorded a pack. */
+export interface PackSizeSummary {
+  /** Attempts that recorded a pack decision. */
+  attempts: number;
+  /** Of those, the ones that sent a pack. */
+  sent: number;
+  /** Mean tokens of the packs that were sent. */
+  meanTokens: number | null;
+  /** Attempts by what stopped the pack: all, budget, cutoff, knee, minimal, or none sent. */
+  byReason: Record<string, number>;
 }
 
 export type Interval = [number, number] | null;
@@ -123,6 +192,11 @@ export interface SeriesSummary {
   cacheWriteTokens: number;
   outputTokens: number;
   wallTimeMs: number;
+  cache: CacheSummary;
+  /** Present when any call asked to reuse a session. */
+  sessions?: SessionSummary;
+  /** Present for a series that recorded packs. */
+  packSize?: PackSizeSummary;
   pareto: boolean;
 }
 
@@ -247,6 +321,84 @@ export function summarizeSeries(
     cacheWriteTokens: add("cacheWriteTokens"),
     outputTokens: add("outputTokens"),
     wallTimeMs: add("wallTimeMs"),
+    cache: summarizeCache(records, resolved),
+    ...sessionsOf(records),
+    ...packSizeOf(records),
+  };
+}
+
+function summarizeCache(
+  records: readonly SwebenchRecord[],
+  resolved: number,
+): CacheSummary {
+  const sumOf = (
+    field: "inputTokens" | "cachedTokens" | "cacheWriteTokens" | "outputTokens",
+  ) => records.reduce((total, r) => total + r[field], 0);
+  const input = sumOf("inputTokens");
+  const output = sumOf("outputTokens");
+  const byCall = Object.fromEntries(
+    CALL_KINDS.map((kind) => {
+      let read = 0;
+      let all = 0;
+      for (const r of records)
+        for (const call of r.calls ?? []) {
+          if (callKind(call) !== kind || call.inputTokens === undefined)
+            continue;
+          all += call.inputTokens;
+          read += call.cachedTokens ?? 0;
+        }
+      return [kind, all > 0 ? read / all : null];
+    }),
+  ) as Record<CallKind, number | null>;
+  return {
+    cacheReadShare: ratio(sumOf("cachedTokens"), input) ?? null,
+    cacheWriteShare: ratio(sumOf("cacheWriteTokens"), input) ?? null,
+    cacheReadShareByCall: byCall,
+    tokensPerResolved: resolved ? (input + output) / resolved : null,
+    newTokensPerResolved: resolved
+      ? (input - sumOf("cachedTokens") + output) / resolved
+      : null,
+  };
+}
+
+function sessionsOf(
+  records: readonly SwebenchRecord[],
+): { sessions: SessionSummary } | Record<string, never> {
+  const calls = records.flatMap((r) => r.calls ?? []);
+  const asked = calls.filter((call) => call.session);
+  if (asked.length === 0) return {};
+  return {
+    sessions: {
+      requested: asked.length,
+      confirmed: asked.filter((call) => call.session!.resumed).length,
+      differenced: asked.filter((call) => call.session!.differenced).length,
+      lowerBound: calls.filter((call) => call.usageLowerBound).length,
+      fixCalls: calls.filter((call) => callKind(call) === "fix").length,
+    },
+  };
+}
+
+function packSizeOf(
+  records: readonly SwebenchRecord[],
+): { packSize: PackSizeSummary } | Record<string, never> {
+  const packs = records.flatMap((r) => (r.pack ? [r.pack] : []));
+  if (packs.length === 0) return {};
+  const sent = packs.filter((pack) => pack.decision === "pack");
+  const byReason: Record<string, number> = {};
+  for (const pack of packs) {
+    const reason =
+      pack.decision === "none" ? "none sent" : (pack.stop?.reason ?? "fixed");
+    byReason[reason] = (byReason[reason] ?? 0) + 1;
+  }
+  return {
+    packSize: {
+      attempts: packs.length,
+      sent: sent.length,
+      meanTokens: sent.length
+        ? sent.reduce((total, pack) => total + pack.usedTokens, 0) / sent.length
+        : null,
+      byReason,
+    },
   };
 }
 
@@ -362,7 +514,7 @@ export function buildSwebenchReport(
       );
     if (s.costLowerBoundAttempts)
       warnings.push(
-        `${s.series}: the cost of ${s.costLowerBoundAttempts} attempt${s.costLowerBoundAttempts === 1 ? "" : "s"} is a lower bound (usage was estimated or a call timed out before it reported), so cost per resolved is understated.`,
+        `${s.series}: the cost of ${s.costLowerBoundAttempts} attempt${s.costLowerBoundAttempts === 1 ? "" : "s"} is a lower bound (usage was estimated, a call timed out before it reported, or a resumed session's usage could not be checked against its cost), so cost per resolved is understated.`,
       );
   }
   const instances = new Map<string, string>();
@@ -427,6 +579,26 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
   }
   if (policies.size)
     lines.push(...[...policies].map((p) => `**Tool policy** (${p})`), "");
+  // The pack size decides what the AgentHead arm was shown; say which, per run.
+  const sizes = new Set<string>();
+  for (const run of report.runs) {
+    const { label, packSize } = (run ?? {}) as {
+      label?: string;
+      packSize?: string;
+    };
+    if (packSize)
+      sizes.add(
+        `${label ?? "run"}: ${
+          packSize === "fixed"
+            ? "fixed, which fills the budget"
+            : packSize === "adaptive"
+              ? "adaptive, which stops adding evidence when relevance drops; its thresholds (minimum score 3, cutoff 0.3 of the top score, knee gap 0.4 of the top score) are uncalibrated first guesses"
+              : "minimal, which sends only localized files up to 1,500 tokens; the lexical fallback when there is no graph is an uncalibrated first guess"
+        }`,
+      );
+  }
+  if (sizes.size)
+    lines.push(...[...sizes].map((p) => `**Pack size** (${p})`), "");
   for (const series of report.suspect) {
     const s = report.series.find((x) => x.series === series)!;
     lines.push(
@@ -531,6 +703,55 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
   for (const s of report.series)
     lines.push(
       `| ${s.series} | ${s.inputTokens} | ${s.cachedTokens} | ${s.cacheWriteTokens} | ${s.outputTokens} | ${(s.wallTimeMs / 1000).toFixed(1)} |`,
+    );
+  const share = (v: number | null) => (v === null ? "n/a" : pct(v));
+  const count = (v: number | null) =>
+    v === null ? "n/a" : Math.round(v).toLocaleString("en-US");
+  lines.push(
+    "",
+    "## Cache and tokens per resolved",
+    "",
+    "Input includes cache reads and writes, so the read share is reads over input. Tokens per resolved is every attempt's input plus output over the resolved attempts; the second figure leaves out cache reads. The share by call is over the calls that recorded their usage (the implementer's first call apart from its fix rounds).",
+    "",
+    "| Series | Cache read share | Cache write share | Plan | Implement | Fix | Verify | Tokens per resolved | Without cache reads |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+  );
+  for (const s of report.series) {
+    const by = s.cache.cacheReadShareByCall;
+    lines.push(
+      `| ${s.series} | ${share(s.cache.cacheReadShare)} | ${share(s.cache.cacheWriteShare)} | ${share(by.plan)} | ${share(by.implement)} | ${share(by.fix)} | ${share(by.verify)} | ${count(s.cache.tokensPerResolved)} | ${count(s.cache.newTokensPerResolved)} |`,
+    );
+  }
+  const withSessions = report.series.filter((s) => s.sessions);
+  if (withSessions.length)
+    lines.push(
+      "",
+      "Session reuse, requested and confirmed apart. A confirmed resume is one the CLI answered with the same session; differenced means the usage is the session's modelUsage totals now minus the previous call's, and a lower bound means a figure may understate.",
+      "",
+      "| Series | Fix calls | Reuse requested | Resumed (confirmed) | Usage differenced | Usage lower bound |",
+      "| --- | ---: | ---: | ---: | ---: | ---: |",
+      ...withSessions.map(
+        (s) =>
+          `| ${s.series} | ${s.sessions!.fixCalls} | ${s.sessions!.requested} | ${s.sessions!.confirmed} | ${s.sessions!.differenced} | ${s.sessions!.lowerBound} |`,
+      ),
+    );
+  const withPacks = report.series.filter((s) => s.packSize);
+  if (withPacks.length)
+    lines.push(
+      "",
+      "Pack size: how many attempts got a pack, its mean size, and what stopped it.",
+      "",
+      "| Series | Attempts | Pack sent | Mean pack tokens | Stopped on |",
+      "| --- | ---: | ---: | ---: | --- |",
+      ...withPacks.map(
+        (s) =>
+          `| ${s.series} | ${s.packSize!.attempts} | ${s.packSize!.sent} | ${count(s.packSize!.meanTokens)} | ${Object.entries(
+            s.packSize!.byReason,
+          )
+            .sort(([a], [b]) => (a < b ? -1 : 1))
+            .map(([reason, n]) => `${reason} ${n}`)
+            .join(", ")} |`,
+      ),
     );
   const keys = report.series.map((s) => s.series);
   lines.push(

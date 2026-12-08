@@ -198,7 +198,11 @@ export function withDenyRules(
   }
 }
 
-/** Keep native authentication, but never resume sessions or inherit settings/MCP. */
+/**
+ * Keep native authentication, but never inherit settings/MCP. Sessions are
+ * fresh and non-persistent unless the conductor asks to keep one (keepSession)
+ * and then resume it by id, for the implementer's fix rounds.
+ */
 export function nativeClaude(
   denyPaths: () => readonly string[],
 ): NativeAdapter {
@@ -220,9 +224,9 @@ export function nativeClaude(
       );
       const store = options.env?.AGENTHEAD_BENCH_STORE;
       const agenthead = options.env?.AGENTHEAD_BENCH_CONTEXT === "agenthead";
+      // A resumed call continues the session it names; a new id would fork it.
+      if (!options.resume) args.push("--session-id", randomUUID());
       args.push(
-        "--session-id",
-        randomUUID(),
         "--strict-mcp-config",
         "--mcp-config",
         JSON.stringify({
@@ -324,6 +328,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
     const thisSignal = this.signal;
     const adapters = this.#adapters.map((adapter): NativeAdapter => ({
       name: adapter.name,
+      ...(adapter.resumable ? { resumable: true as const } : {}),
       async run(options) {
         const before = performance.now();
         try {
@@ -363,6 +368,24 @@ export class RoutedAgentAdapter implements AgentAdapter {
             },
           });
           callTimedOut ||= result.timedOut;
+          if (result.resumeEvent && config.resumeEventPath)
+            // The first one only: "wx" leaves an existing file alone.
+            await writeFile(
+              config.resumeEventPath,
+              JSON.stringify(
+                {
+                  model: options.model,
+                  effort: options.effort,
+                  role: options.role,
+                  event: result.resumeEvent,
+                },
+                null,
+                2,
+              ) + "\n",
+              { flag: "wx" },
+            ).catch((error: NodeJS.ErrnoException) => {
+              if (error.code !== "EEXIST") throw error;
+            });
           if (config.leakGuard) {
             // Final text and both output tails are all this adapter keeps of a call.
             const seen = [
@@ -409,6 +432,8 @@ export class RoutedAgentAdapter implements AgentAdapter {
       PACK_ROLES.some((role) => !packRoles.includes(role));
     const summary = await runTask(
       {
+        promptOrder: config.promptOrder ?? "stable",
+        sessionReuse: config.reuseSession === false ? "off" : "implement",
         task: renderTaskPrompt(task.prompt, context, { nonce }),
         ...(lean
           ? {

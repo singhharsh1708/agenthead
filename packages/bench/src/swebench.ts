@@ -21,6 +21,7 @@ import {
   type SwebenchReport,
 } from "./swebench-report.js";
 import {
+  effectivePackSize,
   runTasks,
   type AgentAdapter,
   type Attempt,
@@ -613,7 +614,7 @@ export async function runSwebench(
   options: SwebenchRunOptions,
 ): Promise<SwebenchReport | undefined> {
   const { helper, outDir, label } = options;
-  const config = withSwebenchDefaults(options.config);
+  let config = withSwebenchDefaults(options.config);
   const log = options.log ?? (() => undefined);
   const oracle = isOracleAgent(config.agent);
   if (options.imageExec && isRoutedAgent(config.agent))
@@ -643,11 +644,25 @@ export async function runSwebench(
   const runPath = join(outDir, "run.json");
   const previous = JSON.parse(
     await readFile(runPath, "utf8").catch(() => "{}"),
-  ) as { runTag?: string; label?: string };
+  ) as { runTag?: string; label?: string; packSize?: string };
   if (previous.label !== undefined && previous.label !== label)
     throw new Error(
       `${outDir} holds run '${previous.label}', not '${label}'; use another --out-dir`,
     );
+  if (previous.label !== undefined && previous.packSize === undefined) {
+    // A run directory from before pack size, session reuse and prompt order
+    // existed: its attempts ran fixed, fresh and legacy, so the rest do too.
+    log(
+      `${outDir} predates --pack-size, --reuse-session and --prompt-order: resuming it with fixed, off and legacy`,
+    );
+    config = {
+      ...config,
+      packSize: "fixed",
+      ...(isRoutedAgent(config.agent)
+        ? { reuseSession: false, promptOrder: "legacy" as const }
+        : {}),
+    };
+  }
   const runTag =
     previous.runTag ??
     `ah-${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}`;
@@ -677,10 +692,13 @@ export async function runSwebench(
             }
           : {}),
         packLayout: config.packLayout ?? "ranked",
+        packSize: effectivePackSize(config),
         ...(isRoutedAgent(config.agent)
           ? {
               packRoles: config.packRoles ?? DEFAULT_PACK_ROLES,
               verifierSandbox: config.verifierSandbox ?? "on",
+              reuseSession: config.reuseSession ?? true,
+              promptOrder: config.promptOrder ?? "stable",
             }
           : {}),
         contextBudget: config.contextBudget,
@@ -781,6 +799,7 @@ export async function runSwebench(
             : {}),
           configurations: [arm],
           leakGuard,
+          resumeEventPath: join(outDir, "resume-event.json"),
           // Attempt workspaces live with the instance's other files, and go with them.
           workspaceRoot: join(prepared.instanceDir, "workspaces"),
           ...(options.localize && arm === "agenthead"
@@ -973,6 +992,30 @@ export function recordOf(line: AttemptLine, entry: GradeEntry): SwebenchRecord {
             role: call.role,
             round: call.round,
             tokens: call.tokens,
+            // Per-call cache reads and writes; lines from older runs lack them.
+            ...(call.usage
+              ? {
+                  inputTokens: call.usage.inputTokens,
+                  cachedTokens: call.usage.cachedTokens,
+                  cacheWriteTokens: call.usage.cacheWriteTokens,
+                  outputTokens: call.usage.outputTokens,
+                }
+              : {}),
+            ...(call.session
+              ? {
+                  session: {
+                    requested: true as const,
+                    resumed: call.session.resumed,
+                    ...(call.session.differenced
+                      ? { differenced: true as const }
+                      : {}),
+                    ...(call.session.fresh
+                      ? { fresh: call.session.fresh }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(call.usageLowerBound ? { usageLowerBound: true as const } : {}),
             ...(call.turns === undefined ? {} : { turns: call.turns }),
             ...(call.outputChars === undefined
               ? {}

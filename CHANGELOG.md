@@ -2,6 +2,56 @@
 
 ## Unreleased
 
+- Bench and conductor: make the pack pay for itself on SWE-bench (issues #222, #208).
+  The 20-task Claude team run resolved the same with and without the pack but the
+  pack arm cost 60% more per resolved task, with 6.0M cache-write tokens against
+  1.7M. None of this has been run against a model; the comparison is the next run.
+  - Prefix-stable prompts. New conductor `RunTaskOptions.promptOrder` and bench
+    `--prompt-order stable|legacy` (default stable for routed runs; the conductor's
+    own default stays legacy). Each call's prompt leads with the task and its pack,
+    then the plan, then the call's instruction, then the diff, feedback and
+    implementation report. No per-call id or timestamp is in the prefix; the
+    attempt nonce is the same for every call of an attempt and the report delimiter
+    nonce is at the end. Providers match a prefix per model and tool set, so
+    roles on different models, and the planner (whose write tools are removed),
+    still do not share a cache.
+  - Implementer session reuse. New conductor `RunTaskOptions.sessionReuse`
+    (`off|implement`), adapter `resumable`, `RunOptions.keepSession`,
+    `RunOptions.resume` and `RunResult.session`, and bench `--reuse-session on|off`
+    (workflow input `reuse_session`, default on for routed runs). A fix round
+    resumes the implementer's Claude Code session by exact id and sends only the
+    feedback, the changed files and what changed since its last turn. Planner,
+    verifier, fallback implementers and calls after a failure are always fresh; a
+    failed resume retries fresh on the same model and keeps both calls' usage. A
+    resumed call is billed the session's `modelUsage` totals now minus the ones stored
+    from the previous call (measured on Claude Code 2.1.328: `usage` is per call,
+    `modelUsage` and `total_cost_usd` are session totals), never below its own `usage`,
+    and `usage` as it is when `modelUsage` is missing. `usageLowerBound` only when
+    neither is usable. The first resumed call's raw result event is kept per run
+    directory (`resume-event.json`). Requested, confirmed and
+    differenced reuse are recorded per call and reported separately. Codex is not
+    resumed (its calls use a disposable `CODEX_HOME`) and says so.
+  - Adaptive pack size. New core `buildPack({ size })`: `fill` (default,
+    unchanged), `adaptive` (the budget is a ceiling; stop below `relCutoff` x the
+    top score or `minScore`, or at the first score gap over `kneeGap` x the top
+    score; a pack may be near empty or a noop, `noopReason: "no_relevant"`) and
+    `minimal` (only localized files, at most 1,500 tokens). A sized pack records
+    `stop` (reason `all|budget|cutoff|knee|minimal`, threshold, kept, dropped).
+    Bench `--pack-size adaptive|fixed|minimal` (workflow input `pack_size`,
+    default adaptive for routed runs, fixed otherwise). The defaults are first
+    guesses, not calibrated. `agenthead pack` and MCP are unchanged.
+  - Reports. Each call records input, cache-read, cache-write and output tokens.
+    `swebench report` adds, per series, the cache-read and write share of input
+    (also by plan, implement, fix and verify call), tokens per resolved with and
+    without cache reads, session reuse counts and pack size counts. The workflow
+    label now carries the settings so two runs on one seed merge into one report;
+    routed team and single reports refuse to compare runs that differ in them.
+  - Defaults. Routed runs now default to `--pack-size adaptive`, `--reuse-session on`
+    and `--prompt-order stable`, and the workflow inputs to adaptive and on, before any
+    paired result: issues #222 and #208 say to change defaults only after one. Use
+    `fixed`, `off` and `legacy` to reproduce earlier runs. A routed run records all three in
+    its report config; a report without them is read as fixed, off and legacy, so it
+    does not pair with a run on the new defaults.
 - Bench: fix the verifier preflight's wrapper call. It ran in a scratch directory,
   so the wrapper's diff against the instance's base export was huge and invalid
   ("corrupt patch"). `verifier-preflight --exec-wrapper` now runs in a copy of the

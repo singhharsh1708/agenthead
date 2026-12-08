@@ -29,6 +29,7 @@ import {
 import { verifierPreflight } from "./preflight.js";
 import type { AgentAdapter as NativeAdapter } from "@agenthead/conductor";
 import { parsePackLayout } from "@agenthead/core";
+import { parsePackSize } from "./context.js";
 import { fakeAgent } from "./fake.js";
 import { killActiveAgents } from "./processes.js";
 import {
@@ -143,6 +144,22 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
                                        others get the task, the plan, the change so far and a short
                                        pack summary (paths, recover by path). Default plan,implement;
                                        all sends the pack to every call
+  --pack-size adaptive|fixed|minimal   How the AgentHead pack is sized. fixed fills --context-budget, as
+                                       before. adaptive treats the budget as a ceiling and stops adding
+                                       evidence when relevance drops (below 0.3 of the top score, below
+                                       a minimum score, or at the first large score gap), so a pack can
+                                       be small or none. minimal sends only the files graph localization
+                                       names (the best lexical matches without a graph), up to 1500
+                                       tokens. The chosen size and why are in each attempt's pack record.
+                                       Default adaptive for --agent team or single, fixed otherwise
+  --reuse-session on|off               Team/single: resume the implementer's Claude Code session for fix
+                                       rounds and send only the feedback and what changed. The planner,
+                                       the verifier and any fallback implementer always start fresh;
+                                       Codex is not resumed. Default on
+  --prompt-order stable|legacy         Team/single: stable puts what repeats first (the task and pack, the
+                                       plan) and what changes last (diff, feedback, report), so provider
+                                       prompt caching can reuse the prefix; legacy leads with each call's
+                                       instruction, as before. Default stable
   --verifier-sandbox on|off            Team/single: off runs the Claude verifier without Claude Code's
                                        sandbox, for an ephemeral CI runner where the sandbox cannot
                                        start (permission deny rules still apply). Default on, or off
@@ -208,6 +225,18 @@ export interface CliOptions {
 /** Repeated flags and comma-separated values both work. */
 const list = (values: readonly string[]) =>
   values.flatMap((value) => value.split(",")).filter(Boolean);
+
+function onOff(flag: string, value: string): boolean {
+  if (value !== "on" && value !== "off")
+    throw new Error(`${flag} must be on or off`);
+  return value === "on";
+}
+
+function parsePromptOrder(value: string): "stable" | "legacy" {
+  if (value !== "stable" && value !== "legacy")
+    throw new Error("--prompt-order must be stable or legacy");
+  return value;
+}
 
 function parseLocalize(value: string): "graph" {
   if (value !== "graph") throw new Error("--localize must be graph");
@@ -318,6 +347,9 @@ export async function runCli(
       "context-budget": { type: "string", default: "adaptive" },
       "pack-layout": { type: "string" },
       "pack-roles": { type: "string" },
+      "pack-size": { type: "string" },
+      "reuse-session": { type: "string" },
+      "prompt-order": { type: "string" },
       "verifier-sandbox": { type: "string" },
       "exec-wrapper": { type: "string" },
       "exec-workspace": { type: "string" },
@@ -576,10 +608,12 @@ export async function runCli(
       values["verify-timeout"] !== undefined ||
       values["repro-command"] !== undefined ||
       values["pack-roles"] !== undefined ||
+      values["reuse-session"] !== undefined ||
+      values["prompt-order"] !== undefined ||
       values["verifier-sandbox"] !== undefined)
   )
     throw new Error(
-      "--routing, --budget-tokens, --max-rounds, --plan-timeout, --implement-timeout, --verify-timeout, --repro-command, --pack-roles and --verifier-sandbox require --agent team or single",
+      "--routing, --budget-tokens, --max-rounds, --plan-timeout, --implement-timeout, --verify-timeout, --repro-command, --pack-roles, --reuse-session, --prompt-order and --verifier-sandbox require --agent team or single",
     );
   if (routed && !values.routing)
     throw new Error("--routing is required with --agent team or single");
@@ -716,6 +750,20 @@ export async function runCli(
           ...(values["pack-roles"] === undefined
             ? {}
             : { packRoles: parsePackRoles(values["pack-roles"]) }),
+          // Always explicit for a routed run, so a saved report says what ran
+          // and a report without them is known to predate the switches.
+          reuseSession:
+            values["reuse-session"] === undefined
+              ? true
+              : onOff("--reuse-session", values["reuse-session"]),
+          promptOrder:
+            values["prompt-order"] === undefined
+              ? ("stable" as const)
+              : parsePromptOrder(values["prompt-order"]),
+          packSize:
+            values["pack-size"] === undefined
+              ? ("adaptive" as const)
+              : parsePackSize(values["pack-size"]),
           ...(verifierSandbox === "off" ||
           values["verifier-sandbox"] !== undefined
             ? { verifierSandbox }
@@ -758,6 +806,9 @@ export async function runCli(
         : values["context-budget"].trim()
           ? Number(values["context-budget"])
           : NaN,
+    ...(values["pack-size"] === undefined
+      ? {}
+      : { packSize: parsePackSize(values["pack-size"]) }),
     ...(values["pack-layout"] === undefined
       ? {}
       : { packLayout: parsePackLayout(values["pack-layout"]) }),

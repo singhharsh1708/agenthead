@@ -11,6 +11,7 @@ export {
   type CommandAdapterOptions,
   type RunOptions,
   type RunResult,
+  type SessionHandle,
   type VerifierSandbox,
 } from "./adapters.js";
 export {
@@ -37,9 +38,12 @@ export {
 } from "./processes.js";
 export { copyCodexAuth, credentials, preserveAuth } from "./codex-auth.js";
 export {
+  differenceUsage,
   object,
   parseCodexUsage,
   parseClaudeUsage,
+  type DifferencedUsage,
+  type SessionReport,
   type TokenUsage,
 } from "./usage.js";
 export { scrubOutputTail } from "./output.js";
@@ -54,7 +58,9 @@ export {
   SHORT_TASK_DIFF_BYTES,
   TASK_CALLS,
   type TaskCall,
+  type PromptOrder,
   type RunTaskOptions,
+  type SessionReuse,
   type RunDependencies,
   type RunSummary,
   type AgentCooldown,

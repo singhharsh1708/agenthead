@@ -14,7 +14,12 @@ export type {
 export {
   adaptiveBudget,
   buildPack,
+  DEFAULT_MINIMAL_FILES,
+  DEFAULT_MINIMAL_TOKENS,
   DEFAULT_NOOP_BELOW_TOKENS,
+  DEFAULT_PACK_KNEE_GAP,
+  DEFAULT_PACK_MIN_SCORE,
+  DEFAULT_PACK_REL_CUTOFF,
 } from "./pack.js";
 export {
   DEFAULT_PACK_LAYOUT,
@@ -33,6 +38,9 @@ export type {
   PackItem,
   PackLocalize,
   PackPolicy,
+  PackSizeMode,
+  PackSizeOptions,
+  PackStop,
 } from "./pack.js";
 export {
   DEFAULT_LOCALIZE_FILES,

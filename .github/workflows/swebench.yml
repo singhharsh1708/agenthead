@@ -53,6 +53,16 @@ on:
         type: choice
         options: ["plan,implement", all]
         default: "plan,implement"
+      pack_size:
+        description: How the AgentHead pack is sized. adaptive stops adding evidence when relevance drops (the budget is a ceiling), fixed fills the budget, minimal sends only the localized files up to 1500 tokens
+        type: choice
+        options: [adaptive, fixed, minimal]
+        default: adaptive
+      reuse_session:
+        description: Resume the implementer's Claude Code session for fix rounds and send only the feedback (the planner and the verifier always start fresh)
+        type: choice
+        options: ["on", "off"]
+        default: "on"
       verifier_sandbox:
         description: Claude Code sandbox for the verifier. auto tries it and falls back to off, on requires it, off skips it (this runner is disposable)
         type: choice
@@ -100,6 +110,8 @@ jobs:
           BUDGET_TOKENS: ${{ inputs.budget_tokens }}
           IMAGE_EXEC: ${{ inputs.image_exec }}
           VERIFIER_SANDBOX_INPUT: ${{ inputs.verifier_sandbox }}
+          PACK_SIZE: ${{ inputs.pack_size }}
+          REUSE_SESSION: ${{ inputs.reuse_session }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
@@ -110,6 +122,8 @@ jobs:
           whole repeats "$REPEATS" 1
           whole shards "$SHARDS" 1
           whole budget_tokens "$BUDGET_TOKENS" 1
+          case "$PACK_SIZE" in adaptive|fixed|minimal) ;; *) fail "pack_size must be adaptive, fixed or minimal, not '$PACK_SIZE'." ;; esac
+          case "$REUSE_SESSION" in on|off) ;; *) fail "reuse_session must be on or off, not '$REUSE_SESSION'." ;; esac
           if [ "$IMAGE_EXEC" = true ] && [ "$VERIFIER_SANDBOX_INPUT" = on ]; then
             fail "image_exec needs the verifier sandbox off (Claude Code's sandbox cannot reach Docker): use verifier_sandbox auto or off, or set image_exec false."
           fi
@@ -271,6 +285,8 @@ jobs:
           ARMS: ${{ inputs.arms }}
           PACK_LAYOUT: ${{ inputs.pack_layout }}
           PACK_ROLES: ${{ inputs.pack_roles }}
+          PACK_SIZE: ${{ inputs.pack_size }}
+          REUSE_SESSION: ${{ inputs.reuse_session }}
           IMAGE_EXEC: ${{ inputs.image_exec }}
           LOCALIZE: ${{ inputs.localize }}
         run: |
@@ -284,8 +300,10 @@ jobs:
             --budget-usd "$BUDGET_USD" --budget-tokens "$BUDGET_TOKENS"
             --pack-layout "$PACK_LAYOUT"
             --pack-roles "$PACK_ROLES"
+            --pack-size "$PACK_SIZE"
+            --reuse-session "$REUSE_SESSION"
             --verifier-sandbox "$VERIFIER_SANDBOX"
-            --label "ci-$(basename "$ROUTING" .json)"
+            --label "ci-$(basename "$ROUTING" .json)-$PACK_SIZE-reuse-$REUSE_SESSION"
             --home "$HOME_DIR" --out-dir "$OUT")
           [ "$LOCALIZE" = graph ] && args+=(--localize graph)
           [ "$IMAGE_EXEC" = true ] && args+=(--image-exec)
@@ -308,6 +326,7 @@ jobs:
             ${{ env.OUT }}/records.json
             ${{ env.OUT }}/report.json
             ${{ env.OUT }}/report.md
+            ${{ env.OUT }}/resume-event.json
             ${{ env.OUT }}/grade-*.json
             ${{ env.OUT }}/predictions/
           if-no-files-found: warn

@@ -17,9 +17,11 @@ import {
   startAgentProcess,
 } from "./processes.js";
 import {
+  differenceUsage,
   object,
   parseClaudeUsage,
   parseCodexUsage,
+  type SessionReport,
   type TokenUsage,
 } from "./usage.js";
 
@@ -31,6 +33,32 @@ export interface AgentProcessEvent {
 }
 
 export type VerifierSandbox = "on" | "off";
+
+/**
+ * A CLI session a later call can resume: its id, and what the CLI reported for
+ * it so far, so the next call's usage can be told apart from the earlier ones.
+ */
+export interface SessionHandle extends Partial<SessionReport> {
+  id: string;
+}
+
+/** Session ids go onto a command line: letters, digits, dot, dash, underscore only, never starting with a dash. */
+const RESUME_EVENT_KEYS = [
+  "type",
+  "subtype",
+  "is_error",
+  "stop_reason",
+  "num_turns",
+  "duration_ms",
+  "duration_api_ms",
+  "session_id",
+  "total_cost_usd",
+  "usage",
+  "modelUsage",
+  "subagent_stats",
+] as const;
+
+const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export interface RunOptions {
   prompt: string;
@@ -70,6 +98,18 @@ export interface RunOptions {
   /** Overrides the adapter's environment (process.env by default). */
   env?: Readonly<NodeJS.ProcessEnv>;
   signal?: AbortSignal;
+  /**
+   * Claude only: keep the CLI's session on disk (drops --no-session-persistence)
+   * so a later call can resume it. The result carries its handle.
+   */
+  keepSession?: boolean;
+  /**
+   * Claude only: continue this session by id (`--resume <id>`, never `--last`),
+   * with the prompt as the next message. The result's usage is this call's own,
+   * differenced against the handle's last report. The caller must run it in the
+   * session's own cwd, with the same adapter, model and permissions.
+   */
+  resume?: SessionHandle;
 }
 
 export interface RunResult {
@@ -81,6 +121,24 @@ export interface RunResult {
   usageSource?: "session-log";
   /** Model turns, when the CLI reports them (Claude's num_turns). */
   turns?: number;
+  /**
+   * The session after this call, when the CLI reported its id and usage and
+   * keepSession or resume was asked: what a later call resumes.
+   */
+  session?: SessionHandle;
+  /** A resume was asked and the CLI continued that same session. */
+  resumed?: boolean;
+  /** `usage` is a resumed call's report minus the session's earlier one. */
+  usageDifferenced?: true;
+  /** This call's USD, the session's `total_cost_usd` now minus the previous one. */
+  costUsd?: number;
+  /**
+   * A resumed call's result event as the CLI printed it, without the reply
+   * text, so a run can keep one and show its shape (usage, modelUsage, cost).
+   */
+  resumeEvent?: Record<string, unknown>;
+  /** `usage` may understate what the call used (see differenceUsage). */
+  usageLowerBound?: true;
   /** Paths whose Git status changed during the run, relative to cwd. */
   changedFiles: string[];
   /** Final assistant text (stdout fallback), capped at 256 KiB with a marker. */
@@ -93,6 +151,12 @@ export interface RunResult {
 export interface AgentAdapter {
   readonly name: string;
   readonly roles?: readonly RoutingRole[];
+  /**
+   * The adapter can resume a session: it takes RunOptions.resume and
+   * keepSession and returns RunResult.session. Absent means it cannot, and a
+   * caller asking for reuse starts a fresh call and says so.
+   */
+  readonly resumable?: boolean;
   run(options: RunOptions): Promise<RunResult>;
 }
 
@@ -339,6 +403,10 @@ class UsageReader {
   #events = false;
   #finalMessage?: string;
   #turns?: number;
+  #sessionId?: string;
+  #costUsd?: number;
+  #modelUsage?: TokenUsage;
+  #raw?: Record<string, unknown>;
   constructor(readonly kind: string) {}
 
   append(chunk: string): void {
@@ -379,6 +447,31 @@ class UsageReader {
       if (this.kind !== "codex" && event.type === "result") {
         if (typeof event.result === "string")
           this.#finalMessage = messagePrefix(event.result);
+        if (this.kind === "claude") {
+          if (
+            typeof event.session_id === "string" &&
+            SESSION_ID.test(event.session_id)
+          )
+            this.#sessionId = event.session_id;
+          if (
+            typeof event.total_cost_usd === "number" &&
+            Number.isFinite(event.total_cost_usd) &&
+            event.total_cost_usd >= 0
+          )
+            this.#costUsd = event.total_cost_usd;
+          this.#modelUsage = sumModelUsage(event.modelUsage);
+          // Keep only usage and shape fields: no reply text, tool inputs
+          // (permission_denials) or anything else that could carry secrets.
+          const raw: Record<string, unknown> = {};
+          for (const key of RESUME_EVENT_KEYS)
+            if (key in event)
+              raw[key] = (event as Record<string, unknown>)[key];
+          if (Array.isArray(event.permission_denials))
+            raw.permissionDenials = event.permission_denials.length;
+          if (typeof event.result === "string")
+            raw.resultChars = event.result.length;
+          this.#raw = raw;
+        }
         if (
           this.kind === "claude" &&
           typeof event.num_turns === "number" &&
@@ -433,6 +526,63 @@ class UsageReader {
   get turns(): number | undefined {
     return this.#turns;
   }
+
+  get sessionId(): string | undefined {
+    return this.#sessionId;
+  }
+
+  get costUsd(): number | undefined {
+    return this.#costUsd;
+  }
+
+  get rawResult(): Record<string, unknown> | undefined {
+    return this.#raw;
+  }
+
+  get modelUsage(): TokenUsage | undefined {
+    return this.#modelUsage;
+  }
+}
+
+/**
+ * The result's per-model usage summed: the session's tokens as Claude Code
+ * counts them, subagents and a resumed session's earlier spend included.
+ * Undefined unless every model reports all four counts as whole numbers.
+ */
+function sumModelUsage(value: unknown): TokenUsage | undefined {
+  const models = object(value);
+  if (!models || Object.keys(models).length === 0) return undefined;
+  const total = {
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedTokens: 0,
+    cacheWriteTokens: 0,
+  };
+  for (const entry of Object.values(models)) {
+    const model = object(entry);
+    const count = (name: string) => {
+      const n = model?.[name];
+      return typeof n === "number" && Number.isSafeInteger(n) && n >= 0
+        ? n
+        : undefined;
+    };
+    const input = count("inputTokens");
+    const output = count("outputTokens");
+    const read = count("cacheReadInputTokens");
+    const write = count("cacheCreationInputTokens");
+    if (
+      input === undefined ||
+      output === undefined ||
+      read === undefined ||
+      write === undefined
+    )
+      return undefined;
+    total.inputTokens += input + read + write;
+    total.outputTokens += output;
+    total.cachedTokens += read;
+    total.cacheWriteTokens += write;
+  }
+  return total;
 }
 
 class NativeAdapter implements AgentAdapter {
@@ -446,7 +596,13 @@ class NativeAdapter implements AgentAdapter {
     this.#env = { ...(options.env ?? process.env) };
   }
 
+  get resumable(): boolean {
+    return this.kind === "claude";
+  }
+
   args(options: RunOptions): string[] {
+    if (options.resume && !SESSION_ID.test(options.resume.id))
+      throw new RangeError("Invalid session id");
     const permissions =
       options.role === "plan"
         ? "read-only"
@@ -471,7 +627,10 @@ class NativeAdapter implements AgentAdapter {
         ? [
             "--permission-mode",
             permissions === "workspace-write" ? "acceptEdits" : "plan",
-            "--no-session-persistence",
+            ...(options.keepSession || options.resume
+              ? []
+              : ["--no-session-persistence"]),
+            ...(options.resume ? ["--resume", options.resume.id] : []),
             // Plan mode can still write plan files. Deny mutation tools too;
             // Bash is denied entirely because arbitrary commands can write.
             ...(options.role === "plan"
@@ -637,10 +796,47 @@ class NativeAdapter implements AgentAdapter {
         usageSource = "session-log";
       }
     }
+    let differenced: ReturnType<typeof differenceUsage> | undefined;
+    let session: SessionHandle | undefined;
+    if (this.resumable && (options.resume || options.keepSession)) {
+      // modelUsage and total_cost_usd are the session's totals, kept for the next
+      // call to difference against; `usage` is this call's own.
+      const now = reader.modelUsage
+        ? { usage: reader.modelUsage, costUsd: reader.costUsd }
+        : undefined;
+      if (options.resume)
+        differenced = differenceUsage(
+          usage,
+          options.resume.usage
+            ? { usage: options.resume.usage, costUsd: options.resume.costUsd }
+            : undefined,
+          now,
+        );
+      if (reader.sessionId && (usage || now))
+        session = {
+          id: reader.sessionId,
+          ...(now ? { usage: now.usage } : {}),
+          ...(reader.costUsd === undefined ? {} : { costUsd: reader.costUsd }),
+        };
+      if (differenced) usage = differenced.usage;
+    }
     return {
       exitCode,
       usage,
       ...(usageSource ? { usageSource } : {}),
+      ...(session ? { session } : {}),
+      ...(options.resume && reader.sessionId
+        ? { resumed: reader.sessionId === options.resume.id }
+        : {}),
+      ...(differenced?.differenced ? { usageDifferenced: true as const } : {}),
+      ...(differenced?.lowerBound ? { usageLowerBound: true as const } : {}),
+      ...(differenced?.costUsd === undefined
+        ? {}
+        : { costUsd: differenced.costUsd }),
+      // One raw result event of a resumed call, to confirm its shape in a paid run.
+      ...(options.resume && reader.rawResult
+        ? { resumeEvent: reader.rawResult }
+        : {}),
       ...(reader.turns === undefined ? {} : { turns: reader.turns }),
       finalMessage: scrubFinalMessage(reader.finalMessage, env, secrets),
       changedFiles,
