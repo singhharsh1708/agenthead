@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentAdapter, VerifierSandbox } from "@agenthead/conductor";
@@ -17,6 +17,13 @@ export interface PreflightOptions {
    * Needs the sandbox off.
    */
   execWrapper?: string;
+  /**
+   * With execWrapper: the kept instance's checkout (`exec-check --keep` records
+   * it next to the wrapper). The call runs in a copy of it, because the wrapper
+   * applies the diff between its working directory and the instance's base
+   * export: any other directory yields a huge, invalid patch.
+   */
+  execWorkspace?: string;
   /** A cheap model: the call only runs `cat` or the wrapper. */
   model?: string;
   timeoutMs?: number;
@@ -41,7 +48,16 @@ export async function verifierPreflight(
   const directory = await mkdtemp(join(tmpdir(), "agenthead-preflight-"));
   try {
     const token = `preflight-${randomUUID()}`;
-    await writeFile(join(directory, "probe.txt"), `${token}\n`);
+    if (options.execWrapper && !options.execWorkspace)
+      throw new Error(
+        "The exec wrapper preflight needs the kept instance's checkout (execWorkspace)",
+      );
+    if (options.execWorkspace)
+      await cp(options.execWorkspace, directory, {
+        recursive: true,
+        verbatimSymlinks: true,
+      });
+    else await writeFile(join(directory, "probe.txt"), `${token}\n`);
     try {
       execFileSync("git", ["init", "--quiet", "--template="], {
         cwd: directory,
