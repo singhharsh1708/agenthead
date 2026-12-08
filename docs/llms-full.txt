@@ -4388,6 +4388,11 @@ Before the preflight, a model-free step (`agenthead-bench swebench exec-check`, 
 the run's sample, seed and shard) builds the shard's first instance image, which the
 run needs anyway, and runs `python -c "print(1)"` in it through the same helper,
 failing the job if it does not print 1. It also writes the wrapper the preflight runs.
+The wrapper applies the agent's diff against the prepared instance's pristine export,
+so the step runs with `--keep`, which leaves that instance in place until the
+preflight is done; a step after the preflight (`swebench clean --out-dir`, always
+run) removes it, so the run's isolation check passes. Without `--keep`, or when the
+check fails, `exec-check` cleans up itself.
 
 With the sandbox off and no `image_exec`, Claude Code runs the verifier's Bash
 directly, approved by `--allowedTools Bash` and `"sandbox": {"enabled": false}`,

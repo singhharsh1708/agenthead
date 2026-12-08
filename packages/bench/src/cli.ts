@@ -58,6 +58,7 @@ import {
 } from "./runner.js";
 import {
   gradeRunDir,
+  cleanExecCheck,
   imageExecCheck,
   isOracleAgent,
   parseShard,
@@ -78,7 +79,11 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
        agenthead-bench swebench grade --out-dir <dir>
        agenthead-bench swebench report --run-dir <dir> [--run-dir <dir> ...] [--out <file>]
        agenthead-bench swebench exec-check [selection and --shard as for run] [--home <dir>]
-                                         build one instance image and run python in it, no model
+                                           [--out-dir <dir> [--keep]]
+                                         build one instance image and run python in it, no model;
+                                         --keep leaves the prepared instance for the verifier preflight
+       agenthead-bench swebench clean --out-dir <dir>
+                                         remove the instance exec-check --keep left
        agenthead-bench verifier-preflight [--verifier-sandbox on|off] [--home <dir>] [--model <name>]
                                           [--exec-wrapper <run-in-image path>]
                                          one small Claude call that must run a shell command with the
@@ -315,6 +320,7 @@ export async function runCli(
       "pack-roles": { type: "string" },
       "verifier-sandbox": { type: "string" },
       "exec-wrapper": { type: "string" },
+      keep: { type: "boolean", default: false },
       recite: { type: "boolean", default: false },
       "fake-recover": { type: "boolean", default: false },
       "cold-cache": { type: "boolean", default: true },
@@ -434,6 +440,12 @@ export async function runCli(
     process.stdout.write(renderSwebenchMarkdown(report));
     return;
   }
+  if (swebench && positionals.length === 2 && positionals[1] === "clean") {
+    process.stdout.write(
+      `${await cleanExecCheck({ helper: helper(), outDir: values["out-dir"] })}\n`,
+    );
+    return;
+  }
   if (swebench && positionals.length === 2 && positionals[1] === "exec-check") {
     const seed = count("--seed", values.seed);
     const sample =
@@ -455,6 +467,7 @@ export async function runCli(
         )
           ? { outDir: values["out-dir"] }
           : {}),
+        ...(values.keep ? { keep: true } : {}),
         log: (line) => process.stderr.write(`swebench: ${line}\n`),
       })}\n`,
     );

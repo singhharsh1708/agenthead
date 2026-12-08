@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Bench: fix the CI preflight order. `swebench exec-check` removed the instance it
+  prepared, so the verifier preflight's call through the exec wrapper failed (the
+  helper needs the instance's pristine export). `exec-check --keep` now leaves it,
+  and the workflow cleans it (`swebench clean --out-dir`, always run) after the
+  preflight and before the run.
 - Bench: fix what the first SWE-bench Actions run exposed (every one of 76 attempts
   ended "Verifier returned BLOCK", and the AgentHead arm cost 3.3 times baseline).
   - Verifier sandbox. Cause: on Ubuntu images, Claude Code's sandbox helper needs a

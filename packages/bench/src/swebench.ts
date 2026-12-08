@@ -387,6 +387,13 @@ export async function imageExecCheck(options: {
   shard?: Shard;
   /** Where to write the wrapper the verifier preflight runs (<dir>/exec/preflight). */
   outDir?: string;
+  /**
+   * Leave the prepared instance in place when the check passes, for a later step
+   * that runs the wrapper (the wrapper applies the diff against the instance's
+   * pristine export). The caller then runs {@link cleanExecCheck}. A failed check
+   * always cleans up.
+   */
+  keep?: boolean;
   log?: (line: string) => void;
 }): Promise<string> {
   const log = options.log ?? (() => undefined);
@@ -403,6 +410,7 @@ export async function imageExecCheck(options: {
   )[0];
   if (!instance) throw new Error("No instance selected for the exec check");
   const id = instance.instance_id;
+  let keep = false;
   try {
     log(`${id}: building the image, if it is not built`);
     await helper.build([id]);
@@ -426,15 +434,32 @@ export async function imageExecCheck(options: {
       throw new Error(
         `Running python in the image of ${id} printed '${stdout.trim().slice(0, 100)}', not 1`,
       );
-    if (options.outDir)
-      await writeExecWrapper(
-        join(options.outDir, "exec", "preflight"),
-        helper.execPrefix(id),
-      );
-    return `Image exec check passed (${id}).`;
+    if (options.outDir) {
+      const directory = join(options.outDir, "exec", "preflight");
+      await writeExecWrapper(directory, helper.execPrefix(id));
+      if (options.keep) await writeFile(join(directory, "instance"), `${id}\n`);
+    }
+    keep = options.keep === true && options.outDir !== undefined;
+    return `Image exec check passed (${id}).${keep ? " The instance is kept for the wrapper; run swebench clean afterwards." : ""}`;
   } finally {
-    await helper.clean([id]).catch(() => undefined);
+    if (!keep) await helper.clean([id]).catch(() => undefined);
   }
+}
+
+/**
+ * Remove what `exec-check --keep` left: the prepared instance, and the record of
+ * which one it was. Safe to run when nothing was kept.
+ */
+export async function cleanExecCheck(options: {
+  helper: Pick<SwebenchHelper, "clean">;
+  outDir: string;
+}): Promise<string> {
+  const record = join(options.outDir, "exec", "preflight", "instance");
+  const id = (await readFile(record, "utf8").catch(() => "")).trim();
+  if (!id) return "Nothing kept by the exec check.";
+  await options.helper.clean([id]);
+  await rm(record, { force: true });
+  return `Cleaned ${id}.`;
 }
 
 /**

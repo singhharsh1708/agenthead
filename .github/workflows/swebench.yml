@@ -194,7 +194,10 @@ jobs:
         # Model-free. Builds the shard's first instance image (the run needs it
         # anyway) and runs python in it through the helper the agents are given,
         # so a broken Docker or uv setup fails the job before any model call. It
-        # also writes the wrapper the preflight below runs.
+        # also writes the wrapper the preflight below runs. --keep leaves the
+        # prepared instance in place, because the wrapper applies the agent's diff
+        # against that instance's pristine export; the step after the preflight
+        # removes it, so the run's isolation check passes.
         if: ${{ inputs.image_exec }}
         timeout-minutes: 45
         env:
@@ -202,7 +205,7 @@ jobs:
           SHARDS: ${{ inputs.shards }}
           SAMPLE: ${{ inputs.sample }}
           SEED: ${{ inputs.seed }}
-        run: node packages/bench/bin/agenthead-bench.js swebench exec-check --sample "$SAMPLE" --seed "$SEED" --shard "$SHARD/$SHARDS" --home "$HOME_DIR" --out-dir "$OUT"
+        run: node packages/bench/bin/agenthead-bench.js swebench exec-check --sample "$SAMPLE" --seed "$SEED" --shard "$SHARD/$SHARDS" --home "$HOME_DIR" --out-dir "$OUT" --keep
       - id: preflight
         name: Preflight the verifier before the paid run
         # One small call (a cheap model, a few cents) that must run `cat` through
@@ -243,6 +246,12 @@ jobs:
           fi
           echo "Verifier sandbox: $mode"
           echo "VERIFIER_SANDBOX=$mode" >> "$GITHUB_ENV"
+      - name: Remove the instance the exec check kept
+        # Whatever the preflight did, before the run: the run refuses to start
+        # while files of an instance other than its own exist.
+        if: ${{ always() && inputs.image_exec }}
+        timeout-minutes: 5
+        run: node packages/bench/bin/agenthead-bench.js swebench clean --home "$HOME_DIR" --out-dir "$OUT"
       - id: run
         name: Run shard ${{ matrix.shard }}
         # Stops here, not at the job limit, so the next steps still have time.
