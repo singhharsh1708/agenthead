@@ -85,7 +85,7 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
        agenthead-bench swebench clean --out-dir <dir>
                                          remove the instance exec-check --keep left
        agenthead-bench verifier-preflight [--verifier-sandbox on|off] [--home <dir>] [--model <name>]
-                                          [--exec-wrapper <run-in-image path>]
+                                          [--exec-wrapper <run-in-image path> [--exec-workspace <dir>]]
                                          one small Claude call that must run a shell command with the
                                          verifier's exact settings (with --exec-wrapper, through that
                                          wrapper, with Bash limited to it); exit 1 if it cannot
@@ -320,6 +320,7 @@ export async function runCli(
       "pack-roles": { type: "string" },
       "verifier-sandbox": { type: "string" },
       "exec-wrapper": { type: "string" },
+      "exec-workspace": { type: "string" },
       keep: { type: "boolean", default: false },
       recite: { type: "boolean", default: false },
       "fake-recover": { type: "boolean", default: false },
@@ -394,8 +395,23 @@ export async function runCli(
   }
   if (positionals.length === 1 && positionals[0] === "verifier-preflight") {
     const sandbox = verifierSandboxSetting(values["verifier-sandbox"]);
+    const wrapper = values["exec-wrapper"];
+    // `exec-check --keep` records the checkout beside the wrapper.
+    const workspace = wrapper
+      ? (
+          values["exec-workspace"] ??
+          (await readFile(join(dirname(wrapper), "fixture"), "utf8").catch(
+            () => "",
+          ))
+        ).trim()
+      : "";
+    if (wrapper && !workspace)
+      throw new Error(
+        "--exec-wrapper needs the kept instance's checkout: run swebench exec-check --keep --out-dir first, or pass --exec-workspace",
+      );
     const outcome = await verifierPreflight({
       sandbox,
+      ...(workspace ? { execWorkspace: workspace } : {}),
       ...(values["exec-wrapper"]
         ? { execWrapper: values["exec-wrapper"] }
         : {}),
@@ -441,6 +457,10 @@ export async function runCli(
     return;
   }
   if (swebench && positionals.length === 2 && positionals[1] === "clean") {
+    if (
+      !args.some((arg) => arg === "--out-dir" || arg.startsWith("--out-dir="))
+    )
+      throw new Error("swebench clean requires --out-dir <dir>");
     process.stdout.write(
       `${await cleanExecCheck({ helper: helper(), outDir: values["out-dir"] })}\n`,
     );

@@ -4392,7 +4392,11 @@ The wrapper applies the agent's diff against the prepared instance's pristine ex
 so the step runs with `--keep`, which leaves that instance in place until the
 preflight is done; a step after the preflight (`swebench clean --out-dir`, always
 run) removes it, so the run's isolation check passes. Without `--keep`, or when the
-check fails, `exec-check` cleans up itself.
+check fails, `exec-check` cleans up itself. The wrapper diffs its working directory
+against the instance's base export, so the preflight call runs in a copy of the kept
+instance's checkout (`exec-check --keep` records its path beside the wrapper;
+`verifier-preflight --exec-wrapper` reads it, or takes `--exec-workspace`), as a real
+attempt's workspace is, and not in a scratch directory, which gave "corrupt patch".
 
 With the sandbox off and no `image_exec`, Claude Code runs the verifier's Bash
 directly, approved by `--allowedTools Bash` and `"sandbox": {"enabled": false}`,

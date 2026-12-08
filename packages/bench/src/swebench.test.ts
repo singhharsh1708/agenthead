@@ -1,6 +1,7 @@
 import {
   access,
   chmod,
+  cp,
   mkdtemp,
   readFile,
   readdir,
@@ -517,16 +518,18 @@ describe.skipIf(process.platform === "win32")(
         execPrefix: (id) => [
           process.execPath,
           "-e",
-          `const fs = require("node:fs"); if (!fs.existsSync(${JSON.stringify(dir(id))})) { console.error("no pristine export"); process.exit(4); } console.log(1)`,
+          // The real helper diffs the working directory against the instance's
+          // export, so a directory that is not a copy of its checkout fails.
+          `const fs = require("node:fs"); if (!fs.existsSync(${JSON.stringify(dir(id))})) { console.error("no pristine export"); process.exit(4); } if (!fs.existsSync("pkg/mod.py")) { console.error("corrupt patch"); process.exit(5); } console.log(1)`,
           "--",
         ],
       };
       return { helper, dir };
     }
-    const runWrapper = async (wrapper: string) => {
+    const runWrapper = async (wrapper: string, cwd: string) => {
       const { execFile } = await import("node:child_process");
       return new Promise<number>((resolve) =>
-        execFile(wrapper, ["python", "-c", "print(1)"], (error) =>
+        execFile(wrapper, ["python", "-c", "print(1)"], { cwd }, (error) =>
           resolve(error ? ((error as { code?: number }).code ?? 1) : 0),
         ),
       );
@@ -544,7 +547,19 @@ describe.skipIf(process.platform === "win32")(
       expect(message).toContain("kept");
       // The preflight's wrapper call works because the instance is still there...
       const wrapper = join(out, "exec", "preflight", "run-in-image");
-      expect(await runWrapper(wrapper)).toBe(0);
+      // The checkout to run it in is recorded beside the wrapper.
+      const fixture = (
+        await readFile(join(out, "exec", "preflight", "fixture"), "utf8")
+      ).trim();
+      expect(fixture).toBe(dir("a__a-1") + "/fixture");
+      // The preflight runs in a copy of it, as an attempt's workspace is.
+      const copy = join(root, "copy");
+      await cp(fixture, copy, { recursive: true });
+      expect(await runWrapper(wrapper, copy)).toBe(0);
+      // Any other working directory is the CI failure: an invalid patch.
+      expect(await runWrapper(wrapper, await mkdtemp(join(root, "x-")))).toBe(
+        5,
+      );
       // ...and the run could not start another instance yet.
       await expect(helper.assertIsolated("b__b-2")).rejects.toThrow("other");
       expect(await cleanExecCheck({ helper, outDir: out })).toBe(
@@ -555,8 +570,11 @@ describe.skipIf(process.platform === "win32")(
       await expect(
         access(join(out, "exec", "preflight", "instance")),
       ).rejects.toThrow();
+      await expect(
+        access(join(out, "exec", "preflight", "fixture")),
+      ).rejects.toThrow();
       await helper.assertIsolated("b__b-2");
-      expect(await runWrapper(wrapper)).toBe(4);
+      expect(await runWrapper(wrapper, copy)).toBe(4);
       expect(await cleanExecCheck({ helper, outDir: out })).toContain(
         "Nothing",
       );

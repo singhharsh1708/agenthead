@@ -437,7 +437,13 @@ export async function imageExecCheck(options: {
     if (options.outDir) {
       const directory = join(options.outDir, "exec", "preflight");
       await writeExecWrapper(directory, helper.execPrefix(id));
-      if (options.keep) await writeFile(join(directory, "instance"), `${id}\n`);
+      if (options.keep) {
+        await writeFile(join(directory, "instance"), `${id}\n`);
+        // The wrapper diffs the caller's directory against the instance's base
+        // export, so a call through it must run in a copy of this checkout, as a
+        // real attempt does, not in some other directory.
+        await writeFile(join(directory, "fixture"), `${prepared.fixture}\n`);
+      }
     }
     keep = options.keep === true && options.outDir !== undefined;
     return `Image exec check passed (${id}).${keep ? " The instance is kept for the wrapper; run swebench clean afterwards." : ""}`;
@@ -459,6 +465,9 @@ export async function cleanExecCheck(options: {
   if (!id) return "Nothing kept by the exec check.";
   await options.helper.clean([id]);
   await rm(record, { force: true });
+  await rm(join(options.outDir, "exec", "preflight", "fixture"), {
+    force: true,
+  });
   return `Cleaned ${id}.`;
 }
 

@@ -159,7 +159,11 @@ if (probe) {
 }
 let result = 'Plan: fix value.txt';
 if (prompt.includes('rev-parse HEAD')) {
-  result = process.env.BENCH_TEST_BLIND ? "bwrap: No permissions" : 'a'.repeat(40);
+  // Like the real wrapper, which diffs its working directory against the
+  // instance's checkout: only a copy of that checkout works.
+  result = process.env.BENCH_TEST_BLIND ? "bwrap: No permissions"
+    : fs.existsSync('pkg/mod.py') && !fs.existsSync('probe.txt') ? 'a'.repeat(40)
+    : 'error: patch does not apply';
 } else if (prompt.includes('cat probe.txt')) {
   result = process.env.BENCH_TEST_BLIND
     ? "I couldn't run any checks: apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted): Permission denied"
@@ -674,6 +678,15 @@ describe("verifier-preflight", () => {
 
   it("with --exec-wrapper runs git through the wrapper, with Bash limited to it", async () => {
     const wrapper = join(directory, "exec", "preflight", "run-in-image");
+    // What exec-check --keep records beside the wrapper: the kept instance's checkout.
+    const fixture = join(directory, "kept-fixture");
+    await mkdir(join(fixture, "pkg"), { recursive: true });
+    await writeFile(join(fixture, "pkg", "mod.py"), "x = 1\n");
+    await mkdir(join(directory, "exec", "preflight"), { recursive: true });
+    await writeFile(
+      join(directory, "exec", "preflight", "fixture"),
+      `${fixture}\n`,
+    );
     await runCli([
       "verifier-preflight",
       "--verifier-sandbox",
@@ -689,6 +702,9 @@ describe("verifier-preflight", () => {
       .map((line) => JSON.parse(line) as Call)
       .find((entry) => entry.args.at(-1) !== "status")!;
     expect(call.prompt).toContain(`${wrapper} git rev-parse HEAD`);
+    // It ran in a copy of the kept checkout, not in the checkout itself or elsewhere.
+    expect(call.cwd).not.toBe(fixture);
+    await expect(access(fixture)).resolves.toBeUndefined();
     expect(value(call, "--allowedTools")).toBe(`Bash(${wrapper} *)`);
     expect(call.args).not.toContain("Bash");
     // The sandbox cannot reach Docker.
@@ -701,6 +717,32 @@ describe("verifier-preflight", () => {
         wrapper,
       ]),
     ).rejects.toThrow("needs the verifier sandbox off");
+    // Without the recorded checkout there is nothing to run the wrapper in.
+    await rm(join(directory, "exec", "preflight", "fixture"));
+    await expect(
+      runCli([
+        "verifier-preflight",
+        "--verifier-sandbox",
+        "off",
+        "--exec-wrapper",
+        wrapper,
+      ]),
+    ).rejects.toThrow("kept instance's checkout");
+    // A run in some other directory fails the way the real wrapper did in CI.
+    const other = await mkdtemp(join(tmpdir(), "not-the-fixture-"));
+    const outcome = await runCli([
+      "verifier-preflight",
+      "--verifier-sandbox",
+      "off",
+      "--exec-wrapper",
+      wrapper,
+      "--exec-workspace",
+      other,
+    ]).then(() => process.exitCode);
+    expect(outcome).toBe(1);
+    expect(output.join("")).toContain("patch does not apply");
+    await rm(other, { recursive: true, force: true });
+    process.exitCode = undefined;
     vi.stubEnv("BENCH_TEST_BLIND", "1");
     await runCli([
       "verifier-preflight",
@@ -708,6 +750,8 @@ describe("verifier-preflight", () => {
       "off",
       "--exec-wrapper",
       wrapper,
+      "--exec-workspace",
+      fixture,
     ]);
     expect(process.exitCode).toBe(1);
   });

@@ -235,6 +235,14 @@ describe("swebench run, shards", () => {
   });
 });
 
+describe("swebench clean", () => {
+  it("asks for --out-dir instead of failing on a missing value", async () => {
+    await expect(runCli(["swebench", "clean"])).rejects.toThrow(
+      "swebench clean requires --out-dir <dir>",
+    );
+  });
+});
+
 describe("swebench exec-check", () => {
   const check = (script: string, extra: string[] = []) =>
     runCli(["swebench", "exec-check", "--sample", "2", ...extra], {

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Bench: fix the verifier preflight's wrapper call. It ran in a scratch directory,
+  so the wrapper's diff against the instance's base export was huge and invalid
+  ("corrupt patch"). `verifier-preflight --exec-wrapper` now runs in a copy of the
+  kept instance's checkout, which `exec-check --keep` records beside the wrapper
+  (`--exec-workspace` overrides). `swebench clean` without `--out-dir` is a usage
+  error.
 - Bench: fix the CI preflight order. `swebench exec-check` removed the instance it
   prepared, so the verifier preflight's call through the exec wrapper failed (the
   helper needs the instance's pristine export). `exec-check --keep` now leaves it,
