@@ -4237,9 +4237,12 @@ tokens, so it can over-count slightly but not under-count. Its cost is the sessi
 cost now minus the previous one. Without `modelUsage` (an older CLI), or if a session
 total fell, `usage` is taken as it is and nothing is subtracted. `usageLowerBound` is
 set only when neither source gives usage, and makes the attempt's cost a lower bound.
-Each run directory also keeps the first resumed call's raw result event
-(`resume-event.json`, reply text left out) so a paid run shows the real field shapes
-for the model it used; the workflow uploads it.
+The first call of a kept session is billed its own `usage`, as every call was before,
+so that call's side-call tokens (about 1.2k input and 15 output on Haiku) are not
+counted. Each run directory also keeps the first resumed call's result event
+(`resume-event.json`) so a paid run shows the real field shapes for the model it used;
+the workflow uploads it. Only usage and shape fields are kept: no reply text, no denied
+tool inputs (`permission_denials` is reduced to a count) and no other fields.
 
 Codex is not resumed: `codex exec resume` exists, but the bench gives each Codex call
 a disposable `CODEX_HOME`, and what a resumed turn reports as usage has not been checked, so a fix round with a Codex implementer is a fresh call and says so

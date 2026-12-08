@@ -43,6 +43,21 @@ export interface SessionHandle extends Partial<SessionReport> {
 }
 
 /** Session ids go onto a command line: letters, digits, dot, dash, underscore only, never starting with a dash. */
+const RESUME_EVENT_KEYS = [
+  "type",
+  "subtype",
+  "is_error",
+  "stop_reason",
+  "num_turns",
+  "duration_ms",
+  "duration_api_ms",
+  "session_id",
+  "total_cost_usd",
+  "usage",
+  "modelUsage",
+  "subagent_stats",
+] as const;
+
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export interface RunOptions {
@@ -445,11 +460,17 @@ class UsageReader {
           )
             this.#costUsd = event.total_cost_usd;
           this.#modelUsage = sumModelUsage(event.modelUsage);
-          const { result: reply, ...rest } = event;
-          this.#raw = {
-            ...rest,
-            ...(typeof reply === "string" ? { resultChars: reply.length } : {}),
-          };
+          // Keep only usage and shape fields: no reply text, tool inputs
+          // (permission_denials) or anything else that could carry secrets.
+          const raw: Record<string, unknown> = {};
+          for (const key of RESUME_EVENT_KEYS)
+            if (key in event)
+              raw[key] = (event as Record<string, unknown>)[key];
+          if (Array.isArray(event.permission_denials))
+            raw.permissionDenials = event.permission_denials.length;
+          if (typeof event.result === "string")
+            raw.resultChars = event.result.length;
+          this.#raw = raw;
         }
         if (
           this.kind === "claude" &&
