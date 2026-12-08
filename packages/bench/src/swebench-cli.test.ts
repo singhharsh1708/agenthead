@@ -396,65 +396,69 @@ describe("swebench run with a routed team", () => {
     );
   });
 
-  it("accepts the command line the SWE-bench workflow runs, with the committed Claude routing and prices", async () => {
-    const native = fakeNative(100, "claude");
-    const root5 = ["a__a-1", "b__b-2", "c__c-3", "d__d-4", "e__e-5"];
-    await runCli(
-      [
-        "swebench",
-        "run",
-        "--agent",
-        "team",
-        "--routing",
-        join(process.cwd(), "bench-results/routing/claude-team.json"),
-        "--pricing",
-        join(process.cwd(), "bench-results/prices/claude-5-5.json"),
-        "--sample",
-        "5",
-        "--seed",
-        "3",
-        "--repeats",
-        "1",
-        "--arms",
-        "baseline,agenthead",
-        "--shard",
-        "2/5",
-        "--budget-usd",
-        "24",
-        "--budget-tokens",
-        "2000000",
-        "--pack-layout",
-        "ranked",
-        "--pack-roles",
-        "plan,implement",
-        "--verifier-sandbox",
-        "off",
-        "--image-exec",
-        "--label",
-        "ci-claude-team",
-        "--home",
-        join(root, "home"),
-        "--out-dir",
-        join(root, "run"),
-      ],
-      {
-        swebenchHelper: fakeHelper(root, root5, newCalls()),
-        conductorAdapters: [native.adapter],
-      },
-    );
-    const meta = JSON.parse(
-      await readFile(join(root, "run", "run.json"), "utf8"),
-    );
-    expect(meta).toMatchObject({
-      label: "ci-claude-team",
-      instanceIds: ["b__b-2"],
-      shard: { index: 2, count: 5 },
-      runBudget: 24,
-      budgetTokens: 2_000_000,
-    });
-    expect(written).toContain("| ci-claude-team/agenthead | 1 | 1 | 1 |");
-    expect(written).toContain("| ci-claude-team/baseline | 1 | 1 | 1 |");
-  });
+  // The workflow passes --image-exec, which runs a bash wrapper: Linux and macOS only.
+  it.skipIf(process.platform === "win32")(
+    "accepts the command line the SWE-bench workflow runs, with the committed Claude routing and prices",
+    async () => {
+      const native = fakeNative(100, "claude");
+      const root5 = ["a__a-1", "b__b-2", "c__c-3", "d__d-4", "e__e-5"];
+      await runCli(
+        [
+          "swebench",
+          "run",
+          "--agent",
+          "team",
+          "--routing",
+          join(process.cwd(), "bench-results/routing/claude-team.json"),
+          "--pricing",
+          join(process.cwd(), "bench-results/prices/claude-5-5.json"),
+          "--sample",
+          "5",
+          "--seed",
+          "3",
+          "--repeats",
+          "1",
+          "--arms",
+          "baseline,agenthead",
+          "--shard",
+          "2/5",
+          "--budget-usd",
+          "24",
+          "--budget-tokens",
+          "2000000",
+          "--pack-layout",
+          "ranked",
+          "--pack-roles",
+          "plan,implement",
+          "--verifier-sandbox",
+          "off",
+          "--image-exec",
+          "--label",
+          "ci-claude-team",
+          "--home",
+          join(root, "home"),
+          "--out-dir",
+          join(root, "run"),
+        ],
+        {
+          swebenchHelper: fakeHelper(root, root5, newCalls()),
+          conductorAdapters: [native.adapter],
+        },
+      );
+      const meta = JSON.parse(
+        await readFile(join(root, "run", "run.json"), "utf8"),
+      );
+      expect(meta).toMatchObject({
+        label: "ci-claude-team",
+        instanceIds: ["b__b-2"],
+        shard: { index: 2, count: 5 },
+        runBudget: 24,
+        budgetTokens: 2_000_000,
+      });
+      expect(written).toContain("| ci-claude-team/agenthead | 1 | 1 | 1 |");
+      expect(written).toContain("| ci-claude-team/baseline | 1 | 1 | 1 |");
+    },
+  );
 
   describe.skipIf(process.platform === "win32")("--image-exec", () => {
     const claudeRouting = join(
