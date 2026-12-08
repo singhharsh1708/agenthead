@@ -45,6 +45,9 @@ it("offers the agreed inputs with their defaults", () => {
     ["arms", "both"],
     ["pack_layout", "ranked"],
     ["localize", '"off"'],
+    ["pack_roles", '"plan,implement"'],
+    ["verifier_sandbox", "auto"],
+    ["image_exec", "true"],
   ] as const)
     expect(inputs, name).toMatch(
       new RegExp(
@@ -93,7 +96,7 @@ it("splits the sample over a matrix of shards with the time limit and a disk cle
   expect(workflow).toMatch(/timeout-minutes: 270\n\s+continue-on-error: true/);
 });
 
-it("passes the USD cap per shard, and gives the key to the run step alone", () => {
+it("passes the USD cap per shard, and gives the key to the preflight and the run step alone", () => {
   expect(workflow).toMatch(/--budget-usd "\$BUDGET_USD"/);
   expect(workflow).toMatch(
     /BUDGET_USD: \$\{\{ inputs\.budget_usd_per_shard \}\}/,
@@ -103,14 +106,23 @@ it("passes the USD cap per shard, and gives the key to the run step alone", () =
     /HAS_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY != '' \}\}/,
   );
   const uses = [...workflow.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]);
-  expect(uses).toEqual(["ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"]);
-  // Exactly one step is handed the key itself, and it is the bench run.
+  expect(uses).toEqual([
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_API_KEY",
+  ]);
+  // Two steps are handed the key itself: the one-call preflight and the bench run.
   const handed = [
     ...workflow.matchAll(
       /^ +ANTHROPIC_API_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}$/gm,
     ),
   ];
-  expect(handed).toHaveLength(1);
+  expect(handed).toHaveLength(2);
+  const preflight = workflow.slice(
+    workflow.indexOf("- id: preflight"),
+    workflow.indexOf("- id: run"),
+  );
+  expect(preflight).toContain("ANTHROPIC_API_KEY: ${{ secrets");
   const run = workflow.slice(workflow.indexOf("- id: run"));
   expect(run.indexOf("ANTHROPIC_API_KEY: ${{ secrets")).toBeGreaterThan(0);
   expect(run.indexOf("ANTHROPIC_API_KEY: ${{ secrets")).toBeLessThan(
@@ -145,4 +157,64 @@ it("sets up Node 24, uv with Python 3.12 and the Claude Code CLI", () => {
   expect(workflow).toMatch(/python-version: "3\.12"/);
   expect(workflow).toContain("npm ci --ignore-scripts");
   expect(workflow).toContain("npm install --global @anthropic-ai/claude-code");
+});
+
+it("preflights the verifier before the paid run and hands the chosen sandbox mode to it", () => {
+  const preflight = workflow.indexOf("- id: preflight");
+  const run = workflow.indexOf("- id: run");
+  expect(preflight).toBeGreaterThan(workflow.indexOf("npm run build"));
+  expect(preflight).toBeLessThan(run);
+  const step = workflow.slice(preflight, run);
+  // Fails the job itself (not continue-on-error), and quickly.
+  expect(step).not.toContain("continue-on-error");
+  expect(step).toMatch(/timeout-minutes: 10\n/);
+  expect(step).toContain("verifier-preflight --verifier-sandbox");
+  expect(step).toContain('--home "$HOME_DIR"');
+  expect(step).toContain('echo "VERIFIER_SANDBOX=$mode" >> "$GITHUB_ENV"');
+  expect(step).toMatch(/exit 1/);
+  // auto tries the sandbox first and only then drops it.
+  expect(step).toMatch(/if preflight on; then[\s\S]*preflight off/);
+  const runStep = workflow.slice(run);
+  expect(runStep).toContain('--verifier-sandbox "$VERIFIER_SANDBOX"');
+  expect(runStep).toContain('--pack-roles "$PACK_ROLES"');
+});
+
+it("lifts both Ubuntu restrictions that stop the sandbox's nested user namespace", () => {
+  expect(workflow).toContain("kernel.apparmor_restrict_unprivileged_userns=0");
+  expect(workflow).toContain(
+    "apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict",
+  );
+  expect(workflow).toContain("/sys/kernel/security/apparmor/.remove");
+  expect(workflow).toContain("apt-get install -y -qq bubblewrap socat");
+});
+
+it("runs the repository's tests in the instance image, checks that first, and needs the sandbox off for it", () => {
+  const check = workflow.slice(
+    workflow.indexOf("Check that the instance image runs python"),
+    workflow.indexOf("- id: preflight"),
+  );
+  // Model-free: no key, and only when image_exec is on.
+  expect(check).toContain("if: ${{ inputs.image_exec }}");
+  expect(check).not.toContain("ANTHROPIC_API_KEY");
+  expect(check).toContain("swebench exec-check");
+  expect(check).toContain('--shard "$SHARD/$SHARDS"');
+  expect(check).toContain('--home "$HOME_DIR"');
+  // It writes the wrapper the preflight runs, in the shard's out dir.
+  expect(check).toContain('--out-dir "$OUT"');
+  const run = workflow.slice(workflow.indexOf("- id: run"));
+  expect(run).toContain('[ "$IMAGE_EXEC" = true ] && args+=(--image-exec)');
+  // Docker is out of the Claude Code sandbox's reach: auto picks off for it, on is refused.
+  const preflight = workflow.slice(
+    workflow.indexOf("- id: preflight"),
+    workflow.indexOf("- id: run"),
+  );
+  expect(preflight).toMatch(/IMAGE_EXEC" = true \][\s\S]*preflight off/);
+  expect(preflight).toContain(
+    '--exec-wrapper "$OUT/exec/preflight/run-in-image"',
+  );
+  expect(workflow).toMatch(
+    /\$IMAGE_EXEC" = true \] && \[ "\$VERIFIER_SANDBOX_INPUT" = on \]/,
+  );
+  // The auto fallback does not blame the sandbox alone.
+  expect(workflow).toContain("possibly because of the sandbox or the API");
 });

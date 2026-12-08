@@ -320,7 +320,9 @@ persistence disabled. User, project and local settings are excluded with
 Baseline has no MCP servers; AgentHead gets the same pack and recovery store
 as the Codex path, including noops. Claude verification uses conductor's
 fail-closed sandbox settings and policy probe, falling back to read-only with
-Bash denied if the sandbox cannot be confirmed. Binary overrides are
+Bash denied if the sandbox cannot be confirmed. `--verifier-sandbox off` (or
+`AGENTHEAD_BENCH_CI=1`) is the one exception, for a disposable CI runner; see
+[Run on GitHub Actions](#run-on-github-actions). Binary overrides are
 `AGENTHEAD_BENCH_CLAUDE_BIN`, `AGENTHEAD_BENCH_CODEX_BIN` and
 `AGENTHEAD_BENCH_MCP_BIN`; no model SDK or new npm dependency is needed.
 
@@ -617,7 +619,35 @@ switches from earlier work apply as they do to `run`: `--pack-layout`,
 `--context-budget`, `--budget-tokens`, `--max-rounds`, and `--repro-command`
 or `--require-repro` for the team's verifier. `--localize graph` indexes each
 checkout's code graph and ranks the pack with graph localization. `--arms`
-limits the run to one arm.
+limits the run to one arm. `--pack-roles` and `--verifier-sandbox` are
+described [below](#which-calls-get-the-pack).
+
+#### Which calls get the pack
+
+The conductor puts the task into every call's prompt, and the AgentHead pack is
+part of the task, so a team attempt used to send the pack text to the planner, to
+every implement call and to every verify call: seven copies for an attempt with
+two fix rounds. The first GitHub Actions run (19 instances, two repeats, both
+arms) showed what that costs: the AgentHead arm used 110M input tokens against
+35M for baseline, with 18M cache writes against 3M, and cost 3.3 times as much.
+
+Now, by default, only the planner and the first implement call get the full pack
+(`--pack-roles plan,implement`). Fix rounds and the verifier get the task, the
+plan, the change so far (`git diff` of tracked files, cut at 16 KiB), the
+verifier's findings (fix rounds) and a short summary of the pack: the paths it
+covered and how each was shown, and how to read one (`recover` with the path, or
+the file in the worktree). The summary lists at most 40 paths and has no file
+text. `--pack-roles` takes any of `plan`, `implement`, `fix` (implement calls after
+a BLOCK) and `verify`, comma-separated; `all` sends the pack to every call, as
+before. Baseline sends no pack and is unchanged, as is an AgentHead noop, and
+single-call (non-conductor) agents are untouched. A run records `packRoles` in
+`run.json` and in each attempt's conductor telemetry (when some calls got the
+summary), and each call says whether it got the full pack (`fullTask`). Reports
+refuse to compare a team and a single run that used different `packRoles`.
+
+The saving is not measured here: it needs a paid run with the same sample, and a
+verifier that now reads the pack's files itself may spend some of it back. Compare
+`--pack-roles all` with the default on the same seed before trusting either.
 
 The run directory records every attempt as it finishes, so a run that stops
 (budget, Ctrl-C, a crash) resumes from the same `--out-dir`, and `--no-grade`
@@ -736,8 +766,8 @@ The workflow [`swebench.yml`](https://github.com/singhharsh1708/agenthead/blob/m
 runs the benchmark in parts on `ubuntu-latest`. The runner is amd64, so the
 instance images build natively, with no emulation. It starts only from the Actions
 tab (`workflow_dispatch`), never on a push or a pull request, and it needs one
-repository secret, **`ANTHROPIC_API_KEY`**, which only the input check and the
-run step receive. Only one SWE-bench run is active at a time: a second dispatch
+repository secret, **`ANTHROPIC_API_KEY`**, which only the input check, the
+preflight and the run step receive. Only one SWE-bench run is active at a time: a second dispatch
 waits for the first.
 
 | Input                  | Default                                  | Meaning                                                                               |
@@ -752,6 +782,9 @@ waits for the first.
 | `arms`                 | `both`                                   | `both`, `baseline` or `agenthead`                                                     |
 | `pack_layout`          | `ranked`                                 | `ranked`, `edges` or `descending`                                                     |
 | `localize`             | `off`                                    | `graph` ranks the pack with graph localization                                        |
+| `pack_roles`           | `plan,implement`                         | Calls that get the full pack; `all` sends it to every call                            |
+| `verifier_sandbox`     | `auto`                                   | `auto` uses Claude Code's sandbox if it works and falls back to off; `on`, `off`      |
+| `image_exec`           | `true`                                   | Agents run the repository's tests in the instance's Docker image; see below           |
 
 Prices come from
 [`bench-results/prices/claude-5-5.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/prices/claude-5-5.json),
@@ -759,10 +792,124 @@ the file the routed Claude run used. Each shard job frees runner disk, installs
 Node 24, `uv` with Python 3.12 and the Claude Code CLI (`@anthropic-ai/claude-code`,
 the current release, which authenticates with the secret), builds the bench, and runs
 `swebench run --agent team ... --shard i/n --budget-usd <per shard>`. It installs
-bubblewrap so that Claude Code's verifier sandbox can start; without it the
-verifier has no shell, cannot report a passing check, and every verdict is BLOCK.
-That step has not been run on a hosted runner yet, so check the shard log for
-`bubblewrap works` and for a supported `sandbox status` on the first run.
+bubblewrap and socat, lifts the Ubuntu restrictions below, and then runs a
+[preflight](#the-verifier-preflight) before the paid run.
+
+**The verifier sandbox.** The first run (run 47865524232: Haiku plans, Sonnet
+implements, Opus verifies; 76 attempts) ended every attempt `Verifier returned
+BLOCK; fix round limit reached`. The verifier's final message began "I couldn't
+run any checks because every shell command fails", with `apply-seccomp: write
+/proc/self/setgroups (nested userns is capability-restricted; caller must provide
+CAP_SYS_ADMIN): Permission denied`. `claude sandbox status` had reported the
+sandbox available, so the conductor ran the verifier with Bash enabled and every
+command still failed.
+
+The cause, from Claude Code's sandbox helper and Ubuntu's AppArmor policy (not
+yet confirmed on a hosted runner, see below): the helper (`apply-seccomp`) first
+tries to create new PID and mount namespaces, which fails because bubblewrap
+dropped all capabilities, so it creates a nested user namespace and writes
+`/proc/self/setgroups`. Ubuntu's AppArmor refuses that in two ways. The
+`kernel.apparmor_restrict_unprivileged_userns` sysctl gives such a namespace no
+capabilities. The packaged `bwrap-userns-restrict` profile, loaded by default on
+newer Ubuntu images, lets `bwrap` create its namespace but runs everything inside
+it in a profile that denies every capability. The first run set the sysctl to 0
+and nothing else, which leaves the profile in force. The workflow now also
+unloads that profile (`apparmor_parser -R`, and the AppArmor `.remove` interface
+for the `bwrap` and `unpriv_bwrap` profiles if they stay loaded), prints the loaded
+profiles before and after, and runs a nested `bwrap`. The runner is disposable, so
+lifting the restriction for the job is fine; do not copy these lines to a machine
+you care about.
+
+**The preflight proves it.** I could not run the fix on a hosted runner, so the
+workflow does not assume it worked: with `verifier_sandbox: auto` (the default)
+and `image_exec` off, the preflight tries the sandbox first, and only if a real
+call fails (the sandbox or the API) does the shard use `--verifier-sandbox off`,
+with a warning. With `image_exec` on, which is the default, `auto` goes straight to
+off, because the agents need Docker (below); the sandbox fix then matters only for
+`image_exec: false`. `on` requires
+the sandbox (the job fails if it does not work) and `off` skips it. Check the
+shard log for `Verifier sandbox: on` or `off`; the run records it as
+`verifierSandbox` in `run.json`, the report's config and each attempt.
+
+**Running the repository's tests (`image_exec`).** The checkout the agents work in
+has none of the project's dependencies, so a verifier that can run commands still
+cannot run the tests, and an implementer can only guess. With `image_exec` on (the
+default) the shard runs `--image-exec`: each instance gets a small wrapper script
+(`<out-dir>/exec/<instance>/run-in-image <command>`) that applies the agent's
+current changes to a fresh container of the instance's image, with no network, and
+runs the command in the project's own environment. Its path and usage are in the
+task text, so the plan, implement and verify prompts all carry them. The wrapper
+sits outside the helper's home on purpose: the helper's command line names that
+directory, and the Bash tripwire rule below would deny it. Claude Code's sandbox
+cannot reach Docker, so `image_exec` needs the Claude verifier sandbox off: `auto`
+then skips the sandbox attempt and `on` is refused when the inputs are checked. It
+also needs Claude Code roles throughout: a routing with a Codex role is refused
+(`--image-exec` fails before any call), because Codex's workspace-write sandbox is
+not expected to reach Docker and its prompt would carry a line that cannot work.
+Both arms get the same prompt and the same tools.
+
+**Tool policy.** The run and its report state the policy (`toolPolicy` in
+`run.json`, and a line at the top of the report). With `image_exec`, agents' Bash on
+the runner is limited by Claude Code allow and deny rules, and those rules match
+command text; they are not a sandbox. The implementer, which otherwise has no
+Bash, and the verifier may run only the wrapper (`--allowedTools
+'Bash(<wrapper path> *)'`, Claude Code's prefix-rule syntax, so a compound command
+runs only if every part is allowed) plus Claude Code's built-in read-only commands
+(`ls`, `cat`, `grep`, `head`, read-only `git` such as `git diff`, `git status`,
+`git log`). Anything else is refused, since there is no one to ask. `curl`, `wget`,
+`pip`, `uv`, `docker`, `podman`, `nc`, `ssh`, `scp` and `git fetch`, `pull`,
+`clone`, `push` and `ls-remote` are also denied by name, which matters if the allow
+list is ever widened; a deny rule misses `/usr/bin/curl` and `sh -c '...'`. Edits
+still go through the Edit and Write tools. The wrapper's container runs with
+`--network none`, so what an agent runs through it cannot fetch the upstream fix.
+The Bash rule that denies commands naming the helper's home is still there. None of
+this was run against a model yet: the preflight below checks that the wrapper runs
+and the argv tests check the rules.
+
+Before the preflight, a model-free step (`agenthead-bench swebench exec-check`, with
+the run's sample, seed and shard) builds the shard's first instance image, which the
+run needs anyway, and runs `python -c "print(1)"` in it through the same helper,
+failing the job if it does not print 1. It also writes the wrapper the preflight runs.
+
+With the sandbox off and no `image_exec`, Claude Code runs the verifier's Bash
+directly, approved by `--allowedTools Bash` and `"sandbox": {"enabled": false}`,
+with user, project and local settings still excluded, and with the network commands
+above denied by name (command text again, so this is a courtesy, not a boundary).
+With `image_exec` the allow list is the wrapper alone, as described above. Running
+without the sandbox is acceptable only here: the runner is
+ephemeral and holds nothing sensitive beyond the API key, which is in the
+environment of the preflight and run steps only. The leak guard's permission deny
+rules still apply, and in this mode the bench adds a `Bash(*<path>*)` deny rule
+for each guarded path, because the sandbox was what kept Bash out of them. That
+rule matches the command text and not what a command reads, so it is a tripwire,
+not a boundary; the canary and output scans still run, and a hit is recorded as
+contamination. Everywhere else the sandbox stays on, and failing closed:
+`--verifier-sandbox off` is never the default, and `AGENTHEAD_BENCH_CI=1` (which
+means "this is a disposable CI runner") only makes `off` the default when the flag
+is not given.
+
+#### The verifier preflight
+
+`agenthead-bench verifier-preflight [--verifier-sandbox on|off] [--home <dir>]
+[--model <name>] [--exec-wrapper <path>]` makes one small call to a cheap model (default
+`claude-haiku-5-5`, low effort) through the verifier's exact settings, asking it to
+run `cat probe.txt`; the file holds a random token that the reply must contain, so
+a model that only claims to have run the command fails too. It exits 1 and prints
+the verifier's own words if the call cannot run a command, so a shard job fails
+within a minute and has spent a few cents. `--home` adds the leak guard's deny
+rules, as the real run has them.
+
+The bench also watches the run itself. If the first three verify calls of a run
+all end without a CHECK line and carry a sandbox failure signature (`apply-seccomp`,
+`nested userns`, `bwrap: `, or the adapter's note that the sandbox could not be
+confirmed), the run stops with an infrastructure failure. Only those signatures
+count: a verifier's own words, such as "I could not run the tests because numpy is
+missing", are an ordinary BLOCK. The Claude CLI is run with `--output-format json`,
+which reports no tool results, so the signature in the output is the evidence: the attempt is recorded with `reason: "infra"` and a
+`conductor.infra` entry, the three calls carry `infra:
+"verifier_cannot_run_commands"`, the command exits 1, and no further call is made.
+These are not counted as BLOCKs of the patch. One verifier call that ran any
+command ends the watch, so a verifier that finds a real defect never triggers it.
 
 **Cost.** The cap is per shard, so the default is at most 5 × $24 = $120 plus the
 overshoot of one attempt per shard. It is a USD cap on the estimated spend, not on
@@ -964,12 +1111,17 @@ cache.
 - Agents work on the host, in a checkout without the project's dependencies.
   Two options run commands in the instance image and are **experimental and not
   model-tested**: `--image-exec` (off by default, so it is in no agent's prompt
-  unless you ask) tells an agent how to run commands there, and `--require-repro`
+  unless you ask; the Actions workflow turns it on) tells an agent how to run
+  commands there, and `--require-repro`
   runs the team verifier's repro there. Each applies the agent's diff to a fresh
   container with no network and runs the command in the instance's conda
   environment. They were run by hand against the sympy and django images from a
   normal shell. They were not shown to work from inside an agent's sandbox, which
-  must reach the Docker socket and write to the uv cache. The default repro command
+  must reach the Docker socket and write to the uv cache, so the workflow runs the
+  agents without Claude Code's sandbox when it uses them. The wiring is covered by
+  offline tests (the prompts, the wrapper, the Bash allow and deny rules in argv,
+  Claude-only routing, the exec check against a stub helper); no model has yet run
+  tests through it on a real image, so the label stays until a run has. The default repro command
   runs the repro file as a script (`python {file}`), because those images have no
   pytest; `--repro-command` takes another, with `{instance}` for the instance id.
 - Only the routed agents (`team`, `single`) and the three no-model validation

@@ -4,7 +4,11 @@ import {
   type EvidenceRecord,
 } from "@agenthead/core";
 import { expect, it } from "vitest";
-import { renderPack, renderTaskPrompt } from "./agent-context.js";
+import {
+  renderPack,
+  renderPackSummary,
+  renderTaskPrompt,
+} from "./agent-context.js";
 
 function record(id: string, content: string): EvidenceRecord {
   return {
@@ -107,4 +111,56 @@ it("puts the task last for the descending control too", () => {
   expect(renderTaskPrompt(prompt, { ...base, config })).toBe(
     `${renderPack(pack)}\n\n${prompt}`,
   );
+});
+
+it("renders a pack summary of paths and the way to recover them, with no file text", () => {
+  const summary = renderPackSummary(rankedPack);
+  expect(summary).toContain('"a"');
+  expect(summary).toContain('"b"');
+  expect(summary).toContain("call recover with the path");
+  expect(summary).not.toContain("retry notes");
+  expect(summary).not.toContain("<file");
+  const long = buildPack({
+    task: prompt,
+    candidates: [
+      record("a", "retry ".repeat(500)),
+      record("b", "budget ".repeat(500)),
+    ],
+    budget: 5_000,
+  });
+  expect(renderPackSummary(long).length).toBeLessThan(
+    renderPack(long).length / 5,
+  );
+  const big = {
+    ...rankedPack,
+    items: Array.from({ length: 60 }, (_, index) => ({
+      id: `f${index}.ts`,
+      mode: "omitted" as const,
+      handle: `sha256:${"0".repeat(64)}:0:1` as const,
+      tokens: 0 as const,
+    })),
+  };
+  expect(renderPackSummary(big)).toContain("and 20 more");
+});
+
+it("puts the summary where the pack goes, keeps one nonce, and drops the recitation", () => {
+  const config = { packLayout: "edges", recite: true } as const;
+  const context = { ...base, config };
+  const full = renderTaskPrompt(prompt, context, { nonce: "n1" });
+  const short = renderTaskPrompt(prompt, context, {
+    nonce: "n1",
+    packText: "summary",
+  });
+  expect(full).toContain("Attempt nonce: n1");
+  expect(short).toContain("Attempt nonce: n1");
+  expect(full).toContain(RECITE_INSTRUCTION);
+  expect(short).not.toContain(RECITE_INSTRUCTION);
+  expect(short).toBe(
+    `Attempt nonce: n1\n\n${renderPackSummary(pack)}\n\n${prompt}`,
+  );
+  // Baseline has no pack, so both variants are the bare prompt.
+  const baseline = { configuration: "baseline", config };
+  expect(
+    renderTaskPrompt(prompt, baseline, { nonce: "n1", packText: "summary" }),
+  ).toBe(renderTaskPrompt(prompt, baseline, { nonce: "n1" }));
 });

@@ -130,6 +130,17 @@ command, invalid report or unavailable sandbox falls back to `--permission-mode
 plan --disallowedTools Bash`, keeping verification read-only. No bare Bash allow
 is emitted. Planning and implementation do not request sandboxed Bash auto-allow.
 
+`RunOptions.verifierSandbox: "off"` (the benchmarks' `--verifier-sandbox off`) is
+the one exception: it skips the status probe and runs the verifier's Bash
+unsandboxed, pre-approved with `--allowedTools Bash` and `"sandbox": {"enabled":
+false}`, with network commands (`curl`, `wget`, `pip`, `docker`, `git fetch` and a
+few more) denied by name. `RunOptions.bashAllow` narrows that: only the given
+Claude Code Bash prefix patterns (for example `/path/to/helper *`) are
+pre-approved, and everything else is refused apart from Claude Code's built-in
+read-only commands. All of these rules match command text and are not a sandbox. It exists for an ephemeral CI runner where the sandbox cannot start; the
+default is on and stays fail-closed, and a caller's permission deny rules still
+apply. See [Run on GitHub Actions](benchmarks.md#run-on-github-actions).
+
 Sandboxed Bash can write in the verification copy and Claude's per-user temporary
 directory; network hosts outside the empty allowlist are denied. Unsandboxed
 retries are disabled, and the verifier refuses to start if the sandbox becomes
@@ -419,6 +430,19 @@ whose implementation and review use more than the share they were kept still end
 as `budget`. The benchmarks set the reserve to 0.5, see
 [SWE-bench](benchmarks.md#swe-bench-verified). It is a work budget, not a dollar
 limit.
+
+**A shorter task for some calls: `shortTask` and `fullTaskCalls`.** The task text
+goes into every call's prompt. When the task carries a lot of context (the
+benchmarks append the AgentHead pack to it), a caller can pass `shortTask`, the
+same task with less in it, and `fullTaskCalls`, the calls that get `task` itself:
+any of `plan`, `implement` (the first implement call), `fix` (implement calls after
+a BLOCK or a failed repro) and `verify`. The other calls get `shortTask`, plus the
+current `git diff` of tracked files against the starting commit (cut at 16 KiB) so
+they need not re-read what the first calls saw. Without `shortTask` every call gets
+`task`, as before. Each attempt records `fullTask` (true or false) when `shortTask`
+was given. The benchmarks use this to send the pack to the planner and the first
+implement call only; see
+[pack roles](benchmarks.md#which-calls-get-the-pack).
 
 **An implementer that times out with a patch.** If an implement call hits its time
 limit after changing files and no fallback implementer completes, the conductor

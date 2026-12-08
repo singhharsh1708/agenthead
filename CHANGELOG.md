@@ -2,6 +2,54 @@
 
 ## Unreleased
 
+- Bench: fix what the first SWE-bench Actions run exposed (every one of 76 attempts
+  ended "Verifier returned BLOCK", and the AgentHead arm cost 3.3 times baseline).
+  - Verifier sandbox. Cause: on Ubuntu images, Claude Code's sandbox helper needs a
+    nested user namespace inside bubblewrap's, which AppArmor refuses through the
+    `kernel.apparmor_restrict_unprivileged_userns` sysctl and through the packaged
+    `bwrap-userns-restrict` profile; setting the sysctl alone left the profile in
+    force and `claude sandbox status` still reported the sandbox available. The
+    workflow now also unloads the profile. New `--verifier-sandbox on|off` (default
+    on; `AGENTHEAD_BENCH_CI=1` makes off the default on a disposable runner) runs
+    the Claude verifier without the sandbox, with Bash pre-approved and the leak
+    guard's deny rules kept (plus a Bash rule per guarded path). The workflow input
+    `verifier_sandbox` is `auto` by default: it uses the sandbox if a real call
+    works and falls back to off. Conductor `RunOptions.verifierSandbox` is the
+    library option; the sandbox stays on and fail-closed everywhere else. The fix has
+    not been run on a hosted runner.
+  - New `agenthead-bench verifier-preflight`, run in every shard job before the paid
+    run: one small call that must run `cat` through the verifier's exact settings.
+    The bench also stops a run, as an infrastructure failure (`reason: "infra"`,
+    `conductor.infra`, exit 1), when the first three verify calls all report that
+    they could not run commands, instead of recording BLOCKs.
+  - Pack resend. The pack was part of the task text, so the planner, every implement
+    call and every verify call received it. Routed AgentHead runs now send the full
+    pack to the planner and the first implement call only; fix rounds and the
+    verifier get the task, the plan, the change so far, the verifier's findings and
+    a short pack summary (paths and how to recover them). New `--pack-roles
+plan,implement|all` (workflow input `pack_roles`) sets it; `all` restores the old
+    behaviour. Conductor `RunTaskOptions.shortTask` and `fullTaskCalls` are the
+    library option. Baseline, noop packs and single-call agents are unchanged. The
+    saving has not been measured.
+  - The infra watch matches only sandbox failure signatures (`apply-seccomp`,
+    `nested userns`, `bwrap: `, the adapter's Bash-denied note), not a verifier's own
+    words, which also describe a missing dependency. A change too large to diff is
+    reported to the fix and verify calls instead of an empty section.
+  - So that a CI verifier can run the repository's tests, the workflow input
+    `image_exec` (default on) passes `--image-exec`: agents get a wrapper script that
+    runs a command in the instance's Docker image with their changes applied, in the
+    plan, implement and verify prompts. It needs the Claude verifier sandbox off
+    (`auto` picks that), and lets the implementer run Bash. New `swebench exec-check`
+    builds one instance image and runs python in it before the preflight. The option
+    stays marked experimental: no model has run tests through it yet. With it, agents'
+    Bash on the runner is limited by Claude Code allow and deny rules, which match
+    command text and are not a sandbox: the implementer and the verifier may run only
+    the wrapper plus built-in read-only commands, and `curl`, `wget`, `pip`, `uv`,
+    `docker` and other network commands are denied by name (new `RunOptions.bashAllow`,
+    `RunConfig.bashAllow`). The wrapper's container has no network. The run and the
+    report header state this policy (`toolPolicy`). A routing with a Codex role is
+    refused with `--image-exec`. `verifier-preflight --exec-wrapper` checks the
+    wrapper with Bash limited to it.
 - Bench: fix what a 10-task SWE-bench pilot exposed. `swebench run` now defaults
   to the conductor's 2,000,000-token budget (the routed default of 100,000 let a
   single plan call use up the budget, so implement was refused and the patch was

@@ -1,13 +1,15 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import {
   appendFile,
+  chmod,
   cp,
   mkdir,
   readFile,
   rm,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_BUDGET_TOKENS } from "@agenthead/conductor";
 import { GraphStore } from "@agenthead/graph";
@@ -25,7 +27,12 @@ import {
   type Configuration,
   type RunConfig,
 } from "./runner.js";
-import { isRoutedAgent } from "./routing-config.js";
+import {
+  DEFAULT_PACK_ROLES,
+  isRoutedAgent,
+  toolPolicy,
+  validateImageExec,
+} from "./routing-config.js";
 import type { Task } from "./tasks.js";
 
 /** What an agent may see of an instance. The gold patch and tests are separate. */
@@ -334,13 +341,100 @@ export function swebenchPrompt(
     `You are working in a checkout of ${instance.repo}. Resolve the GitHub issue below by changing the source code in the current directory. Make the smallest correct change. Tests that check the fix are hidden, so do not rely on adding your own.`,
     ...(imageExec
       ? [
-          `The project's dependencies are not installed on this machine. To run Python or its tests with your current changes, use: ${imageExec.map(shellQuote).join(" ")} <command>`,
+          `The project's dependencies are not installed on this machine, so do not run the project's code or tests with the local Python. To run them with your current changes, use: ${imageExec.map(shellQuote).join(" ")} <command> (for example ${imageExec.map(shellQuote).join(" ")} python -c 'print(1)'). It applies your changes to a copy of the project's own environment, with no network; nothing you do there is kept.`,
         ]
       : []),
     "",
     "Issue:",
     instance.problem_statement.trim(),
   ].join("\n");
+}
+
+/**
+ * A small script that runs its arguments in an instance's image. Agents are told
+ * its path, not the helper's command line: that line names the helper's home,
+ * where grading data is unpacked, and a Bash rule that denies commands naming
+ * that directory would then deny the helper too.
+ */
+export async function writeExecWrapper(
+  directory: string,
+  prefix: readonly string[],
+): Promise<string> {
+  await mkdir(directory, { recursive: true });
+  const path = resolve(directory, "run-in-image");
+  // The path becomes a Claude Code rule pattern, where these have a meaning.
+  if (/[()*]/.test(path))
+    throw new Error(`The exec wrapper path cannot contain ( ) or *: ${path}`);
+  await writeFile(
+    path,
+    `#!/bin/sh\nexec ${prefix.map(shellQuote).join(" ")} "$@"\n`,
+  );
+  await chmod(path, 0o755);
+  return path;
+}
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * Model-free check, for a CI job before the paid run: build the first selected
+ * instance's image if needed, then run `python -c "print(1)"` in it through the
+ * same helper the agents are given, with the instance's checkout as the
+ * workspace. Throws unless it prints 1.
+ */
+export async function imageExecCheck(options: {
+  helper: SwebenchHelper;
+  select: Parameters<SwebenchHelper["select"]>[0];
+  shard?: Shard;
+  /** Where to write the wrapper the verifier preflight runs (<dir>/exec/preflight). */
+  outDir?: string;
+  log?: (line: string) => void;
+}): Promise<string> {
+  const log = options.log ?? (() => undefined);
+  const { helper } = options;
+  await helper.setup();
+  const selection = await helper.select(options.select);
+  const shard = options.shard;
+  const instance = (
+    shard
+      ? selection.instances.filter(
+          (_, position) => position % shard.count === shard.index - 1,
+        )
+      : selection.instances
+  )[0];
+  if (!instance) throw new Error("No instance selected for the exec check");
+  const id = instance.instance_id;
+  try {
+    log(`${id}: building the image, if it is not built`);
+    await helper.build([id]);
+    const prepared = await helper.prepare(id);
+    const [command, ...rest] = [
+      ...helper.execPrefix(id),
+      "python",
+      "-c",
+      "print(1)",
+    ];
+    log(`${id}: running python in the image`);
+    const { stdout } = await execFileAsync(command!, rest, {
+      cwd: prepared.fixture,
+      timeout: 300_000,
+    }).catch((error: Error & { stderr?: string }) => {
+      throw new Error(
+        `Running python in the image of ${id} failed: ${error.message}${error.stderr ? `\n${error.stderr.slice(-400)}` : ""}`,
+      );
+    });
+    if (stdout.trim() !== "1")
+      throw new Error(
+        `Running python in the image of ${id} printed '${stdout.trim().slice(0, 100)}', not 1`,
+      );
+    if (options.outDir)
+      await writeExecWrapper(
+        join(options.outDir, "exec", "preflight"),
+        helper.execPrefix(id),
+      );
+    return `Image exec check passed (${id}).`;
+  } finally {
+    await helper.clean([id]).catch(() => undefined);
+  }
 }
 
 /**
@@ -408,7 +502,11 @@ export interface SwebenchRunOptions {
   requireRepro?: boolean;
   /** Replace the default repro command; `{instance}` is the instance id. */
   reproCommand?: readonly string[];
-  /** Tell the agent how to run code in that image. Experimental, off by default. */
+  /**
+   * Tell the agents how to run code in that image, through a wrapper script. Off
+   * by default. Claude Code's sandbox cannot reach Docker, so a routed Claude run
+   * needs the verifier sandbox off (the workflow's `image_exec` does that).
+   */
   imageExec?: boolean;
   /** Collect patches and stop, grade later with `swebench grade`. */
   grade?: boolean;
@@ -484,6 +582,8 @@ export async function runSwebench(
   const config = withSwebenchDefaults(options.config);
   const log = options.log ?? (() => undefined);
   const oracle = isOracleAgent(config.agent);
+  if (options.imageExec && isRoutedAgent(config.agent))
+    validateImageExec(config);
   await mkdir(join(outDir, "predictions"), { recursive: true });
   // Before any agent starts: the public instance list and Dockerfiles, nothing else.
   await helper.setup();
@@ -534,7 +634,21 @@ export async function runSwebench(
         localize: options.localize ?? false,
         requireRepro: options.requireRepro ?? false,
         imageExec: options.imageExec ?? false,
+        ...(isRoutedAgent(config.agent)
+          ? {
+              toolPolicy: toolPolicy({
+                verifierSandbox: config.verifierSandbox,
+                imageExec: options.imageExec ?? false,
+              }),
+            }
+          : {}),
         packLayout: config.packLayout ?? "ranked",
+        ...(isRoutedAgent(config.agent)
+          ? {
+              packRoles: config.packRoles ?? DEFAULT_PACK_ROLES,
+              verifierSandbox: config.verifierSandbox ?? "on",
+            }
+          : {}),
         contextBudget: config.contextBudget,
         routing: config.routing,
         budgetTokens: config.budgetTokens,
@@ -591,7 +705,15 @@ export async function runSwebench(
     }
     if (options.requireRepro || options.imageExec) await builds.get(id);
     const prepared = await helper.prepare(id);
-    const imageExec = options.imageExec ? helper.execPrefix(id) : undefined;
+    // The agents get a wrapper outside the helper's home, not the helper's command line.
+    const imageExec = options.imageExec
+      ? [
+          await writeExecWrapper(
+            join(options.outDir, "exec", id),
+            helper.execPrefix(id),
+          ),
+        ]
+      : undefined;
     const reproCommand = options.requireRepro
       ? reproCommandFor(helper, id, options.reproCommand)
       : undefined;
@@ -618,6 +740,11 @@ export async function runSwebench(
         };
         const attempts = await runTasks([task], adapter, {
           ...config,
+          // The wrapper is the only command an agent's Bash may run, and the
+          // implementer gets Bash for it.
+          ...(imageExec && isRoutedAgent(config.agent)
+            ? { implementerBash: true, bashAllow: [`${imageExec[0]} *`] }
+            : {}),
           configurations: [arm],
           leakGuard,
           // Attempt workspaces live with the instance's other files, and go with them.

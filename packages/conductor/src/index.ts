@@ -1,5 +1,6 @@
 export {
   ClaudeAgentAdapter,
+  UNSANDBOXED_BASH_DENY,
   CodexAgentAdapter,
   CursorAgentAdapter,
   CommandAgentAdapter,
@@ -10,6 +11,7 @@ export {
   type CommandAdapterOptions,
   type RunOptions,
   type RunResult,
+  type VerifierSandbox,
 } from "./adapters.js";
 export {
   agentRegistry,
@@ -21,6 +23,7 @@ export {
 export {
   renderLocalization,
   renderPack,
+  renderPackSummary,
   sentPack,
   renderTaskPrompt,
   type AgentContext,
@@ -48,6 +51,9 @@ export {
   DEFAULT_IMPLEMENT_RESERVE,
   BENCH_IMPLEMENT_RESERVE,
   DEFAULT_VERIFY_TIMEOUT_MS,
+  SHORT_TASK_DIFF_BYTES,
+  TASK_CALLS,
+  type TaskCall,
   type RunTaskOptions,
   type RunDependencies,
   type RunSummary,
@@ -87,6 +93,10 @@ export {
 export type { Snapshot } from "./changes.js";
 
 export { quotaFailure, type QuotaFailure } from "./quota.js";
+export {
+  VERIFIER_BLIND_LIMIT,
+  verifierCouldNotRunCommands,
+} from "./verifier-health.js";
 
 export {
   DevinAgentAdapter,

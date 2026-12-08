@@ -13,11 +13,12 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runCli } from "./cli.js";
 import { calculateCost, type PricingTable } from "./pricing.js";
 import { type Report } from "./report.js";
 import { parseBenchRouting, type BenchRouting } from "./routing-config.js";
+import { verifierPreflight } from "./preflight.js";
 import { RoutedAgentAdapter, rulePath } from "./routed.js";
 import { runTasks } from "./runner.js";
 import { loadTasks } from "./tasks.js";
@@ -157,7 +158,13 @@ if (probe) {
   process.exit(0);
 }
 let result = 'Plan: fix value.txt';
-if (/^(Implement|Fix the review)/.test(prompt)) {
+if (prompt.includes('rev-parse HEAD')) {
+  result = process.env.BENCH_TEST_BLIND ? "bwrap: No permissions" : 'a'.repeat(40);
+} else if (prompt.includes('cat probe.txt')) {
+  result = process.env.BENCH_TEST_BLIND
+    ? "I couldn't run any checks: apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted): Permission denied"
+    : fs.readFileSync('probe.txt', 'utf8').trim();
+} else if (/^(Implement|Fix the review)/.test(prompt)) {
   fs.writeFileSync('value.txt', 'fixed');
   result = 'Implemented';
 } else if (prompt.startsWith('Independently')) {
@@ -287,9 +294,16 @@ it.each([
           route.model,
         );
         expect(call.prompt).toContain(`Attempt nonce: ${nonce}`);
+        // The full pack goes to the planner and the first implement call; the
+        // verifier gets a short summary of it.
         expect(call.prompt.includes("AgentHead selected this context")).toBe(
-          attempt.configuration === "agenthead",
+          attempt.configuration === "agenthead" && role !== "verify",
         );
+        expect(
+          call.prompt.includes(
+            "AgentHead selected context from the repository",
+          ),
+        ).toBe(attempt.configuration === "agenthead" && role === "verify");
         const usage = call.kind === "claude" ? claudeUsage : codexUsage;
         const cost = calculateCost(usage, pricing[route.model]!);
         expectedCost += cost;
@@ -458,4 +472,262 @@ it("gives every Claude call deny rules for the guarded paths, merged into the ve
   expect(JSON.parse(value(verifier, "--settings")!).sandbox).toEqual(
     sandboxSettings.sandbox,
   );
+});
+
+describe("verifier sandbox and pack roles on the command line", () => {
+  const route = target(claudeModels[1]);
+  const single = () =>
+    parseBenchRouting({ plan: route, implement: route, verify: route });
+  const verifierCalls = (agents: Call[]) =>
+    agents.filter((call) => call.prompt.startsWith("Independently"));
+
+  it("runs the verifier unsandboxed with --verifier-sandbox off, and records it", async () => {
+    const { report, calls, agents } = await run("single", single(), [
+      "--verifier-sandbox",
+      "off",
+    ]);
+    expect(calls.some((call) => call.args.at(-1) === "status")).toBe(false);
+    expect(verifierCalls(agents)).toHaveLength(2);
+    for (const call of verifierCalls(agents)) {
+      expect(value(call, "--allowedTools")).toBe("Bash");
+      expect(JSON.parse(value(call, "--settings")!).sandbox).toEqual({
+        enabled: false,
+      });
+      expect(value(call, "--permission-mode")).toBe("acceptEdits");
+    }
+    // Planner and implementer calls are unchanged.
+    for (const call of agents.filter(
+      (call) => !call.prompt.startsWith("Independently"),
+    ))
+      expect(call.args).not.toContain("--allowedTools");
+    expect(report.config.verifierSandbox).toBe("off");
+    expect(
+      report.attempts.every((a) => a.conductor!.verifierSandbox === "off"),
+    ).toBe(true);
+  });
+
+  it("takes AGENTHEAD_BENCH_CI=1 as off, and lets the flag say on", async () => {
+    vi.stubEnv("AGENTHEAD_BENCH_CI", "1");
+    const off = await run("single", single());
+    expect(off.report.config.verifierSandbox).toBe("off");
+    expect(off.calls.some((call) => call.args.at(-1) === "status")).toBe(false);
+    await rm(log);
+    const on = await run("single", single(), ["--verifier-sandbox", "on"]);
+    expect(on.report.config.verifierSandbox).toBe("on");
+    expect(on.calls.some((call) => call.args.at(-1) === "status")).toBe(true);
+    for (const call of verifierCalls(on.agents))
+      expect(JSON.parse(value(call, "--settings")!).sandbox).toEqual(
+        sandboxSettings.sandbox,
+      );
+  });
+
+  it("keeps the sandbox on, and says nothing about it in the config, by default", async () => {
+    const { report, agents } = await run("single", single());
+    expect(report.config.verifierSandbox).toBeUndefined();
+    expect(
+      report.attempts.every((a) => a.conductor!.verifierSandbox === "on"),
+    ).toBe(true);
+    for (const call of verifierCalls(agents))
+      expect(call.args).not.toContain("--allowedTools");
+  });
+
+  it("rejects unknown values, and these options for other agents", async () => {
+    await expect(
+      run("single", single(), ["--verifier-sandbox", "maybe"]),
+    ).rejects.toThrow("--verifier-sandbox must be on or off");
+    await expect(
+      run("single", single(), ["--pack-roles", "review"]),
+    ).rejects.toThrow("--pack-roles must be");
+    await expect(
+      runCli(["run", "--agent", "fake", "--pack-roles", "all"]),
+    ).rejects.toThrow("require --agent team or single");
+    await expect(
+      runCli(["run", "--agent", "fake", "--verifier-sandbox", "off"]),
+    ).rejects.toThrow("require --agent team or single");
+  });
+
+  it("sends the full pack to the verifier too with --pack-roles all", async () => {
+    const roles = ["--pack-roles", "all", "--context-budget", "4000"];
+    const all = await run("single", single(), roles);
+    expect(all.report.config.packRoles).toEqual([
+      "plan",
+      "implement",
+      "fix",
+      "verify",
+    ]);
+    const packedVerify = (agents: Call[]) =>
+      verifierCalls(agents).filter((call) =>
+        call.prompt.includes("AgentHead selected this context"),
+      );
+    expect(packedVerify(all.agents)).toHaveLength(1);
+    await rm(log);
+    const lean = await run("single", single(), [
+      "--pack-roles",
+      "plan,implement",
+    ]);
+    expect(lean.report.config.packRoles).toEqual(["plan", "implement"]);
+    expect(packedVerify(lean.agents)).toHaveLength(0);
+  });
+
+  it("with the sandbox off, also denies Bash commands that name a guarded path", async () => {
+    const guarded = join(directory, "grading-only");
+    const attempts = await runTasks(
+      await loadTasks(join(directory, "set")),
+      new RoutedAgentAdapter("single"),
+      {
+        agent: "single",
+        model: route.model,
+        routing: single(),
+        pricing,
+        rates: pricing[route.model]!,
+        repeats: 1,
+        budget: Infinity,
+        permissions: "workspace-write",
+        checkTimeoutMs: 10_000,
+        contextBudget: 4000,
+        maxRounds: 0,
+        configurations: ["baseline"],
+        verifierSandbox: "off",
+        leakGuard: { canary: "agenthead-canary-xyz", paths: [guarded] },
+      },
+    );
+    expect(attempts[0]!.passed).toBe(true);
+    const calls = (await readFile(log, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Call);
+    const verifier = calls.find((call) =>
+      call.prompt.startsWith("Independently"),
+    )!;
+    const settings = JSON.parse(value(verifier, "--settings")!);
+    expect(settings.sandbox).toEqual({ enabled: false });
+    expect(settings.permissions.deny).toEqual(
+      expect.arrayContaining([
+        `Read(${rulePath(guarded)}/**)`,
+        `Bash(*${guarded}*)`,
+      ]),
+    );
+    // Only the verifier runs Bash, so only its settings carry the Bash rule.
+    for (const call of calls.filter((call) => call !== verifier))
+      expect(
+        JSON.parse(value(call, "--settings")!).permissions.deny.some(
+          (rule: string) => rule.startsWith("Bash"),
+        ),
+      ).toBe(false);
+  });
+});
+
+describe("verifier-preflight", () => {
+  afterEach(() => {
+    process.exitCode = undefined;
+  });
+
+  it("passes when the verifier runs a command, in either sandbox mode", async () => {
+    for (const mode of ["on", "off"]) {
+      await rm(log, { force: true });
+      await runCli(["verifier-preflight", "--verifier-sandbox", mode]);
+      expect(process.exitCode).toBeUndefined();
+      expect(output.join("")).toContain(
+        `Verifier preflight passed (verifier sandbox ${mode})`,
+      );
+      const calls = (await readFile(log, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Call)
+        .filter((call) => call.args.at(-1) !== "status");
+      // One call, with the verifier's settings and no MCP servers.
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.prompt).toContain("cat probe.txt");
+      expect(value(calls[0]!, "--setting-sources")).toBe("");
+      expect(JSON.parse(value(calls[0]!, "--mcp-config")!)).toEqual({
+        mcpServers: {},
+      });
+    }
+  });
+
+  it("fails with the verifier's own words when it cannot run a command", async () => {
+    vi.stubEnv("BENCH_TEST_BLIND", "1");
+    await runCli(["verifier-preflight"]);
+    expect(process.exitCode).toBe(1);
+    expect(output.join("")).toContain("Verifier preflight failed");
+    expect(output.join("")).toContain("apply-seccomp");
+  });
+
+  it("fails when the verifier only claims to have run it", async () => {
+    // The reply must hold the random token from probe.txt.
+    const outcome = await verifierPreflight({
+      sandbox: "off",
+      adapter: {
+        name: "claude",
+        run: async () => ({
+          exitCode: 0,
+          changedFiles: [],
+          timedOut: false,
+          stdoutTail: "",
+          stderrTail: "",
+          finalMessage: "ok",
+        }),
+      },
+    });
+    expect(outcome.ok).toBe(false);
+  });
+
+  it("with --exec-wrapper runs git through the wrapper, with Bash limited to it", async () => {
+    const wrapper = join(directory, "exec", "preflight", "run-in-image");
+    await runCli([
+      "verifier-preflight",
+      "--verifier-sandbox",
+      "off",
+      "--exec-wrapper",
+      wrapper,
+    ]);
+    expect(process.exitCode).toBeUndefined();
+    expect(output.join("")).toContain("Bash limited to the exec wrapper");
+    const call = (await readFile(log, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Call)
+      .find((entry) => entry.args.at(-1) !== "status")!;
+    expect(call.prompt).toContain(`${wrapper} git rev-parse HEAD`);
+    expect(value(call, "--allowedTools")).toBe(`Bash(${wrapper} *)`);
+    expect(call.args).not.toContain("Bash");
+    // The sandbox cannot reach Docker.
+    await expect(
+      runCli([
+        "verifier-preflight",
+        "--verifier-sandbox",
+        "on",
+        "--exec-wrapper",
+        wrapper,
+      ]),
+    ).rejects.toThrow("needs the verifier sandbox off");
+    vi.stubEnv("BENCH_TEST_BLIND", "1");
+    await runCli([
+      "verifier-preflight",
+      "--verifier-sandbox",
+      "off",
+      "--exec-wrapper",
+      wrapper,
+    ]);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("passes the deny paths of --home into the verifier's settings", async () => {
+    const home = join(directory, "swebench-home");
+    await runCli([
+      "verifier-preflight",
+      "--verifier-sandbox",
+      "off",
+      "--home",
+      home,
+    ]);
+    const call = (await readFile(log, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Call)
+      .find((entry) => entry.args.at(-1) !== "status")!;
+    const deny = JSON.parse(value(call, "--settings")!).permissions.deny;
+    expect(deny).toContain(`Read(${rulePath(home)}/**)`);
+    expect(deny).toContain(`Bash(*${home}*)`);
+  });
 });

@@ -241,6 +241,25 @@ describe("buildSwebenchReport", () => {
     [{ seed: 1 }],
   );
 
+  it("states the Bash tool policy at the top, once per distinct policy", () => {
+    const policy = "implementer and verifier Bash: wrapper only.";
+    const markdown = renderSwebenchMarkdown(
+      buildSwebenchReport(
+        [...baseline, ...agenthead],
+        [
+          { label: "team", toolPolicy: policy },
+          { label: "team", toolPolicy: policy },
+          { label: "plain" },
+        ],
+      ),
+    );
+    expect(markdown.split("\n").slice(0, 4).join("\n")).toContain(
+      `**Tool policy** (team: ${policy})`,
+    );
+    expect(markdown.match(/\*\*Tool policy\*\*/g)).toHaveLength(1);
+    expect(renderSwebenchMarkdown(report)).not.toContain("Tool policy");
+  });
+
   it("has one series per run label and arm, with a paired row per label", () => {
     expect(report.series.map((s) => s.series)).toEqual([
       "team/agenthead",

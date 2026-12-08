@@ -416,6 +416,17 @@ const signed = (v: number, digits = 1) =>
 
 export function renderSwebenchMarkdown(report: SwebenchReport): string {
   const lines = ["# SWE-bench Verified", ""];
+  // What the agents' Bash could do shapes what a result means; say it first.
+  const policies = new Set<string>();
+  for (const run of report.runs) {
+    const { label, toolPolicy } = (run ?? {}) as {
+      label?: string;
+      toolPolicy?: string;
+    };
+    if (toolPolicy) policies.add(`${label ?? "run"}: ${toolPolicy}`);
+  }
+  if (policies.size)
+    lines.push(...[...policies].map((p) => `**Tool policy** (${p})`), "");
   for (const series of report.suspect) {
     const s = report.series.find((x) => x.series === series)!;
     lines.push(

@@ -44,6 +44,30 @@ export function renderPack(pack: ContextPack): string {
   return parts.join("\n\n");
 }
 
+/** Paths a pack summary lists before it says how many more there are. */
+const SUMMARY_PATHS = 40;
+
+/**
+ * A short stand-in for the pack, for calls that already have its text or can
+ * fetch what they need: the files the pack covered and how each was shown, with
+ * the way to read one. No file text, so its size follows the number of files.
+ */
+export function renderPackSummary(pack: ContextPack): string {
+  const shown = pack.items.filter((item) => item.mode !== "omitted");
+  const omitted = pack.items.filter((item) => item.mode === "omitted");
+  const line = (label: string, items: typeof pack.items) =>
+    items.length === 0
+      ? undefined
+      : `${label}: ${JSON.stringify(items.slice(0, SUMMARY_PATHS).map((item) => item.id))}${items.length > SUMMARY_PATHS ? ` and ${items.length - SUMMARY_PATHS} more` : ""}`;
+  return [
+    "AgentHead selected context from the repository for this task. Its full text went to earlier calls and is not repeated here. A view is compressed and an omitted file had no text: call recover with the path (as id) to read the original, or read the file in the worktree.",
+    line("Full files and views", shown),
+    line("Omitted", omitted),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /** The pack an attempt sends: none for baseline, nor for an AgentHead noop. */
 export function sentPack({
   configuration,
@@ -56,20 +80,29 @@ export function sentPack({
 export function renderTaskPrompt(
   prompt: string,
   context: AgentContext,
+  options: { packText?: "full" | "summary"; nonce?: string } = {},
 ): string {
   const pack = sentPack(context);
+  const summary = options.packText === "summary";
   const recite =
-    pack && context.config.recite ? `\n\n${RECITE_INSTRUCTION}` : "";
+    pack && !summary && context.config.recite
+      ? `\n\n${RECITE_INSTRUCTION}`
+      : "";
+  const rendered = pack
+    ? summary
+      ? renderPackSummary(pack)
+      : renderPack(pack)
+    : "";
   // Edges puts the task last, where models attend to it best. The pack knows
   // the layout it was built with, so that wins over the config.
   const layout = pack?.layout ?? context.config.packLayout;
   const content = !pack
     ? prompt
     : layout !== undefined && taskLastLayout(layout)
-      ? `${renderPack(pack)}\n\n${prompt}${recite}`
-      : `${prompt}\n\n${renderPack(pack)}${recite}`;
+      ? `${rendered}\n\n${prompt}${recite}`
+      : `${prompt}\n\n${rendered}${recite}`;
   return context.config.coldCache !== false
-    ? `Attempt nonce: ${randomUUID()}\n\n${content}`
+    ? `Attempt nonce: ${options.nonce ?? randomUUID()}\n\n${content}`
     : content;
 }
 
