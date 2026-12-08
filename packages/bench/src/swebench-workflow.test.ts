@@ -201,6 +201,18 @@ it("runs the repository's tests in the instance image, checks that first, and ne
   expect(check).toContain('--home "$HOME_DIR"');
   // It writes the wrapper the preflight runs, in the shard's out dir.
   expect(check).toContain('--out-dir "$OUT"');
+  // The wrapper needs the prepared instance, so it is kept until the preflight
+  // is done and then cleaned (always) before the run.
+  expect(check).toContain("--keep");
+  const clean = workflow.slice(
+    workflow.indexOf("Remove the instance the exec check kept"),
+    workflow.indexOf("- id: run"),
+  );
+  expect(clean).toContain("if: ${{ always() && inputs.image_exec }}");
+  expect(clean).toContain('swebench clean --home "$HOME_DIR" --out-dir "$OUT"');
+  expect(workflow.indexOf("- id: preflight")).toBeLessThan(
+    workflow.indexOf("Remove the instance the exec check kept"),
+  );
   const run = workflow.slice(workflow.indexOf("- id: run"));
   expect(run).toContain('[ "$IMAGE_EXEC" = true ] && args+=(--image-exec)');
   // Docker is out of the Claude Code sandbox's reach: auto picks off for it, on is refused.

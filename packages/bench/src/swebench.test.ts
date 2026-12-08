@@ -15,6 +15,7 @@ import {
   PythonHelper,
   reproCommandFor,
   gradeRunDir,
+  cleanExecCheck,
   imageExecCheck,
   oracleAgent,
   parseShard,
@@ -489,6 +490,106 @@ describe.skipIf(process.platform === "win32")("imageExecCheck", () => {
     ).rejects.toThrow("No instance selected");
   });
 });
+
+describe.skipIf(process.platform === "win32")(
+  "exec-check, preflight and clean in order",
+  () => {
+    /**
+     * A helper whose instance exists only between prepare and clean, like the real
+     * one, and whose exec fails unless it does (the real one needs the pristine
+     * export), as the preflight's wrapper call does.
+     */
+    function stateful() {
+      const base = fakeHelper(root, ["a__a-1", "b__b-2"], newCalls());
+      const dir = (id: string) => join(root, "work", id);
+      const helper: SwebenchHelper = {
+        ...base,
+        async clean(ids) {
+          for (const id of ids)
+            await rm(dir(id), { recursive: true, force: true });
+        },
+        async assertIsolated(id) {
+          const others = (
+            await readdir(join(root, "work")).catch(() => [])
+          ).filter((name) => name !== id);
+          if (others.length) throw new Error("files of other instances exist");
+        },
+        execPrefix: (id) => [
+          process.execPath,
+          "-e",
+          `const fs = require("node:fs"); if (!fs.existsSync(${JSON.stringify(dir(id))})) { console.error("no pristine export"); process.exit(4); } console.log(1)`,
+          "--",
+        ],
+      };
+      return { helper, dir };
+    }
+    const runWrapper = async (wrapper: string) => {
+      const { execFile } = await import("node:child_process");
+      return new Promise<number>((resolve) =>
+        execFile(wrapper, ["python", "-c", "print(1)"], (error) =>
+          resolve(error ? ((error as { code?: number }).code ?? 1) : 0),
+        ),
+      );
+    };
+
+    it("runs the wrapper while the instance exists, and leaves nothing after the clean", async () => {
+      const { helper, dir } = stateful();
+      const out = join(root, "out");
+      const message = await imageExecCheck({
+        helper,
+        select: { ids: ["a__a-1"] },
+        outDir: out,
+        keep: true,
+      });
+      expect(message).toContain("kept");
+      // The preflight's wrapper call works because the instance is still there...
+      const wrapper = join(out, "exec", "preflight", "run-in-image");
+      expect(await runWrapper(wrapper)).toBe(0);
+      // ...and the run could not start another instance yet.
+      await expect(helper.assertIsolated("b__b-2")).rejects.toThrow("other");
+      expect(await cleanExecCheck({ helper, outDir: out })).toBe(
+        "Cleaned a__a-1.",
+      );
+      // Nothing is left: no instance, no record, and the run's isolation check passes.
+      await expect(access(dir("a__a-1"))).rejects.toThrow();
+      await expect(
+        access(join(out, "exec", "preflight", "instance")),
+      ).rejects.toThrow();
+      await helper.assertIsolated("b__b-2");
+      expect(await runWrapper(wrapper)).toBe(4);
+      expect(await cleanExecCheck({ helper, outDir: out })).toContain(
+        "Nothing",
+      );
+    });
+
+    it("cleans itself without --keep, and when the check fails", async () => {
+      for (const keep of [false, true]) {
+        const { helper, dir } = stateful();
+        const out = join(root, `out-${keep}`);
+        await imageExecCheck({
+          helper: keep
+            ? {
+                ...helper,
+                execPrefix: () => [
+                  process.execPath,
+                  "-e",
+                  "process.exit(3)",
+                  "--",
+                ],
+              }
+            : helper,
+          select: { ids: ["a__a-1"] },
+          outDir: out,
+          keep,
+        }).catch(() => undefined);
+        await expect(access(dir("a__a-1"))).rejects.toThrow();
+        expect(await cleanExecCheck({ helper, outDir: out })).toContain(
+          "Nothing",
+        );
+      }
+    });
+  },
+);
 
 describe.skipIf(process.platform === "win32")("writeExecWrapper", () => {
   it("writes an executable script that runs its arguments after the helper's prefix, quoting each word", async () => {
