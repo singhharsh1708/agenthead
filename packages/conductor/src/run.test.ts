@@ -1722,3 +1722,172 @@ it("an explicit reserve spends past the budget by the plan's overshoot", async (
   expect(summary.tokensUsed).toBe(252_000);
   expect(summary.tokensUsed).toBeGreaterThan(summary.budgetTokens);
 });
+
+it.each([false, true])(
+  "refreshes implementation context only when opted in (%s), with no extra model call",
+  async (enabled) => {
+    const { adapter, calls } = fake();
+    const repack = vi.fn((plan: string, iteration: number) => {
+      expect(plan).toBe("Fix the value.");
+      return {
+        task: `Fix value\nRefreshed context ${iteration}`,
+        shortTask: "Fix value\nRefreshed summary",
+        evidence: {
+          resolved: [],
+          plan_unresolved: ["missingSymbol"],
+          added: ["value.txt"],
+          dropped: ["old.txt"],
+          budget: 1000,
+          usedTokens: 40,
+          pinnedOverflow: 0,
+        },
+      };
+    });
+    const summary = await runTask(
+      {
+        task: "Fix value\nOriginal context",
+        cwd,
+        ...(enabled ? { repackAfterPlan: true, repackIterations: 2 } : {}),
+      },
+      {
+        adapters: [adapter],
+        routeTask: route,
+        routingConfig: {},
+        verificationMode: "self",
+        repack,
+      },
+    );
+    expect(summary.status).toBe("ship");
+    expect(calls).toHaveLength(3);
+    expect(repack).toHaveBeenCalledTimes(enabled ? 2 : 0);
+    expect(calls[0]!.prompt).toContain("Original context");
+    expect(calls[1]!.prompt).toContain(
+      enabled ? "Refreshed context 2" : "Original context",
+    );
+    expect(calls[1]!.prompt.includes("Original context")).toBe(!enabled);
+    if (enabled) {
+      expect(summary.repacks).toHaveLength(2);
+      const store = new EvidenceStore(cwd);
+      try {
+        const events = store
+          .ledgerEntries(summary.taskId)
+          .filter((entry) => entry.text?.includes('"event":"plan_repack"'));
+        expect(events).toHaveLength(2);
+        expect(JSON.parse(events[0]!.text!)).toMatchObject({
+          iteration: 1,
+          plan_unresolved: ["missingSymbol"],
+          added: ["value.txt"],
+          dropped: ["old.txt"],
+        });
+      } finally {
+        store.close();
+      }
+    } else expect(summary.repacks).toBeUndefined();
+  },
+);
+
+it("rejects repack settings before dispatch", async () => {
+  const { adapter, calls } = fake();
+  const deps = { adapters: [adapter] };
+  await expect(
+    runTask({ task: "Fix value", cwd, repackAfterPlan: true }, deps),
+  ).rejects.toThrow("provider");
+  await expect(
+    runTask({ task: "Fix value", cwd, repackIterations: 0 }, deps),
+  ).rejects.toThrow("whole number");
+  await expect(
+    runTask({ task: "Fix value", cwd, repackIterations: 1 }, deps),
+  ).rejects.toThrow("requires repackAfterPlan");
+  expect(calls).toHaveLength(0);
+});
+
+it("classifies and localizes the raw task while rendering context only for agents", async () => {
+  const { adapter, calls } = fake();
+  const routeTask = vi.fn(route);
+  const localize = vi.fn(() => localization);
+  await runTask(
+    {
+      task: "Fix value",
+      agentTask: "Fix value\nContext: explain security audit",
+      cwd,
+      localize: "graph",
+    },
+    {
+      adapters: [adapter],
+      routeTask,
+      localize,
+      routingConfig: {},
+      verificationMode: "self",
+    },
+  );
+  expect(routeTask).toHaveBeenCalledWith(
+    expect.objectContaining({ task: "Fix value", taskClass: "bug_fix" }),
+    expect.anything(),
+  );
+  expect(localize).toHaveBeenCalledWith("Fix value");
+  expect(calls[0]?.prompt).toContain("Context: explain security audit");
+});
+
+it.each([1, 2])(
+  "falls back to one-shot context after repack failure on iteration %s",
+  async (failedIteration) => {
+    const { adapter, calls } = fake();
+    const repack = vi.fn(async (_plan: string, iteration: number) => {
+      if (iteration === failedIteration)
+        throw new Error("retrieval failed AKIAABCDEFGHIJKLMNOP");
+      return {
+        task: "Temporary refreshed context",
+        evidence: {
+          resolved: [],
+          plan_unresolved: [],
+          added: [],
+          dropped: [],
+          budget: 1000,
+          usedTokens: 0,
+          pinnedOverflow: 0,
+        },
+      };
+    });
+    const summary = await runTask(
+      {
+        task: "Fix value",
+        cwd,
+        repackAfterPlan: true,
+        repackIterations: 3,
+        repackFallbackTask: "Fix value\nOne-shot context",
+      },
+      {
+        adapters: [adapter],
+        routeTask: route,
+        routingConfig: {},
+        verificationMode: "self",
+        repack,
+      },
+    );
+    expect(summary.status).toBe("ship");
+    expect(calls).toHaveLength(3);
+    expect(summary.tokensUsed).toBeGreaterThan(0);
+    expect(calls[0]!.prompt).not.toContain("One-shot context");
+    expect(calls[1]!.prompt).toContain("One-shot context");
+    expect(calls[1]!.prompt).not.toContain("Temporary refreshed context");
+    expect(summary.repackFallback).toEqual({
+      iteration: failedIteration,
+      reason: "retrieval failed [REDACTED:aws-access-key]",
+    });
+    expect(repack).toHaveBeenCalledTimes(failedIteration);
+    const store = new EvidenceStore(cwd);
+    try {
+      const events = store
+        .ledgerEntries(summary.taskId)
+        .filter((entry) =>
+          entry.text?.includes('"event":"plan_repack_fallback"'),
+        );
+      expect(events).toHaveLength(1);
+      expect(JSON.parse(events[0]!.text!)).toMatchObject(
+        summary.repackFallback!,
+      );
+    } finally {
+      store.close();
+    }
+  },
+);

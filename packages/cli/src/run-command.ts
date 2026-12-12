@@ -4,8 +4,10 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   loadRoutingConfig,
+  parsePackLayout,
   localModelsFor,
   parsePricingTable,
+  type ContextPack,
   type RoutingRole,
 } from "@agenthead/core";
 import {
@@ -16,12 +18,13 @@ import {
   DevinAgentAdapter,
   killActiveAgents,
   runTask,
+  renderTaskPrompt,
   type AgentAdapter,
   type RunDependencies,
   type RunSummary,
   type RunTaskOptions,
 } from "@agenthead/conductor";
-import { localizeProject } from "@agenthead/graph";
+import { loadGraphSignals, localizeProject } from "@agenthead/graph";
 import {
   CommandError,
   UsageError,
@@ -30,6 +33,8 @@ import {
   parse,
   type Context,
 } from "./context.js";
+
+import { packEvidence, planEvidence } from "./pack-adapter.js";
 
 function integer(
   value: string | undefined,
@@ -204,6 +209,9 @@ export async function conductorRun(
     "implement-timeout": { type: "string" },
     "verify-timeout": { type: "string" },
     localize: { type: "string" },
+    layout: { type: "string" },
+    "repack-after-plan": { type: "boolean" },
+    "repack-iterations": { type: "string" },
     "require-repro": { type: "boolean" },
     "required-check": { type: "string", multiple: true },
     "repro-command": { type: "string" },
@@ -214,6 +222,20 @@ export async function conductorRun(
   });
   if (values.localize !== undefined && values.localize !== "graph")
     throw new UsageError('--localize must be "graph"');
+  let layout;
+  try {
+    layout = parsePackLayout(values.layout ?? "ranked");
+  } catch {
+    throw new UsageError("--layout must be ranked, edges or descending");
+  }
+  const repackIterations = integer(
+    values["repack-iterations"],
+    1,
+    "--repack-iterations",
+    1,
+  );
+  if (values["repack-iterations"] !== undefined && !values["repack-after-plan"])
+    throw new UsageError("--repack-iterations requires --repack-after-plan");
   const requiredChecks = values["required-check"]?.map((line) =>
     splitCommand(line, "--required-check"),
   );
@@ -321,9 +343,34 @@ export async function conductorRun(
     return [signal, handler] as const;
   });
   try {
+    const graph = values["repack-after-plan"]
+      ? loadGraphSignals(ctx.cwd)
+      : undefined;
+    let currentPack: ContextPack | undefined;
+    const render = (pack: ContextPack) =>
+      renderTaskPrompt(task, {
+        configuration: "agenthead",
+        pack,
+        config: { coldCache: false, packLayout: layout },
+      });
+    if (values["repack-after-plan"])
+      currentPack = packEvidence(
+        store,
+        store.searchTask(task).filter((record) => !record.stale),
+        task,
+        undefined,
+        graph,
+      );
     const summary = await runTask(
       {
         task,
+        ...(values["repack-after-plan"]
+          ? {
+              repackAfterPlan: true,
+              repackIterations,
+              repackFallbackTask: render(currentPack!),
+            }
+          : {}),
         cwd: ctx.cwd,
         budgetTokens,
         maxRounds,
@@ -341,6 +388,28 @@ export async function conductorRun(
       {
         ...dependencies,
         store,
+        ...(values["repack-after-plan"]
+          ? {
+              repack: (plan: string) => {
+                const packed = packEvidence(
+                  store,
+                  planEvidence(store, task, plan, graph).filter(
+                    (record) => !record.stale,
+                  ),
+                  task,
+                  currentPack!.budget,
+                  graph,
+                  false,
+                  layout,
+                  values.localize ? "graph" : undefined,
+                  plan,
+                  currentPack,
+                );
+                currentPack = packed;
+                return { task: render(packed), evidence: packed.planRepack! };
+              },
+            }
+          : {}),
         ...(values.localize
           ? {
               localize: (text: string) => {

@@ -20,6 +20,8 @@ import {
   type RunOptions,
   type RunSummary,
 } from "@agenthead/conductor";
+import { packRecord, type PackRecord } from "./context.js";
+import { effectivePackSize } from "./runner.js";
 import { renderTaskPrompt, sentPack } from "./agent-context.js";
 import { calculateCost, equivalentCost, type Usage } from "./pricing.js";
 import {
@@ -75,6 +77,10 @@ export interface RoutedTelemetry {
   executedChecks?: RunSummary["executedChecks"];
   /** Present when a call's output named grading-only data (see RunConfig.leakGuard). */
   contamination?: string[];
+  repacks?: RunSummary["repacks"];
+  repackFallback?: RunSummary["repackFallback"];
+  /** The context sent after plan retrieval; pack remains the initial context. */
+  implementationPack?: PackRecord;
   calls: (RunAttempt & {
     cost: number;
     /** A local call's tokens at the pricing file's reference cloud rate; its own cost is 0. */
@@ -452,13 +458,21 @@ export class RoutedAgentAdapter implements AgentAdapter {
     }));
     const packRoles = context.config.packRoles ?? DEFAULT_PACK_ROLES;
     const nonce = randomUUID();
-    // Only an AgentHead run that sends a pack has a short variant; baseline, a
-    // noop pack, and a run that sends the pack to every call are unchanged.
+    // Plan retrieval can turn an initial noop into a pack. Prepare its short
+    // variant too, so later calls still honour packRoles.
     const lean =
-      sentPack(context) !== undefined &&
+      (sentPack(context) !== undefined ||
+        (config.repackAfterPlan && context.configuration === "agenthead")) &&
       PACK_ROLES.some((role) => !packRoles.includes(role));
+    let implementationPack: PackRecord | undefined;
     const summary = await runTask(
       {
+        ...(config.repackAfterPlan && context.configuration === "agenthead"
+          ? {
+              repackAfterPlan: true,
+              repackIterations: config.repackIterations ?? 1,
+            }
+          : {}),
         promptOrder: config.promptOrder ?? "stable",
         sessionReuse: config.reuseSession === false ? "off" : "implement",
         task: renderTaskPrompt(task.prompt, context, { nonce }),
@@ -487,6 +501,29 @@ export class RoutedAgentAdapter implements AgentAdapter {
       },
       {
         adapters,
+        ...(config.repackAfterPlan && context.configuration === "agenthead"
+          ? {
+              repack: async (plan: string) => {
+                if (!context.repack)
+                  throw new Error("Missing prepared repack provider");
+                const next = await context.repack(plan);
+                const updated = { ...context, pack: next.pack };
+                implementationPack = packRecord(
+                  next.pack,
+                  next.pack.budget,
+                  effectivePackSize(config),
+                );
+                return {
+                  task: renderTaskPrompt(task.prompt, updated, { nonce }),
+                  shortTask: renderTaskPrompt(task.prompt, updated, {
+                    nonce,
+                    packText: "summary",
+                  }),
+                  evidence: next.evidence,
+                };
+              },
+            }
+          : {}),
         store: context.store,
         routingConfig: {},
         ...(this.localModels ? { localModels: this.localModels } : {}),
@@ -495,6 +532,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
         verificationMode: this.name === "single" ? "self" : "independent",
       },
     );
+    if (summary.repackFallback) implementationPack = undefined;
     const calls = summary.attempts.map((call, index) => ({
       ...call,
       cost: calculateCost(call.usage, config.pricing![call.model]!),
@@ -534,6 +572,12 @@ export class RoutedAgentAdapter implements AgentAdapter {
       ) as RoutedTelemetry["tokensByRole"],
       estimatedUsage: summary.estimatedUsage,
       planChars: summary.planChars,
+      ...(summary.repacks
+        ? { repacks: summary.repacks, implementationPack }
+        : {}),
+      ...(summary.repackFallback
+        ? { repackFallback: summary.repackFallback }
+        : {}),
       ...(summary.planOverdraft
         ? { planOverdraft: summary.planOverdraft }
         : {}),

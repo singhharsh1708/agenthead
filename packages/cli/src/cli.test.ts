@@ -2341,3 +2341,239 @@ describe("the agenthead binary", () => {
     expect(refused.stderr).not.toContain(awsKey);
   });
 });
+
+it("reproduces plan retrieval from a query file, including symbols outside task matches", async () => {
+  await agenthead(["init"]);
+  writeFileSync(join(project, "alpha.ts"), "export const alpha = 1;\n");
+  writeFileSync(
+    join(project, "beta.ts"),
+    "export function betaSymbol() { return 2; }\n",
+  );
+  writeFileSync(
+    join(project, "plan.md"),
+    "Change betaSymbol() in `beta.ts` and `missingSymbol`.\n",
+  );
+  await agenthead(["ingest", "alpha.ts"]);
+  await agenthead(["ingest", "beta.ts"]);
+  const graph = new GraphStore(project);
+  try {
+    await graph.index();
+  } finally {
+    graph.close();
+  }
+  const original = JSON.parse(
+    (await agenthead(["pack", "--task", "alpha", "--budget", "1000", "--json"]))
+      .stdout,
+  );
+  expect(
+    original.items.some((item: { text?: string }) =>
+      item.text?.includes("betaSymbol"),
+    ),
+  ).toBe(false);
+  const result = await agenthead([
+    "pack",
+    "--task",
+    "alpha",
+    "--query-file",
+    "plan.md",
+    "--budget",
+    "1000",
+    "--json",
+  ]);
+  expect(result.code).toBe(0);
+  const packed = JSON.parse(result.stdout);
+  expect(
+    packed.items.some((item: { text?: string }) =>
+      item.text?.includes("betaSymbol"),
+    ),
+  ).toBe(true);
+  expect(packed.planRepack).toMatchObject({
+    plan_unresolved: ["missingSymbol"],
+    budget: 1000,
+  });
+  expect(packed.planRepack.resolved).toContainEqual({
+    name: "betaSymbol",
+    files: ["beta.ts"],
+  });
+  const repeated = await agenthead([
+    "pack",
+    "--task",
+    "alpha",
+    "--query-file",
+    "plan.md",
+    "--budget",
+    "1000",
+    "--json",
+  ]);
+  expect(JSON.parse(repeated.stdout).items).toEqual(packed.items);
+  const evidence = new EvidenceStore(project);
+  try {
+    expect(evidence.ledgerEntries("plan-repack")).toHaveLength(2);
+  } finally {
+    evidence.close();
+  }
+  const onlyFile = await agenthead([
+    "pack",
+    "--query-file",
+    "plan.md",
+    "--json",
+  ]);
+  expect(onlyFile.code).toBe(0);
+  expect(JSON.parse(onlyFile.stdout).noop).toBe(false);
+});
+
+it("rejects empty and missing query files and invalid repack options before agents", async () => {
+  writeFileSync(join(project, "empty.md"), "\n");
+  for (const args of [
+    ["pack", "--query-file", "empty.md"],
+    ["pack", "--query-file", "absent.md"],
+    ["run", "task", "--repack-iterations", "1"],
+    ["run", "task", "--repack-after-plan", "--repack-iterations", "0"],
+    ["run", "task", "--repack-after-plan", "--repack-iterations", "1.5"],
+  ])
+    expect((await agenthead(args)).code).not.toBe(0);
+});
+
+it("redacts query-file plans before resolution and JSON output", async () => {
+  await agenthead(["init"]);
+  writeFileSync(
+    join(project, "plan.md"),
+    `Inspect \`${awsKey}\` and \`missingSymbol\`, e.g. then run checks.`,
+  );
+  const packed = await agenthead(["pack", "--query-file", "plan.md", "--json"]);
+  expect(packed.code).toBe(0);
+  expect(packed.stdout + packed.stderr).not.toContain(awsKey);
+  expect(JSON.parse(packed.stdout).planRepack.plan_unresolved).not.toContain(
+    "e.g",
+  );
+  const store = new EvidenceStore(project);
+  try {
+    expect(JSON.stringify(store.ledgerEntries("plan-repack"))).not.toContain(
+      awsKey,
+    );
+  } finally {
+    store.close();
+  }
+});
+
+it("includes an exact evidence ID through the real query-file store path", async () => {
+  await agenthead(["init"]);
+  const store = new EvidenceStore(project);
+  try {
+    store.put({
+      id: "context-note",
+      kind: "doc",
+      content: "specific guidance",
+      source: { type: "command", command: "notes", exit_code: 0 },
+      provenance: "observed",
+      produced_by: "test",
+      task_id: "test",
+    });
+    expect(store.searchTask("context-note")).toEqual([]);
+  } finally {
+    store.close();
+  }
+  writeFileSync(join(project, "plan.md"), "Use `context-note`");
+  const packed = await agenthead([
+    "pack",
+    "--query-file",
+    "plan.md",
+    "--budget",
+    "1000",
+    "--json",
+  ]);
+  expect(packed.code).toBe(0);
+  const result = JSON.parse(packed.stdout);
+  expect(result.items).toContainEqual(
+    expect.objectContaining({ id: "context-note", mode: "full" }),
+  );
+  expect(result.planRepack.added).toContain("context-note");
+});
+
+it("counts stale query-file candidates including exact ID references", async () => {
+  await agenthead(["init"]);
+  writeFileSync(join(project, "source.ts"), "export const oldSymbol = 1;");
+  await agenthead(["ingest", "source.ts"]);
+  writeFileSync(join(project, "source.ts"), "changed");
+  writeFileSync(join(project, "plan.md"), "Edit `source.ts` and oldSymbol()");
+  const packed = await agenthead(["pack", "--query-file", "plan.md", "--json"]);
+  expect(packed.code).toBe(0);
+  expect(JSON.parse(packed.stdout).skippedStale).toBe(1);
+  expect(JSON.parse(packed.stdout).items).toEqual([]);
+});
+
+it("shows the filtered plan in edges layout when query-file has no task", async () => {
+  await agenthead(["init"]);
+  writeFileSync(join(project, "beta.ts"), "export const betaSymbol = 1;");
+  await agenthead(["ingest", "beta.ts"]);
+  writeFileSync(
+    join(project, "plan.md"),
+    "Edit `beta.ts` then check AKIAABCDEFGHIJKLMNOP.",
+  );
+  const result = await agenthead([
+    "pack",
+    "--query-file",
+    "plan.md",
+    "--layout",
+    "edges",
+    "--budget",
+    "1000",
+  ]);
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain(
+    "## Plan\nEdit `beta.ts` then check [REDACTED:aws-access-key].",
+  );
+  expect(result.stdout).not.toContain("## Task");
+  expect(result.stdout).not.toContain("AKIAABCDEFGHIJKLMNOP");
+});
+
+it("redacts graph-resolved secret filenames from query-file reports and localization", async () => {
+  await agenthead(["init"]);
+  const token = "AKIAABCDEFGHIJKLMNOP";
+  const filename = `${token}.ts`;
+  writeFileSync(
+    join(project, filename),
+    "export function privateSymbol() { return 1; }\n",
+  );
+  await agenthead(["ingest", filename]);
+  writeFileSync(
+    join(project, "plan.md"),
+    "Edit privateSymbol() then run checks.",
+  );
+  const graph = new GraphStore(project);
+  try {
+    await graph.index();
+  } finally {
+    graph.close();
+  }
+  const result = await agenthead([
+    "pack",
+    "--query-file",
+    "plan.md",
+    "--layout",
+    "edges",
+    "--localize",
+    "graph",
+    "--budget",
+    "1000",
+    "--json",
+  ]);
+  expect(result.code).toBe(0);
+  // Case-insensitive: localization reasons split and lowercase path words.
+  expect(result.stdout.toLowerCase()).not.toContain(token.toLowerCase());
+  const packed = JSON.parse(result.stdout);
+  expect(packed.planRepack.resolved).toContainEqual({
+    name: "privateSymbol",
+    files: ["[REDACTED:aws-access-key].ts"],
+  });
+  expect(packed.localization.status).toBe("applied");
+  expect(packed.planRepack.localization).toEqual(packed.localization);
+  const store = new EvidenceStore(project);
+  try {
+    expect(
+      JSON.stringify(store.ledgerEntries("plan-repack")).toLowerCase(),
+    ).not.toContain(token.toLowerCase());
+  } finally {
+    store.close();
+  }
+});

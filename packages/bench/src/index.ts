@@ -15,3 +15,5 @@ export * from "./recall.js";
 export * from "./stats.js";
 export * from "./swebench.js";
 export * from "./swebench-report.js";
+
+export * from "./repack.js";

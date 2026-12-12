@@ -42,6 +42,45 @@ targets, directories or unresolved targets are dropped.
 Agents execute with your user's access, under their own authentication.
 The conductor has no model API client and adds no npm dependencies.
 
+## Re-pack after planning (Unreleased)
+
+`agenthead run "Fix the parser" --repack-after-plan --repack-iterations 1`
+opts into local retrieval after a non-empty plan and before implementation.
+The planner receives the same task as with the option off. A task pack from
+already ingested evidence supplies the budget for retrieval after planning;
+plan paths and symbols expand those matches. Run `agenthead graph index` first to resolve
+symbols; missing graph data falls back to lexical retrieval. It does not ingest
+repository files automatically.
+
+The second query combines the original task and plan, boosts resolved files,
+and re-packs at the original evidence token budget. It pins evidence the plan explicitly
+cites (code-like references) within the remaining budget; excess citations rank
+normally and duplicate IDs are removed. Prose does not pin evidence.
+`--localize graph` enables graph localization for both planning and repacking;
+without it repacking uses the usual graph ranking without forced localization.
+`--layout ranked|edges|descending` controls the refreshed pack and prompt order.
+Classification and localization always receive the raw task.
+`--repack-iterations N` repeats local retrieval against the same plan, without
+asking the planner again; it requires `--repack-after-plan` and defaults to 1.
+An empty or skipped plan keeps the initial context. If local repacking fails after
+planning, implementation falls back to the one-shot pack; `repackFallback` and a
+`plan_repack_fallback` ledger entry record the iteration and filtered reason.
+
+The run summary's `repacks` and ledger `plan_repack` entries record resolved
+references, `plan_unresolved` (names the graph could not resolve), `added`
+and `dropped` IDs, localization and token counts. In `agenthead run`, `added`
+and `dropped` are measured against an **unsent one-shot pack**: the CLI planner
+receives no evidence pack. Implementation and later calls use the refreshed
+context. Library callers set `RunTaskOptions.repackAfterPlan` and provide `RunDependencies.repack`,
+which returns the rendered task, optional short task and retrieval evidence.
+Library callers can set `agentTask` to render initial agent context separately
+from the raw `task` used for classification and localization.
+
+This changes context quality and potentially billed input tokens. It is **off by
+default and unmeasured**. Retrieval is local and adds no model calls. The planned
+50-task × 3-repeat paid comparison has not been run. To reproduce a saved plan's
+retrieval, see [Packing](packing.md#query-from-a-saved-plan-unreleased).
+
 ## Agent and routing integration
 
 The runner uses the native [agent adapters](conductor.md) and core's

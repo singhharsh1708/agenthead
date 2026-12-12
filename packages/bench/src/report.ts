@@ -1,3 +1,4 @@
+import { formatRecallReport } from "./recall.js";
 import { renderCheckLogs } from "./tasks.js";
 import type { Attempt, Configuration, RunConfig } from "./runner.js";
 import { withRunDefaults } from "./runner.js";
@@ -587,6 +588,35 @@ export function renderMarkdown(report: Report): string {
     ...(report.config.runCommand
       ? [
           `Command sandbox: ${[...new Set(report.attempts.map((attempt) => attempt.commandSandbox ?? "unknown"))].join(", ") || "no attempts"}.`,
+          "",
+        ]
+      : []),
+    ...(report.attempts.some((a) => a.planRecall)
+      ? [
+          "Plan retrieval recall (same attempt and budget; grading labels stay outside retrieval):",
+          "",
+          "```text",
+          formatRecallReport(
+            report.attempts.flatMap((a) =>
+              a.planRecall
+                ? [
+                    {
+                      id: a.taskId,
+                      arm: "one-shot",
+                      pack: a.planRecall.oneShot,
+                    },
+                    {
+                      id: a.taskId,
+                      arm: "two-stage",
+                      pack: a.planRecall.twoStage,
+                    },
+                  ]
+                : [],
+            ),
+          ),
+          "```",
+          "",
+          "Success and usage above describe the executed arm; the one-shot pack is measured locally without a second implementation call.",
           "",
         ]
       : []),

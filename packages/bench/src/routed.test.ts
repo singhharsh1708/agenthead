@@ -21,6 +21,9 @@ import {
   type RunOptions,
 } from "@agenthead/conductor";
 import { runCli } from "./cli.js";
+import * as routingConfig from "./routing-config.js";
+import { classifyTask } from "@agenthead/core";
+import * as core from "@agenthead/core";
 import { calculateCost, type PricingTable } from "./pricing.js";
 import {
   buildReport,
@@ -910,6 +913,9 @@ if (args.includes('-c')) {
       { attemptTimeoutMs: 3_600_001 },
       { stopOnPass: true },
       { maxAttempts: 0 },
+      { repackIterations: 1 },
+      { repackAfterPlan: true, repackIterations: 0 },
+      { repackAfterPlan: true, repackIterations: 1.5 },
     ]) {
       await expect(
         runTasks(
@@ -1478,4 +1484,181 @@ describe("a verifier that cannot run commands", () => {
       "infra",
     ]);
   });
+});
+
+it("re-packs only the AgentHead arm after planning, including an initial noop", async () => {
+  const { adapter, calls } = fake();
+  const attempts = await runTasks(
+    tasks,
+    new RoutedAgentAdapter("team", [adapter]),
+    config("team", { maxRounds: 0, repackAfterPlan: true }),
+  );
+  const baseline = attempts.find(
+    (attempt) => attempt.configuration === "baseline",
+  )!;
+  const agenthead = attempts.find(
+    (attempt) => attempt.configuration === "agenthead",
+  )!;
+  expect(baseline.conductor!.repacks).toBeUndefined();
+  expect(agenthead.conductor!.repacks).toHaveLength(1);
+  expect(agenthead.conductor!.repacks![0]!.budget).toBe(agenthead.pack!.budget);
+  expect(agenthead.conductor!.repacks![0]!.added).toContain("value.txt");
+  expect(agenthead.conductor!.calls.map((call) => call.role)).toEqual([
+    "plan",
+    "implement",
+    "verify",
+  ]);
+  const implement = calls.find(
+    (call) =>
+      call.role === "implement" && call.prompt.includes("AgentHead selected"),
+  );
+  expect(implement?.prompt).toContain("broken");
+  const review = calls.find(
+    (call) =>
+      call.role === "verify" && call.prompt.includes("AgentHead selected"),
+  );
+  expect(review?.prompt).toContain("Full files and views");
+  expect(review?.prompt).not.toContain('mode="full"');
+  expect(attempts.every((attempt) => attempt.passed)).toBe(true);
+});
+
+it("records paired file/function recall and prints it without a paid agent run", async () => {
+  const { adapter, calls } = fake();
+  const labeled = tasks.map((task) => ({
+    ...task,
+    recallGold: {
+      files: ["value.txt"],
+      functions: [{ file: "value.txt", name: "value" }],
+    },
+  }));
+  const cfg = config("team", { maxRounds: 0, repackAfterPlan: true });
+  const attempts = await runTasks(
+    labeled,
+    new RoutedAgentAdapter("team", [adapter]),
+    cfg,
+  );
+  const packed = attempts.find(
+    (attempt) => attempt.configuration === "agenthead",
+  )!;
+  expect(packed.planRecall).toMatchObject({
+    oneShot: { files: 0, functions: 0 },
+    twoStage: { files: 1, functions: 1 },
+  });
+  expect(packed.planRecall!.oneShot.budget).toBe(
+    packed.planRecall!.twoStage.budget,
+  );
+  expect(calls).toHaveLength(6);
+  expect(calls.every((call) => !call.prompt.includes("recallGold"))).toBe(true);
+  const report = buildReport(cfg, attempts);
+  expect(serializeReport(report)).toContain('"planRecall"');
+  const text = renderMarkdown(report);
+  expect(text.split("\n")[0]).not.toContain("Plan retrieval recall");
+  expect(text).toContain("one-shot  0%  0%  0%");
+  expect(text).toContain("two-stage  100%  100%  100%");
+});
+
+it("measures file recall from private solution paths when explicit labels are absent", async () => {
+  const solution = join(tasks[0]!.directory!, "solution");
+  await mkdir(solution);
+  await writeFile(join(solution, "value.txt"), "fixed");
+  const { adapter } = fake();
+  const attempts = await runTasks(
+    tasks,
+    new RoutedAgentAdapter("team", [adapter]),
+    config("team", {
+      maxRounds: 0,
+      repackAfterPlan: true,
+      configurations: ["agenthead"],
+    }),
+  );
+  expect(attempts[0]!.planRecall).toMatchObject({
+    oneShot: { files: 0 },
+    twoStage: { files: 1 },
+  });
+});
+
+it.each(["adaptive", 1000] as const)(
+  "keeps bench classification, route input and effort identical with plan repacking on or off (budget %s)",
+  async (contextBudget) => {
+    const inventory = JSON.parse(
+      await readFile(
+        join(
+          root,
+          "packages/bench/tasks/coding/inventory-reservations/task.json",
+        ),
+        "utf8",
+      ),
+    ) as { prompt: string };
+    const inputTask = { ...tasks[0]!, prompt: inventory.prompt };
+    const routing = vi.spyOn(routingConfig, "benchRoute");
+    const observed = [];
+    for (const repackAfterPlan of [false, true]) {
+      const { adapter, calls } = fake();
+      const attempts = await runTasks(
+        [inputTask],
+        new RoutedAgentAdapter("team", [adapter]),
+        config("team", {
+          maxRounds: 0,
+          configurations: ["agenthead"],
+          repackAfterPlan,
+          contextBudget,
+          packSize: "fixed",
+        }),
+      );
+      expect(attempts[0]!.passed).toBe(true);
+      const input = routing.mock.calls.at(-1)![0];
+      expect(input.taskClass).toBe(classifyTask(input.task).class);
+      expect(input.task).not.toBe(inventory.prompt);
+      if (typeof contextBudget === "number")
+        expect(input.task).toContain("AgentHead selected");
+      observed.push({
+        input: {
+          ...input,
+          task: input.task.replace(
+            /[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/g,
+            "<nonce>",
+          ),
+        },
+        route: routing.mock.results.at(-1)!.value,
+        calls: calls.map(({ model, effort }) => ({ model, effort })),
+      });
+    }
+    expect(routing).toHaveBeenCalledTimes(2);
+    expect(observed[1]).toEqual(observed[0]);
+  },
+);
+
+it("records repack fallback without reporting abandoned context or recall", async () => {
+  const original = core.repackAfterPlan;
+  const repack = vi
+    .spyOn(core, "repackAfterPlan")
+    .mockImplementationOnce(original)
+    .mockImplementationOnce(() => {
+      throw new Error("graph retrieval unavailable");
+    });
+  const { adapter, calls } = fake();
+  const attempts = await runTasks(
+    tasks,
+    new RoutedAgentAdapter("team", [adapter]),
+    config("team", {
+      maxRounds: 0,
+      configurations: ["agenthead"],
+      repackAfterPlan: true,
+      repackIterations: 3,
+      contextBudget: 1000,
+      packSize: "fixed",
+    }),
+  );
+  expect(repack).toHaveBeenCalledTimes(2);
+  const attempt = attempts[0]!;
+  expect(attempt.passed).toBe(true);
+  expect(attempt.conductor!.repackFallback).toEqual({
+    iteration: 2,
+    reason: "graph retrieval unavailable",
+  });
+  expect(attempt.conductor!.implementationPack).toBeUndefined();
+  expect(attempt.planRecall).toBeUndefined();
+  expect(calls).toHaveLength(3);
+  expect(calls[1]!.prompt).toContain("AgentHead selected");
+  expect(calls[1]!.prompt).toContain("broken");
 });

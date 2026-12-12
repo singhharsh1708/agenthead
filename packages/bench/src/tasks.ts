@@ -34,6 +34,8 @@ import {
 } from "./repo.js";
 
 interface TaskFields {
+  /** Grading-only recall labels; never passed to agents or retrieval. */
+  recallGold?: import("./recall.js").RecallGold;
   id: string;
   group: string;
   prompt: string;

@@ -139,6 +139,9 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
                                        A/B on the same tasks and pack contents; descending
                                        is an experimental control (strict rank order, task
                                        last), not a recommended mode
+  --repack-after-plan                 Team/single AgentHead arm: index and re-pack with the plan;
+                                       unmeasured, off by default, no extra model calls
+  --repack-iterations <n>              Local passes over the same plan (default 1); requires the flag
   --pack-roles plan,implement|all      Team/single, agenthead arm: the conductor calls that get the
                                        full pack text, from plan, implement (the first implement
                                        call), fix (implement calls after a BLOCK) and verify. The
@@ -351,6 +354,8 @@ export async function runCli(
       "pack-layout": { type: "string" },
       "pack-roles": { type: "string" },
       "pack-size": { type: "string" },
+      "repack-after-plan": { type: "boolean" },
+      "repack-iterations": { type: "string" },
       "reuse-session": { type: "string" },
       "prompt-order": { type: "string" },
       "verifier-sandbox": { type: "string" },
@@ -616,12 +621,14 @@ export async function runCli(
       values["verify-timeout"] !== undefined ||
       values["repro-command"] !== undefined ||
       values["pack-roles"] !== undefined ||
+      values["repack-after-plan"] !== undefined ||
+      values["repack-iterations"] !== undefined ||
       values["reuse-session"] !== undefined ||
       values["prompt-order"] !== undefined ||
       values["verifier-sandbox"] !== undefined)
   )
     throw new Error(
-      "--routing, --budget-tokens, --max-rounds, --plan-timeout, --implement-timeout, --verify-timeout, --repro-command, --pack-roles, --reuse-session, --prompt-order and --verifier-sandbox require --agent team or single",
+      "--routing, --budget-tokens, --max-rounds, --plan-timeout, --implement-timeout, --verify-timeout, --repro-command, --pack-roles, --repack-after-plan, --repack-iterations, --reuse-session, --prompt-order and --verifier-sandbox require --agent team or single",
     );
   if (routed && !values.routing)
     throw new Error("--routing is required with --agent team or single");
@@ -717,6 +724,15 @@ export async function runCli(
     throw new Error("Check timeout must be a positive number of seconds");
   }
 
+  if (
+    values["repack-iterations"] !== undefined &&
+    (!/^[1-9]\d*$/.test(values["repack-iterations"]) ||
+      !Number.isSafeInteger(Number(values["repack-iterations"])) ||
+      !values["repack-after-plan"])
+  )
+    throw new Error(
+      "--repack-iterations must be positive and requires --repack-after-plan",
+    );
   const roleTimeoutsMs: Partial<
     Record<"plan" | "implement" | "verify", number>
   > = {};
@@ -759,6 +775,12 @@ export async function runCli(
       ? {
           routing,
           pricing,
+          ...(values["repack-after-plan"]
+            ? {
+                repackAfterPlan: true,
+                repackIterations: Number(values["repack-iterations"] ?? 1),
+              }
+            : {}),
           ...(values["budget-tokens"] === undefined
             ? {}
             : { budgetTokens: Number(values["budget-tokens"]) }),

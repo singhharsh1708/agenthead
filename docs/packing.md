@@ -18,6 +18,40 @@ agenthead pack --task "Fix the parser test failure" --budget 2000 --json
 
 {% include pack-figure.html wide=true %}
 
+## Query from a saved plan (Unreleased)
+
+```sh
+agenthead graph index
+agenthead pack --task "Fix the parser" --query-file plan.md --budget 2000 --json
+```
+
+`--query-file` reads a UTF-8 plan and can also be used without `--task`. The CLI
+first builds the task pack, then re-packs with task plus plan at that pack's
+budget. Plan citations expand the evidence search, including graph-resolved
+symbols that the task never named. It pins evidence the plan explicitly cites
+(code-like references) while it fits the remaining budget; excess citations rank
+normally. Repeated IDs appear once. Prose words only boost ranking. Citations
+are backtick text, paths with extensions or known paths, calls (`name(`),
+camelCase/snake_case identifiers and exact evidence IDs. Slash prose such as
+"pass/fail", dotted product names such as "Node.js", and abbreviations such as
+"e.g." are prose unless quoted or identified as a path. Retrieval queries only
+the task and code-like references, up to 32 queries, 20 matches each and 200 total candidates (including exact backtick ID
+lookups). The expanded task-plus-plan search checks each candidate source once;
+the separate one-shot task search also checks its matching sources, so a source
+can be checked twice by one command. Plans and returned graph metadata pass
+through the store secret filter before reporting. Without `--task`, the edges
+layout ends with the plan instead of an empty Task section.
+Only already ingested, fresh text evidence can be included. Missing graph data
+leaves code-like references in `plan_unresolved` and falls back to lexical
+retrieval. An empty or unreadable query file fails before packing.
+
+JSON adds `planRepack`: resolved references, `plan_unresolved`, added/dropped sent
+IDs, localization, budget, used tokens and pin overflow. `added` lists evidence
+the initial pack missed; `plan_unresolved` lists names the graph could not
+resolve. Existing task pins keep their usual overflow behavior. The same report is
+saved as inference evidence. This option is **off by default and unmeasured**;
+retrieval adds no model calls, but sending different context may change usage.
+
 ## Selection and compression
 
 The core task router uses deterministic rules for `question`, `bug_fix`,

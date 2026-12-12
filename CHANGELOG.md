@@ -29,6 +29,17 @@
   when no rejection was stored. The false comment about the CLI refusing executed checks is
   corrected, and docs/ledger.md shows `ledger status --require` again.
 
+- Conductor: opt-in `--repack-after-plan` retrieves with task plus plan before
+  implementation (#210). `--repack-iterations` defaults to one local pass.
+  It pins evidence the plan explicitly cites (code-like references) within the
+  remaining budget. Excess citations rank normally. `added` lists evidence the
+  first pack missed; `plan_unresolved` lists names the graph could not resolve.
+  Evidence also records resolved references, dropped IDs and token counts.
+  `pack --query-file plan.md` reproduces retrieval. The bench supports the same
+  switch and paired file/function recall, success, resolve rate and billed token
+  reports. Off by default and unmeasured: no paid 50-task × 3-repeat comparison
+  has been run. Retrieval adds no model calls; changed context can change usage.
+
 - Releases: attach the tarballs and `SHA256SUMS` every time (issue #192). The
   v0.2.0 release was published with no files because nothing in the repository
   built or attached them; that was done by hand afterwards. A new

@@ -3,6 +3,11 @@ import {
   approximateTokenCounter,
   tokenContentKind,
   buildPack,
+  repackAfterPlan,
+  resolvePlan,
+  planCitations,
+  quotedPlanCitations,
+  type PlanRepackEvidence,
   classifyTask,
   type ContextPack,
   type EvidenceKind,
@@ -24,6 +29,7 @@ export interface PackedEvidence extends Omit<ContextPack, "items"> {
   savedTokens: number;
   /** Evidence skipped because it is not UTF-8 text, which a pack cannot hold. */
   skippedBinary: number;
+  planRepack?: PlanRepackEvidence;
 }
 
 function isText(store: EvidenceStore, record: EvidenceRecord): boolean {
@@ -44,10 +50,12 @@ export function packEvidence(
   includeEditContext = false,
   layout: PackLayout = "ranked",
   localize?: PackLocalize,
+  plan?: string,
+  previous?: ContextPack,
 ): PackedEvidence {
   const candidates = records.filter((record) => isText(store, record));
   // The store is required: blob records cannot be read, or given durable handles, without it.
-  const pack = buildPack({
+  const options = {
     task,
     candidates,
     budget,
@@ -57,7 +65,13 @@ export function packEvidence(
     includeEditContext,
     layout,
     localize,
-  });
+  };
+  const initial = previous ?? buildPack(options);
+  const repacked =
+    plan === undefined
+      ? undefined
+      : repackAfterPlan(options, initial, store.redact(plan));
+  const pack = repacked?.pack ?? initial;
   const kinds = new Map(candidates.map((c) => [c.id, c.kind]));
   let savedTokens = 0;
   for (const item of pack.items) {
@@ -71,9 +85,30 @@ export function packEvidence(
   }
   return {
     ...pack,
+    ...(repacked ? { planRepack: repacked.evidence } : {}),
     items: pack.items.map((item) => ({ ...item, kind: kinds.get(item.id)! })),
     taskClass: classifyTask(task).class,
     savedTokens,
     skippedBinary: records.length - candidates.length,
   };
+}
+
+/** Expand task matches with every plan citation, including symbols absent from the task. */
+export function planEvidence(
+  store: EvidenceStore,
+  task: string,
+  plan: string,
+  graph?: GraphSignals,
+): EvidenceRecord[] {
+  plan = store.redact(plan);
+  // Retrieve the task and code references; ambiguous prose paths need a graph match.
+  const references = resolvePlan(plan, graph);
+  const queries = [
+    ...new Set([
+      task,
+      ...planCitations(plan, [], graph),
+      ...references.resolved.flatMap((ref) => ref.files),
+    ]),
+  ];
+  return store.searchTasks(queries, quotedPlanCitations(plan));
 }
