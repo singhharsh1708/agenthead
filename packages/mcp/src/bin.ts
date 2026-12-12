@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import process from "node:process";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolveProjectRoot } from "@agenthead/core";
 import { lspOptionsFromEnv } from "@agenthead/graph/lsp";
 import { createServer } from "./server.js";
+import { version } from "./version.js";
 
 const usage = "Usage: agenthead-mcp <project-root>  (or set AGENTHEAD_PROJECT)";
 
@@ -21,9 +22,6 @@ function projectRoot(): string {
 }
 
 if (process.argv.length === 3 && process.argv[2] === "--version") {
-  const { version } = JSON.parse(
-    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-  ) as { version: string };
   process.stdout.write(version + "\n");
   process.exit(0);
 }

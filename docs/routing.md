@@ -91,6 +91,8 @@ the JSON path. If both formats exist, JSON takes precedence.
 }
 ```
 
+> **Unreleased.** On main, not in v0.3.0, the latest release. Local targets:
+
 A target may also run a model on this machine: add `"provider": "ollama"` or
 `"lmstudio"` (and optionally a loopback `"baseUrl"`) with agent `codex` or
 `claude-code` and a local model name, and a `local` section for limits. Local

@@ -11,6 +11,13 @@ Run commands in the project root. Every command accepts `--json`. Errors go to
 stderr and exit 2 for usage errors or 1 otherwise. `--help` or `-h` prints the
 shared help, including after a command name.
 
+> **Unreleased.** On main, not in v0.3.0, the latest release: `agenthead localize`,
+> `agenthead local list|check|warm`, `pack --localize|--layout|--recite`,
+> `run --localize|--require-repro|--repro-command|--allow-test-edits|--protected-tests`,
+> the `devin-cli` agent, and the new `--kind doc` packing. Everything else here is in v0.3.0.
+> Check which you have with `agenthead --version`: `0.3.0` is the release and
+> `0.3.0+dev` is a build of `main`.
+
 `agenthead --version` and `agenthead-mcp --version` print package versions.
 `agenthead doctor [--fix] [--json]` checks the install and reports a fix command
 for every check. It exits 0 for all ok, 1 for failures, 2 for warnings only.
@@ -95,6 +102,8 @@ says on stderr when the graph was missing or stale and ranking fell back.
 candidates ([conductor run](conductor-run.md)).
 
 ## Local models
+
+> **Unreleased.** On main, not in v0.3.0, the latest release.
 
 ```sh
 agenthead local list [--provider ollama|lmstudio] [--url http://localhost:11434]

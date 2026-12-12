@@ -5,6 +5,9 @@ nav_order: 35
 
 # Local models
 
+> **Unreleased.** This whole page describes `main`; v0.3.0, the latest release, has no
+> local models, `agenthead local` or `devin-cli`.
+
 AgentHead can route `plan`, `implement` and `verify` to a model running on your
 own machine, through [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai),
 and manages that model for you: it checks the model is installed and fits in

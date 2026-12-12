@@ -119,6 +119,8 @@ mcp, graph, routing.plan, routing.implement, routing.verify, routing.independent
 See [agent instructions](https://github.com/singhharsh1708/agenthead/blob/main/AGENT_SETUP.md)
 for handing setup to a coding agent, and [CLI reference](cli.md) for other commands.
 
+> **Unreleased.** On main, not in v0.3.0, the latest release. The local-model and `devin-cli` checks below.
+
 When `.agenthead/routing.json` names a local model (a target with `provider`),
 doctor also checks `local.server` (the server answers; a down server warns that
 those choices will fall back), `local.models` (each model is installed; a missing

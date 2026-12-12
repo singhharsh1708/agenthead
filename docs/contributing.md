@@ -107,6 +107,38 @@ Keep separate configurations visible and explain changed methods; a new model
 needs evidence, not an empty claim of coverage. Update the written interpretation
 and limitations when the data warrants it.
 
+## Versions and releases
+
+`main` carries the last release's version plus `+dev` (for example `0.3.0+dev`),
+so `agenthead --version` and `agenthead-mcp --version` tell a build of `main` from
+the release. The docs follow `main`; a page, section or flag that the latest
+release lacks is labelled **Unreleased**.
+
+To release `X.Y.Z`:
+
+1. In a release commit, set every package version and every internal
+   `@agenthead/*` dependency to `X.Y.Z` (no `+dev`) and update
+   `package-lock.json`. Also update every other place that names the version:
+   `THIRD_PARTY_NOTICES.md` and the per-package notices (`npm run
+check:notices`), `.claude-plugin/plugin.json` and `marketplace.json`,
+   `docs/_includes/footer.html`, `docs/landing.html`,
+   `docs/_layouts/default.html`, the version in `scripts/generate-llms.mjs`,
+   `packages/cli/src/doctor-process.test.ts`, the install docs and the
+   changelog. Remove the **Unreleased** labels for what ships. `git grep` the
+   old version to catch the rest.
+2. Tag it `vX.Y.Z`, publish to npm and publish the GitHub release. Each
+   package's `prepublishOnly` refuses a `+dev` version.
+3. Publishing the release runs `.github/workflows/release.yml`. It builds the
+   six `agenthead-*-X.Y.Z.tgz` tarballs and `SHA256SUMS` from the tag, attaches
+   them, and fails unless all seven files are on the release. It refuses a tag
+   whose packages are still `+dev`.
+4. Set `main` back to `X.Y.Z+dev` (versions only; the pins stay `X.Y.Z`).
+
+To attach the files to a release that lacks them, run
+`node scripts/backfill-release-assets.mjs vX.Y.Z`. It builds from the tag in a
+clean worktree and prints the `gh release upload` command; it uploads nothing.
+Or run the **Release assets** workflow by hand with the tag.
+
 Report vulnerabilities through
 [private advisories](https://github.com/singhharsh1708/agenthead/security/advisories/new),
 not public issues.

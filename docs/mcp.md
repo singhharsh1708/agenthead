@@ -19,6 +19,10 @@ These are the 23 tools registered in
 [`packages/mcp/src/server.ts`](https://github.com/singhharsh1708/agenthead/blob/main/packages/mcp/src/server.ts).
 Tool names below are the protocol names; clients may add a server prefix.
 
+> **Unreleased.** v0.3.0, the latest release, registers 22 tools. The `localize`
+> tool and the `pack` options `layout`, `recite`, `localize`, `locFiles` and
+> `locSymbols` are on main only.
+
 ## Evidence tools
 
 | Tool      | Input                                                                                                                            | Result                                                             |

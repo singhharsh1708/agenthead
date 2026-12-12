@@ -1,6 +1,6 @@
 {
   "name": "@agenthead/graph",
-  "version": "0.3.0",
+  "version": "0.3.0+dev",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -31,7 +31,8 @@
     "node": "^22.0.0 || ^24.0.0 || ^26.0.0"
   },
   "scripts": {
-    "prepack": "tsc -b --force && node ../../scripts/prepare-package.mjs"
+    "prepack": "tsc -b --force && node ../../scripts/prepare-package.mjs",
+    "prepublishOnly": "node ../../scripts/refuse-dev-publish.mjs"
   },
   "description": "Incremental code graphs, symbol navigation and an optional LSP bridge for AgentHead.",
   "keywords": [

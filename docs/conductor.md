@@ -207,6 +207,8 @@ remote repository limits.
 
 ## Local models and the Devin CLI
 
+> **Unreleased.** On main, not in v0.3.0, the latest release.
+
 `RunOptions` takes `provider` (`ollama` or `lmstudio`), `baseUrl` and
 `localContext` for the Codex and Claude adapters: Codex gets `--oss
 --local-provider` and Claude Code gets the local server's Anthropic-compatible

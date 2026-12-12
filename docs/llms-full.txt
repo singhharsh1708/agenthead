@@ -11,6 +11,12 @@ It ships as a TypeScript library, the `agenthead` CLI, and the `agenthead-mcp` s
 server. It is in early development. Version 0.3.0 is the current npm release;
 [install](https://singhharsh1708.github.io/agenthead/install.html) with npm or Homebrew, or build from source.
 
+These docs describe the `main` branch, which is ahead of that release. A source
+build of `main` prints `0.3.0+dev` for `agenthead --version`; a release prints
+`0.3.0`. Pages mark what is on `main` only with **Unreleased**; the
+[changelog](https://github.com/singhharsh1708/agenthead/blob/main/CHANGELOG.md)
+lists it too.
+
 AgentHead needs no API key or subscription and makes no model calls. Your agent
 (Claude Code on any plan or API account, Codex, Cursor or any MCP client) uses its
 own account. Only the optional real-model benchmark needs `ANTHROPIC_API_KEY`.
@@ -78,7 +84,10 @@ This installs the `agenthead` and `agenthead-mcp` executables. The CLI pulls in
 `@agenthead/security` automatically. All six packages share version `0.3.0`;
 internal dependencies use that exact version. The benchmark stays source-only.
 To select this release explicitly, install `@agenthead/cli@0.3.0` and
-`@agenthead/mcp@0.3.0`.
+`@agenthead/mcp@0.3.0`. The docs site follows `main`: a build from source reports
+`0.3.0+dev` (the last release plus `+dev`), so `agenthead --version` tells a
+release from `main`. Anything marked **Unreleased** in these docs needs a build
+from source until the next release.
 
 Include npm's global binary directory in the `PATH` of your terminal and MCP
 client: `agenthead setup` writes the bare `agenthead-mcp` command into MCP configs.
@@ -968,6 +977,8 @@ exclude it from every verification call.
 
 ## Devin CLI (local)
 
+> **Unreleased.** On main, not in v0.3.0, the latest release. The Devin API adapter above is in v0.3.0.
+
 The official [Devin CLI](https://docs.devin.ai/cli) is a second, separate agent,
 `devin-cli`, that AgentHead runs as a local process in the workspace. Keep the API
 adapter above for the remote flow; `devin-cli` needs no `DEVIN_API_KEY` and no
@@ -1252,6 +1263,8 @@ with omissions in the middle.
 
 ## Graph localization
 
+> **Unreleased.** On main, not in v0.3.0, the latest release.
+
 `agenthead pack --localize graph` (MCP `pack` with `localize: "graph"`, library
 `buildPack({ localize: "graph" })`) adds the code graph's localization score as a
 ranking feature for candidates that share no word with the task. It is off by
@@ -1263,6 +1276,8 @@ that fits whole when `--layout` is `edges` or `descending`. It composes with
 layout: localization changes the ranking, and the layout orders the result. See [graph](https://singhharsh1708.github.io/agenthead/graph.html#localization).
 
 ## Layout
+
+> **Unreleased.** On main, not in v0.3.0, the latest release.
 
 `--layout ranked|edges|descending` (MCP and library `layout`, bench `--pack-layout`) sets
 the order of a pack's items. It never changes what is selected, how it is
@@ -1381,6 +1396,8 @@ the size rule; pinned non-file evidence also prevents the named-files rule.
 Passing `--budget` in the CLI, or `budget` to MCP, forces packing at that budget.
 
 ## Pack size: fill, adaptive and minimal
+
+> **Unreleased.** On main, not in v0.3.0, the latest release.
 
 `buildPack` takes a `size` option. The default, `fill`, is what `agenthead pack`
 does: add evidence in rank order until the budget is used. Two other sizes treat
@@ -1642,6 +1659,8 @@ boundary and exclusion checks still apply after mapping. Bench, MCP and CLI use
 this loader, with identity mapping by default.
 
 ## Localization
+
+> **Unreleased.** On main, not in v0.3.0, the latest release.
 
 Pack quality is capped by whether the right code gets in at all, so the graph can
 also say where to look. Localization ranks files, then functions, then lines, from
@@ -2099,6 +2118,8 @@ remote repository limits.
 
 ## Local models and the Devin CLI
 
+> **Unreleased.** On main, not in v0.3.0, the latest release.
+
 `RunOptions` takes `provider` (`ollama` or `lmstudio`), `baseUrl` and
 `localContext` for the Codex and Claude adapters: Codex gets `--oss
 --local-provider` and Claude Code gets the local server's Anthropic-compatible
@@ -2224,6 +2245,8 @@ the JSON path. If both formats exist, JSON takes precedence.
   }
 }
 ```
+
+> **Unreleased.** On main, not in v0.3.0, the latest release. Local targets:
 
 A target may also run a model on this machine: add `"provider": "ollama"` or
 `"lmstudio"` (and optionally a loopback `"baseUrl"`) with agent `codex` or
@@ -2399,6 +2422,9 @@ policy. Both commands accept the normal size/risk hints and `--json`.
 Source: https://singhharsh1708.github.io/agenthead/local-models.html
 
 # Local models
+
+> **Unreleased.** This whole page describes `main`; v0.3.0, the latest release, has no
+> local models, `agenthead local` or `devin-cli`.
 
 AgentHead can route `plan`, `implement` and `verify` to a model running on your
 own machine, through [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai),
@@ -2944,6 +2970,8 @@ remain readable. Routed benchmark JSON carries the same fields in
 
 ## Protected tests and runner configuration
 
+> **Unreleased.** On main, not in v0.3.0, the latest release.
+
 Protection applies to every run, including runs without `--require-repro`.
 Existing tests cannot be edited, deleted, replaced at the same path or have their
 mode changed unless `--allow-test-edits` is explicit. The baseline is captured
@@ -3038,6 +3066,8 @@ benchmark grading already runs in a fresh container; this change adds no grader
 (see [SWE-bench](https://singhharsh1708.github.io/agenthead/benchmarks.html#swe-bench-verified)).
 
 ## Require a reproduction test
+
+> **Unreleased.** On main, not in v0.3.0, the latest release.
 
 By default a task is done when an independent reviewer returns SHIP. A review can
 still be fooled by a check that would pass anyway. `--require-repro` makes
@@ -3204,6 +3234,8 @@ change can verify the ledger. Planning, attempts, fallbacks and the stop reason
 are also recorded as inferences.
 
 ## Local models in a run
+
+> **Unreleased.** On main, not in v0.3.0, the latest release.
 
 A routed target with `provider` runs on the local server. Before the call the
 conductor checks the model, waits its turn, makes room and warms it up; the
@@ -3543,6 +3575,13 @@ Run commands in the project root. Every command accepts `--json`. Errors go to
 stderr and exit 2 for usage errors or 1 otherwise. `--help` or `-h` prints the
 shared help, including after a command name.
 
+> **Unreleased.** On main, not in v0.3.0, the latest release: `agenthead localize`,
+> `agenthead local list|check|warm`, `pack --localize|--layout|--recite`,
+> `run --localize|--require-repro|--repro-command|--allow-test-edits|--protected-tests`,
+> the `devin-cli` agent, and the new `--kind doc` packing. Everything else here is in v0.3.0.
+> Check which you have with `agenthead --version`: `0.3.0` is the release and
+> `0.3.0+dev` is a build of `main`.
+
 `agenthead --version` and `agenthead-mcp --version` print package versions.
 `agenthead doctor [--fix] [--json]` checks the install and reports a fix command
 for every check. It exits 0 for all ok, 1 for failures, 2 for warnings only.
@@ -3627,6 +3666,8 @@ says on stderr when the graph was missing or stale and ranking fell back.
 candidates ([conductor run](https://singhharsh1708.github.io/agenthead/conductor-run.html)).
 
 ## Local models
+
+> **Unreleased.** On main, not in v0.3.0, the latest release.
 
 ```sh
 agenthead local list [--provider ollama|lmstudio] [--url http://localhost:11434]
@@ -4004,6 +4045,8 @@ mcp, graph, routing.plan, routing.implement, routing.verify, routing.independent
 See [agent instructions](https://github.com/singhharsh1708/agenthead/blob/main/AGENT_SETUP.md)
 for handing setup to a coding agent, and [CLI reference](https://singhharsh1708.github.io/agenthead/cli.html) for other commands.
 
+> **Unreleased.** On main, not in v0.3.0, the latest release. The local-model and `devin-cli` checks below.
+
 When `.agenthead/routing.json` names a local model (a target with `provider`),
 doctor also checks `local.server` (the server answers; a down server warns that
 those choices will fall back), `local.models` (each model is installed; a missing
@@ -4044,6 +4087,10 @@ is a usage error.
 These are the 23 tools registered in
 [`packages/mcp/src/server.ts`](https://github.com/singhharsh1708/agenthead/blob/main/packages/mcp/src/server.ts).
 Tool names below are the protocol names; clients may add a server prefix.
+
+> **Unreleased.** v0.3.0, the latest release, registers 22 tools. The `localize`
+> tool and the `pack` options `layout`, `recite`, `localize`, `locFiles` and
+> `locSymbols` are on main only.
 
 ## Evidence tools
 
@@ -4188,6 +4235,10 @@ annotations and syntactic limits.
 Source: https://singhharsh1708.github.io/agenthead/benchmarks.html
 
 # Benchmarks
+
+The benchmark harness is source-only and not in the npm packages, so this page
+follows `main`; the SWE-bench harness and several flags below are newer than
+v0.3.0.
 
 Does AgentHead lower what a coding agent spends to get a task done? The primary
 metric is **cost per success**: total cost of all attempts, including failures,
@@ -5664,8 +5715,8 @@ from. Go, Rust and Java are planned and not built
 
 AgentHead adds text to the agent's context before any pack is built. The Claude
 Code skill is 5,441 bytes, about 1,300 tokens by AgentHead's own estimate, and the
-MCP server registers 23 tools whose descriptions the client loads
-([MCP tools](https://singhharsh1708.github.io/agenthead/mcp.html)). The pack itself adds to the first prompt: adaptive-run input
+MCP server registers 23 tools on `main` (22 in v0.3.0) whose descriptions the
+client loads ([MCP tools](https://singhharsh1708.github.io/agenthead/mcp.html)). The pack itself adds to the first prompt: adaptive-run input
 tokens rose 5.5% and the pilot's 98.6%. The cold runs sent fewer input tokens
 (-6.2%, -35.6% and -25.3%), but that is a measured outcome of three runs, not a
 guarantee.
@@ -7027,6 +7078,38 @@ discovers these JSON files at the site's build revision and groups them by model
 Keep separate configurations visible and explain changed methods; a new model
 needs evidence, not an empty claim of coverage. Update the written interpretation
 and limitations when the data warrants it.
+
+## Versions and releases
+
+`main` carries the last release's version plus `+dev` (for example `0.3.0+dev`),
+so `agenthead --version` and `agenthead-mcp --version` tell a build of `main` from
+the release. The docs follow `main`; a page, section or flag that the latest
+release lacks is labelled **Unreleased**.
+
+To release `X.Y.Z`:
+
+1. In a release commit, set every package version and every internal
+   `@agenthead/*` dependency to `X.Y.Z` (no `+dev`) and update
+   `package-lock.json`. Also update every other place that names the version:
+   `THIRD_PARTY_NOTICES.md` and the per-package notices (`npm run
+check:notices`), `.claude-plugin/plugin.json` and `marketplace.json`,
+   `docs/_includes/footer.html`, `docs/landing.html`,
+   `docs/_layouts/default.html`, the version in `scripts/generate-llms.mjs`,
+   `packages/cli/src/doctor-process.test.ts`, the install docs and the
+   changelog. Remove the **Unreleased** labels for what ships. `git grep` the
+   old version to catch the rest.
+2. Tag it `vX.Y.Z`, publish to npm and publish the GitHub release. Each
+   package's `prepublishOnly` refuses a `+dev` version.
+3. Publishing the release runs `.github/workflows/release.yml`. It builds the
+   six `agenthead-*-X.Y.Z.tgz` tarballs and `SHA256SUMS` from the tag, attaches
+   them, and fails unless all seven files are on the release. It refuses a tag
+   whose packages are still `+dev`.
+4. Set `main` back to `X.Y.Z+dev` (versions only; the pins stay `X.Y.Z`).
+
+To attach the files to a release that lacks them, run
+`node scripts/backfill-release-assets.mjs vX.Y.Z`. It builds from the tag in a
+clean worktree and prints the `gh release upload` command; it uploads nothing.
+Or run the **Release assets** workflow by hand with the tag.
 
 Report vulnerabilities through
 [private advisories](https://github.com/singhharsh1708/agenthead/security/advisories/new),

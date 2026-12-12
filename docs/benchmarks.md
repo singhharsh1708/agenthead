@@ -7,6 +7,10 @@ toc_levels: 2
 
 # Benchmarks
 
+The benchmark harness is source-only and not in the npm packages, so this page
+follows `main`; the SWE-bench harness and several flags below are newer than
+v0.3.0.
+
 Does AgentHead lower what a coding agent spends to get a task done? The primary
 metric is **cost per success**: total cost of all attempts, including failures,
 divided by successful attempts, separately for baseline and AgentHead. Read success

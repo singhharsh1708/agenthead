@@ -13,6 +13,12 @@ It ships as a TypeScript library, the `agenthead` CLI, and the `agenthead-mcp` s
 server. It is in early development. Version 0.3.0 is the current npm release;
 [install](install.md) with npm or Homebrew, or build from source.
 
+These docs describe the `main` branch, which is ahead of that release. A source
+build of `main` prints `0.3.0+dev` for `agenthead --version`; a release prints
+`0.3.0`. Pages mark what is on `main` only with **Unreleased**; the
+[changelog](https://github.com/singhharsh1708/agenthead/blob/main/CHANGELOG.md)
+lists it too.
+
 AgentHead needs no API key or subscription and makes no model calls. Your agent
 (Claude Code on any plan or API account, Codex, Cursor or any MCP client) uses its
 own account. Only the optional real-model benchmark needs `ANTHROPIC_API_KEY`.

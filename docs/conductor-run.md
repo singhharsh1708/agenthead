@@ -188,6 +188,8 @@ remain readable. Routed benchmark JSON carries the same fields in
 
 ## Protected tests and runner configuration
 
+> **Unreleased.** On main, not in v0.3.0, the latest release.
+
 Protection applies to every run, including runs without `--require-repro`.
 Existing tests cannot be edited, deleted, replaced at the same path or have their
 mode changed unless `--allow-test-edits` is explicit. The baseline is captured
@@ -282,6 +284,8 @@ benchmark grading already runs in a fresh container; this change adds no grader
 (see [SWE-bench](benchmarks.md#swe-bench-verified)).
 
 ## Require a reproduction test
+
+> **Unreleased.** On main, not in v0.3.0, the latest release.
 
 By default a task is done when an independent reviewer returns SHIP. A review can
 still be fooled by a check that would pass anyway. `--require-repro` makes
@@ -448,6 +452,8 @@ change can verify the ledger. Planning, attempts, fallbacks and the stop reason
 are also recorded as inferences.
 
 ## Local models in a run
+
+> **Unreleased.** On main, not in v0.3.0, the latest release.
 
 A routed target with `provider` runs on the local server. Before the call the
 conductor checks the model, waits its turn, makes room and warms it up; the

@@ -61,6 +61,8 @@ this loader, with identity mapping by default.
 
 ## Localization
 
+> **Unreleased.** On main, not in v0.3.0, the latest release.
+
 Pack quality is capped by whether the right code gets in at all, so the graph can
 also say where to look. Localization ranks files, then functions, then lines, from
 the last indexed graph. It is off unless asked for: `agenthead pack --localize graph`,
