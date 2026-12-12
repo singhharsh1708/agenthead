@@ -593,4 +593,5 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 10 });
   }
-}, 30_000);
+  // Runs every CLI subcommand and MCP tool; slow Windows runners took over 30 s.
+}, 120_000);
