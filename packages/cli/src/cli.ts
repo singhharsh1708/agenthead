@@ -121,12 +121,15 @@ export const help = `Usage: agenthead <command> [options]
       --provenance <observed|inferred|executed|reported|imported>   Default by kind; only an
                                           executed check can verify a task
   ledger show --task <id>                 List a task's ledger entries
-  ledger status --task <id> [--require]   Verified only if the task has a change and every
+  ledger status --task <id> [--require | --require-executed]
+                                          Verified only if the task has a change and every
                                           command run since the last change last passed;
                                           otherwise says why and lists unverified claims.
                                           Exits 0 either way; --require exits 1 when the
-                                          task is not verified. A claim counts as backed
-                                          only by the latest run of its command
+                                          task is not verified. --require-executed counts only
+                                          checks the conductor ran itself (executor metadata),
+                                          not ones recorded with ledger add. A claim counts as
+                                          backed only by the latest run of its command
   decision add "<title>"                  Record a project decision
       --body <text>  --status <proposed|accepted|rejected>   (default accepted)
       --supersedes <id>                   Replace an earlier decision, such as D1

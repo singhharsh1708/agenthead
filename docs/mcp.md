@@ -118,7 +118,7 @@ without it the call is refused. See [packing](packing.md#layout).
 | Tool            | Input                                                                                                         | Result                                       |
 | --------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `ledger_record` | Required `task_id`, `kind`; kind-specific fields below. Optional `provenance`, `produced_by` (default `mcp`). | Appended entry.                              |
-| `ledger_status` | Required `task_id`.                                                                                           | `verified`, reasons and `unverified_claims`. |
+| `ledger_status` | Required `task_id`. Optional `require_executed`: count only checks with executor metadata.                    | `verified`, reasons and `unverified_claims`. |
 
 Kinds are `fact`, `inference`, `change`, `check`, `claim`:
 

@@ -177,6 +177,8 @@ interface Script {
   extraFile?: boolean;
   /** Syntax-broken draft instead of an assertion. */
   brokenDraft?: boolean;
+  /** The verifier's verdict; SHIP by default. */
+  verdict?: string;
   /** Implementer behavior per call, in order; the last one repeats. */
   implement?: ((root: string) => Promise<string | void>)[];
 }
@@ -222,8 +224,7 @@ function fake(script: Script = {}) {
         const step = steps[Math.min(implementations++, steps.length - 1)]!;
         message = (await step(options.cwd)) ?? "implemented";
       } else if (kind === "review") {
-        message =
-          'Reviewed.\nCHECK: {"command":"node repro","exitCode":0,"output":"pass"}\nVERDICT: SHIP';
+        message = `Reviewed.\nCHECK: {"command":"node repro","exitCode":0,"output":"pass"}\nVERDICT: ${script.verdict ?? "SHIP"}`;
       }
       return {
         exitCode: 0,
@@ -690,6 +691,33 @@ describe("runTask with a required repro", () => {
         { ...deps, verificationMode: "self" },
       ),
     ).rejects.toThrow("independent verification");
+  });
+
+  it("does not let a passing repro run stand in for a required check that never ran", async () => {
+    // The repro runs as an executor check and passes, then the verifier blocks
+    // before the conductor gets to the required check.
+    const { summary, entries } = await run(
+      { verdict: "BLOCK" },
+      { requiredChecks: [[process.execPath, "-e", 'console.log("1 passed")']] },
+    );
+    expect(summary.status).toBe("block");
+    // Only the repro ran; the required check never did.
+    expect(entries.filter((e) => e.text?.includes("required check"))).toEqual(
+      [],
+    );
+    expect(summary.ledger.verified).toBe(false);
+    expect(summary.ledger.reasons.join("\n")).toContain(
+      "has no passing conductor run",
+    );
+    const store = new EvidenceStore(cwd);
+    try {
+      // The repro alone would satisfy the strict rule.
+      expect(
+        store.taskStatus(summary.taskId, { requireExecutor: true }).verified,
+      ).toBe(true);
+    } finally {
+      store.close();
+    }
   });
 
   it("leaves runs without repro unchanged", async () => {

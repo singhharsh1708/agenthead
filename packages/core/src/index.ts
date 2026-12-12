@@ -102,12 +102,14 @@ export type {
   RecoveryOptions,
   RecoveryStats,
 } from "./evidence-store.js";
+export { executionFailure } from "./verification-ledger.js";
 export type {
   CheckExecution,
   LedgerEntry,
   LedgerInput,
   LedgerKind,
   LedgerProvenance,
+  StatusOptions,
   TaskCheck,
   TaskStatus,
 } from "./verification-ledger.js";

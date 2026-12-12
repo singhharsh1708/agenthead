@@ -1,10 +1,11 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { waitForExit } from "../../../test/helpers.js";
+import { EvidenceStore, executionFailure } from "@agenthead/core";
+import { executionFixture, waitForExit } from "../../../test/helpers.js";
 import {
   checkCounts,
   checkTreeDigest,
@@ -439,4 +440,95 @@ it("pins the argv at launch even if its caller later mutates the array", async (
   expect(result.command).toBe(expected.join(" "));
   expect(result.output.trim()).toBe("original");
   expect(result.exitCode).toBe(0);
+});
+
+it("shares its executor rules with the ledger: the gate and statusOf agree", () => {
+  const treeDigest = "d".repeat(64);
+  const base = (patch: Partial<CheckCommandResult>): CheckCommandResult => ({
+    ...executionFixture({
+      argv: ["node", "--version"],
+      cwd: realpathSync.native(cwd),
+      treeDigest,
+      countSource: "runner",
+      collected: 3,
+      skipped: 0,
+    }),
+    command: "node --version",
+    exitCode: 0,
+    timedOut: false,
+    output: "",
+    ...patch,
+  });
+  const noCounts = { countSource: "exit_code", collected: undefined } as const;
+  const cases: [string, Partial<CheckCommandResult>, string | undefined][] = [
+    ["a clean pass", {}, undefined],
+    ["a pass with some skipped", { skipped: 2 }, undefined],
+    ["an exit-code pass", noCounts, undefined],
+    ["a timeout", { timedOut: true }, "timed out"],
+    ["a signal", { signal: "SIGKILL", exitCode: null }, "command did not pass"],
+    ["a failing exit", { exitCode: 1 }, "command did not pass"],
+    [
+      "truncated output without counts",
+      { ...noCounts, outputTruncated: true },
+      "output truncated without test counts",
+    ],
+    ["truncated output with counts", { outputTruncated: true }, undefined],
+    ["no tests collected", { collected: 0 }, "zero tests collected"],
+    ["every test skipped", { collected: 2, skipped: 2 }, "all tests skipped"],
+    [
+      "a known runner with no summary",
+      { argv: ["pytest"], ...noCounts },
+      "missing test summary",
+    ],
+    [
+      "a known runner, exit-code source, zero collected",
+      { argv: ["pytest"], countSource: "exit_code", collected: 0 },
+      "missing test summary",
+    ],
+    [
+      "a known runner, exit-code source, all skipped",
+      { argv: ["pytest"], countSource: "exit_code", collected: 2, skipped: 2 },
+      "missing test summary",
+    ],
+    [
+      "an unknown command, exit-code source, zero collected",
+      { countSource: "exit_code", collected: 0 },
+      "zero tests collected",
+    ],
+    [
+      "a timeout and a missing summary",
+      { argv: ["pytest"], ...noCounts, timedOut: true },
+      "timed out",
+    ],
+  ];
+  const project = mkdtempSync(join(tmpdir(), "check-ledger-"));
+  const store = new EvidenceStore(project);
+  try {
+    store.ledgerAdd({ kind: "change", task_id: "t", diff: "-a\n+b\n" });
+    for (const [name, patch, expected] of cases) {
+      const result = base(patch);
+      expect(
+        requiredCheckFailure(result, result.argv, cwd, treeDigest),
+        name,
+      ).toBe(expected);
+      expect(executionFailure(result, result.exitCode), name).toBe(expected);
+      // Record it with no rejection, so only the ledger's own rules decide.
+      const { command, ...execution } = result;
+      store.recordExecutedCheck(
+        {
+          task_id: "t",
+          command,
+          exit_code: result.exitCode ?? -1,
+          output: name,
+        },
+        execution,
+      );
+      expect(store.taskStatus("t").checks[0]!.passed, name).toBe(
+        expected === undefined,
+      );
+    }
+  } finally {
+    store.close();
+    rmSync(project, { recursive: true, force: true, maxRetries: 10 });
+  }
 });

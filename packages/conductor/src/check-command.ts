@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import {
+  executionFailure,
   killProcessGroup,
   type CheckExecution,
   type EvidenceStore,
@@ -237,33 +238,9 @@ export function requiredCheckFailure(
     return "cwd unavailable";
   }
   if (result.treeDigest !== treeDigest) return "tree digest mismatch";
-  if (result.timedOut) return "timed out";
-  if (result.signal !== null || result.exitCode !== 0)
-    return "command did not pass";
-  if (result.outputTruncated && result.countSource === "exit_code")
-    return "output truncated without test counts";
-  if (
-    result.countSource === "exit_code" &&
-    argv.some(
-      (part, index) =>
-        /(?:^|[/\\])(?:pytest|vitest|jest)(?:\.cmd|\.exe|\.[cm]?js|\.py)?$/.test(
-          part,
-        ) ||
-        (/(?:^|[/\\])cargo(?:\.exe)?$/.test(part) &&
-          argv[index + 1] === "test") ||
-        (/(?:^|[/\\])go(?:\.exe)?$/.test(part) &&
-          argv[index + 1] === "test" &&
-          argv.includes("-v")),
-    )
-  )
-    return "missing test summary";
-  if (result.collected === 0) return "zero tests collected";
-  if (
-    result.collected !== undefined &&
-    (result.skipped ?? 0) >= result.collected
-  )
-    return "all tests skipped";
-  return undefined;
+  // Timeout, signal, exit code, truncation, missing runner summary and
+  // empty-suite rules are shared with the ledger's statusOf.
+  return executionFailure(result, result.exitCode);
 }
 
 /**

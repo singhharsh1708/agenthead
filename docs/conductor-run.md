@@ -314,6 +314,10 @@ no fix rounds remain, it leaves the run `unverified` and exits 1;
 `reviewerVerdict` remains SHIP and `downgradeReason` explains the gate.
 With none configured, the existing reported-check policy remains unchanged and is
 labelled `reported_only`; configured runs use `checkPolicy: "executed"`.
+With required checks, the summary's `ledger` counts only checks that carry the
+executor's metadata (written for required checks and repro runs) and also needs a
+passing conductor run of every required command, so a check an agent recorded
+through the CLI or MCP cannot make it `verified`; see [executor-verified status](ledger.md#attested-or-executor-verified).
 
 The executor assigns `check_id` and captures argv, canonical cwd, before/after tree
 digests, exit code or signal, timeout, full stdout/stderr SHA-256 hashes and runner
@@ -658,8 +662,15 @@ Changes remain in the worktree when a run stops; there is no automatic rollback.
 
 ```sh
 agenthead ledger show --task run-<id>
-agenthead ledger status --task run-<id> --require
+agenthead ledger status --task run-<id> --require-executed
 ```
+
+`--require-executed` shows that the conductor ran the task's checks and they
+passed. It does not show that the run shipped: it counts repro runs and ignores
+the reviewer's verdict, so a BLOCKed run whose repro passed still passes it. For
+a merge or release gate, use the run's exit status (0 means SHIP) or
+`summary.status` together with `summary.ledger`. Scanner checks of security-fix
+tasks carry no executor metadata, so those tasks cannot pass it.
 
 The end-to-end tests invoke the built CLI with fake local adapters, real temporary
 Git worktrees and a local executable check. They cover SHIP, BLOCK/fix/SHIP,

@@ -25,8 +25,10 @@ import { migrate, schemaVersion } from "./migrations.js";
 import { ProjectMemory } from "./project-memory.js";
 import {
   VerificationLedger,
+  type CheckExecution,
   type LedgerEntry,
   type LedgerInput,
+  type StatusOptions,
   type TaskStatus,
 } from "./verification-ledger.js";
 
@@ -750,6 +752,18 @@ export class EvidenceStore {
     return this.ledger.add(input);
   }
 
+  /**
+   * Append an executed check with the metadata its executor captured. Only a
+   * runner that ran the command itself (the conductor) should call this;
+   * `ledgerAdd` never stores executor metadata.
+   */
+  recordExecutedCheck(
+    input: Parameters<VerificationLedger["recordExecutedCheck"]>[0],
+    execution: CheckExecution,
+  ): LedgerEntry {
+    return this.ledger.recordExecutedCheck(input, execution);
+  }
+
   /** Link a claim to a check recorded for the same task. */
   ledgerLink(claimId: number, checkId: number): LedgerEntry {
     return this.ledger.link(claimId, checkId);
@@ -763,10 +777,11 @@ export class EvidenceStore {
   /**
    * Verified only when the task has a change and every command run since the
    * last change last exited 0 as an executed check. Otherwise says why not, and
-   * lists the claims no passing check backs.
+   * lists the claims no passing check backs. With `requireExecutor`, only
+   * checks that carry executor metadata (the conductor's own runs) count.
    */
-  taskStatus(taskId: string): TaskStatus {
-    return this.ledger.status(taskId);
+  taskStatus(taskId: string, options?: StatusOptions): TaskStatus {
+    return this.ledger.status(taskId, options);
   }
 
   close(): void {

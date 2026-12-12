@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- Ledger: executor-verified status (issue #254). The `--require-executed` flag of
+  `agenthead ledger status`, the `require_executed` option of the MCP
+  `ledger_status` tool and `{ requireExecutor: true }` in core count only `executed` checks that
+  carry executor metadata, so a check recorded through `ledger add`, MCP or
+  `ledgerAdd` cannot verify a task or replace a failing conductor run. `--require`
+  is unchanged and is still the attested rule for the manual recipe. Executor
+  metadata can no longer be passed to `ledgerAdd` (it is ignored); the conductor
+  records it through the new `recordExecutedCheck(input, execution)`. With
+  `--required-check`, the run summary's `ledger` uses the executor-verified rule
+  and also needs a passing conductor run of every required command, since repro
+  runs carry executor metadata too; identical required argv lists are run once.
+  `--require-executed` proves the conductor ran these checks and they passed, not
+  that the run shipped: use the run's exit status with the summary for that. The store remains writable by code inside the
+  project; docs/ledger.md says what that does and does not defend.
+- Required checks: follow-ups from #253 (issue #255). Execution metadata is
+  rebuilt from its declared fields and every string in it is redacted before it
+  is serialized (and again on read), so an argv such as `PASSWORD=abc"def` no
+  longer breaks the `json_valid` constraint, and extra fields such as captured
+  output are no longer stored. Stored metadata that is malformed or from an older
+  version decodes to a check that cannot verify instead of throwing. The executor
+  rules (timeout, signal, exit code, truncation, missing runner summary, empty or
+  all-skipped suite) now live in one core function, `executionFailure`, used by
+  both `requiredCheckFailure` and `statusOf`; a record without `countSource`
+  fails closed, and a failing check's reason now names the rule it broke even
+  when no rejection was stored. The false comment about the CLI refusing executed checks is
+  corrected, and docs/ledger.md shows `ledger status --require` again.
+
 - Releases: attach the tarballs and `SHA256SUMS` every time (issue #192). The
   v0.2.0 release was published with no files because nothing in the repository
   built or attached them; that was done by hand afterwards. A new

@@ -293,6 +293,7 @@ async function status(args: string[], ctx: Context): Promise<void> {
   const { values, positionals } = parse(args, {
     task: { type: "string" },
     require: { type: "boolean" },
+    "require-executed": { type: "boolean" },
   });
   if (positionals.length > 0) {
     throw new UsageError("agenthead ledger status takes no arguments");
@@ -300,11 +301,20 @@ async function status(args: string[], ctx: Context): Promise<void> {
   const task = taskOption(values.task, "agenthead ledger status --task <id>");
   const store = openStore(ctx);
   try {
-    const result = store.taskStatus(task);
+    // --require-executed counts only checks the conductor ran itself (they
+    // carry executor metadata); a check recorded with `ledger add` does not.
+    const strict = values["require-executed"] === true;
+    const result = store.taskStatus(
+      task,
+      strict ? { requireExecutor: true } : undefined,
+    );
     emit(ctx, values.json, result, describeStatus(result));
-    // Status reports and exits 0 by default; --require makes it a gate.
-    if (values.require && !result.verified) {
-      throw new CommandError(`Task ${result.task_id} is not verified`);
+    // Status reports and exits 0 by default; --require and --require-executed
+    // make it a gate.
+    if ((values.require || strict) && !result.verified) {
+      throw new CommandError(
+        `Task ${result.task_id} is not verified${strict ? " by executor-run checks" : ""}`,
+      );
     }
   } finally {
     store.close();

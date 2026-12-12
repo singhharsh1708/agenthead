@@ -430,7 +430,12 @@ export async function runTask(
       argv.some((part) => typeof part !== "string" || part.includes("\0"))
     )
       throw new TypeError("requiredChecks must contain non-empty argv lists");
-  const requiredChecks = configuredChecks.map((argv) => [...argv]);
+  // The same argv twice would run the same check twice and add nothing.
+  const requiredChecks = [
+    ...new Map(
+      configuredChecks.map((argv) => [JSON.stringify(argv), [...argv]]),
+    ).values(),
+  ];
   const executedChecks: CheckCommandResult[] = [];
   if (!task.trim()) throw new TypeError("A non-empty task is required");
   const budgetTokens = options.budgetTokens ?? DEFAULT_BUDGET_TOKENS;
@@ -633,7 +638,51 @@ export async function runTask(
   let localization: Localization | undefined;
   let implementer: RunStep | undefined;
   let storageFailure = "";
-  let trustedLedger = store.taskStatus(taskId);
+  // The ledger entry (id and stored command) of each required check's latest
+  // conductor run, by position.
+  const requiredRuns = new Map<
+    number,
+    { id: number; command: string; passed: boolean }
+  >();
+  // With required checks only the conductor's own executor runs may verify the
+  // task (a check an agent recorded through the CLI or MCP carries no executor
+  // metadata and is ignored), and each required command must itself have a
+  // passing run since the last change: a reproduction run carries executor
+  // metadata too, but it is not a required check. Without required checks the
+  // ledger is read as it always was.
+  const ledgerStatus = (): TaskStatus => {
+    if (!requiredChecks.length) return store.taskStatus(taskId);
+    const status = store.taskStatus(taskId, { requireExecutor: true });
+    // statusOf keeps one check per command, so two required checks that share a
+    // command are satisfied by the same newest passing run: compare by command,
+    // and accept any passing check at least as new as the run recorded for it.
+    const missing = requiredChecks.filter((_argv, index) => {
+      const run = requiredRuns.get(index);
+      // A required check whose own latest run failed stays missing, even when
+      // another argv that joins to the same command string passed later.
+      return !(
+        run?.passed &&
+        status.checks.some(
+          (check) =>
+            check.passed && check.command === run.command && check.id >= run.id,
+        )
+      );
+    });
+    if (!missing.length) return status;
+    const commands = [...new Set(missing.map((argv) => argv.join(" ")))];
+    return {
+      ...status,
+      verified: false,
+      reasons: [
+        ...status.reasons,
+        ...commands.map(
+          (command) =>
+            `required check ${JSON.stringify(command)} has no passing conductor run after the last change`,
+        ),
+      ],
+    };
+  };
+  let trustedLedger = ledgerStatus();
   const checkEvidence = store
     .ledgerEntries(taskId)
     .filter((entry) => entry.kind === "check");
@@ -777,7 +826,7 @@ export async function runTask(
       attempts,
       ...(reproState ? { repro: reproState } : {}),
       protection,
-      ledger: storageFailure ? trustedLedger : store.taskStatus(taskId),
+      ledger: storageFailure ? trustedLedger : ledgerStatus(),
       ...(localization ? { localization } : {}),
     };
   }
@@ -884,7 +933,7 @@ export async function runTask(
     lastResult = undefined;
     const before = snapshot(cwd);
     const protectionBefore = protectionSnapshot(cwd, protectedGlobs);
-    trustedLedger = store.taskStatus(taskId);
+    trustedLedger = ledgerStatus();
     const storageBefore = snapshotStorage(dependencies.storageAuditRoot ?? cwd);
     const attempt: RunAttempt = {
       role: step.role,
@@ -1743,19 +1792,21 @@ export async function runTask(
   const exitOf = (result: ReproCommandResult) =>
     result.exitCode === null ? -1 : result.exitCode;
   const recordRun = (result: ReproCommandResult, text: string) => {
+    // Only the executor's own fields are stored: not the captured output or its
+    // evidence handle, which the ledger keeps separately as `output`.
     const { command, output, ...execution } = result;
     executedChecks.push(result);
-    const entry = store.ledgerAdd({
-      kind: "check",
-      task_id: taskId,
-      produced_by: "agenthead-conductor",
-      provenance: "executed",
-      command,
-      exit_code: exitOf(result),
+    const entry = store.recordExecutedCheck(
+      {
+        task_id: taskId,
+        produced_by: "agenthead-conductor",
+        command,
+        exit_code: exitOf(result),
+        output: output || "(no output)",
+        text: result.timedOut ? `${text} (timed out)` : text,
+      },
       execution,
-      output: output || "(no output)",
-      text: result.timedOut ? `${text} (timed out)` : text,
-    });
+    );
     checkEvidence.push(entry);
     return entry;
   };
@@ -1803,10 +1854,15 @@ export async function runTask(
         failure = `source tree audit failed: ${message(error)}`;
       }
       // Preserve completed evidence, including source-audit failures, before fixing.
-      for (const result of runs) {
+      runs.forEach((result, index) => {
         if (failure) result.rejection ??= failure;
-        recordRun(result, `required check, round ${fixRounds}`);
-      }
+        const entry = recordRun(result, `required check, round ${fixRounds}`);
+        requiredRuns.set(index, {
+          id: entry.id,
+          command: entry.command!,
+          passed: !result.rejection && result.exitCode === 0,
+        });
+      });
     }
     const rejected = runs.filter((result) => result.rejection);
     const reasons = [
