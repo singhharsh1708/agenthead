@@ -52,6 +52,9 @@ it.each(["absolute", "relative"])(
     if (pointer === "relative") {
       const path = join(worktree, ".git");
       const gitdir = readFileSync(path, "utf8").slice("gitdir: ".length).trim();
+      // Git marks this file hidden on Windows, where overwriting a hidden
+      // file in place fails with EPERM; replace it instead.
+      rmSync(path, { force: true });
       writeFileSync(
         path,
         `gitdir: ${relative(worktree, resolve(worktree, gitdir))}\r\n`,
