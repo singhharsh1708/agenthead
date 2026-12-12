@@ -56,6 +56,8 @@ function safeLink(path: string, source: string, target: string): boolean {
 /** An independent repository, including dirty/ignored files needed by checks. */
 export function verificationWorkspace(cwd: string): {
   cwd: string;
+  root: string;
+  sourceRoot: string;
   notes: string[];
   pythonCachePrefix: string;
   dispose(): void;
@@ -151,6 +153,8 @@ export function verificationWorkspace(cwd: string): {
     }
     return {
       cwd: join(target, relative(source, realpathSync.native(cwd))),
+      root: target,
+      sourceRoot: source,
       notes,
       pythonCachePrefix: join(directory, "pycache"),
       dispose,

@@ -27,6 +27,8 @@ export interface SwebenchRecord {
   resolved: boolean;
   /** Resolved, and any conductor verification also ended well (SHIP, repro verified). */
   verifiedSuccess: boolean;
+  /** Visible conductor checks were explicitly required; series labels carry the suffix too. */
+  requiredChecks?: true;
   /** USD priced from reported usage; zero for the oracle validation agents. */
   cost: number;
   inputTokens: number;
@@ -216,6 +218,8 @@ export interface SeriesSummary {
   budgetStopsResolved: number;
   /** Attempts whose implement call timed out leaving a patch that no review passed. */
   unverifiedPatches: number;
+  /** Final SHIPs rejected by required checks after fix rounds were exhausted. */
+  unverified: number;
   /** Attempts whose cost is a lower bound: usage was estimated, or a call timed out. */
   costLowerBoundAttempts: number;
   resolveRate: number;
@@ -362,6 +366,8 @@ export function summarizeSeries(
       (r) => r.stoppedOnBudget && isCredited(r),
     ).length,
     unverifiedPatches: records.filter((r) => r.unverifiedPatch).length,
+    unverified: records.filter((r) => r.conductorStatus === "unverified")
+      .length,
     costLowerBoundAttempts: records.filter((r) => isCostLowerBound(r)).length,
     resolveRate: attempts ? resolved / attempts : 0,
     resolveRateCi: clusteredBootstrap(tasks, (s) =>
@@ -768,21 +774,25 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
       "Tokens per second is output tokens over each call's wall time with model load and queueing taken out; an agent's own tool time is inside it, so it understates the model's decode speed. The equivalent cloud cost prices the local tokens at the pricing file's reference rate; it is what the same tokens would have cost, not money spent.",
     );
   const stopped = report.series.filter(
-    (s) => s.budgetStops || s.unverifiedPatches || s.costLowerBoundAttempts,
+    (s) =>
+      s.budgetStops ||
+      s.unverifiedPatches ||
+      s.unverified ||
+      s.costLowerBoundAttempts,
   );
   if (stopped.length)
     lines.push(
       "",
       "Attempts that did not end cleanly (their patches were still graded):",
       "",
-      "| Series | Stopped on budget | Stopped on budget with a resolved patch | Timed out with an unverified patch | Cost is a lower bound |",
-      "| --- | ---: | ---: | ---: | ---: |",
+      "| Series | Stopped on budget | Stopped on budget with a resolved patch | Timed out with an unverified patch | Required checks unverified | Cost is a lower bound |",
+      "| --- | ---: | ---: | ---: | ---: | ---: |",
       ...stopped.map(
         (s) =>
-          `| ${s.series} | ${s.budgetStops} | ${s.budgetStopsResolved} | ${s.unverifiedPatches} | ${s.costLowerBoundAttempts} |`,
+          `| ${s.series} | ${s.budgetStops} | ${s.budgetStopsResolved} | ${s.unverifiedPatches} | ${s.unverified ?? 0} | ${s.costLowerBoundAttempts} |`,
       ),
       "",
-      "A resolved patch from an attempt that stopped on the budget is not a verified success: the verifier never returned SHIP.",
+      "A resolved patch from an attempt that stopped on the budget is not a verified success: the verifier never returned SHIP. Required-check unverified attempts keep their harness result and cost, but never count as verified successes.",
     );
   if (report.paired.length) {
     lines.push(
@@ -908,7 +918,7 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
   lines.push(
     "",
     `Intervals: ${report.bootstrap.resamples.toLocaleString("en-US")} resamples, seed ${report.bootstrap.seed}. ${report.bootstrap.method}.`,
-    "A verified success is resolved by the harness and, for a team run, ended with a conductor SHIP and a verified repro when one was required; for a run with no conductor it equals resolved.",
+    "A verified success is resolved by the harness and, for a team run, ended with a conductor SHIP and a verified repro when one was required; for a run with no conductor it equals resolved. Opt-in runs labelled -required-checks also require the conductor's executed visible checks to pass; their unverified count records exhausted gate failures.",
     "",
   );
   return lines.join("\n");

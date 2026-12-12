@@ -409,7 +409,11 @@ rounds and fix rounds, plus verified successes and cost per verified success
 (all spend divided by attempts that passed the hidden check and ended with a
 conductor SHIP; with `--repro-command` on a team run, the verifier's repro must
 also have failed on base and passed after the change). Wall time covers agent work and final scoring; per-call
-timing excludes conductor's snapshot/copy overhead. Stopped runs stay labelled
+timing excludes conductor's snapshot/copy overhead. `checksPassedWhileBlocked`
+counts attempts whose hidden scoring check passed while the final conductor
+status was `block` or `unverified`, once per attempt. A recovered BLOCK that ends
+SHIP is excluded, as are failed hidden checks. This metric preserves the scoring
+result while exposing disagreements with review or the executed-check gate. Stopped runs stay labelled
 and may have unequal sample counts. Default limits are 100,000 tokens and two
 fix rounds per attempt (cache reads are excluded from the token budget), a
 1800-second conductor deadline (maximum 3600), and at most
@@ -828,7 +832,12 @@ intervals); a Pareto table of mean cost per attempt against resolve rate; tokens
 (input, cached, cache write and output kept apart) and wall time; and every
 instance's result. Cost is priced from reported usage, failed attempts included. A
 _verified success_ is resolved by the harness and, for a team run, also ended with
-a conductor SHIP and, when a repro was required, a verified repro.
+a conductor SHIP and, when a repro was required, a verified repro. This is the
+unchanged default when `required_checks: false` (or the local flag is omitted).
+With `required_checks: true` / `--require-visible-check`, verified success also
+requires the conductor's executed visible suite to pass before SHIP. These runs
+append `-required-checks` to the run label in metadata, attempts, graded records
+and reports, keeping their series separate from earlier measurements.
 
 ### Budget, time and what a run records
 
@@ -938,6 +947,7 @@ waits for the first.
 
 | Input                  | Default                                  | Meaning                                                                                              |
 | ---------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `required_checks`      | `false`                                  | Opt in to conductor-run visible checks; uses a separate `-required-checks` series                    |
 | `sample`               | `20`                                     | Instances in the seeded sample, stratified by repo                                                   |
 | `seed`                 | `3`                                      | Sample seed                                                                                          |
 | `repeats`              | `2`                                      | Attempts per instance and arm                                                                        |
@@ -998,6 +1008,27 @@ off, because the agents need Docker (below); the sandbox fix then matters only f
 the sandbox (the job fails if it does not work) and `off` skips it. Check the
 shard log for `Verifier sandbox: on` or `off`; the run records it as
 `verifierSandbox` in `run.json`, the report's config and each attempt.
+
+**Executed SHIP checks.** The workflow input `required_checks` defaults to `false`;
+only `true` adds `--require-visible-check`. Local runs use that flag to opt in.
+Team/single attempts then give the conductor a required visible repository suite in
+the instance image: Django's `tests/runtests.py`, SymPy's `bin/test`, or pytest
+for the other Verified repositories. These commands use no hidden test selectors,
+gold patch or evaluation script. Every SHIP needs an applicable executed pass;
+empty or all-skipped suites, failures and concurrent source edits trigger a fix
+round with bounded check output, then `unverified` when fix rounds are exhausted.
+Writes inside each disposable copy are allowed, and each check gets a fresh copy.
+`run.json` records the switch and attempt telemetry retains executor records and
+`checkPolicy`, alongside the reviewer verdicts. Graded records retain
+`requiredChecks: true`. SWE-bench reports count final `unverified` attempts in the
+`unverified` field and the “Required checks unverified” column, separately from
+`unverified_patch` timeouts. They retain their hidden harness result and cost and
+cannot count as verified successes. This is additional visible verification;
+hidden grading remains separate. The gate proves the conductor ran the command
+in a clean copy; it does not prove the project's runner (including
+`node_modules/.bin` or `.venv`) was untampered. Runner output such as test counts
+comes from project code.
+No stored-patch replay or live paired measurement of this gate has been run.
 
 **Running the repository's tests (`image_exec`).** The checkout the agents work in
 has none of the project's dependencies, so a verifier that can run commands still

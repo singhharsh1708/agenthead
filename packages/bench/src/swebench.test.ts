@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   PythonHelper,
   reproCommandFor,
+  visibleCheckCommandFor,
   gradeRunDir,
   cleanExecCheck,
   imageExecCheck,
@@ -921,6 +922,35 @@ describe("recordOf, run health", () => {
       ...extra,
     }) as unknown as Attempt["conductor"];
 
+  it("preserves legacy verified success and requires executed SHIP only when opted in", () => {
+    expect(
+      recordOf(
+        line({ conductor: conductor({ checkPolicy: "reported_only" }) }),
+        resolved,
+      ).verifiedSuccess,
+    ).toBe(true);
+    expect(recordOf(line({}), resolved).verifiedSuccess).toBe(true);
+    for (const status of ["ship", "unverified"]) {
+      const attempt = {
+        ...line({ conductor: conductor({ status, checkPolicy: "executed" }) }),
+        requiredChecks: true as const,
+      };
+      expect(recordOf(attempt, resolved)).toMatchObject({
+        requiredChecks: true,
+        verifiedSuccess: status === "ship",
+      });
+    }
+    expect(
+      recordOf(
+        {
+          ...line({ conductor: conductor({ checkPolicy: "reported_only" }) }),
+          requiredChecks: true,
+        },
+        resolved,
+      ).verifiedSuccess,
+    ).toBe(false);
+  });
+
   it("marks a budget stop, and a resolved patch from one is still not a verified success", () => {
     const record = recordOf(
       line({
@@ -1030,4 +1060,82 @@ describe("recordOf, run health", () => {
     const record = recordOf(line({ conductor: conductor({}) }), resolved);
     expect(JSON.stringify(record)).not.toMatch(/gold|FAIL_TO_PASS|test_patch/i);
   });
+});
+
+it.each([
+  ["django/django", ["python", "tests/runtests.py", "--verbosity", "2"]],
+  ["sympy/sympy", ["python", "bin/test", "-v"]],
+  ["pallets/flask", ["python", "-m", "pytest", "-v", "-p", "no:cacheprovider"]],
+])("requires the visible %s suite without grading selectors", (repo, argv) => {
+  const command = visibleCheckCommandFor(
+    { execPrefix: (id) => ["image", id, "--"] },
+    { instance_id: "example-1", repo } as never,
+  );
+  expect(command).toEqual(["image", "example-1", "--", ...argv]);
+});
+
+it("passes each instance's visible check to attempts and records the policy", async () => {
+  const helper = fakeHelper(root, ["a__a-1", "b__b-2"], newCalls());
+  const adapter = oracleAgent("empty", new Map());
+  const seen: unknown[] = [];
+  await run(helper, "empty", {
+    config: oracleConfig("empty", { agent: "observer" }),
+    requireVisibleCheck: true,
+    grade: false,
+    adapter: {
+      name: "observer",
+      async run(task, context) {
+        seen.push(context.config.requiredChecks);
+        return adapter.run(task, context);
+      },
+    },
+  });
+  expect(seen).toEqual([
+    ...Array(2).fill([
+      [
+        "fake-exec",
+        "a__a-1",
+        "--",
+        "python",
+        "-m",
+        "pytest",
+        "-v",
+        "-p",
+        "no:cacheprovider",
+      ],
+    ]),
+    ...Array(2).fill([
+      [
+        "fake-exec",
+        "b__b-2",
+        "--",
+        "python",
+        "-m",
+        "pytest",
+        "-v",
+        "-p",
+        "no:cacheprovider",
+      ],
+    ]),
+  ]);
+  expect(
+    JSON.parse(await readFile(join(root, "out", "run.json"), "utf8")),
+  ).toMatchObject({
+    requireVisibleCheck: true,
+    label: "empty-required-checks",
+  });
+  const lines = (await readFile(join(root, "out", "attempts.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as AttemptLine);
+  expect(lines).toHaveLength(4);
+  expect(
+    lines.every(
+      (line) => line.label === "empty-required-checks" && line.requiredChecks,
+    ),
+  ).toBe(true);
+  // A changed policy cannot silently resume the same directory and mix measurements.
+  await expect(run(helper, "empty", { grade: false })).rejects.toThrow(
+    "use another --out-dir",
+  );
 });

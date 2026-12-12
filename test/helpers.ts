@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { agentLaunch } from "@agenthead/core";
+import { agentLaunch, type CheckExecution } from "@agenthead/core";
 import {
   chmodSync,
   writeFileSync,
@@ -139,4 +139,24 @@ export async function waitForExit(
       await new Promise((done) => setTimeout(done, 50));
     }
   }
+}
+
+/** Executor-owned fields for ledger fixtures; never substitutes for a real check. */
+export function executionFixture(
+  overrides: Partial<CheckExecution> = {},
+): CheckExecution {
+  return {
+    check_id: "fixture-check",
+    argv: ["npm", "test"],
+    cwd: "/fixture",
+    treeDigest: "a".repeat(64),
+    afterDigest: "a".repeat(64),
+    signal: null,
+    timedOut: false,
+    stdoutHash: "b".repeat(64),
+    stderrHash: "c".repeat(64),
+    outputTruncated: false,
+    countSource: "exit_code",
+    ...overrides,
+  };
 }

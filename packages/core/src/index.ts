@@ -103,6 +103,7 @@ export type {
   RecoveryStats,
 } from "./evidence-store.js";
 export type {
+  CheckExecution,
   LedgerEntry,
   LedgerInput,
   LedgerKind,

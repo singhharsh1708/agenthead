@@ -98,6 +98,8 @@ export interface RunConfig {
   >;
   /** Team runs only: require a repro test that fails on base and passes after. */
   readonly repro?: ReproOptions;
+  /** Trusted commands run by the conductor before SHIP. */
+  readonly requiredChecks?: readonly (readonly string[])[];
   /** Attempt wall time: Codex defaults to 300s (max 600s), routed to 1800s (max 3600s). */
   readonly attemptTimeoutMs?: number;
   /** Codex total attempt cap, including both configurations; at most 100. */

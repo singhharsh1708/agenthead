@@ -103,6 +103,7 @@ export const help = `Usage: agenthead <command> [options]
                                           AGENTHEAD_AGENTS_MODULE also sets it. See docs/conductor-run.md.
       --require-repro                     Done needs a different model's repro test that fails
                                           on the base project and passes after the change
+      --required-check "<argv>"           Require a conductor-run check before SHIP (repeatable; no shell)
       --repro-command "<cmd {file}>"      How to run the repro (no shell), e.g. "npx vitest run {file}"
       --regression-command "<cmd>"        Optional suite; a pass on base must stay a pass
       --protected-tests <glob>            Test paths the implementer may not edit (repeatable;
@@ -117,8 +118,8 @@ export const help = `Usage: agenthead <command> [options]
       change   --diff-file <path|->  or  --diff-hash <h> --handle <handle>
       check    --command <c> --exit-code <n>
                --output-file <path|->  or  --output-hash <h> [--handle <handle>]
-      --provenance <observed|inferred|executed|reported>   Default by kind; only an executed
-                                          check can verify a task
+      --provenance <observed|inferred|executed|reported|imported>   Default by kind; only an
+                                          executed check can verify a task
   ledger show --task <id>                 List a task's ledger entries
   ledger status --task <id> [--require]   Verified only if the task has a change and every
                                           command run since the last change last passed;

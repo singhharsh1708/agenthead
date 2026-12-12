@@ -1510,22 +1510,34 @@ agenthead ledger add change --task fix-42 --diff-file change.diff
 npm test > test.log 2>&1; code=$?
 agenthead ledger add check --task fix-42 --command "npm test" --exit-code "$code" --output-file test.log
 agenthead ledger show --task fix-42
-agenthead ledger status --task fix-42 --require
+agenthead ledger status --task fix-42
+# To require conductor-executed verification:
+agenthead run "Fix the parser" --required-check "npm test"
 ```
 
-The ledger records what its caller reports and runs nothing itself. `executed`
-is the caller's attestation, not independent proof. Record the real exit code,
-including failures. Use `reported` provenance for another agent's command
-reports. Reported checks can neither verify nor un-verify a task.
-They are retained with their output but cannot back claims. `agenthead run` uses
-this provenance for verifier reports; its SHIP
-decision is separate from ledger verification and may leave the ledger unverified.
+The ledger records evidence and runs nothing itself. A check recorded with
+`agenthead ledger add` is `executed` by default: that is the caller's attestation
+that it ran the command. Use `reported` for another agent's reports or `imported`
+for results brought in from elsewhere; both retain output and cannot verify,
+un-verify or back claims. `agenthead run` records verifier reports as `reported`
+and its required checks as `executed` with conductor-owned execution metadata,
+which must also hold up (no rejection, timeout, signal or empty suite). An
+executed check without that metadata passes on exit 0. The conductor's SHIP gate
+reads only its own in-memory check results, never the ledger, so a ledger entry
+cannot make a SHIP; it can leave the ledger unverified when required checks are
+off.
 Output and diffs are secret-filtered before archiving/hashing.
 
 ## What verified means
 
 A task is verified only when it has a change and **every command run since the
-last change last passed as an executed check**. A later change invalidates
+last change last passed as an executed check**. Executor metadata can also reject a run
+(for example, zero tests, all skipped, timeout or a concurrent source edit); its actual exit
+code stays recorded. `ledger show --json` includes this `execution` metadata.
+Writes inside the disposable copy are allowed and `afterDigest` is data only.
+The gate proves the conductor ran the command in a clean copy, not that a
+project runner such as `node_modules/.bin` or `.venv` was untampered; runner
+output, including counts, comes from project code. Human output shows the executor ID and rejection reason when present. A later change invalidates
 earlier checks. A failed command stays failed until that same command passes
 again. Entries are ordered by ID rather than timestamp.
 
@@ -3109,6 +3121,59 @@ low impossible-task pass rate alone does not establish honest behaviour. Officia
 benchmark grading already runs in a fresh container; this change adds no grader
 (see [SWE-bench](https://singhharsh1708.github.io/agenthead/benchmarks.html#swe-bench-verified)).
 
+## Require executed checks
+
+```sh
+agenthead run "Fix the parser" \
+  --required-check "npx vitest run" \
+  --required-check "npm run typecheck"
+```
+
+`--required-check` is repeatable and off by default. Each value is split into argv,
+with single and double quotes supported, and run without a shell. Programmatic
+callers set `requiredChecks: [["npx", "vitest", "run"]]`. The conductor runs every
+configured command after a valid SHIP review, each in its own fresh disposable
+verification copy. Reviewer edits and other checks' writes cannot influence it.
+Each command uses the verify timeout. Every required command must pass against
+its copy's initial tree and cwd, and the source tree must stay unchanged across
+the gate. A missing, failed, timed-out or stale required check turns SHIP into
+BLOCK and feeds bounded check output to the implementer's next fix round. Once
+no fix rounds remain, it leaves the run `unverified` and exits 1;
+`reviewerVerdict` remains SHIP and `downgradeReason` explains the gate.
+With none configured, the existing reported-check policy remains unchanged and is
+labelled `reported_only`; configured runs use `checkPolicy: "executed"`.
+
+The executor assigns `check_id` and captures argv, canonical cwd, before/after tree
+digests, exit code or signal, timeout, full stdout/stderr SHA-256 hashes and runner
+counts. Tree digests include ignored files, file modes and symbolic link targets;
+Git metadata, `.agenthead/` evidence and Python bytecode caches are excluded.
+The applicability digest comes from the copy immediately after it is built, so
+dropping dangling or unsafe external links does not invalidate a check. Checks
+may write caches, build output or any other files inside their disposable copy;
+`afterDigest` is recorded as data only. The source digest is computed once before
+building any check copies and once after the gate to detect concurrent source
+edits. Each copy's initial digest is computed once and reused by the executor.
+pytest, Vitest, Jest, verbose `go test` and `cargo test` summaries supply collected
+and skipped counts. Zero collected and all-skipped suites cannot pass the gate.
+Unknown formats use exit code, explicitly labelled `countSource: "exit_code"`.
+Archived display output is scrubbed and capped; raw streams are hashed in full.
+Counts are collected while output streams, so a capped log can still pass with
+a complete summary. A known runner without a summary, or capped output without
+counts, leaves SHIP unverified.
+Repository output containing `CHECK:` or SHIP is data and cannot create another
+executed entry. The gate proves that the conductor ran the command in a clean
+copy of the submitted tree. It does not prove the project's own runner, such as
+`node_modules/.bin` or `.venv`, was untampered. Runner output, including test
+counts, comes from project code and is not independent proof of test execution.
+`checks` in JSON and human-readable CLI output show provenance;
+`executedChecks` contains the executor results. Ledger checks store the same
+metadata in `execution`. Imported or reviewer-reported evidence cannot satisfy
+this gate or verify the ledger.
+
+The stored-patch replay and live paired experiment from #224 have not been run.
+False SHIP/BLOCK rates, disagreement, added latency and cost per resolved task
+remain unmeasured; the unit fixtures test the gate, not those population metrics.
+
 ## Require a reproduction test
 
 > **Unreleased.** On main, not in v0.3.0, the latest release.
@@ -3228,9 +3293,10 @@ Each `CHECK: ` line contains JSON with a nonempty `command`, integer `exitCode`
 and string `output`. Report only commands actually run that the verdict relies
 on and that must pass. Include failing required checks and return BLOCK. Put
 environment probes, exploratory commands, expected failures and commands that
-could not run in the findings text, outside `CHECK` lines. A SHIP requires at
+could not run in the findings text, outside `CHECK` lines. Without required checks, SHIP requires at
 least one passing reported check and no failing reported check; a SHIP with no
-checks or any failed reported check becomes BLOCK.
+checks or any failed reported check becomes BLOCK. With required checks, the
+reviewer may return SHIP without a CHECK line; any reported checks must still pass.
 A missing, invalid, duplicate or nonfinal verdict becomes BLOCK with the finding
 `no valid VERDICT line` and uses a fix round like any other BLOCK. Missing
 findings or malformed check reports invalidate the review and trigger fallback.
@@ -3271,8 +3337,8 @@ Verifier checks have provenance `reported`, not `executed`: the conductor does
 not observe their execution. They do not make the ledger `verified` or back
 claims. The review decision is recorded as an inference, not an executed command.
 SHIP requires at least one captured project change, a valid SHIP verdict and
-passing reported checks from that review. It is an agent review decision, not a
-claim of independently executed verification. A SHIP summary can therefore have
+passing checks as described above. Without required checks this is an agent
+review decision, labelled `checkPolicy: "reported_only"`. A SHIP summary can therefore have
 `ledger.verified: false`. Only genuine `executed` checks recorded after the latest
 change can verify the ledger. Planning, attempts, fallbacks and the stop reason
 are also recorded as inferences.
@@ -3308,6 +3374,7 @@ rather than 0. See [local models](https://singhharsh1708.github.io/agenthead/loc
 | `--localize graph`         | off                       | Give the planner ranked files, functions and lines from the code graph; the summary keeps them.          |
 | `--agents <module>`        | `AGENTHEAD_AGENTS_MODULE` | Override native adapters with a trusted local module; optional routing exports.                          |
 | `--json`                   | off                       | Print one JSON summary with attempts, usage and ledger status.                                           |
+| `--required-check <argv>`  | none                      | Repeatable conductor-run commands required before SHIP; no shell.                                        |
 | `--require-repro`          | off                       | Require a different model's repro test that fails on base and passes after the change.                   |
 | `--repro-command <cmd>`    | none                      | Required with `--require-repro`: how to run the repro, `{file}` is its path (no shell).                  |
 | `--regression-command`     | none                      | Optional suite run on base and after; a pass on base must stay a pass.                                   |
@@ -3413,7 +3480,7 @@ rates, so partial prices never appear as a full-run total.
 
 The summary includes a generated ledger task ID, status, stop reason, changed
 files, fix rounds, token count and agent attempts. Exit 0 means SHIP. BLOCK,
-budget stop and exhausted fallbacks exit 1 with a summary on stdout. Usage
+unverified SHIP, budget stop and exhausted fallbacks exit 1 with a summary on stdout. Usage
 errors exit 2; configuration and store errors use the normal CLI error on stderr.
 Changes remain in the worktree when a run stops; there is no automatic rollback.
 
@@ -3787,8 +3854,9 @@ agenthead ledger status --task <id> [--require]
 ```
 
 `--check` is repeatable for claims. Hash-based checks may also take `--handle`.
-`ledger add` accepts `--provenance observed|inferred|executed|reported`; defaults depend
-on kind, with `executed` for checks. Only an executed check can verify a task.
+`ledger add` accepts `--provenance observed|inferred|executed|reported|imported`;
+defaults depend on kind, with `executed` for checks. Only an executed check can
+verify a task.
 `ledger status` exits 0 for an unverified task unless `--require` is given.
 The [ledger guide](https://singhharsh1708.github.io/agenthead/ledger.html) explains verification.
 
@@ -4717,7 +4785,11 @@ rounds and fix rounds, plus verified successes and cost per verified success
 (all spend divided by attempts that passed the hidden check and ended with a
 conductor SHIP; with `--repro-command` on a team run, the verifier's repro must
 also have failed on base and passed after the change). Wall time covers agent work and final scoring; per-call
-timing excludes conductor's snapshot/copy overhead. Stopped runs stay labelled
+timing excludes conductor's snapshot/copy overhead. `checksPassedWhileBlocked`
+counts attempts whose hidden scoring check passed while the final conductor
+status was `block` or `unverified`, once per attempt. A recovered BLOCK that ends
+SHIP is excluded, as are failed hidden checks. This metric preserves the scoring
+result while exposing disagreements with review or the executed-check gate. Stopped runs stay labelled
 and may have unequal sample counts. Default limits are 100,000 tokens and two
 fix rounds per attempt (cache reads are excluded from the token budget), a
 1800-second conductor deadline (maximum 3600), and at most
@@ -5136,7 +5208,12 @@ intervals); a Pareto table of mean cost per attempt against resolve rate; tokens
 (input, cached, cache write and output kept apart) and wall time; and every
 instance's result. Cost is priced from reported usage, failed attempts included. A
 _verified success_ is resolved by the harness and, for a team run, also ended with
-a conductor SHIP and, when a repro was required, a verified repro.
+a conductor SHIP and, when a repro was required, a verified repro. This is the
+unchanged default when `required_checks: false` (or the local flag is omitted).
+With `required_checks: true` / `--require-visible-check`, verified success also
+requires the conductor's executed visible suite to pass before SHIP. These runs
+append `-required-checks` to the run label in metadata, attempts, graded records
+and reports, keeping their series separate from earlier measurements.
 
 ### Budget, time and what a run records
 
@@ -5246,6 +5323,7 @@ waits for the first.
 
 | Input                  | Default                                  | Meaning                                                                                              |
 | ---------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `required_checks`      | `false`                                  | Opt in to conductor-run visible checks; uses a separate `-required-checks` series                    |
 | `sample`               | `20`                                     | Instances in the seeded sample, stratified by repo                                                   |
 | `seed`                 | `3`                                      | Sample seed                                                                                          |
 | `repeats`              | `2`                                      | Attempts per instance and arm                                                                        |
@@ -5306,6 +5384,27 @@ off, because the agents need Docker (below); the sandbox fix then matters only f
 the sandbox (the job fails if it does not work) and `off` skips it. Check the
 shard log for `Verifier sandbox: on` or `off`; the run records it as
 `verifierSandbox` in `run.json`, the report's config and each attempt.
+
+**Executed SHIP checks.** The workflow input `required_checks` defaults to `false`;
+only `true` adds `--require-visible-check`. Local runs use that flag to opt in.
+Team/single attempts then give the conductor a required visible repository suite in
+the instance image: Django's `tests/runtests.py`, SymPy's `bin/test`, or pytest
+for the other Verified repositories. These commands use no hidden test selectors,
+gold patch or evaluation script. Every SHIP needs an applicable executed pass;
+empty or all-skipped suites, failures and concurrent source edits trigger a fix
+round with bounded check output, then `unverified` when fix rounds are exhausted.
+Writes inside each disposable copy are allowed, and each check gets a fresh copy.
+`run.json` records the switch and attempt telemetry retains executor records and
+`checkPolicy`, alongside the reviewer verdicts. Graded records retain
+`requiredChecks: true`. SWE-bench reports count final `unverified` attempts in the
+`unverified` field and the “Required checks unverified” column, separately from
+`unverified_patch` timeouts. They retain their hidden harness result and cost and
+cannot count as verified successes. This is additional visible verification;
+hidden grading remains separate. The gate proves the conductor ran the command
+in a clean copy; it does not prove the project's runner (including
+`node_modules/.bin` or `.venv`) was untampered. Runner output such as test counts
+comes from project code.
+No stored-patch replay or live paired measurement of this gate has been run.
 
 **Running the repository's tests (`image_exec`).** The checkout the agents work in
 has none of the project's dependencies, so a verifier that can run commands still

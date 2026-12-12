@@ -35,6 +35,7 @@ it("holds read-only permissions and one run at a time", () => {
 it("offers the agreed inputs with their defaults", () => {
   const inputs = block("on");
   for (const [name, value] of [
+    ["required_checks", "false"],
     ["sample", "20"],
     ["seed", "3"],
     ["repeats", "2"],
@@ -242,6 +243,7 @@ it("runs the repository's tests in the instance image, checks that first, and ne
   );
   const run = workflow.slice(workflow.indexOf("- id: run"));
   expect(run).toContain('[ "$IMAGE_EXEC" = true ] && args+=(--image-exec)');
+  expect(run).toContain("--require-visible-check");
   // Docker is out of the Claude Code sandbox's reach: auto picks off for it, on is refused.
   const preflight = workflow.slice(
     workflow.indexOf("- id: preflight"),
@@ -256,4 +258,13 @@ it("runs the repository's tests in the instance image, checks that first, and ne
   );
   // The auto fallback does not blame the sandbox alone.
   expect(workflow).toContain("possibly because of the sandbox or the API");
+});
+
+it("requires visible checks only when explicitly opted in", () => {
+  const run = workflow.slice(workflow.indexOf("- id: run"));
+  expect(run).toContain("REQUIRED_CHECKS: ${{ inputs.required_checks }}");
+  expect(run).toContain(
+    '[ "$REQUIRED_CHECKS" = true ] && args+=(--require-visible-check)',
+  );
+  expect(run).toContain("args=(swebench run --agent team\n");
 });

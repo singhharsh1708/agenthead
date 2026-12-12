@@ -143,6 +143,9 @@ describe("agenthead-bench swebench run", () => {
       swebench(["run", "--agent", "gold", "--require-repro", ...dir]),
     ).rejects.toThrow("--require-repro needs --agent team");
     await expect(
+      swebench(["run", "--agent", "gold", "--require-visible-check", ...dir]),
+    ).rejects.toThrow("--require-visible-check needs --agent team or single");
+    await expect(
       swebench(["run", "--agent", "gold", "--localize", "x", ...dir]),
     ).rejects.toThrow("--localize must be graph");
     await expect(swebench(["report"])).rejects.toThrow("--run-dir");

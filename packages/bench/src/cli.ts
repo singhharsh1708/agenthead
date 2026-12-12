@@ -191,6 +191,7 @@ swebench run takes the same agent, routing, pricing, budget and pack options, pl
   --localize graph                     Rank the pack with graph localization (indexes each checkout)
   --require-repro                      Team, experimental and not model-tested: the verifier's repro
                                        runs in the instance's Docker image
+  --require-visible-check              Team/single: require the conductor to run the visible suite in the instance image before SHIP
   --image-exec                         Experimental, not model-tested, off by default: tell the agents
                                        how to run code in the instance's image (through a wrapper
                                        script, with their changes applied). Claude Code's sandbox
@@ -371,6 +372,7 @@ export async function runCli(
       arms: { type: "string" },
       localize: { type: "string" },
       "require-repro": { type: "boolean", default: false },
+      "require-visible-check": { type: "boolean", default: false },
       "image-exec": { type: "boolean", default: false },
       "keep-grading-logs": { type: "boolean", default: false },
       label: { type: "string" },
@@ -588,6 +590,10 @@ export async function runCli(
   if (swebench && !isRoutedAgent(agent) && !isOracleAgent(agent))
     throw new Error(
       `swebench supports --agent team or single, and the validation agents ${ORACLE_AGENTS.join(", ")}: the other agents get a task check that does not exist here, as the official harness grades after the run`,
+    );
+  if (values["require-visible-check"] && !isRoutedAgent(agent))
+    throw new Error(
+      "--require-visible-check needs --agent team or single: only the conductor runs required checks",
     );
   if (values["require-repro"] && agent !== "team")
     throw new Error(
@@ -933,6 +939,7 @@ export async function runCli(
         requireRepro: values["require-repro"] || reproTemplate !== undefined,
         ...(reproTemplate ? { reproCommand: reproTemplate } : {}),
         imageExec: values["image-exec"],
+        requireVisibleCheck: values["require-visible-check"],
         keepGradingLogs: values["keep-grading-logs"],
         grade: !values["no-grade"],
         buildWorkers: count("--build-workers", values["build-workers"]),

@@ -71,6 +71,8 @@ export interface RoutedTelemetry {
   protection?: RunSummary["protection"];
   /** Present only when the run required a reproduction test. */
   repro?: ReproSummary;
+  checkPolicy?: RunSummary["checkPolicy"];
+  executedChecks?: RunSummary["executedChecks"];
   /** Present when a call's output named grading-only data (see RunConfig.leakGuard). */
   contamination?: string[];
   calls: (RunAttempt & {
@@ -479,6 +481,9 @@ export class RoutedAgentAdapter implements AgentAdapter {
           ? { roleTimeoutsMs: config.roleTimeoutsMs }
           : {}),
         ...(config.repro ? { repro: config.repro } : {}),
+        ...(config.requiredChecks
+          ? { requiredChecks: config.requiredChecks }
+          : {}),
       },
       {
         adapters,
@@ -545,6 +550,8 @@ export class RoutedAgentAdapter implements AgentAdapter {
           }
         : {}),
       ...(summary.repro ? { repro: summary.repro } : {}),
+      checkPolicy: summary.checkPolicy,
+      executedChecks: summary.executedChecks,
       ...(contamination.length ? { contamination } : {}),
       calls,
     };

@@ -810,3 +810,58 @@ it("accepts protection options without requiring a repro and records the overrid
     store.close();
   }
 });
+
+it("requires every repeatable --required-check and exposes both provenances in JSON", () => {
+  writeFileSync(
+    join(project, "check.mjs"),
+    'import {readFileSync} from "node:fs"; if (readFileSync("result.txt", "utf8").trim() !== "ready") process.exit(1); console.log("1 passed");',
+  );
+  const { summary } = run({}, [
+    "--required-check",
+    `"${process.execPath}" check.mjs`,
+    "--required-check",
+    `"${process.execPath}" -e 'process.exitCode=0'`,
+  ]);
+  expect(summary).toMatchObject({
+    status: "ship",
+    checkPolicy: "executed",
+    ledger: { verified: true },
+  });
+  expect(summary.checks?.map((check) => check.provenance)).toEqual([
+    "reported",
+    "executed",
+    "executed",
+  ]);
+  expect(summary.executedChecks).toHaveLength(2);
+});
+
+it("prints reported and executed provenance and returns a failing exit for unverified SHIP", () => {
+  writeFileSync(join(tools, "config.json"), "{}");
+  const result = spawnSync(
+    process.execPath,
+    [
+      bin,
+      "run",
+      "Fix result",
+      "--agents",
+      join(tools, "agents.mjs"),
+      "--required-check",
+      `"${process.execPath}" -e 'console.log("Tests: 0 total")'`,
+    ],
+    { cwd: project, encoding: "utf8", env: { PATH: process.env.PATH } },
+  );
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe("");
+  expect(result.stdout).toContain("UNVERIFIED:");
+  expect(result.stdout).toContain("Check [reported]");
+  expect(result.stdout).toContain("Check [executed]");
+  expect(result.stdout).toContain("zero tests collected");
+});
+
+it.each(["", "'unfinished", '""'])(
+  "rejects an invalid required check %j before dispatch",
+  (command) => {
+    const result = invoke(["task", "--required-check", command]);
+    expect(result.code).toBe(2);
+  },
+);

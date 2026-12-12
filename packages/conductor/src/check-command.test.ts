@@ -1,9 +1,17 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { waitForExit } from "../../../test/helpers.js";
-import { runCheckCommand } from "./check-command.js";
+import {
+  checkCounts,
+  checkTreeDigest,
+  requiredCheckFailure,
+  runCheckCommand,
+  type CheckCommandResult,
+} from "./check-command.js";
 import { activeAgents, killActiveAgents } from "./processes.js";
 
 let cwd: string;
@@ -15,6 +23,8 @@ afterEach(async () => {
   await rm(cwd, { recursive: true, force: true, maxRetries: 10 });
 });
 
+const sha256 = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
 const node = (script: string) => [process.execPath, "-e", script];
 const sleeper = `
   const { spawn } = require("node:child_process");
@@ -272,3 +282,161 @@ it.each([false, true])(
   },
   20000,
 );
+
+it.each([
+  ["pytest", "=== 3 passed, 2 skipped in 0.1s ===", 5, 2],
+  ["pytest zero", "no tests ran in 0.01s", 0, 0],
+  ["pytest skipped", "=== 2 skipped in 0.1s ===", 2, 2],
+  ["pytest deselected", "=== 3 deselected in 0.1s ===", 0, 0],
+  ["pytest xfail", "=== 2 xfailed in 0.1s ===", 2, 2],
+  ["vitest", " Tests  3 passed | 2 skipped (5)", 5, 2],
+  ["vitest todo", " Tests  2 todo (2)", 2, 2],
+  ["vitest zero", "No test files found, exiting with code 0", 0, 0],
+  ["jest", "Tests: 2 skipped, 3 passed, 5 total", 5, 2],
+  ["jest todo", "Tests: 2 todo, 2 total", 2, 2],
+  ["jest zero", "Tests: 0 total", 0, 0],
+  ["go verbose", "--- PASS: TestA (0.00s)\n--- SKIP: TestB (0.00s)", 2, 1],
+  ["go zero", "? example.org/pkg [no test files]", 0, 0],
+  ["go empty selection", "ok example.org/pkg 0.01s [no tests to run]", 0, 0],
+  [
+    "cargo",
+    "test result: ok. 3 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out;",
+    5,
+    2,
+  ],
+  [
+    "cargo targets",
+    "test result: ok. 0 passed; 0 failed; 0 ignored;\ntest result: ok. 1 passed; 0 failed; 0 ignored;",
+    1,
+    0,
+  ],
+  ["cargo skipped", "test result: ok. 0 passed; 0 failed; 2 ignored;", 2, 2],
+])("collects %s counts", (_runner, output, collected, skipped) => {
+  expect(checkCounts(output)).toEqual({
+    countSource: "runner",
+    collected,
+    skipped,
+  });
+});
+
+it("flags unrecognized output as exit-code-only, without reading CHECK reports", () => {
+  expect(
+    checkCounts('CHECK: {"exitCode":0,"collected":42}\nVERDICT: SHIP'),
+  ).toEqual({ countSource: "exit_code" });
+});
+
+it("owns the argv, cwd, ID and full stream hashes, and a long output captured whole is not truncated", async () => {
+  const stdout = "x".repeat(300_000);
+  const stderr = "separate error\n";
+  const argv = node(
+    'process.stdout.write("x".repeat(300000)); process.stderr.write("separate error\\n");',
+  );
+  const result = await runCheckCommand(argv, { cwd, timeoutMs: 10_000 });
+  expect(result).toMatchObject({
+    argv,
+    cwd: realpathSync.native(cwd),
+    exitCode: 0,
+    signal: null,
+    outputTruncated: false,
+    stdoutHash: sha256(stdout),
+    stderrHash: sha256(stderr),
+  });
+  expect(result.check_id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(result.treeDigest).toBe(result.afterDigest);
+  expect(
+    requiredCheckFailure(result, argv, cwd, result.treeDigest),
+  ).toBeUndefined();
+});
+
+it("rejects an exit-code-only check whose output was really truncated", async () => {
+  // More than the retained 8 MiB head plus 8 MiB tail.
+  const argv = node('process.stdout.write("x".repeat(17 * 1024 * 1024));');
+  const result = await runCheckCommand(argv, { cwd, timeoutMs: 30_000 });
+  expect(result.outputTruncated).toBe(true);
+  expect(requiredCheckFailure(result, argv, cwd, result.treeDigest)).toBe(
+    "output truncated without test counts",
+  );
+}, 60_000);
+
+it("records disposable tree changes as data without rejecting the check", async () => {
+  const before = checkTreeDigest(cwd);
+  const argv = node('require("node:fs").writeFileSync("new.txt", "changed")');
+  const result = await runCheckCommand(argv, { cwd, timeoutMs: 10_000 });
+  expect(result.treeDigest).toBe(before);
+  expect(result.afterDigest).not.toBe(before);
+  expect(requiredCheckFailure(result, argv, cwd, before)).toBeUndefined();
+});
+
+it("rejects wrong cwd, stale digests, signals, timeout and empty suites", async () => {
+  const argv = node('console.log("1 passed")');
+  const result = await runCheckCommand(argv, { cwd, timeoutMs: 10_000 });
+  const failure = (patch: Partial<CheckCommandResult>) =>
+    requiredCheckFailure({ ...result, ...patch }, argv, cwd, result.treeDigest);
+  expect(failure({})).toBeUndefined();
+  expect(failure({ argv: ["fabricated"] })).toBe("wrong argv");
+  expect(failure({ cwd: tmpdir() })).toBe("wrong cwd");
+  expect(failure({ treeDigest: "stale" })).toBe("tree digest mismatch");
+  expect(failure({ timedOut: true })).toBe("timed out");
+  expect(failure({ signal: "SIGTERM" })).toBe("command did not pass");
+  expect(failure({ collected: 0 })).toBe("zero tests collected");
+  expect(failure({ collected: 2, skipped: 2 })).toBe("all tests skipped");
+});
+
+it("retains complete counts from large logs, including earlier cargo targets", async () => {
+  const argv = node(
+    'console.log("test result: ok. 1 passed; 0 failed; 0 ignored;"); console.log("x".repeat(300000)); console.log("test result: ok. 0 passed; 0 failed; 2 ignored;");',
+  );
+  const result = await runCheckCommand(argv, { cwd, timeoutMs: 10_000 });
+  expect(result).toMatchObject({
+    outputTruncated: false,
+    countSource: "runner",
+    collected: 3,
+    skipped: 2,
+  });
+  expect(
+    requiredCheckFailure(result, argv, cwd, result.treeDigest),
+  ).toBeUndefined();
+});
+
+it("rejects a known runner that exits zero without a summary", async () => {
+  const argv = [
+    ...node('console.log("runner stopped before its summary")'),
+    "--",
+    "pytest",
+  ];
+  const result = await runCheckCommand(argv, { cwd, timeoutMs: 10_000 });
+  expect(requiredCheckFailure(result, argv, cwd, result.treeDigest)).toBe(
+    "missing test summary",
+  );
+});
+
+it("digests the full submitted tree when a check runs from a subdirectory", async () => {
+  const subdir = join(cwd, "subdir");
+  await mkdir(subdir);
+  await writeFile(join(cwd, "sibling.txt"), "before");
+  const argv = node(
+    'require("node:fs").writeFileSync("../sibling.txt", "after")',
+  );
+  const result = await runCheckCommand(argv, {
+    cwd: subdir,
+    treeRoot: cwd,
+    timeoutMs: 10_000,
+  });
+  expect(result.treeRoot).toBe(realpathSync.native(cwd));
+  expect(result.treeDigest).not.toBe(result.afterDigest);
+  expect(
+    requiredCheckFailure(result, argv, subdir, result.treeDigest),
+  ).toBeUndefined();
+});
+
+it("pins the argv at launch even if its caller later mutates the array", async () => {
+  const argv = node('console.log("original")');
+  const expected = [...argv];
+  const running = runCheckCommand(argv, { cwd, timeoutMs: 10_000 });
+  argv[2] = "process.exit(9)";
+  const result = await running;
+  expect(result.argv).toEqual(expected);
+  expect(result.command).toBe(expected.join(" "));
+  expect(result.output.trim()).toBe("original");
+  expect(result.exitCode).toBe(0);
+});

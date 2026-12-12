@@ -24,6 +24,7 @@ import {
   type RoutingDecision,
   type RoutingRole,
   type TaskStatus,
+  type LedgerEntry,
 } from "@agenthead/core";
 import {
   DEFAULT_TIMEOUT_MS,
@@ -67,7 +68,12 @@ import {
   isLink,
   type ProtectionSummary,
 } from "./protection.js";
-import { runCheckCommand } from "./check-command.js";
+import {
+  checkTreeDigest,
+  requiredCheckFailure,
+  runCheckCommand,
+  type CheckCommandResult,
+} from "./check-command.js";
 import {
   DEFAULT_PROTECTED_GLOBS,
   DEFAULT_REPRO_TIMEOUT_MS,
@@ -172,6 +178,8 @@ export interface RunTaskOptions {
    * fail on the base project and pass after the change.
    */
   repro?: ReproOptions;
+  /** Trusted argv lists the conductor must run before honouring SHIP. */
+  requiredChecks?: readonly (readonly string[])[];
   /** Replaces the default test globs; runner configuration is always audited. */
   protectedGlobs?: readonly string[];
   /** Permit protected edits, recording the override and each edit as evidence. */
@@ -309,7 +317,8 @@ export interface RunSummary {
    * "unverified_patch": an implement call timed out but left a patch, and no
    * review passed it. It is not "failed": the patch exists and can be graded.
    */
-  status: "ship" | "block" | "budget" | "failed" | "unverified_patch";
+  status:
+    "ship" | "block" | "budget" | "failed" | "unverified_patch" | "unverified";
   reason: string;
   plan: string;
   findings: string;
@@ -359,6 +368,10 @@ export interface RunSummary {
   repro?: ReproSummary;
   protection: ProtectionSummary;
   ledger: TaskStatus;
+  /** Older runs without this field used reported_only. */
+  checkPolicy?: "reported_only" | "executed";
+  executedChecks?: CheckCommandResult[];
+  checks?: LedgerEntry[];
   /** The graph candidates the planner was given; present only when they were. */
   localization?: Localization;
 }
@@ -408,6 +421,17 @@ export async function runTask(
   dependencies: RunDependencies,
 ): Promise<RunSummary> {
   const { task, cwd } = options;
+  const configuredChecks = options.requiredChecks ?? [];
+  for (const argv of configuredChecks)
+    if (
+      !Array.isArray(argv) ||
+      !argv.length ||
+      !argv[0]?.trim() ||
+      argv.some((part) => typeof part !== "string" || part.includes("\0"))
+    )
+      throw new TypeError("requiredChecks must contain non-empty argv lists");
+  const requiredChecks = configuredChecks.map((argv) => [...argv]);
+  const executedChecks: CheckCommandResult[] = [];
   if (!task.trim()) throw new TypeError("A non-empty task is required");
   const budgetTokens = options.budgetTokens ?? DEFAULT_BUDGET_TOKENS;
   const implementReserve =
@@ -610,6 +634,9 @@ export async function runTask(
   let implementer: RunStep | undefined;
   let storageFailure = "";
   let trustedLedger = store.taskStatus(taskId);
+  const checkEvidence = store
+    .ledgerEntries(taskId)
+    .filter((entry) => entry.kind === "check");
   const fallbackLog: NonNullable<RunSummary["fallbacks"]> = [];
   // A failed local choice waits here for the next call of its role, which records it ran because of it.
   const pendingFallback = new Map<RoutingRole, (typeof fallbackLog)[number]>();
@@ -720,6 +747,9 @@ export async function runTask(
       });
     return {
       taskId,
+      checkPolicy: requiredChecks.length ? "executed" : "reported_only",
+      executedChecks,
+      checks: checkEvidence,
       cooldowns,
       status,
       reason: clean(reason),
@@ -1477,20 +1507,22 @@ export async function runTask(
             throw new Error("Verifier returned an empty review");
           const review = parseReview(responseText(result.finalMessage));
           for (const check of review.checks) {
-            store.ledgerAdd({
-              kind: "check",
-              provenance: "reported",
-              task_id: taskId,
-              produced_by: step.agent,
-              command: check.command,
-              exit_code: check.exitCode,
-              output: check.output,
-              text: "Verifier-reported command result",
-            });
+            checkEvidence.push(
+              store.ledgerAdd({
+                kind: "check",
+                provenance: "reported",
+                task_id: taskId,
+                produced_by: step.agent,
+                command: check.command,
+                exit_code: check.exitCode,
+                output: check.output,
+                text: "Verifier-reported command result",
+              }),
+            );
           }
           if (
             review.verdict === "SHIP" &&
-            (!review.checks.length ||
+            ((!requiredChecks.length && !review.checks.length) ||
               review.checks.some((check) => check.exitCode !== 0))
           ) {
             review.verdict = "BLOCK";
@@ -1710,16 +1742,86 @@ export async function runTask(
   };
   const exitOf = (result: ReproCommandResult) =>
     result.exitCode === null ? -1 : result.exitCode;
-  const recordRun = (result: ReproCommandResult, text: string) =>
-    store.ledgerAdd({
+  const recordRun = (result: ReproCommandResult, text: string) => {
+    const { command, output, ...execution } = result;
+    executedChecks.push(result);
+    const entry = store.ledgerAdd({
       kind: "check",
       task_id: taskId,
       produced_by: "agenthead-conductor",
-      command: result.command,
+      provenance: "executed",
+      command,
       exit_code: exitOf(result),
-      output: result.output || "(no output)",
+      execution,
+      output: output || "(no output)",
       text: result.timedOut ? `${text} (timed out)` : text,
     });
+    checkEvidence.push(entry);
+    return entry;
+  };
+
+  /** Each check gets its own copy; only edits to the source invalidate the gate. */
+  async function requiredCheckGate(): Promise<string | undefined> {
+    const sourceRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+    const sourceBefore = checkTreeDigest(sourceRoot);
+    const runs: CheckCommandResult[] = [];
+    let failure: string | undefined;
+    try {
+      for (const argv of requiredChecks) {
+        const workspace = verificationWorkspace(cwd);
+        try {
+          // Dropped escaping links make the copy intentionally differ from source.
+          const treeDigest = checkTreeDigest(workspace.root);
+          const result = await runCheckCommand(argv, {
+            cwd: workspace.cwd,
+            treeRoot: workspace.root,
+            treeDigest,
+            timeoutMs: roleTimeouts.verify,
+          });
+          result.rejection = requiredCheckFailure(
+            result,
+            argv,
+            workspace.cwd,
+            treeDigest,
+          );
+          runs.push(result);
+        } finally {
+          workspace.dispose();
+        }
+      }
+    } catch (error) {
+      failure = `required checks could not complete: ${message(error)}`;
+    } finally {
+      try {
+        if (checkTreeDigest(sourceRoot) !== sourceBefore)
+          failure = "source tree digest mismatch after checks";
+      } catch (error) {
+        failure = `source tree audit failed: ${message(error)}`;
+      }
+      // Preserve completed evidence, including source-audit failures, before fixing.
+      for (const result of runs) {
+        if (failure) result.rejection ??= failure;
+        recordRun(result, `required check, round ${fixRounds}`);
+      }
+    }
+    const rejected = runs.filter((result) => result.rejection);
+    const reasons = [
+      failure,
+      ...rejected.map((result) => `${result.command}: ${result.rejection}`),
+    ]
+      .filter(Boolean)
+      .join("\n");
+    if (!reasons) return undefined;
+    // Preserve the rejection reason as well as the bounded tail of runner output.
+    return `${messageTail(reasons, SHORT_TASK_DIFF_BYTES / 2)}\n${messageTail(
+      rejected.map((result) => result.output).join("\n"),
+      SHORT_TASK_DIFF_BYTES / 2,
+    )}`;
+  }
 
   function authorPrompt(problem: string): string {
     const command = renderCommand(
@@ -2085,7 +2187,12 @@ export async function runTask(
         "verify",
         compose(
           "verify",
-          VERIFY_INSTRUCTION,
+          requiredChecks.length
+            ? VERIFY_INSTRUCTION.replace(
+                "SHIP requires at least one passing reported CHECK and no failing reported CHECK.",
+                "The conductor will run required checks itself before honouring SHIP. No reported CHECK is needed, but any reported CHECK must pass.",
+              )
+            : VERIFY_INSTRUCTION,
           "",
           `\n\nImplementer: ${implementer.agent}/${implementer.model}\nChanged files: ${[...changedFiles].join(", ")}${leanDiff("verify")}${protectionNote}\n${report}`,
         ),
@@ -2094,17 +2201,37 @@ export async function runTask(
       const review = verified.review!;
       findings = clean(review.findings);
       if (review.verdict === "SHIP") {
-        if (reproState) reproState.outcome = "verified";
-        return finish(
-          "ship",
-          `${
-            selfVerification
-              ? "Self-verifier returned SHIP (fresh call)"
-              : repro
-                ? "Independent verifier returned SHIP; the repro failed on base and passes after the change"
-                : "Independent verifier returned SHIP"
-          }${partialPatch ? "; the implement call had timed out, so the verifier reviewed a possibly partial patch" : ""}`,
-        );
+        if (requiredChecks.length) {
+          let failure: string | undefined;
+          try {
+            failure = await requiredCheckGate();
+          } catch (error) {
+            failure = `required checks could not complete: ${message(error)}`;
+          }
+          if (failure) {
+            const attempt = attempts.at(-1)!;
+            attempt.verdict = "BLOCK";
+            attempt.downgradeReason = failure;
+            findings += `\n${failure}`;
+            if (fixRounds >= maxRounds)
+              return finish("unverified", `SHIP unverified: ${failure}`);
+            // Feed the conductor's bounded check output into the normal BLOCK fix loop.
+            review.verdict = "BLOCK";
+          }
+        }
+        if (review.verdict === "SHIP") {
+          if (reproState) reproState.outcome = "verified";
+          return finish(
+            "ship",
+            `${
+              selfVerification
+                ? "Self-verifier returned SHIP (fresh call)"
+                : repro
+                  ? "Independent verifier returned SHIP; the repro failed on base and passes after the change"
+                  : "Independent verifier returned SHIP"
+            }${partialPatch ? "; the implement call had timed out, so the verifier reviewed a possibly partial patch" : ""}`,
+          );
+        }
       }
       if (fixRounds >= maxRounds)
         return finish(

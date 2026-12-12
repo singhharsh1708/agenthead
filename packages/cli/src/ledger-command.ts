@@ -29,6 +29,7 @@ const provenances = [
   "inferred",
   "executed",
   "reported",
+  "imported",
 ] as const satisfies readonly LedgerProvenance[];
 
 const addOptions = {
@@ -197,7 +198,7 @@ function describeEntry(entry: LedgerEntry): string {
   const head = `#${entry.id} ${entry.kind} (${entry.provenance})`;
   switch (entry.kind) {
     case "check":
-      return `${head} ${entry.command} exited ${entry.exit_code}, output ${entry.output_hash!.slice(0, 12)}`;
+      return `${head} ${entry.command} exited ${entry.exit_code}, output ${entry.output_hash!.slice(0, 12)}${entry.execution ? `; check_id ${entry.execution.check_id}${entry.execution.rejection ? `; ${entry.execution.rejection}` : ""}` : ""}`;
     case "change": {
       const note = entry.text === null ? "" : ` ${entry.text}`;
       return `${head}${note} diff ${entry.diff_hash!.slice(0, 12)}`;
