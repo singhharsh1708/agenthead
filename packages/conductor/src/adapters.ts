@@ -171,7 +171,7 @@ export interface RunResult {
   usageLowerBound?: true;
   /** Paths whose Git status changed during the run, relative to cwd. */
   changedFiles: string[];
-  /** Final assistant text (stdout fallback), capped at 256 KiB with a marker. */
+  /** Final assistant text (last-message file or stdout), capped at 256 KiB with a marker. */
   finalMessage: string;
   stdoutTail: string;
   stderrTail: string;
@@ -516,6 +516,7 @@ class UsageReader {
   #modelUsage?: TokenUsage;
   #raw?: Record<string, unknown>;
   #failure?: string;
+  lastEventTypes: string[] = [];
   incomplete = false;
   exactModels: string[] = [];
   cliVersion?: string;
@@ -561,6 +562,16 @@ class UsageReader {
       const event = object(JSON.parse(text));
       if (!event) return;
       this.#events ||= typeof event.type === "string";
+      if (this.kind === "codex" && typeof event.type === "string") {
+        const item = object(event.item);
+        const type = event.type.slice(0, 80);
+        this.lastEventTypes.push(
+          typeof item?.type === "string"
+            ? `${type}:${item.type.slice(0, 80)}`
+            : type,
+        );
+        if (this.lastEventTypes.length > 10) this.lastEventTypes.shift();
+      }
       if (typeof event.model === "string") this.exactModels = [event.model];
       if (typeof event.cli_version === "string")
         this.cliVersion = event.cli_version;
@@ -850,6 +861,22 @@ export class NativeAdapter implements AgentAdapter {
   }
 
   async #execute(options: RunOptions): Promise<RunResult> {
+    if (this.kind !== "codex") return this.#executeProcess(options);
+    const directory = await mkdtemp(join(tmpdir(), "agenthead-codex-output-"));
+    try {
+      return await this.#executeProcess(
+        options,
+        join(directory, "last-message.txt"),
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true, maxRetries: 5 });
+    }
+  }
+
+  async #executeProcess(
+    options: RunOptions,
+    lastMessagePath?: string,
+  ): Promise<RunResult> {
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     if (
       !Number.isSafeInteger(timeoutMs) ||
@@ -909,6 +936,7 @@ export class NativeAdapter implements AgentAdapter {
         ? { ...options, permissions: "read-only", allowBash: false }
         : options,
     );
+    if (lastMessagePath) argv.splice(1, 0, "-o", lastMessagePath);
     if (wantsSandboxedBash && !sandboxConfirmed) {
       argv.push("--disallowedTools", "Bash");
       stderr.append(
@@ -996,6 +1024,32 @@ export class NativeAdapter implements AgentAdapter {
         "\nGit status unavailable (non-Git cwd or failed snapshot); changedFiles is empty.\n",
       );
     let usage = reader.finish();
+    let finalMessage = reader.finalMessage;
+    if (lastMessagePath) {
+      try {
+        const handle = await open(lastMessagePath, "r");
+        try {
+          const buffer = Buffer.alloc(FINAL_MESSAGE_BYTES + 4);
+          const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+          const text = messagePrefix(
+            buffer.subarray(0, bytesRead).toString("utf8"),
+          );
+          if (text.trim()) finalMessage = text;
+        } finally {
+          await handle.close();
+        }
+      } catch {
+        // Missing or unreadable last-message files fall back to the stream.
+      }
+    }
+    if (
+      this.kind === "codex" &&
+      options.role === "plan" &&
+      !finalMessage.trim()
+    )
+      stderr.append(
+        `\nCodex planner returned an empty plan. Last event types: ${reader.lastEventTypes.join(", ") || "none"}\n`,
+      );
     if (reader.failure && exitCode !== 0)
       stderr.append(`\nCodex reported: ${reader.failure}\n`);
     let usageSource: "session-log" | undefined;
@@ -1092,7 +1146,7 @@ export class NativeAdapter implements AgentAdapter {
         ? { resumeEvent: reader.rawResult }
         : {}),
       ...(reader.turns === undefined ? {} : { turns: reader.turns }),
-      finalMessage: scrubFinalMessage(reader.finalMessage, env, secrets),
+      finalMessage: scrubFinalMessage(finalMessage, env, secrets),
       changedFiles,
       timedOut,
       stdoutTail: stdout.scrub(env, secrets),

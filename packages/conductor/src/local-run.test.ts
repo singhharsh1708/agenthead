@@ -15,7 +15,11 @@ import {
   type FakeOllamaOptions,
 } from "../../../test/fake-ollama.js";
 import type { AgentAdapter, RunOptions, RunResult } from "./adapters.js";
-import { LocalModelManager, resetLocalGates } from "./local-models.js";
+import {
+  LocalModelManager,
+  localEndpoint,
+  resetLocalGates,
+} from "./local-models.js";
 import { runTask } from "./run.js";
 
 let cwd: string;
@@ -400,15 +404,40 @@ describe("falling back from a local model", () => {
     expect(await readFile(join(cwd, "value.txt"), "utf8")).toBe("fixed");
   });
 
-  it("falls back when a local planner returns an empty plan", async () => {
-    const fake = await server();
-    const { list } = adapters({
+  it("retries once before fallback when a local Codex planner returns an empty plan", async () => {
+    const { list, calls } = adapters({
       local: (options) => result(options.role === "plan" ? "  " : ""),
     });
-    const summary = await run(routing(local(fake.url)), list);
-    const plan = summary.attempts.find((a) => a.role === "plan")!;
-    expect(plan.localFailure).toMatchObject({ kind: "error" });
-    expect(plan.error).toContain("empty plan");
+    const localModels = manager();
+    localModels.prepare = async (target) => ({
+      endpoint: localEndpoint(target),
+      model: target.model,
+      queuedMs: 0,
+      loadMs: 0,
+      wasLoaded: true,
+      unloaded: [],
+      notes: [],
+      release() {},
+    });
+    const summary = await runTask(
+      { task: "Fix value.txt", cwd },
+      {
+        adapters: list,
+        routingConfig: routing(local("http://127.0.0.1:11434")),
+        localModels,
+      },
+    );
+    const plans = summary.attempts.filter(
+      (a) => a.role === "plan" && a.provider === "ollama",
+    );
+    expect(plans).toHaveLength(2);
+    for (const plan of plans) {
+      expect(plan.localFailure).toMatchObject({ kind: "error" });
+      expect(plan.error).toContain("empty plan");
+    }
+    expect(
+      calls.filter((call) => call.role === "plan" && call.provider)[1]!.prompt,
+    ).toContain("Reply with the plan only");
     expect(
       summary.attempts.find(
         (a) => a.role === "plan" && a.agent === "claude-code",

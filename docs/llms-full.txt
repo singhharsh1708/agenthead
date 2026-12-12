@@ -1985,7 +1985,7 @@ then stdin is closed; leading dashes and large prompts remain task text.
 | Adapter              | Command                                                                                                                                    |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ClaudeAgentAdapter` | `claude -p --permission-mode <mode> --no-session-persistence [--allowedTools Bash] --model <model> --output-format json --effort <effort>` |
-| `CodexAgentAdapter`  | `codex exec --json --ephemeral --skip-git-repo-check -s <permissions> -m <model> -c model_reasoning_effort=<effort> -`                     |
+| `CodexAgentAdapter`  | `codex exec -o <temporary-file> --json --ephemeral --skip-git-repo-check -s <permissions> -m <model> -c model_reasoning_effort=<effort> -` |
 | `CursorAgentAdapter` | `cursor-agent -p [--force] --model <model> --output-format json`                                                                           |
 
 Omitted model and effort values leave the CLI's defaults in effect. Claude's
@@ -2057,9 +2057,15 @@ explanation in `stderrTail`.
 
 `RunResult.finalMessage` captures assistant output independently of diagnostic
 tails, capped at a 256 KiB UTF-8 prefix. Claude extracts the JSON `result` text;
-Codex keeps the last completed `agent_message`. Cursor and generic commands keep
+Codex reads the final reply from a private temporary `-o` last-message file,
+falling back to the last completed `agent_message` when the file is missing,
+unreadable or empty. The file is removed after each call, including failed calls.
+The flag is documented in the [official OpenAI CLI reference](https://developers.openai.com/codex/cli/reference/).
+Cursor and generic commands keep
 stdout. Native JSON events without assistant text return an empty message;
 plain output remains supported. The final message is secret-filtered too.
+An empty Codex planner reply adds the last ten event types (including item types)
+to `stderrTail`, without tool output or event bodies.
 
 Each output tail is capped at 4 KiB, filtered with core's `SecretFilter` plus
 known environment and file-backed Codex credentials (observed before and after
@@ -2938,15 +2944,22 @@ fallback reviewers cannot override it. This catches commits and branch/tag
 changes that leave worktree file bytes unchanged, alongside the existing file
 and protected-storage audits.
 
-Adapters capture `finalMessage` while streaming stdout, separately from the
-4 KiB diagnostic tails. Claude supplies its JSON result text; Codex supplies the
-last completed `agent_message` text. Cursor and generic commands supply parsed
+Adapters capture `finalMessage` separately from the 4 KiB diagnostic tails.
+Claude supplies its JSON result text; Codex reads its `exec -o` last-message file,
+falling back to the last completed streamed `agent_message` when the file is
+missing, unreadable or empty. The private temporary file is removed after each
+call. Cursor and generic commands supply parsed
 result text when present, falling back to stdout for plain output. Each message
 keeps at most 256 KiB of UTF-8 text, with secret filtering. Truncated messages end
 with `\n[truncated at 256 KiB]`, included within the cap. Reviews whose verdict
 is truncated become BLOCK. Parseable
 events without an assistant message produce an empty response, never raw JSON
-as a plan. Empty plans and reviews fail closed and trigger fallback.
+as a plan. An empty Codex plan logs the last ten event types in the call's stderr
+tail and ledger entry. After a successful exit without file edits, it gets one
+retry on the same model with the original prompt and a plan-only nudge before
+fallback. Each call has its own usage, timeout and protection audit. The token
+budget and implementation reserve still apply; a spent planning share prevents
+the retry. Other empty plans and reviews trigger fallback immediately.
 Custom adapters must return a string `finalMessage`; omitting it fails that
 attempt with `adapter <name> did not return finalMessage`.
 Each verify attempt in the run summary (and in `--json` output) keeps the
@@ -3020,6 +3033,9 @@ The snapshot skips `.git`, `.agenthead`, `node_modules`, `.venv`, `venv`, `.tox`
 `.nox`, `site-packages`, `__pycache__`, `build`, `dist`, `target`, `.mypy_cache`,
 `.pytest_cache`, `.ruff_cache`, `.hypothesis`, `.cache`, `coverage` and `htmlcov`
 directories at every depth, including their generated `.gitignore` files.
+Tracked protected files inside skipped directories are still captured. Their
+`git ls-files` list is cached until the index changes, including in worktrees and
+submodules whose `.git` file points to a separate Git directory.
 Credential paths and external PATH directories are outside this file audit;
 `.agenthead` has its separate storage audit. Protection snapshots retain SHA256
 hashes and modes, with bytes retained only for runner-config review diffs. This
@@ -5661,6 +5677,10 @@ attempt was wasted: the hidden check never ran, and the single model passed 18 o
 eight tasks both sides passed in that context, the team's saving is -44.5% rather
 than -48.4%. This was measured in the 6 December run; planners have been read-only since [#198](https://github.com/singhharsh1708/agenthead/pull/198) (fixes [issue #161](https://github.com/singhharsh1708/agenthead/issues/161)), which has not yet been re-benchmarked,
 and a Codex planner has also exited with an empty plan once ([issue #129](https://github.com/singhharsh1708/agenthead/issues/129)).
+The conductor now captures Codex's last-message file, logs recent event types
+for empty plans and retries once with a plan-only nudge when budget permits.
+Fake-binary tests cover recovery and fallback; the paid failure has not been
+re-benchmarked.
 Source: [`single.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-06-routed-claude/single.json).
 
 ## A verifier can miss a real defect

@@ -115,6 +115,8 @@ describe("Codex on a local model", () => {
     const { args, prompt } = await recording();
     expect(args).toEqual([
       "exec",
+      "-o",
+      expect.any(String),
       "--json",
       "--oss",
       "--local-provider",
@@ -148,7 +150,12 @@ describe("Codex on a local model", () => {
       provider: "lmstudio",
     });
     const { args } = await recording();
-    expect(args.slice(2, 5)).toEqual(["--oss", "--local-provider", "lmstudio"]);
+    const local = args.indexOf("--oss");
+    expect(args.slice(local, local + 3)).toEqual([
+      "--oss",
+      "--local-provider",
+      "lmstudio",
+    ]);
     expect(args[args.indexOf("-s") + 1]).toBe("read-only");
   });
 

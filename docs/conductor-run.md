@@ -156,15 +156,22 @@ fallback reviewers cannot override it. This catches commits and branch/tag
 changes that leave worktree file bytes unchanged, alongside the existing file
 and protected-storage audits.
 
-Adapters capture `finalMessage` while streaming stdout, separately from the
-4 KiB diagnostic tails. Claude supplies its JSON result text; Codex supplies the
-last completed `agent_message` text. Cursor and generic commands supply parsed
+Adapters capture `finalMessage` separately from the 4 KiB diagnostic tails.
+Claude supplies its JSON result text; Codex reads its `exec -o` last-message file,
+falling back to the last completed streamed `agent_message` when the file is
+missing, unreadable or empty. The private temporary file is removed after each
+call. Cursor and generic commands supply parsed
 result text when present, falling back to stdout for plain output. Each message
 keeps at most 256 KiB of UTF-8 text, with secret filtering. Truncated messages end
 with `\n[truncated at 256 KiB]`, included within the cap. Reviews whose verdict
 is truncated become BLOCK. Parseable
 events without an assistant message produce an empty response, never raw JSON
-as a plan. Empty plans and reviews fail closed and trigger fallback.
+as a plan. An empty Codex plan logs the last ten event types in the call's stderr
+tail and ledger entry. After a successful exit without file edits, it gets one
+retry on the same model with the original prompt and a plan-only nudge before
+fallback. Each call has its own usage, timeout and protection audit. The token
+budget and implementation reserve still apply; a spent planning share prevents
+the retry. Other empty plans and reviews trigger fallback immediately.
 Custom adapters must return a string `finalMessage`; omitting it fails that
 attempt with `adapter <name> did not return finalMessage`.
 Each verify attempt in the run summary (and in `--json` output) keeps the
@@ -238,6 +245,9 @@ The snapshot skips `.git`, `.agenthead`, `node_modules`, `.venv`, `venv`, `.tox`
 `.nox`, `site-packages`, `__pycache__`, `build`, `dist`, `target`, `.mypy_cache`,
 `.pytest_cache`, `.ruff_cache`, `.hypothesis`, `.cache`, `coverage` and `htmlcov`
 directories at every depth, including their generated `.gitignore` files.
+Tracked protected files inside skipped directories are still captured. Their
+`git ls-files` list is cached until the index changes, including in worktrees and
+submodules whose `.git` file points to a separate Git directory.
 Credential paths and external PATH directories are outside this file audit;
 `.agenthead` has its separate storage audit. Protection snapshots retain SHA256
 hashes and modes, with bytes retained only for runner-config review diffs. This
