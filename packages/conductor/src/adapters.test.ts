@@ -1,4 +1,8 @@
-import { calculateCost, parsePricingTable } from "@agenthead/core";
+import {
+  calculateCost,
+  EvidenceStore,
+  parsePricingTable,
+} from "@agenthead/core";
 import {
   executablePath,
   writeNodeExecutable,
@@ -28,7 +32,9 @@ import {
   CommandAgentAdapter,
   CursorAgentAdapter,
   UNSANDBOXED_BASH_DENY,
+  type AgentAdapter,
 } from "./adapters.js";
+import { runTask } from "./run.js";
 import { differenceUsage } from "./usage.js";
 import { activeAgents } from "./processes.js";
 import { FINAL_MESSAGE_BYTES } from "./output.js";
@@ -191,6 +197,260 @@ describe("native adapters (fake binaries only)", () => {
     ).toBe("last");
   });
 
+  it.each([0, 7])(
+    "prefers Codex's last-message file and removes it after exit %i",
+    async (exitCode) => {
+      await fake(
+        record +
+          `
+      fs.writeFileSync(process.argv[process.argv.indexOf('-o') + 1], 'Recovered plan');
+      process.exitCode = ${exitCode};
+    ` +
+          emit({
+            type: "item.completed",
+            item: { type: "agent_message", text: "streamed commentary" },
+          }),
+      );
+      const result = await new CodexAgentAdapter({ binary, env }).run({
+        prompt: "plan",
+        role: "plan",
+        cwd,
+      });
+      expect(result.finalMessage).toBe("Recovered plan");
+      expect(result.exitCode).toBe(exitCode);
+      const { args } = await recordings();
+      const path = args[args.indexOf("-o") + 1]!;
+      await expect(stat(join(path, ".."))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      expect(result.stderrTail).not.toContain("empty plan");
+    },
+  );
+
+  it("recovers a plan from the last-message file without a streamed assistant message", async () => {
+    await fake(
+      `fs.writeFileSync(process.argv[process.argv.indexOf('-o') + 1], 'Plan from file');` +
+        emit({ type: "turn.completed", usage: codexUsage }),
+    );
+    const result = await new CodexAgentAdapter({ binary, env }).run({
+      prompt: "plan",
+      role: "plan",
+      cwd,
+    });
+    expect(result.finalMessage).toBe("Plan from file");
+    expect(result.usage?.inputTokens).toBe(100);
+  });
+
+  it.each(["missing", "empty", "unreadable"])(
+    "falls back to streamed Codex text when the last-message file is %s",
+    async (state) => {
+      await fake(
+        `const path = process.argv[process.argv.indexOf('-o') + 1];
+      ${state === "empty" ? "fs.writeFileSync(path, '  \\n');" : state === "unreadable" ? "fs.mkdirSync(path);" : ""}
+    ` +
+          emit({
+            type: "item.completed",
+            item: { type: "agent_message", text: "Stream plan" },
+          }),
+      );
+      const result = await new CodexAgentAdapter({ binary, env }).run({
+        prompt: "plan",
+        role: "plan",
+        cwd,
+      });
+      expect(result.finalMessage).toBe("Stream plan");
+    },
+  );
+
+  it("caps and scrubs UTF-8 text from Codex's last-message file", async () => {
+    await fake(
+      `fs.writeFileSync(process.argv[process.argv.indexOf('-o') + 1], 'key-from-parent offline-secret-value ' + '🦊'.repeat(70000));`,
+    );
+    const result = await new CodexAgentAdapter({ binary, env }).run({
+      prompt: "plan",
+      role: "plan",
+      cwd,
+    });
+    expect(result.finalMessage).toMatch(/^\[REDACTED\] \[REDACTED\] /);
+    expect(result.finalMessage).toMatch(/\n\[truncated at 256 KiB\]$/);
+    expect(result.finalMessage).not.toContain("�");
+    expect(Buffer.byteLength(result.finalMessage)).toBeLessThanOrEqual(
+      FINAL_MESSAGE_BYTES,
+    );
+  });
+
+  it("logs only the last ten Codex event types for an empty plan", async () => {
+    await fake(
+      `console.log(JSON.stringify({type: 'old.event'}));
+      for (let i = 0; i < 12; i++) console.log(JSON.stringify({type: 'item.completed', item: {type: 'command_execution', text: 'private tool output'}}));` +
+        emit({ type: "turn.completed", usage: codexUsage }),
+    );
+    const result = await new CodexAgentAdapter({ binary, env }).run({
+      prompt: "plan",
+      role: "plan",
+      cwd,
+    });
+    expect(result.finalMessage).toBe("");
+    expect(result.stderrTail).toContain(
+      "Last event types: " +
+        Array(9)
+          .fill("item.completed:command_execution")
+          .concat("turn.completed")
+          .join(", "),
+    );
+    expect(result.stderrTail).not.toMatch(/old.event|private tool output/);
+  });
+
+  it.each([
+    "recovered",
+    "empty twice",
+    "nonzero",
+    "modified files",
+    "budget",
+    "reserve",
+  ])(
+    "handles an empty Codex planner before fallback (%s)",
+    async (scenario) => {
+      const callsPath = join(root, "planner-calls.json");
+      await fake(
+        `
+        const callsPath = ${JSON.stringify(callsPath)};
+        const calls = fs.existsSync(callsPath) ? JSON.parse(fs.readFileSync(callsPath, 'utf8')) : [];
+        calls.push({args: process.argv.slice(2), prompt: stdin});
+        fs.writeFileSync(callsPath, JSON.stringify(calls));
+        ${scenario === "recovered" ? "if (calls.length === 2) fs.writeFileSync(process.argv[process.argv.indexOf('-o') + 1], 'Recovered plan');" : ""}
+        ${scenario === "nonzero" ? "process.exitCode = 1;" : ""}
+        ${scenario === "modified files" ? "fs.writeFileSync('tracked.txt', 'planner edit');" : ""}
+      ` +
+          emit({
+            type: "item.completed",
+            item: { type: "command_execution", output: "done" },
+          }) +
+          emit({
+            type: "turn.completed",
+            usage:
+              scenario === "budget" || scenario === "reserve"
+                ? {
+                    input_tokens: scenario === "budget" ? 25000 : 15000,
+                    output_tokens: 1000,
+                  }
+                : codexUsage,
+          }),
+      );
+      const backupCalls: string[] = [];
+      const backup: AgentAdapter = {
+        name: "backup",
+        async run(options) {
+          backupCalls.push(options.role!);
+          if (options.role === "implement")
+            await writeFile(join(options.cwd, "tracked.txt"), "fixed");
+          return {
+            exitCode: 0,
+            timedOut: false,
+            changedFiles: [],
+            stdoutTail: "",
+            stderrTail: "",
+            usage: {
+              inputTokens: 10,
+              outputTokens: 5,
+              cachedTokens: 0,
+              cacheWriteTokens: 0,
+            },
+            finalMessage:
+              options.role === "plan"
+                ? "Fallback plan"
+                : options.role === "verify"
+                  ? 'Inspected the fix.\nCHECK: {"command":"fixture","exitCode":0,"output":"pass"}\nVERDICT: SHIP'
+                  : "Implemented",
+          };
+        },
+      };
+      const store = new EvidenceStore(cwd);
+      try {
+        const summary = await runTask(
+          {
+            task: "Fix value",
+            cwd,
+            budgetTokens: 20000,
+            ...(scenario === "reserve" ? { implementReserve: 0.5 } : {}),
+          },
+          {
+            adapters: [new CodexAgentAdapter({ binary, env }), backup],
+            store,
+            routingConfig: {},
+            routeTask: () =>
+              (["plan", "implement", "verify"] as const).map((role) => ({
+                role,
+                agent: role === "plan" ? "codex" : "backup",
+                model: role,
+                effort: "low",
+                reason: "fixture",
+                fallbacks:
+                  role === "plan"
+                    ? [
+                        {
+                          agent: "backup",
+                          model: "plan",
+                          effort: "low",
+                          reason: "fixture fallback",
+                        },
+                      ]
+                    : [],
+              })),
+          },
+        );
+        const calls = JSON.parse(await readFile(callsPath, "utf8")) as {
+          args: string[];
+          prompt: string;
+        }[];
+        const retried = scenario === "recovered" || scenario === "empty twice";
+        expect(calls).toHaveLength(retried ? 2 : 1);
+        if (retried) {
+          expect(calls[1]!.prompt).toContain(calls[0]!.prompt);
+          expect(calls[1]!.prompt).toContain("Reply with the plan only");
+          expect(calls[1]!.args).toContain("read-only");
+          expect(
+            summary.attempts.filter((a) => a.agent === "codex"),
+          ).toHaveLength(2);
+          expect(summary.tokensUsed).toBe(
+            2 * 92 + 30 + (scenario === "empty twice" ? 15 : 0),
+          );
+        }
+        if (scenario === "budget") expect(summary.status).toBe("budget");
+        else {
+          expect(summary.status, summary.reason).toBe("ship");
+          expect(summary.plan).toBe(
+            scenario === "recovered"
+              ? "Recovered plan"
+              : scenario === "reserve"
+                ? ""
+                : "Fallback plan",
+          );
+        }
+        expect(backupCalls.includes("plan")).toBe(
+          ["empty twice", "nonzero", "modified files"].includes(scenario),
+        );
+        const entries = store.ledgerEntries(summary.taskId);
+        expect(
+          entries.some((e) =>
+            e.text?.includes(
+              "Last event types: item.completed:command_execution, turn.completed",
+            ),
+          ),
+        ).toBe(true);
+        expect(entries.some((e) => e.text?.includes("plan retry:"))).toBe(
+          retried,
+        );
+        if (retried)
+          expect(summary.attempts[0]!.error).toBe(
+            "Planner returned an empty plan",
+          );
+      } finally {
+        store.close();
+      }
+    },
+  );
+
   it.each(
     [ClaudeAgentAdapter, CodexAgentAdapter, CursorAgentAdapter].map(
       (Adapter) => ({ Adapter, name: Adapter.name }),
@@ -343,6 +603,8 @@ describe("native adapters (fake binaries only)", () => {
     const call = await recordings();
     expect(call.args).toEqual([
       "exec",
+      "-o",
+      expect.any(String),
       "--json",
       "--ephemeral",
       "--skip-git-repo-check",
@@ -680,6 +942,8 @@ describe("native adapters (fake binaries only)", () => {
           CodexAgentAdapter,
           [
             "exec",
+            "-o",
+            expect.any(String),
             "--json",
             "--ephemeral",
             "--skip-git-repo-check",
@@ -704,7 +968,7 @@ describe("native adapters (fake binaries only)", () => {
   it.each([undefined, "workspace-write", "read-only"] as const)(
     "enforces read-only plan argv even with permissions %s and Bash requested",
     async (permissions) => {
-      await fake(record);
+      await fake(record + "process.stdout.write('plan');");
       for (const Adapter of [ClaudeAgentAdapter, CodexAgentAdapter]) {
         const result = await new Adapter({ binary, env }).run({
           prompt: "Plan the task",
@@ -729,6 +993,8 @@ describe("native adapters (fake binaries only)", () => {
               ]
             : [
                 "exec",
+                "-o",
+                expect.any(String),
                 "--json",
                 "--ephemeral",
                 "--skip-git-repo-check",

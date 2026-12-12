@@ -74,7 +74,7 @@ then stdin is closed; leading dashes and large prompts remain task text.
 | Adapter              | Command                                                                                                                                    |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ClaudeAgentAdapter` | `claude -p --permission-mode <mode> --no-session-persistence [--allowedTools Bash] --model <model> --output-format json --effort <effort>` |
-| `CodexAgentAdapter`  | `codex exec --json --ephemeral --skip-git-repo-check -s <permissions> -m <model> -c model_reasoning_effort=<effort> -`                     |
+| `CodexAgentAdapter`  | `codex exec -o <temporary-file> --json --ephemeral --skip-git-repo-check -s <permissions> -m <model> -c model_reasoning_effort=<effort> -` |
 | `CursorAgentAdapter` | `cursor-agent -p [--force] --model <model> --output-format json`                                                                           |
 
 Omitted model and effort values leave the CLI's defaults in effect. Claude's
@@ -146,9 +146,15 @@ explanation in `stderrTail`.
 
 `RunResult.finalMessage` captures assistant output independently of diagnostic
 tails, capped at a 256 KiB UTF-8 prefix. Claude extracts the JSON `result` text;
-Codex keeps the last completed `agent_message`. Cursor and generic commands keep
+Codex reads the final reply from a private temporary `-o` last-message file,
+falling back to the last completed `agent_message` when the file is missing,
+unreadable or empty. The file is removed after each call, including failed calls.
+The flag is documented in the [official OpenAI CLI reference](https://developers.openai.com/codex/cli/reference/).
+Cursor and generic commands keep
 stdout. Native JSON events without assistant text return an empty message;
 plain output remains supported. The final message is secret-filtered too.
+An empty Codex planner reply adds the last ten event types (including item types)
+to `stderrTail`, without tool output or event bodies.
 
 Each output tail is capped at 4 KiB, filtered with core's `SecretFilter` plus
 known environment and file-backed Codex credentials (observed before and after

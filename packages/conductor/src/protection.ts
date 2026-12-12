@@ -1,4 +1,10 @@
-import { lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
+import {
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+} from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -97,12 +103,23 @@ export function protectionChanges(
 const configMatches = protectedMatcher(RUNNER_CONFIG_GLOBS);
 export const isRunnerConfig = (path: string): boolean => configMatches(path);
 
-/** The index file of the repository holding `cwd`, when `.git` is a directory. */
+/** The index file of the repository holding `cwd`, including worktrees. */
 function gitIndex(cwd: string): string | undefined {
   for (let dir = cwd; ; dir = dirname(dir)) {
-    const git = lstatSync(join(dir, ".git"), { throwIfNoEntry: false });
-    if (git?.isDirectory()) return join(dir, ".git", "index");
-    if (git) return undefined; // A worktree or submodule: .git is a file.
+    const path = join(dir, ".git");
+    const git = lstatSync(path, { throwIfNoEntry: false });
+    if (git?.isDirectory()) return join(path, "index");
+    if (git) {
+      if (!git.isFile()) return undefined;
+      try {
+        const gitdir = /^gitdir: ([^\r\n]+)/.exec(readFileSync(path, "utf8"));
+        return gitdir
+          ? join(resolve(dir, gitdir[1]!.trim()), "index")
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    }
     if (dirname(dir) === dir) return undefined;
   }
 }
@@ -118,7 +135,7 @@ function trackedFiles(cwd: string): string[] {
   const index = gitIndex(cwd);
   const stat = index ? lstatSync(index, { throwIfNoEntry: false }) : undefined;
   const key = stat
-    ? `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`
+    ? `${index}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`
     : undefined;
   const cached = trackedCache.get(cwd);
   if (key && cached?.key === key) return cached.files;

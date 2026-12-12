@@ -19,6 +19,16 @@
   version as its MCP server version instead of a hard-coded string, and
   `doctor` accepts a `+build` suffix in a version.
 
+- Conductor: cache tracked-file lists in Git worktrees and submodules using the
+  index named by their `.git` file (#249). Repeated protection snapshots reuse
+  the list until the index changes.
+- Conductor: capture Codex's final reply with `codex exec -o`, falling back to
+  streamed assistant text when the file is unavailable (#129). Empty Codex plans
+  log the last ten event types and get one plan-only retry before fallback,
+  subject to the token budget and implementation reserve. Both calls retain
+  their own usage and protection audits. Covered with fake binaries; the paid
+  benchmark failure has not been re-measured.
+
 - Fix `ingest --kind doc` causing oversized packs when documentation contains
   requirement wording (#215). Ordinary packs now compress, excerpt or omit docs
   to fit the text budget, preserving recovery of the full document. Security

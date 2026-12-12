@@ -1380,6 +1380,7 @@ export async function runTask(
       resume?: ImplementerSession;
       fresh?: string;
       afterResume?: true;
+      planRetry?: true;
     }[] = [];
     // Only the routed implementer resumes: a fallback always starts fresh.
     const primary = candidates("implement")[0];
@@ -1444,10 +1445,15 @@ export async function runTask(
         continue;
       }
       if (role === "implement") bar(implementers, step);
+      let emptyPlan = false;
       try {
         const { result, attempt } = await dispatch(
           step,
-          entry.resume ? extra!.resumePrompt!(entry.resume) : prompt,
+          entry.resume
+            ? extra!.resumePrompt!(entry.resume)
+            : entry.planRetry
+              ? `${prompt}\n\nYour previous attempt returned no plan. Reply with the plan only: a concise implementation plan and checks to run. Do not make further tool calls or modify files.`
+              : prompt,
           extra,
           reuse
             ? {
@@ -1514,8 +1520,10 @@ export async function runTask(
           reserveImplementation();
         }
         if (tokensUsed > effectiveBudget) throw budgetExceeded(step);
-        if (role === "plan" && !responseText(result.finalMessage).trim())
+        if (role === "plan" && !responseText(result.finalMessage).trim()) {
+          emptyPlan = true;
           throw new Error("Planner returned an empty plan");
+        }
         if (role === "implement") {
           partialPatch = false;
           // The session after a clean call is what the next fix round resumes.
@@ -1567,6 +1575,25 @@ export async function runTask(
           // completes is this patch handed to review, unverified.
           timedOutWithPatch = { step, result: lastResult };
         failures.push(`${step.agent}: ${message(error)}`);
+        if (emptyPlan && step.agent === "codex" && !entry.planRetry) {
+          if (step.provider && attempt && !attempt.localFailure)
+            attempt.localFailure = {
+              kind: "error",
+              message: clean(message(error)),
+              environment: false,
+            };
+          entries.splice(entries.indexOf(entry) + 1, 0, {
+            step,
+            planRetry: true,
+          });
+          store.ledgerAdd({
+            kind: "inference",
+            task_id: taskId,
+            produced_by: "agenthead-conductor",
+            text: "plan retry: Codex returned an empty plan; retrying once with a plan-only nudge",
+          });
+          continue;
+        }
         if (step.provider) {
           // Say why the local choice was given up on; the next call of this role carries it.
           const failed =

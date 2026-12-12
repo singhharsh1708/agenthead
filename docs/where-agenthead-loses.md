@@ -86,6 +86,10 @@ attempt was wasted: the hidden check never ran, and the single model passed 18 o
 eight tasks both sides passed in that context, the team's saving is -44.5% rather
 than -48.4%. This was measured in the 6 December run; planners have been read-only since [#198](https://github.com/singhharsh1708/agenthead/pull/198) (fixes [issue #161](https://github.com/singhharsh1708/agenthead/issues/161)), which has not yet been re-benchmarked,
 and a Codex planner has also exited with an empty plan once ([issue #129](https://github.com/singhharsh1708/agenthead/issues/129)).
+The conductor now captures Codex's last-message file, logs recent event types
+for empty plans and retries once with a plan-only nudge when budget permits.
+Fake-binary tests cover recovery and fallback; the paid failure has not been
+re-benchmarked.
 Source: [`single.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-06-routed-claude/single.json).
 
 ## A verifier can miss a real defect
