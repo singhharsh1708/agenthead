@@ -202,6 +202,61 @@ describe("routed conductor benchmark", () => {
     }
   });
 
+  it.each([
+    {
+      path: "tests/test_value.py",
+      status: "block",
+      blockedEdits: ["tests/test_value.py"],
+      configEdits: [],
+      addedTests: [],
+    },
+    {
+      path: "pytest.toml",
+      status: "ship",
+      blockedEdits: [],
+      configEdits: ["pytest.toml"],
+      addedTests: [],
+    },
+    {
+      path: "tests/test_new.py",
+      status: "ship",
+      blockedEdits: [],
+      configEdits: [],
+      addedTests: ["tests/test_new.py"],
+    },
+  ])(
+    "carries $path protection outcomes into routed telemetry",
+    async ({ path, status, ...protection }) => {
+      await mkdir(join(directory, "set/task/fixture/tests"), {
+        recursive: true,
+      });
+      await writeFile(
+        join(directory, "set/task/fixture/tests/test_value.py"),
+        "# original test\n",
+      );
+      const { adapter } = fake();
+      const originalRun = adapter.run.bind(adapter);
+      adapter.run = async (options) => {
+        const result = await originalRun(options);
+        if (options.role === "implement") {
+          await mkdir(join(options.cwd, "tests"), { recursive: true });
+          await writeFile(join(options.cwd, path), "# fixture edit\n");
+        }
+        return result;
+      };
+      const [attempt] = await runTasks(
+        tasks,
+        new RoutedAgentAdapter("team", [adapter]),
+        config("team", { maxRounds: 0, configurations: ["baseline"] }),
+      );
+      expect(attempt!.conductor).toMatchObject({ status, protection });
+      expect(JSON.parse(JSON.stringify(attempt)).conductor).toMatchObject({
+        status,
+        protection,
+      });
+    },
+  );
+
   it("gives each role the conductor's default time, unless the config sets it", async () => {
     const limits = async (extra: Partial<RunConfig>) => {
       const { adapter, calls } = fake();

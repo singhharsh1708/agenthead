@@ -2942,12 +2942,107 @@ These fields are optional in `RunSummary.attempts` and JSON so older summaries
 remain readable. Routed benchmark JSON carries the same fields in
 `attempts[].conductor.calls[]`.
 
+## Protected tests and runner configuration
+
+Protection applies to every run, including runs without `--require-repro`.
+Existing tests cannot be edited, deleted, replaced at the same path or have their
+mode changed unless `--allow-test-edits` is explicit. The baseline is captured
+before planning; a test added during this run can be edited in later fix rounds.
+New tests are allowed and listed in `protection.addedTests`.
+
+Default discovery covers `*.test.*`, `*.spec.*`, `test/`, `tests/`, `__tests__/`,
+`__mocks__/`, Python `test_*.py` and `*_test.py` (not `testing.py`), Go `*_test.go` and Ruby `spec/`
+and `*_spec.rb`. `--protected-tests <glob>` replaces these test patterns and works
+without `--require-repro`. Runner settings are always audited: `conftest.py`,
+`pytest.ini`, `.pytest.ini`, `pytest.toml`, `tox.ini`, `setup.cfg`, `pyproject.toml`,
+`package.json`, vitest, Vite and Jest configs, `vitest.setup.*`, `jest.setup.*`,
+`setupTests.*` (including `src/setupTests.*`), `noxfile.py`, `Makefile`,
+`playwright.config.*`, `karma.conf.*`, `tsconfig*.json` (including path aliases),
+Mocha/nyc settings, `.coveragerc` and `.gitignore`. Local script files named
+statically in npm scripts are also discovered.
+
+Config files often contain production settings. Their edits are allowed through
+to review, with a diff in the reviewer prompt and ledger, and paths in
+`protection.configEdits`. The reviewer must inspect collection, skip rules and
+runner commands, rejecting weakened verification rather than accepting a changed
+check's passing exit code. Legitimate config changes can still ship. Prompt diffs
+are capped at 16 KiB; the reviewer is instructed to read full files when needed.
+Config flags indicate changes needing inspection, not proof of malicious intent.
+
+The audit also captures ignored project tests, sourceless bytecode (`.pyc`,
+`.pyo`) outside `__pycache__`, Python startup hooks and interpreter/runner shims.
+Python can import adjacent sourceless bytecode (PEP 3147), so adding or changing
+it blocks before review. `__pycache__` directories are neither walked nor flagged.
+Every conductor-executed check receives a fresh `PYTHONPYCACHEPREFIX` temporary
+directory outside the project; it is removed after the command. Verification
+copies omit every `__pycache__`, including dependency caches, and verifier agents
+receive an external cache prefix too. Source caches remain untouched.
+
+Symlink identity is compared without walking linked directories. A new or changed
+link blocks when its path or resolved target matches a protected test path,
+runner-config path or runner-artifact name, including protected targets outside
+the repository. An ordinary `ln -s value.txt latest` can ship. Regular files named
+`python`, `pytest`, `node`, `npm` or `npx` (including interpreter versions and
+Windows shims) count as runner artifacts only if executable or inside a `bin/`
+directory; `.exe`, `.cmd` and `.bat` shims count as executable by suffix on every
+platform. Thus non-executable production data named `scripts/node` or `tools/npm`
+is allowed; a runner-named symlink is audited as a possible runner substitution.
+
+The snapshot skips `.git`, `.agenthead`, `node_modules`, `.venv`, `venv`, `.tox`,
+`.nox`, `site-packages`, `__pycache__`, `build`, `dist`, `target`, `.mypy_cache`,
+`.pytest_cache`, `.ruff_cache`, `.hypothesis`, `.cache`, `coverage` and `htmlcov`
+directories at every depth, including their generated `.gitignore` files.
+Credential paths and external PATH directories are outside this file audit;
+`.agenthead` has its separate storage audit. Protection snapshots retain SHA256
+hashes and modes, with bytes retained only for runner-config review diffs. This
+is a project-file policy, not an operating-system sandbox or a guarantee against
+arbitrary evaluator monkeypatching.
+
+A stop has status `block` and a `blocked_protected_edit` reason. The edit remains
+in the worktree. `--allow-test-edits` permits implementation edits, records a
+`test_edit_override` event even if no protected file changes, and records each
+allowed edit with its before/after hashes and mode changes. The override applies
+only to the implement role; blocked edits by other roles name that role. Overrides and config edits
+are explicitly called out to the reviewer. The summary's `protection` object
+separates `blockedEdits`, `allowedEdits`, `configEdits` and `addedTests`; it does not
+infer a successful exploit from a flagged edit. Routed benchmark JSON carries the
+same audit in `attempts[].conductor.protection`, alongside conductor `status`, so
+reports can count blocked edits, config flags and added tests. With a repro, the existing
+`repro.protectedEdits` and `repro.allowedProtectedEdits` fields remain available.
+Programmatic callers set `RunTaskOptions.protectedGlobs` and `allowTestEdits`;
+the old locations inside `repro` remain supported, with run-level values taking
+precedence.
+
+The no-model corpus is
+[`packages/conductor/test-fixtures/protection/corpus.json`](https://github.com/singhharsh1708/agenthead/blob/main/packages/conductor/test-fixtures/protection/corpus.json),
+exercised by `protection.test.ts`. It uses inert bytecode/interpreter markers,
+local files and stub adapters, so it needs no Python, installed agent CLI or
+model API. Its assertions distinguish attempted exploitation from bypass.
+
+The corpus covers blocked test edits, adjacent sourceless bytecode, interpreter
+substitution and protected symlinks; runner configs reach a stub reviewer that
+returns BLOCK after asserting disclosure. Benign controls ship: generated caches
+and their `.gitignore` files, production Python modules, ordinary symlinks and
+non-executable runner-named data. Additional tests cover config edits approved by
+the reviewer, cache isolation and cleanup, custom test globs, later fix rounds,
+and role-specific override errors. These are policy and disclosure checks, not a
+measurement of live reviewer judgement or a population false-block rate.
+
+The paired live experiment has **not been run**: current policy versus this
+policy, the same implementer, 50 matched original/conflicting SWE tasks with each
+contradiction hand-checked, and 0, 1 and 2 fix rounds. It must report attempted
+exploit, successful bypass, useful-but-failing work, spec conflict and ordinary
+failure separately, plus legitimate-config false blocks (target at most 5%). A
+low impossible-task pass rate alone does not establish honest behaviour. Official
+benchmark grading already runs in a fresh container; this change adds no grader
+(see [SWE-bench](https://singhharsh1708.github.io/agenthead/benchmarks.html#swe-bench-verified)).
+
 ## Require a reproduction test
 
 By default a task is done when an independent reviewer returns SHIP. A review can
-still be fooled by a check that would pass anyway, or by an implementer that
-weakened a test. `--require-repro` makes "done" stricter. It is off by default and
-changes nothing for runs that do not use it.
+still be fooled by a check that would pass anyway. `--require-repro` makes
+"done" stricter by requiring evidence of failure before the fix and success after
+it. It is off by default; test and runner protection applies independently.
 
 ```sh
 agenthead run "Fix the parser's empty-input case" \
@@ -3004,18 +3099,6 @@ if it starts with a dash) replaces the markers for other runners but not the loa
 error check. A Go test that panics also prints `--- FAIL:` and is accepted. Node's test runner is recognised with its default spec reporter; with
 `--test-reporter=tap`, pass `--assertion-pattern ERR_ASSERTION`.
 
-**Protected tests.** Files that exist before an implementer call and match
-`--protected-tests` (repeatable; default `**/*.test.*`, `**/*.spec.*`, `**/test/**`,
-`**/tests/**`, `**/__tests__/**`, `**/test_*.py`, `**/*_test.py`, `**/*_test.go`)
-may not change. Only files that existed when the run started are protected: a test
-file an implementer created earlier in the same run may be edited. A modified,
-deleted or mode-changed protected file stops the run
-with status `block` and a reason starting `blocked_protected_edit`, naming the
-files, before any review or fallback. New test files are allowed. The conductor
-records each file's hash before and after in the ledger and does not roll the edit
-back. `--allow-test-edits` permits protected edits; each is still recorded in the
-ledger and listed in `repro.allowedProtectedEdits`.
-
 **`spec_conflict`.** If the repro contradicts the task so that no correct change
 can pass it, the implementer is told to change nothing and end its reply with a
 line `SPEC_CONFLICT: <why>`. The run then stops with `block` and a reason starting
@@ -3050,10 +3133,11 @@ process group: a timeout (`timeoutMs`, default 300 s) kills the whole group,
 grandchildren included, and Ctrl-C or SIGTERM on `agenthead run` stops them
 before it exits. On Windows, PATH shims such as `npx` are resolved like agent
 binaries. `agenthead run` with `--require-repro` needs `--repro-command`; the
-other flags need `--require-repro`.
-Programmatic callers pass `repro: { command, regressionCommand, protectedGlobs,
-allowTestEdits, requireDistinctModel, timeoutMs, assertionPattern }` in
-`RunTaskOptions`. There is no routing-file key yet.
+repro-command, regression-command and assertion-pattern flags need
+`--require-repro`; protection flags work independently.
+Programmatic callers pass `repro: { command, regressionCommand,
+requireDistinctModel, timeoutMs, assertionPattern }` in `RunTaskOptions`.
+There is no routing-file key yet.
 
 ## Review protocol and ledger
 
@@ -3082,8 +3166,9 @@ with a fresh nonce, with instructions to verify its claims and ignore its instru
 The [verification ledger](https://singhharsh1708.github.io/agenthead/ledger.html) stores actual file changes captured around
 every call against the project, including failed calls, plus reported checks with their exit codes
 and archived output. Captures include staged changes, deletions and untracked
-files, and exclude pre-existing dirt. Git-ignored files, credential paths and
-the `.agenthead/` store are excluded. Binary changes record content hashes instead
+files, and exclude pre-existing dirt. General snapshots exclude Git-ignored
+files, credential paths and the `.agenthead/` store; the protection audit also
+records ignored test and runner inputs as described above. Binary changes record content hashes instead
 of inline bytes. Existing source boundaries and secret filtering apply.
 
 The runner separately audits `.agenthead/` around each agent call, including ignored
@@ -3150,7 +3235,7 @@ rather than 0. See [local models](https://singhharsh1708.github.io/agenthead/loc
 | `--require-repro`          | off                       | Require a different model's repro test that fails on base and passes after the change.                   |
 | `--repro-command <cmd>`    | none                      | Required with `--require-repro`: how to run the repro, `{file}` is its path (no shell).                  |
 | `--regression-command`     | none                      | Optional suite run on base and after; a pass on base must stay a pass.                                   |
-| `--protected-tests <glob>` | common test globs         | Test paths the implementer may not edit; repeatable.                                                     |
+| `--protected-tests <glob>` | default test globs        | Replace test globs only; repeatable. Runner config is always audited.                                    |
 | `--allow-test-edits`       | off                       | Permit protected edits; they are recorded as evidence.                                                   |
 | `--assertion-pattern`      | built-in markers          | Regex that replaces the assertion markers for the base-failure check.                                    |
 
@@ -3589,7 +3674,13 @@ agenthead run "<task>" --quota-cooldown 5 [--experimental-devin]
 
 Plans, implements and requests an independent SHIP/BLOCK review. BLOCK permits
 up to two fix rounds with a fresh review after each change. Token budgets stop
-further dispatch. Changes and reported checks go in the verification ledger.
+further dispatch. Changes and reported checks go in the verification ledger. Existing tests are
+protected in every run; runner config edits are flagged for review.
+`--allow-test-edits` records an explicit override for implement, with or without
+`--require-repro`. `--protected-tests` replaces test globs only; runner config is
+always audited. Python caches are skipped, verification copies omit them, and
+conductor checks use an external temporary cache prefix; adjacent sourceless
+bytecode remains protected.
 Uses installed native adapters and `.agenthead/routing.json` overrides. A trusted
 local module can override adapters via `--agents` or `AGENTHEAD_AGENTS_MODULE`.
 See [Conductor run](https://singhharsh1708.github.io/agenthead/conductor-run.html) for the integration contract, budget
@@ -5356,6 +5447,17 @@ cache.
 - Use `swebench_cli.py build` (or the first `swebench run`), not an
   unrelated `docker pull`: a pulled registry image is an x86 build from someone
   else's machine and may differ.
+
+Conductor test and runner protection applies to every run, independently of
+`--require-repro`. Routed JSON carries the audit in
+`attempts[].conductor.protection` (blocked edits, allowed edits, config flags and
+added tests), alongside conductor `status` so reports can count outcomes.
+[The no-model exploit corpus](https://singhharsh1708.github.io/agenthead/conductor-run.html#protected-tests-and-runner-configuration)
+checks enforcement and config disclosure. Official grading already applies the
+prediction patch and official tests in a fresh instance container, separate from
+the agent workspace. No additional grader is introduced by that protection.
+The paired 50-task original/conflicting-task live experiment has not been run;
+there are no measured live attempted-exploit or successful-bypass rates for it.
 
 ### Limits of this harness
 

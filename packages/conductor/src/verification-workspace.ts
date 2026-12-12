@@ -57,6 +57,7 @@ function safeLink(path: string, source: string, target: string): boolean {
 export function verificationWorkspace(cwd: string): {
   cwd: string;
   notes: string[];
+  pythonCachePrefix: string;
   dispose(): void;
 } {
   const git = (...args: string[]) =>
@@ -101,6 +102,8 @@ export function verificationWorkspace(cwd: string): {
       verbatimSymlinks: true,
       mode: constants.COPYFILE_FICLONE,
       filter: (path, destination) => {
+        // Omit every Python cache, including ignored caches in dependencies.
+        if (basename(path) === "__pycache__") return false;
         if (basename(path) === ".git") {
           if (dirname(path) !== source) repositories.push(dirname(path));
           return false;
@@ -149,6 +152,7 @@ export function verificationWorkspace(cwd: string): {
     return {
       cwd: join(target, relative(source, realpathSync.native(cwd))),
       notes,
+      pythonCachePrefix: join(directory, "pycache"),
       dispose,
     };
   } catch (error) {

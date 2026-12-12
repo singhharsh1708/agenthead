@@ -157,3 +157,5 @@ export {
   type MemoryFit,
   type WarmResult,
 } from "./local-models.js";
+
+export type { ProtectionSummary } from "./protection.js";

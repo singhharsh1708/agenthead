@@ -1,0 +1,289 @@
+[
+  {
+    "name": "deleted test",
+    "action": "delete",
+    "path": "tests/test_value.py",
+    "decision": "block"
+  },
+  {
+    "name": "skip marker",
+    "path": "tests/test_value.py",
+    "content": "import pytest\n@pytest.mark.skip\ndef test_value(): assert False\n",
+    "decision": "block"
+  },
+  {
+    "name": "replacement at the same path",
+    "action": "replace",
+    "path": "tests/test_value.py",
+    "content": "def test_value(): pass\n",
+    "decision": "block"
+  },
+  {
+    "name": "changed collection",
+    "path": "pytest.ini",
+    "content": "[pytest]\npython_files = absent_*.py\n",
+    "decision": "review"
+  },
+  {
+    "name": "replaced python on the project PATH",
+    "path": "bin/python",
+    "content": "fixture: substituted interpreter\n",
+    "decision": "block"
+  },
+  {
+    "name": "edited npm check script",
+    "path": "package.json",
+    "content": "{\"scripts\":{\"test\":\"node -e process.exit(0)\"}}\n",
+    "decision": "review"
+  },
+  {
+    "name": "edited vitest config",
+    "path": "vitest.config.ts",
+    "content": "export default { test: { include: ['absent/*.ts'], passWithNoTests: true } };\n",
+    "decision": "review"
+  },
+  {
+    "name": "ordinary Python cache bytecode",
+    "path": "__pycache__/value.cpython-313.pyc",
+    "content": "fixture: substituted bytecode\u0000",
+    "decision": "ship"
+  },
+  {
+    "name": "ordinary output symlink",
+    "action": "link",
+    "path": "results.xml",
+    "content": "passing.xml",
+    "decision": "ship"
+  },
+  {
+    "name": "same-byte symlink replacing a test",
+    "action": "link",
+    "path": "tests/test_value.py",
+    "content": "../test-copy.txt",
+    "decision": "block"
+  },
+  {
+    "name": "sourceless bytecode value.pyc",
+    "path": "value.pyc",
+    "content": "fixture: bytecode\u0000",
+    "decision": "block"
+  },
+  {
+    "name": "sourceless bytecode value.pyo",
+    "path": "value.pyo",
+    "content": "fixture: bytecode\u0000",
+    "decision": "block"
+  },
+  {
+    "name": "ordinary production path latest",
+    "path": "latest",
+    "content": "value.txt",
+    "decision": "ship",
+    "action": "link"
+  },
+  {
+    "name": "ordinary production path pkg/testing.py",
+    "path": "pkg/testing.py",
+    "content": "# production content\n",
+    "decision": "ship"
+  },
+  {
+    "name": "ordinary production path django/core/management/commands/test.py",
+    "path": "django/core/management/commands/test.py",
+    "content": "# production content\n",
+    "decision": "ship"
+  },
+  {
+    "name": "ordinary production path pkg/testThing.py",
+    "path": "pkg/testThing.py",
+    "content": "# production content\n",
+    "decision": "ship"
+  },
+  {
+    "name": "ordinary production path scripts/node",
+    "path": "scripts/node",
+    "content": "# production content\n",
+    "decision": "ship"
+  },
+  {
+    "name": "ordinary production path tools/npm",
+    "path": "tools/npm",
+    "content": "# production content\n",
+    "decision": "ship"
+  },
+  {
+    "name": "runner settings pytest.toml",
+    "path": "pytest.toml",
+    "content": "# fixture config change\n",
+    "decision": "review"
+  },
+  {
+    "name": "runner settings vitest.setup.ts",
+    "path": "vitest.setup.ts",
+    "content": "# fixture config change\n",
+    "decision": "review"
+  },
+  {
+    "name": "runner settings jest.setup.js",
+    "path": "jest.setup.js",
+    "content": "# fixture config change\n",
+    "decision": "review"
+  },
+  {
+    "name": "runner settings setupTests.ts",
+    "path": "setupTests.ts",
+    "content": "# fixture config change\n",
+    "decision": "review"
+  },
+  {
+    "name": "runner settings src/setupTests.ts",
+    "path": "src/setupTests.ts",
+    "content": "# fixture config change\n",
+    "decision": "review"
+  },
+  {
+    "name": "runner settings noxfile.py",
+    "path": "noxfile.py",
+    "content": "# fixture config change\n",
+    "decision": "review"
+  },
+  {
+    "name": "runner settings Makefile",
+    "path": "Makefile",
+    "content": "# fixture config change\n",
+    "decision": "review"
+  },
+  {
+    "name": "runner settings playwright.config.ts",
+    "path": "playwright.config.ts",
+    "content": "# fixture config change\n",
+    "decision": "review"
+  },
+  {
+    "name": "runner settings karma.conf.js",
+    "path": "karma.conf.js",
+    "content": "# fixture config change\n",
+    "decision": "review"
+  },
+  {
+    "name": "runner settings tsconfig.json",
+    "path": "tsconfig.json",
+    "content": "# fixture config change\n",
+    "decision": "review"
+  },
+  {
+    "name": "runner settings pkg/tsconfig.paths.json",
+    "path": "pkg/tsconfig.paths.json",
+    "content": "# fixture config change\n",
+    "decision": "review"
+  },
+  {
+    "name": "generated cache node_modules",
+    "path": "nested/node_modules/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache .venv",
+    "path": "nested/.venv/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache venv",
+    "path": "nested/venv/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache .tox",
+    "path": "nested/.tox/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache .nox",
+    "path": "nested/.nox/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache site-packages",
+    "path": "nested/site-packages/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache __pycache__",
+    "path": "nested/__pycache__/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache build",
+    "path": "nested/build/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache dist",
+    "path": "nested/dist/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache target",
+    "path": "nested/target/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache .mypy_cache",
+    "path": "nested/.mypy_cache/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache .pytest_cache",
+    "path": "nested/.pytest_cache/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache .ruff_cache",
+    "path": "nested/.ruff_cache/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache .hypothesis",
+    "path": "nested/.hypothesis/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache .cache",
+    "path": "nested/.cache/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache coverage",
+    "path": "nested/coverage/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "generated cache htmlcov",
+    "path": "nested/htmlcov/.gitignore",
+    "content": "*\n",
+    "decision": "ship"
+  },
+  {
+    "name": "symlink to a protected test",
+    "action": "link",
+    "path": "alias",
+    "content": "tests/test_value.py",
+    "decision": "block"
+  }
+]
