@@ -29,6 +29,22 @@
   their own usage and protection audits. Covered with fake binaries; the paid
   benchmark failure has not been re-measured.
 
+- **Breaking MCP output changes (#212):** `pack.omitted` is replaced by
+  page-local `omitted_ids` and pack-wide `omitted_count`; the pin warning line is
+  replaced by `status` (`budget_overflow` returns full pins, `pin_overflow` returns
+  recovery locations when pins exceed the page cap). `recover` now returns pages
+  with `next_cursor`, sending UTF-8 `text` or base64 `bytes`, never both.
+  `pack` pages cap at 4,000 estimated tokens; `recover` pages cap at 16,384
+  serialized bytes including envelopes and metadata. Recovery uses plain
+  `<handle>:<offset>` cursors. Only multipage packs archive immutable snapshots;
+  there is no snapshot garbage collection yet. Best-effort local call telemetry
+  rotates at 5 MiB and is summarized by `agenthead stats tools --run <id>`.
+  Conductor checks retain a filtered 8 MiB head and 8 MiB tail for classification
+  and evidence; agent-facing failure/traceback/summary views are bounded and omit
+  handles that child project copies cannot resolve. Codex benchmark
+  `--mcp-mode prepended|tools` isolates delivery arms. Paid 50-task experiments
+  and success non-inferiority have not been measured.
+
 - Fix `ingest --kind doc` causing oversized packs when documentation contains
   requirement wording (#215). Ordinary packs now compress, excerpt or omit docs
   to fit the text budget, preserving recovery of the full document. Security

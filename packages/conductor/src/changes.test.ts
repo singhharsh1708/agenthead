@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  renameSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -78,8 +79,8 @@ describe("worktree evidence", () => {
   });
 });
 
-describe("CLI event log storage", () => {
-  const path = () => join(cwd, ".agenthead/cli-events.jsonl");
+describe.each(["cli-events.jsonl", "telemetry.jsonl"])("%s storage", (name) => {
+  const path = () => join(cwd, ".agenthead", name);
   const original = Buffer.from([0, 255, 10, 65]);
   beforeEach(() => {
     mkdirSync(join(cwd, ".agenthead"));
@@ -96,9 +97,7 @@ describe("CLI event log storage", () => {
       appendFileSync(path(), "another pack event\n");
       expect(storageChanges(cwd, next)).toEqual([]);
       writeFileSync(path(), "rewritten pack event\n");
-      expect(storageChanges(cwd, next)).toEqual([
-        ".agenthead/cli-events.jsonl",
-      ]);
+      expect(storageChanges(cwd, next)).toEqual([`.agenthead/${name}`]);
     },
   );
 
@@ -127,9 +126,7 @@ describe("CLI event log storage", () => {
       symlinkSync(join(cwd, "target"), path());
     }
     if (kind === "directory") mkdirSync(path());
-    expect(storageChanges(cwd, before)).toEqual([
-      ".agenthead/cli-events.jsonl",
-    ]);
+    expect(storageChanges(cwd, before)).toEqual([`.agenthead/${name}`]);
   });
 
   it("rejects a new event-log symlink and other new storage files", () => {
@@ -138,8 +135,43 @@ describe("CLI event log storage", () => {
     symlinkSync(join(cwd, "target"), path());
     writeFileSync(join(cwd, ".agenthead/unrecognized.jsonl"), "event\n");
     expect(storageChanges(cwd, before).sort()).toEqual([
-      ".agenthead/cli-events.jsonl",
+      `.agenthead/${name}`,
       ".agenthead/unrecognized.jsonl",
     ]);
   });
 });
+
+it("protects unrecognized storage files including legacy cursor keys", () => {
+  mkdirSync(join(cwd, ".agenthead"), { recursive: true });
+  const before = snapshotStorage(cwd);
+  const path = join(cwd, ".agenthead/cursor.key");
+  writeFileSync(path, Buffer.alloc(32, 1));
+  expect(storageChanges(cwd, before)).toEqual([".agenthead/cursor.key"]);
+  const next = snapshotStorage(cwd);
+  writeFileSync(path, Buffer.alloc(32, 2));
+  expect(storageChanges(cwd, next)).toEqual([".agenthead/cursor.key"]);
+});
+
+it.each([false, true])(
+  "allows telemetry rotation only when the original active prefix survives (existing: %s)",
+  (existing) => {
+    mkdirSync(join(cwd, ".agenthead"));
+    const active = join(cwd, ".agenthead/telemetry.jsonl");
+    const previous = active + ".1";
+    if (existing) {
+      writeFileSync(active, "original event\n");
+      writeFileSync(previous, "older events\n");
+    }
+    const before = snapshotStorage(cwd);
+    appendFileSync(active, "new event\n");
+    renameSync(active, previous);
+    writeFileSync(active, "latest event\n");
+    expect(storageChanges(cwd, before)).toEqual([]);
+    if (!existing) return;
+    writeFileSync(previous, "rewritten event\n");
+    expect(storageChanges(cwd, before).sort()).toEqual([
+      ".agenthead/telemetry.jsonl",
+      ".agenthead/telemetry.jsonl.1",
+    ]);
+  },
+);

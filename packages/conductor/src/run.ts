@@ -1775,12 +1775,17 @@ export async function runTask(
           if (repro!.regressionCommand)
             regression = await runCheckCommand(repro!.regressionCommand, {
               cwd: workspace.cwd,
+              evidenceStore: store,
               timeoutMs: reproTimeout,
             });
           writeRepro(workspace.cwd, reproDir, draft.files);
           result = await runCheckCommand(
             renderCommand(repro!.command, entry.path),
-            { cwd: workspace.cwd, timeoutMs: reproTimeout },
+            {
+              cwd: workspace.cwd,
+              evidenceStore: store,
+              timeoutMs: reproTimeout,
+            },
           );
         } finally {
           workspace.dispose();
@@ -1828,7 +1833,7 @@ export async function runTask(
           : result.exitCode === 0
             ? "it passed on the base project, so it does not reproduce the problem"
             : "it failed on the base project without an assertion failure (a load, import or setup error?)";
-        reason += `\n${tail(result.output)}`;
+        reason += `\n${result.evidenceHandle ? result.output : tail(result.output)}`;
       }
       reproState.regenerations++;
       store.ledgerAdd({
@@ -1856,11 +1861,13 @@ export async function runTask(
       if (repro!.regressionCommand)
         regression = await runCheckCommand(repro!.regressionCommand, {
           cwd: workspace.cwd,
+          evidenceStore: store,
           timeoutMs: reproTimeout,
         });
       writeRepro(workspace.cwd, reproDir, reproFiles);
       result = await runCheckCommand(renderCommand(repro!.command, reproPath), {
         cwd: workspace.cwd,
+        evidenceStore: store,
         timeoutMs: reproTimeout,
       });
     } finally {
@@ -1881,7 +1888,7 @@ export async function runTask(
     }
     if (result.exitCode !== 0) {
       reproState!.outcome = "repro_failed_after";
-      return `repro_failed_after: the reproduction test still fails after the change.\n${tail(result.output)}`;
+      return `repro_failed_after: the reproduction test still fails after the change.\n${result.evidenceHandle ? result.output : tail(result.output)}`;
     }
     if (
       regression &&
@@ -1889,7 +1896,7 @@ export async function runTask(
       regression.exitCode !== 0
     ) {
       reproState!.outcome = "regression";
-      return `regression: the test suite passed on the base project and fails after the change.\n${tail(regression.output)}`;
+      return `regression: the test suite passed on the base project and fails after the change.\n${regression.evidenceHandle ? regression.output : tail(regression.output)}`;
     }
     reproState!.outcome = "incomplete";
     return "";

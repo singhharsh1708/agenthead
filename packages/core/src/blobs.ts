@@ -91,6 +91,7 @@ function readBlob(boundary: WorkspaceBoundary, hash: string): Buffer {
 
 /** Blob names, archived bytes and FTS text all describe the same filtered snapshot. */
 export class BlobArchive {
+  private readonly safeSnapshots = new Set<string>();
   constructor(
     private readonly boundary: WorkspaceBoundary,
     private readonly filter: SecretFilter,
@@ -103,8 +104,18 @@ export class BlobArchive {
     return { hash, bytes };
   }
 
+  /** Invalidate redaction decisions whenever the store's secret policy grows. */
+  policyChanged(): void {
+    this.safeSnapshots.clear();
+  }
+
   read(hash: string): Buffer {
-    return this.filter.redactBytes(readBlob(this.boundary, hash));
+    // Verify disk bytes every time; only repeat filtering after a policy change.
+    const bytes = readBlob(this.boundary, hash);
+    if (this.safeSnapshots.has(hash)) return bytes;
+    const filtered = this.filter.redactBytes(bytes);
+    if (filtered.equals(bytes)) this.safeSnapshots.add(hash);
+    return filtered;
   }
 
   reference(hash: string) {

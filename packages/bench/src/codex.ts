@@ -103,7 +103,10 @@ export class CodexAgentAdapter implements AgentAdapter {
       "-c",
       `model_reasoning_effort=${context.config.effort}`,
     ];
-    if (context.configuration === "agenthead") {
+    if (
+      context.configuration === "agenthead" &&
+      context.config.mcpMode !== "prepended"
+    ) {
       const command = executable(
         this.#env.AGENTHEAD_BENCH_MCP_BIN || "agenthead-mcp",
       );
@@ -121,7 +124,14 @@ export class CodexAgentAdapter implements AgentAdapter {
       {
         cwd: context.workspace,
         env,
-        prompt: renderTaskPrompt(task.prompt, context),
+        prompt:
+          context.configuration === "agenthead" &&
+          context.config.mcpMode === "tools"
+            ? renderTaskPrompt(
+                `${task.prompt}\n\nUse AgentHead pack with the task above${context.config.contextBudget === "adaptive" ? "" : ` and budget ${context.config.contextBudget}`} to fetch context. Follow next_cursor pages and recover handles as needed.`,
+                { ...context, pack: undefined },
+              )
+            : renderTaskPrompt(task.prompt, context),
       },
     );
     let stderr = Buffer.alloc(0);

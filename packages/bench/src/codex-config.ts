@@ -18,9 +18,15 @@ export const CODEX_EFFORTS = [
 
 export function validateCodexConfig(config: {
   effort?: string;
+  mcpMode?: string;
   attemptTimeoutMs?: number;
   maxAttempts?: number;
 }): void {
+  if (
+    config.mcpMode !== undefined &&
+    !["hybrid", "prepended", "tools"].includes(config.mcpMode)
+  )
+    throw new Error("Codex mcpMode must be hybrid, prepended or tools");
   if (!CODEX_EFFORTS.some((effort) => effort === config.effort))
     throw new Error(`Codex effort must be one of: ${CODEX_EFFORTS.join(", ")}`);
   validateAttemptLimits(config, CODEX_MAX_TIMEOUT_MS, "Codex");

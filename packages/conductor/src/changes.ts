@@ -67,10 +67,13 @@ export function snapshotGitRefs(cwd: string): {
 interface StorageSnapshot {
   files: Map<string, string>;
   database?: EvidenceRowsSnapshot;
-  cliEventsSize?: number;
+  eventSizes: Record<string, number>;
 }
 
-const cliEvents = ".agenthead/cli-events.jsonl";
+const eventLogs = new Set([
+  ".agenthead/cli-events.jsonl",
+  ".agenthead/telemetry.jsonl",
+]);
 
 /** Audit ignored storage too, without following links or diffing private data. */
 export function snapshotStorage(
@@ -78,7 +81,7 @@ export function snapshotStorage(
   baseline?: StorageSnapshot,
 ): StorageSnapshot {
   const files = new Map<string, string>();
-  let cliEventsSize: number | undefined;
+  const eventSizes: Record<string, number> = {};
   const visit = (path: string) => {
     const absolute = join(cwd, path);
     const stat = lstatSync(absolute, { throwIfNoEntry: false });
@@ -95,10 +98,10 @@ export function snapshotStorage(
     if (stat.isSymbolicLink()) content = readlinkSync(absolute);
     else if (stat.isFile()) {
       let bytes = readFileSync(absolute);
-      if (path === cliEvents) {
-        cliEventsSize = bytes.length;
+      if (eventLogs.has(path)) {
+        eventSizes[path] = bytes.length;
         // Compare the old prefix's hash; additions alone may change this file.
-        bytes = bytes.subarray(0, baseline?.cliEventsSize);
+        bytes = bytes.subarray(0, baseline?.eventSizes[path]);
       }
       content = createHash("sha256").update(bytes).digest("hex");
     }
@@ -109,7 +112,7 @@ export function snapshotStorage(
   visit(".agenthead");
   return {
     files,
-    cliEventsSize,
+    eventSizes,
     database: lstatSync(join(cwd, ".agenthead/agenthead.db"), {
       throwIfNoEntry: false,
     })
@@ -124,14 +127,36 @@ export function snapshotStorage(
 /** Allow AgentHead appends and explicit mutable fields; protect all other state. */
 export function storageChanges(cwd: string, before: StorageSnapshot): string[] {
   const after = snapshotStorage(cwd, before);
+  const telemetry = ".agenthead/telemetry.jsonl";
+  const previous = telemetry + ".1";
+  const previousStat = lstatSync(join(cwd, previous), {
+    throwIfNoEntry: false,
+  });
+  const currentStat = lstatSync(join(cwd, telemetry), {
+    throwIfNoEntry: false,
+  });
+  const previousSize = before.eventSizes[telemetry];
+  // Rotation may replace the backup and reset the active log only if the old
+  // active prefix survives byte for byte, with its original file permissions.
+  const rotated =
+    previousStat?.isFile() &&
+    currentStat?.isFile() &&
+    currentStat.mode === previousStat.mode &&
+    (previousSize === undefined
+      ? !before.files.has(telemetry) && !before.files.has(previous)
+      : previousStat.size >= previousSize &&
+        `${previousStat.mode}:${createHash("sha256")
+          .update(readFileSync(join(cwd, previous)).subarray(0, previousSize))
+          .digest("hex")}` === before.files.get(telemetry));
   const paths = [
     ...new Set([...before.files.keys(), ...after.files.keys()]),
   ].filter((path) => {
-    if (path === cliEvents && after.cliEventsSize !== undefined) {
+    if (rotated && (path === telemetry || path === previous)) return false;
+    if (eventLogs.has(path) && after.eventSizes[path] !== undefined) {
       if (!before.files.has(path)) return false;
       if (
-        before.cliEventsSize !== undefined &&
-        after.cliEventsSize < before.cliEventsSize
+        before.eventSizes[path] !== undefined &&
+        after.eventSizes[path]! < before.eventSizes[path]!
       )
         return true;
     }

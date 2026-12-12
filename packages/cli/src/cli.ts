@@ -77,6 +77,7 @@ export const help = `Usage: agenthead <command> [options]
                                           or stale (run graph index)
   recover <handle>                        Print the original behind a recovery handle
   stats                                   Store size, records by kind, recoveries, tokens saved
+  stats tools [--run <id>]                 Local MCP pack/recover call counts and tokens
   route "<task>" [--size <size>] [--risk <risk>]
   route learn --from <report.json>... [--tolerance <0..1>] [--min-samples <n>] [--dry-run]
   route explain "<task>"

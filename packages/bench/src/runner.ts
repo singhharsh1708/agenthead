@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   EvidenceStore,
+  readToolCalls,
+  type ToolCall,
   classifyTask,
   parsePackLayout,
   type TaskClass,
@@ -118,6 +120,8 @@ export interface RunConfig {
    * "adaptive" for core's adaptive budget and its decision to send no pack.
    */
   readonly contextBudget: number | "adaptive";
+  /** Codex context ablation; hybrid preserves the existing pack plus MCP setup. */
+  readonly mcpMode?: "hybrid" | "prepended" | "tools";
   /**
    * Pack layout for the AgentHead arm: "ranked" (default), "edges" or the "descending" control. Only
    * the order changes, so a paired A/B uses the same pack contents.
@@ -291,6 +295,8 @@ export interface Attempt extends AttemptResult {
   configuration: Configuration;
   /** Core recoveries plus read_file calls for omitted files, including failed reads. */
   recoveries: number;
+  /** Observed local MCP calls, excluding prepended packs and parent handoffs. */
+  toolCalls?: ToolCall[];
   /** Evidence text tokens sent in the initial pack (0 for baseline/noop). */
   packTokens?: number;
   /** What the AgentHead arm was shown and why; absent for baseline. Paths only, never file text. */
@@ -466,6 +472,11 @@ async function runAttempt(
     store = new EvidenceStore(directory);
     activeStores.add(store);
     const evidenceStore = store;
+    const previousToolCalls = readToolCalls(workspace).length;
+    const toolCalls = () => [
+      ...readToolCalls(directory),
+      ...readToolCalls(workspace).slice(previousToolCalls),
+    ];
     const prepared = await prepareContext(
       store,
       workspace,
@@ -479,18 +490,19 @@ async function runAttempt(
     );
     let fileRecoveries = 0;
     let commandCalls = 0;
-    const packTokens = prepared.pack?.noop
-      ? 0
-      : (prepared.pack?.usedTokens ?? 0);
-    const packInfo = prepared.pack
-      ? {
-          pack: packRecord(
-            prepared.pack,
-            config.contextBudget,
-            effectivePackSize(config),
-          ),
-        }
-      : {};
+    const toolsOnly = config.agent === "codex" && config.mcpMode === "tools";
+    const packTokens =
+      toolsOnly || prepared.pack?.noop ? 0 : (prepared.pack?.usedTokens ?? 0);
+    const packInfo =
+      prepared.pack && !toolsOnly
+        ? {
+            pack: packRecord(
+              prepared.pack,
+              config.contextBudget,
+              effectivePackSize(config),
+            ),
+          }
+        : {};
     const requests: RequestUsage[] = [];
     const telemetry = () => ({
       requests: requests.map((request) => ({ ...request })),
@@ -501,7 +513,7 @@ async function runAttempt(
       evidenceStore
         .recoveryStats()
         .byTask.reduce((sum, row) => sum + row.count, 0);
-    const noop = prepared.pack?.noop ?? false;
+    const noop = toolsOnly ? false : (prepared.pack?.noop ?? false);
     const start = performance.now();
     const checkTimeoutMs = task.checkTimeoutMs ?? config.checkTimeoutMs;
     let timedOut = false;
@@ -682,6 +694,7 @@ async function runAttempt(
           group,
           repeat,
           configuration,
+          toolCalls: toolCalls(),
           recoveries: recoveries(),
           noop,
           packTokens,
@@ -722,6 +735,7 @@ async function runAttempt(
         group,
         repeat,
         configuration,
+        toolCalls: toolCalls(),
         recoveries: recoveries(),
         noop,
         packTokens,

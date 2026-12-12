@@ -229,7 +229,7 @@ describe("agenthead-mcp over stdio", () => {
 
   describe("ingest, stats and search", () => {
     it("stores evidence, counts it and finds it again", async () => {
-      expect(JSON.parse((await call(client, "stats")).text)).toEqual({
+      expect(JSON.parse((await call(client, "stats")).text)).toMatchObject({
         total: 0,
         stale: 0,
         byKind: {},
@@ -240,7 +240,7 @@ describe("agenthead-mcp over stdio", () => {
       expect(stored.id).toMatch(/^[0-9a-f-]{36}$/);
       expect(stored.handle).toMatch(/^sha256:[0-9a-f]{64}:0:\d+$/);
 
-      expect(JSON.parse((await call(client, "stats")).text)).toEqual({
+      expect(JSON.parse((await call(client, "stats")).text)).toMatchObject({
         total: 1,
         stale: 0,
         byKind: { doc: 1 },
@@ -313,8 +313,8 @@ describe("agenthead-mcp over stdio", () => {
       const byHandle = enveloped(
         (await call(client, "recover", { handle })).text,
       );
-      expect(byId.data).toEqual({ handle, text: raw });
-      expect(byHandle.data).toEqual({ handle, text: raw });
+      expect(byId.data).toMatchObject({ handle, text: raw, next_cursor: null });
+      expect(byHandle.data).toEqual(byId.data);
     });
 
     it("returns a byte range of the handle", async () => {
@@ -419,7 +419,7 @@ describe("agenthead-mcp over stdio", () => {
       expect(
         data.items.filter((item: { mode: string }) => item.mode === "full"),
       ).toMatchObject([{ id: "z-dependency" }]);
-      expect(data.omitted).toHaveLength(1);
+      expect(data.omitted_ids).toHaveLength(1);
       expect(data.usedTokens).toBeLessThanOrEqual(request.budget);
     });
 
@@ -519,7 +519,7 @@ describe("agenthead-mcp over stdio", () => {
         expect(without.isError).toBe(false);
         const fallback = enveloped(without.text).data;
         expect(fallback.noop).toBe(false);
-        expect(fallback.omitted).toHaveLength(1);
+        expect(fallback.omitted_ids).toHaveLength(1);
         const path = join(project, ".agenthead/graph.db");
         const target = join(root, "graph.db");
         if (corruption === "directory") mkdirSync(path);
@@ -636,7 +636,7 @@ describe("agenthead-mcp over stdio", () => {
         noop: true,
         noopReason: "small",
         items: [],
-        omitted: [],
+        omitted_ids: [],
         usedTokens: 0,
         budget: 1000,
       });
@@ -687,16 +687,17 @@ describe("agenthead-mcp over stdio", () => {
       );
     });
 
-    it("lists search omissions once in pack order and again in the recovery inventory", async () => {
+    it("lists only this page’s omitted ids alongside recoverable items", async () => {
       const id = await ingestLog();
       const result = await call(client, "pack", { task: "worker", budget: 1 });
       expect(result.isError).toBe(false);
       const { data } = enveloped(result.text);
       expect(data.items).toHaveLength(1);
       expect(data.items[0]).toMatchObject({ id, mode: "omitted", tokens: 0 });
-      expect(data.omitted).toEqual(data.items);
+      expect(data.omitted_ids).toEqual([id]);
+      expect(data).not.toHaveProperty("omitted");
       const recovered = await call(client, "recover", {
-        handle: data.omitted[0].handle,
+        handle: data.items[0].handle,
       });
       expect(recovered.isError).toBe(false);
       expect(enveloped(recovered.text).data.text).toContain("worker retrying");
@@ -762,7 +763,7 @@ describe("agenthead-mcp over stdio", () => {
       expect(data.pinnedOverflow).toBe(0);
     });
 
-    it("reports when pinned evidence alone exceeds the budget", async () => {
+    it("warns and returns full pins when they exceed budget but fit the page", async () => {
       const { text } = await call(client, "ingest", {
         kind: "error",
         content: "Error: " + "database connection refused. ".repeat(100),
@@ -776,9 +777,10 @@ describe("agenthead-mcp over stdio", () => {
         budget: 10,
       });
       expect(result.isError).toBe(false);
-      expect(result.text).toMatch(/^Warning: pinned evidence alone exceeds/);
+      expect(enveloped(result.text).data.status).toBe("budget_overflow");
       const { data } = enveloped(result.text);
       expect(data.pinnedOverflow).toBeGreaterThan(0);
+      expect(data.items[0]).toMatchObject({ id, mode: "full" });
     });
 
     it("rejects an unknown candidate id", async () => {

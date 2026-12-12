@@ -248,3 +248,23 @@ text summaries print the cooldown events. Failed or partially successful authors
 remain excluded from verification even after their cooldown expires. A cooldown affects new calls in the same role only; it does not remove a
 structurally independent verifier or prevent fallback to another verifier.
 When fallbacks fail, the summary retains the original errors.
+
+## Check evidence views
+
+Conductor-owned reproduction and regression checks capture combined stdout/stderr,
+retaining the first 8 MiB and a rolling last 8 MiB. Larger output is marked as
+truncated with its total byte count. The filtered capture is retained on the
+result for all assertion, load-error and custom-pattern classification and is
+archived as evidence before selecting a view. A failure or load error that
+appears only in the dropped middle of a larger output is not seen by
+classification.
+The parent handoff includes the command, exit code, first failure, traceback and
+last summary line, within 100 lines and 4 KiB. Agent-facing views omit recovery
+handles: checks write to the conductor's parent-project store, while children
+may use a disposable project copy whose MCP server or `agenthead recover` reads
+that copy's store. Newly archived parent evidence is unavailable there. The
+conductor retains the handle internally; recovery is available from the parent
+project's store.
+This controls conductor-owned output and parent handoffs. It does not control
+Bash or Read output produced inside a child CLI. Existing 4 KiB agent diagnostic
+tails and the 256 KiB final-message limit are separate limits.

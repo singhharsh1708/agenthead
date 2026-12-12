@@ -17,7 +17,9 @@ agenthead recover <handle> --json
 MCP `recover` takes exactly one of `{"handle":"sha256:...:0:123"}` or an evidence
 `id`. Substitute a real returned value; the shortened handle here illustrates the
 shape. CLI recovery writes raw bytes, including binary data, while JSON uses
-base64 for binary content. MCP returns text only and refuses binary data.
+base64 for binary content. MCP returns capped pages with UTF-8 `text` only, or base64 `bytes` only for
+invalid UTF-8 and binary chunks. Concatenating the encoded text or decoded bytes
+reassembles the selected interval exactly.
 
 ## Durable originals
 
@@ -32,10 +34,12 @@ current policy changes a snapshot, recovery raises `RecoveryStaleError`; create
 a new filtered snapshot/handle instead. Missing originals raise
 `RecoveryNotFoundError`; malformed handles and invalid ranges are also errors.
 
-Every core recovery call is logged before attempting the read, including failed
-calls. CLI `stats` counts calls across clients; core's `recoveryStats()` groups
+Core recovery calls are logged before attempting the read, including failed
+calls. MCP logs only the first page of a logical recovery; continuation reads
+validate the snapshot without adding recovery-log rows. CLI `stats` counts calls across clients; core's `recoveryStats()` groups
 them by task and compressor when those caller-supplied labels are available.
-MCP `stats` reports evidence counts, not recovery totals.
+MCP `stats` reports evidence counts and its run ID; `agenthead stats tools --run <id>`
+summarizes the separate local MCP call telemetry. See [MCP pagination](mcp.md#evidence-tools).
 
 The benchmark adapter's `recover` accepts an omitted or compressed **path** and
 resolves it through the attempt's handles internally. That is a benchmark-only

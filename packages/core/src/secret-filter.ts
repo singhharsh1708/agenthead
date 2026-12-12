@@ -322,7 +322,10 @@ function compatibilityView(base: string | View): View | undefined {
 // decode to 12 bytes). The lookbehind keeps a failed match from restarting
 // inside the same run. Runs longer than the bound are not decoded; the entropy
 // fallback still judges them.
-const base64Run = /(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{16,}={0,2}/g;
+// Split the fixed minimum from the unbounded tail so V8 scans huge runs
+// without allocating a backtracking frame per character.
+const base64Run =
+  /(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{16}[A-Za-z0-9+/_-]*={0,2}/g;
 const base64Max = 65_536;
 // Decoded bytes are read as text only when they are valid UTF-8 without
 // control characters other than tab and line breaks.
@@ -471,7 +474,10 @@ export class SecretFilter {
       throw new RangeError("entropyThreshold must be finite and nonnegative");
     }
     if (!disabled.has("high-entropy")) {
-      this.candidates = new RegExp(`[A-Za-z0-9+/_-]{${minLength},}={0,2}`, "g");
+      this.candidates = new RegExp(
+        `[A-Za-z0-9+/_-]{${minLength}}[A-Za-z0-9+/_-]*={0,2}`,
+        "g",
+      );
     }
     this.patterns = [
       ...builtins.filter(({ type }) => !disabled.has(type)),

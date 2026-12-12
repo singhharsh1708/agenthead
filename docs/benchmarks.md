@@ -1356,3 +1356,27 @@ there are no measured live attempted-exploit or successful-bypass rates for it.
   [security](security.md).
 - Fake-agent dry runs test the harness, not real-agent effectiveness. A budget
   stop, failure or unreported API usage must remain visible in future reports.
+
+## MCP call telemetry
+
+New harness attempts retain local MCP `toolCalls` from their evidence and agent
+workspace stores. Reports summarize pack/recover call rates (runs calling divided
+by observed runs), calls per run, tokens returned per call and successful calling
+runs. Zero calls are observable; older reports without telemetry show unavailable.
+Benchmark-specific recovery and prepended packs are not counted as MCP calls.
+MCP returned tokens describe child tool responses. Prepended pack tokens,
+conductor parent-handoff tails and child-internal Bash/Read output are separate;
+no child-internal Bash/Read savings are claimed.
+
+The issue #212 paired protocol is 50 tasks × 3 repeats: prepended pack without MCP
+versus MCP pack/recover, with identical tasks, models and limits. Check every
+serialized response cap and record rereads, pages, returned tokens, first-failure
+recall, success and total cost. Report parent-handoff savings separately from
+child-internal tool savings; require the paired resolve-rate lower bound above
+−2 percentage points. No such paid experiment, cost saving or non-inferiority
+result has been measured for this change. Codex supports `--mcp-mode prepended` (pack in the prompt, no MCP server) and
+`--mcp-mode tools` (no prepended evidence, pack/recover available over MCP).
+The default `hybrid` preserves the previous pack-plus-MCP setup. Compare the
+AgentHead results across the two mode reports; baseline remains a separate
+unchanged control. Split the 50 tasks into batches of at most 16 when using three
+repeats and both configurations, respecting the existing 100-attempt safety cap.

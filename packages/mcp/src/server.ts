@@ -1,9 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CallToolRequestSchema,
+  type CallToolResult,
+} from "@modelcontextprotocol/sdk/types.js";
 import {
   EvidenceStore,
+  recordToolCall,
   PACK_LAYOUTS,
   RECITE_INSTRUCTION,
   taskLastLayout,
@@ -37,6 +42,7 @@ import {
 } from "@agenthead/graph/lsp";
 import { untrusted } from "./envelope.js";
 import { packContext } from "./pack-adapter.js";
+import { packPage, savePack, recoverPage, replyTokens } from "./pages.js";
 import { pathScrubber } from "./scrub.js";
 import { version } from "./version.js";
 
@@ -162,6 +168,8 @@ export interface AgentHeadMcp {
 }
 
 export interface AgentHeadMcpOptions {
+  /** Shared by clients in one local run; defaults to AGENTHEAD_RUN_ID or a UUID. */
+  runId?: string;
   /**
    * Language servers for definitions and references. Default: none, so the
    * graph answers; `{}` uses those on PATH. They can run code from the project.
@@ -178,6 +186,8 @@ export function createServer(
     throw new Error("Project root must be an existing directory");
   const store = new EvidenceStore(project);
   const guard = guardFor(project);
+  const runId =
+    options.runId ?? process.env["AGENTHEAD_RUN_ID"] ?? randomUUID();
   // Made on first use and kept, so language servers stay warm between calls.
   let code: { graph: GraphStore; lsp: LspBridge } | undefined;
   // GraphStore.index refuses to overlap itself; calls take turns.
@@ -218,6 +228,54 @@ export function createServer(
         "links_citing and links_stale relate memory to the evidence it links.",
     },
   );
+
+  // Wrap the public request handler so schema rejections count as calls too.
+  const registerHandler = server.server.setRequestHandler.bind(server.server);
+  server.server.setRequestHandler = (schema, handler) => {
+    if ((schema as unknown) !== CallToolRequestSchema)
+      return registerHandler(schema, handler);
+    registerHandler(schema, async (request, extra) => {
+      const parsed = CallToolRequestSchema.parse(request);
+      const tool = parsed.params.name;
+      if (tool !== "pack" && tool !== "recover") return handler(request, extra);
+      const start = performance.now();
+      let result = (await handler(request, extra)) as CallToolResult;
+      if (result.isError) {
+        // Preserve runtime hints. SDK validation errors alone get argument guidance.
+        const message = pathScrubber([
+          resolve(project),
+          realpathSync.native(project),
+        ])(String((result.content[0] as { text?: string })?.text ?? ""));
+        const validation =
+          /^(?:MCP error -32602: )?Input validation error:/.test(message);
+        result = {
+          isError: true,
+          ...text(
+            validation
+              ? `Invalid ${tool} request. Check the arguments. ${message}`
+              : message,
+          ),
+        };
+      }
+      recordToolCall(project, {
+        run_id: runId,
+        tool,
+        page:
+          typeof parsed.params.arguments?.cursor === "string" &&
+          /^(?:[a-f0-9]{64}:\d+|sha256:[a-f0-9]{64}:\d+:\d+:\d+)$/.test(
+            parsed.params.arguments.cursor,
+          )
+            ? parsed.params.arguments.cursor
+            : parsed.params.arguments?.cursor === undefined
+              ? "first"
+              : "invalid",
+        tokens_returned: replyTokens(result),
+        latency_ms: performance.now() - start,
+        error: result.isError === true,
+      });
+      return result;
+    });
+  };
 
   server.registerTool(
     "diagram",
@@ -334,33 +392,36 @@ export function createServer(
     "recover",
     {
       description:
-        "Recover the original, uncompressed bytes of stored evidence, by recovery handle or by evidence id.",
-      inputSchema: {
-        handle: z
-          .string()
-          .max(200)
-          .optional()
-          .describe("A handle of the form sha256:<hash>:<start>:<end>."),
+        "Read immutable evidence in capped pages. UTF-8 pages return text only; binary/invalid UTF-8 pages return base64 bytes only. Encode text as UTF-8 or decode bytes and concatenate for exact recovery. Example: recover({id: 'e1', max_bytes: 16384}); continue with cursor only.",
+      inputSchema: z.object({
+        handle: z.string().max(200).optional(),
         id: z.string().min(1).max(500).optional(),
-      },
+        start: z
+          .number()
+          .int()
+          .nonnegative()
+          .max(Number.MAX_SAFE_INTEGER)
+          .optional(),
+        end: z
+          .number()
+          .int()
+          .nonnegative()
+          .max(Number.MAX_SAFE_INTEGER)
+          .optional(),
+        max_bytes: z
+          .number()
+          .int()
+          .min(2048, "Use max_bytes >= 2048 for the envelope")
+          .max(16384)
+          .default(16384),
+        cursor: z.string().max(500).optional(),
+        start_line: z.number().int().min(1).optional(),
+        end_line: z.number().int().min(1).optional(),
+        symbol: z.string().min(1).max(200).optional(),
+      }),
       annotations: { readOnlyHint: true },
     },
-    guard(({ handle, id }) => {
-      if ((handle === undefined) === (id === undefined))
-        throw new TypeError("Give exactly one of handle or id");
-      const resolved = handle ?? store.getOriginal(id!).handle;
-      const bytes = store.recover(resolved);
-      if (!isUtf8Text(bytes))
-        throw new TypeError(
-          `Recovered ${bytes.length} bytes of binary data; only text is returned`,
-        );
-      return text(
-        untrusted("recovered", {
-          handle: resolved,
-          text: bytes.toString("utf8"),
-        }),
-      );
-    }),
+    guard((input) => recoverPage(store, input)),
   );
 
   server.registerTool(
@@ -400,26 +461,23 @@ export function createServer(
       description: "Counts of stored evidence: total, stale and per kind.",
       annotations: { readOnlyHint: true },
     },
-    guard(() => text(JSON.stringify(store.stats()))),
+    guard(() => text(JSON.stringify({ ...store.stats(), run_id: runId }))),
   );
 
   server.registerTool(
     "pack",
     {
       description:
-        "Build a context pack for a task within a token budget. Candidates are the given evidence ids, or the best search matches for the task. " +
-        "items is the ordered pack, including omission placeholders; omitted is a recovery inventory of those same placeholders. Do not concatenate the two arrays. " +
-        "Without a budget, AgentHead sizes the pack from the evidence (1,000 to 4,000 tokens) and returns noop: true with no items when a pack would not pay: " +
-        "the candidates are all files under 6,000 tokens in total, or all it would keep in full is files the task names. " +
-        "Then read the files directly, or pass an explicit budget to disable the default noop rules. " +
-        "If all candidates fit, every candidate is sent in full in input order, unless includeEditContext is requested. Otherwise, ranking and compression select evidence within the budget; only pinned evidence may overflow it. " +
-        "includeEditContext puts pinned failing tests first, then pinned source files with source.path, source.start_line and source.end_line as likely edit locations. outputStyle is the router's requested response detail. " +
-        'localize: "graph" also ranks by graph localization (file, function and line candidates from the last indexed code graph, with locFiles and locSymbols limiting how many it keeps); the result is in localization, which says status fallback with a reason when the graph is missing or stale, and ranking is then unchanged. ' +
-        'layout "descending" is an experimental control: strict rank order, omissions last, task last. layout "edges" orders every pack, even one that fits whole, with the strongest evidence at the start and end and the weakest in the middle. ' +
-        'Both "edges" and "descending" add positions (each item\'s index, role and rank) and end the result with the task; recite adds an instruction to list the evidence items to use, as labelled. The default "ranked" is unchanged. ' +
-        "Unrelated generic files are selected last when space is tight. Token estimates use one token per three UTF-8 bytes, about a third more tokens per byte for ASCII than the old four-character estimate.",
+        "Pack evidence for a task in capped pages; oversized items carry recovery handles. Example: pack({task: 'fix retries', budget: 8000, page_tokens: 4000}); continue with cursor. pin_overflow requires recovering locations.",
       inputSchema: {
-        task: z.string().min(1).max(10_000),
+        task: z.string().min(1).max(10_000).optional(),
+        cursor: z.string().max(100).optional(),
+        page_tokens: z
+          .number()
+          .int()
+          .min(1024, "Use page_tokens >= 1024 for the envelope")
+          .max(4000)
+          .default(4000),
         budget: z.number().int().min(1).max(10_000_000).optional(),
         includeEditContext: z.boolean().optional(),
         layout: z.enum(PACK_LAYOUTS).optional(),
@@ -441,6 +499,8 @@ export function createServer(
     guard(
       ({
         task,
+        cursor,
+        page_tokens,
         budget,
         ids,
         limit,
@@ -451,6 +511,27 @@ export function createServer(
         locFiles,
         locSymbols,
       }) => {
+        if (cursor) {
+          if (
+            task !== undefined ||
+            budget !== undefined ||
+            ids !== undefined ||
+            includeEditContext !== undefined ||
+            layout !== undefined ||
+            recite !== undefined ||
+            localize !== undefined ||
+            locFiles !== undefined ||
+            locSymbols !== undefined
+          )
+            throw new Error(
+              "With cursor, give only cursor and page_tokens; restart without cursor to change the pack",
+            );
+          return packPage(store, cursor, page_tokens);
+        }
+        if (!task)
+          throw new Error(
+            "Give task; example: pack({task: 'fix retries', budget: 8000})",
+          );
         if (!localize && (locFiles !== undefined || locSymbols !== undefined))
           throw new Error(
             'locFiles and locSymbols need localize: "graph"; they are ignored without it',
@@ -481,10 +562,6 @@ export function createServer(
           },
           loadGraphSignals(project),
         );
-        const warning =
-          result.pinnedOverflow > 0
-            ? `Warning: pinned evidence alone exceeds the budget by ${result.pinnedOverflow} tokens.\n`
-            : "";
         // Default ranked results keep their shape. Edges adds the positions and
         // closes on the task, and recite on the instruction, so they come last.
         const { layout: used, positions, ...ranked } = result;
@@ -501,7 +578,7 @@ export function createServer(
               ...ranked,
               ...(recite && sent ? { recite: RECITE_INSTRUCTION } : {}),
             };
-        return text(warning + untrusted("pack", body));
+        return savePack(store, result, body, page_tokens);
       },
     ),
   );
@@ -738,10 +815,4 @@ export function createServer(
     store.close();
   };
   return { server, store, close };
-}
-
-function isUtf8Text(bytes: Buffer): boolean {
-  return (
-    !bytes.includes(0) && Buffer.from(bytes.toString("utf8")).equals(bytes)
-  );
 }

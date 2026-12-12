@@ -4,6 +4,8 @@ import { join } from "node:path";
 import {
   DEFAULT_NOOP_BELOW_TOKENS,
   EvidenceStore,
+  readToolCalls,
+  summarizeToolCalls,
   parsePackLayout,
   RECITE_INSTRUCTION,
   taskLastLayout,
@@ -396,6 +398,26 @@ export async function recover(args: string[], ctx: Context): Promise<void> {
 }
 
 export async function stats(args: string[], ctx: Context): Promise<void> {
+  if (args[0] === "tools") {
+    const { values, positionals } = parse(args.slice(1), {
+      run: { type: "string" },
+    });
+    noExtraArguments(positionals, "stats tools");
+    const rows = readToolCalls(ctx.cwd, values.run);
+    const tools = summarizeToolCalls(rows);
+    emit(
+      ctx,
+      values.json,
+      { run_id: values.run ?? null, tools },
+      Object.entries(tools)
+        .map(
+          ([tool, counts]) =>
+            `${tool}: ${counts.calls} calls, ${counts.tokens_returned} tokens, ${counts.errors} errors`,
+        )
+        .join("\n"),
+    );
+    return;
+  }
   const { values, positionals } = parse(args, {});
   noExtraArguments(positionals, "stats");
   const store = openStore(ctx);

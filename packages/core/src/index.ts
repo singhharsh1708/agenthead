@@ -171,3 +171,9 @@ export { agentLaunch, quoteBatchArgument } from "./windows-launch.js";
 export { binaryCandidates } from "./binary-candidates.js";
 
 export { killProcessGroup } from "./process-tree.js";
+export {
+  recordToolCall,
+  readToolCalls,
+  summarizeToolCalls,
+} from "./tool-telemetry.js";
+export type { ToolCall } from "./tool-telemetry.js";

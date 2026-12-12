@@ -78,6 +78,8 @@ export type RecoveryHandle = `sha256:${string}:${number}:${number}`;
 export interface RecoveryOptions {
   taskId?: string;
   compressor?: string;
+  /** Continuation pages validate the same snapshot without counting another read. */
+  log?: boolean;
 }
 
 /** Call counts, including failed attempts. Null labels mean no label was supplied. */
@@ -228,23 +230,24 @@ export class EvidenceStore {
   recover(handle: string, options: RecoveryOptions = {}): Buffer {
     const safeHandle = this.filter.redact(handle);
     // Persist the attempt before validation so failed recoveries are counted too.
-    this.db
-      .prepare(
-        `
+    if (options.log !== false)
+      this.db
+        .prepare(
+          `
       INSERT INTO recovery_log (handle, compressor, task_id, timestamp)
       VALUES (?, ?, ?, ?)
     `,
-      )
-      .run(
-        safeHandle,
-        options.compressor === undefined
-          ? null
-          : this.filter.redact(options.compressor),
-        options.taskId === undefined
-          ? null
-          : this.filter.redact(options.taskId),
-        new Date().toISOString(),
-      );
+        )
+        .run(
+          safeHandle,
+          options.compressor === undefined
+            ? null
+            : this.filter.redact(options.compressor),
+          options.taskId === undefined
+            ? null
+            : this.filter.redact(options.taskId),
+          new Date().toISOString(),
+        );
     const match = /^sha256:([a-f0-9]{64}):(0|[1-9]\d*):(0|[1-9]\d*)$/.exec(
       handle,
     );
@@ -694,6 +697,7 @@ export class EvidenceStore {
     patterns: readonly import("./secret-filter.js").SecretPattern[],
   ): void {
     this.filter.addPatterns(patterns);
+    this.archive.policyChanged();
   }
 
   redact(text: string): string {
