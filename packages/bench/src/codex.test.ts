@@ -19,6 +19,7 @@ import {
   rm,
   stat,
   writeFile,
+  link,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -365,6 +366,11 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     await writeFile(source, '{"tokens":{"refresh_token":"original"}}');
     await chmod(source, 0o640);
     const before = await stat(source);
+    // A second name keeps the original inode alive, so its number cannot be
+    // reused for the replacement: a freed inode often is, which made the
+    // inode comparison below flaky on ext4.
+    const pinned = join(root, "auth-original.json");
+    await link(source, pinned);
     await fake(
       record.replace("RECORD", () => JSON.stringify(join(root, "record"))) +
         `
@@ -388,7 +394,11 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     ).toBe("original-rotated-rotated");
     const after = await stat(source);
     expect(after.mode & 0o777).toBe(before.mode & 0o777);
+    // Replaced by rename, never written in place: the old inode is untouched.
     expect(after.ino).not.toBe(before.ino);
+    expect(await readFile(pinned, "utf8")).toBe(
+      '{"tokens":{"refresh_token":"original"}}',
+    );
     expect(await readdir(env.CODEX_HOME!)).toEqual([
       "auth.json",
       "config.toml",
