@@ -405,10 +405,16 @@ The same ledger is available as `agenthead ledger add|show|status` and as the MC
 tools `ledger_record` and `ledger_status`. `agenthead ledger status` exits 0
 whether or not the task is verified, so it can be read like any other command;
 `agenthead ledger status --task <id> --require` exits 1 when the task is not
-verified, for use as a gate in a script or CI step.
+verified, for use as a gate in a script or CI step. `--require-executed` is
+the stricter gate: it counts only checks that carry executor metadata (the
+conductor's own runs) and ignores any check recorded through the CLI or MCP.
 
 The ledger records what the caller reports. It does not run anything, so
-`executed` is an attestation by whoever recorded the check.
+`executed` is an attestation by whoever recorded the check, unless the entry
+carries executor metadata. `statusOf` and `store.taskStatus` take
+`{ requireExecutor: true }` to count only those. `ledgerAdd` never stores
+executor metadata; `recordExecutedCheck(input, execution)` does, and is for a
+runner that executed the command itself.
 
 # Project memory
 

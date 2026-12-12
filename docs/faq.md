@@ -50,7 +50,8 @@ returns only text; use CLI recovery for binary data. See
 
 It means the recorded changes/checks satisfy the ledger rules. AgentHead cannot know
 about an unrecorded command, an omitted required check or a dishonest report.
-`ledger status` needs `--require` to fail a script when unverified. See
+`ledger status` needs `--require` to fail a script when unverified, or
+`--require-executed` to count only checks the conductor ran itself. See
 [ledger](ledger.md).
 
 ## Why was a memory note rejected?

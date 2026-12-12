@@ -1,5 +1,6 @@
 import {
   executablePath,
+  executionFixture,
   symlinkSync,
   writeNodeLauncher,
 } from "../../../test/helpers.js";
@@ -1293,6 +1294,50 @@ describe("agenthead ledger", () => {
     ]);
     expect(failed.code).toBe(1);
     expect((await agenthead(["ledger", "status", "--task", "t"])).code).toBe(0);
+  });
+
+  it("counts only conductor-executed checks with --require-executed", async () => {
+    const gate = (flag: string) =>
+      agenthead(["ledger", "status", "--task", "t", flag]);
+    await addChange();
+    // The documented manual recipe: attested by the caller, no executor metadata.
+    await addCheck(0);
+    expect((await gate("--require")).code).toBe(0);
+    const attested = await gate("--require-executed");
+    expect(attested.code).toBe(1);
+    expect(attested.stdout).toContain("Task t: NOT VERIFIED");
+    expect(attested.stdout).toContain("no executor-run check recorded");
+    expect(attested.stderr).toContain("not verified by executor-run checks");
+    // Without the flag, status still exits 0.
+    expect((await agenthead(["ledger", "status", "--task", "t"])).code).toBe(0);
+
+    // The conductor's own run carries executor metadata.
+    const store = new EvidenceStore(project);
+    try {
+      store.recordExecutedCheck(
+        { task_id: "t", command: "npm test", exit_code: 0, output: "ok" },
+        executionFixture(),
+      );
+    } finally {
+      store.close();
+    }
+    const executed = await gate("--require-executed");
+    expect(executed.code).toBe(0);
+    expect(executed.stdout).toContain("Task t: VERIFIED");
+
+    // A later caller-recorded pass cannot replace a failing executor run.
+    const failing = new EvidenceStore(project);
+    try {
+      failing.recordExecutedCheck(
+        { task_id: "t", command: "npm test", exit_code: 1, output: "failed" },
+        executionFixture({ exitCode: 1 }),
+      );
+    } finally {
+      failing.close();
+    }
+    await addCheck(0);
+    expect((await gate("--require")).code).toBe(0);
+    expect((await gate("--require-executed")).code).toBe(1);
   });
 
   it("redacts secrets before storing", async () => {

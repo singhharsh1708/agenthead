@@ -481,14 +481,15 @@ describe("agenthead hook stop", () => {
     const store = new EvidenceStore(project);
     try {
       store.ledgerAdd({ task_id: task, kind: "change", diff: "+fix\n" });
-      store.ledgerAdd({
-        task_id: task,
-        kind: "check",
-        command: "npm test",
-        exit_code: 0,
-        execution: executionFixture(),
-        output: "ok",
-      });
+      store.recordExecutedCheck(
+        {
+          task_id: task,
+          command: "npm test",
+          exit_code: 0,
+          output: "ok",
+        },
+        executionFixture(),
+      );
     } finally {
       store.close();
     }

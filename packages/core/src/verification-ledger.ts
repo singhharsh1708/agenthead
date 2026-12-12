@@ -43,6 +43,9 @@ interface LedgerBase {
  * the rest. Agent-reported checks use `reported`, which cannot verify anything.
  * Only an `executed` check can verify anything; one with executor metadata
  * must also satisfy it (no rejection, timeout, signal or empty suite).
+ * Executor metadata is never part of an input: `add` has no field for it and
+ * ignores one a JavaScript caller passes. Only `recordExecutedCheck`, which the
+ * conductor calls with the result of a command it ran, stores it.
  */
 export type LedgerInput = LedgerBase &
   (
@@ -62,7 +65,6 @@ export type LedgerInput = LedgerBase &
         text?: string;
         command: string;
         exit_code: number;
-        execution?: CheckExecution;
         /** The output. It is archived (filtered) and its hash recorded. */
         output?: string | Uint8Array;
         /** Or the hash of output archived elsewhere. */
@@ -88,6 +90,16 @@ export interface LedgerEntry {
   /** Checks a claim is linked to. Empty for every other kind. */
   check_ids: number[];
   execution?: CheckExecution;
+}
+
+/** Options for deciding whether a task is verified. */
+export interface StatusOptions {
+  /**
+   * Count only executed checks that carry executor metadata. A check recorded
+   * by a caller (the CLI default, an MCP tool, an in-process runner) has none,
+   * so it is ignored: only a run the conductor itself executed can verify.
+   */
+  requireExecutor?: boolean;
 }
 
 export interface TaskCheck {
@@ -161,41 +173,108 @@ function checkDigest(hash: string, field: string): void {
     throw new TypeError(`${field} must be a lowercase SHA-256 hex digest`);
 }
 
+// Test runners whose summary the executor must find: an exit code alone does
+// not show that any test ran.
+const runnerCommand =
+  /(?:^|[/\\])(?:pytest|vitest|jest)(?:\.cmd|\.exe|\.[cm]?js|\.py)?$/;
+
+function usesKnownRunner(argv: readonly string[]): boolean {
+  return argv.some(
+    (part, index) =>
+      runnerCommand.test(part) ||
+      (/(?:^|[/\\])cargo(?:\.exe)?$/.test(part) &&
+        argv[index + 1] === "test") ||
+      (/(?:^|[/\\])go(?:\.exe)?$/.test(part) &&
+        argv[index + 1] === "test" &&
+        argv.includes("-v")),
+  );
+}
+
+/**
+ * Why an executor-run check does not count as having passed, or undefined if
+ * it does. This is the one place these rules live: the conductor's required
+ * check gate (`requiredCheckFailure`) and `statusOf` both call it, so they
+ * cannot disagree. Applicability rules that need the submitted tree (argv,
+ * cwd, digest) stay with the executor. Anything that is not a runner-supplied
+ * count is treated as an exit code only, so a record that lacks `countSource`
+ * fails closed.
+ */
+export function executionFailure(
+  execution: Pick<
+    CheckExecution,
+    | "argv"
+    | "timedOut"
+    | "signal"
+    | "outputTruncated"
+    | "countSource"
+    | "collected"
+    | "skipped"
+  >,
+  exitCode: number | null | undefined,
+): string | undefined {
+  if (execution.timedOut) return "timed out";
+  if (execution.signal !== null || exitCode !== 0)
+    return "command did not pass";
+  const counted = execution.countSource === "runner";
+  if (execution.outputTruncated && !counted)
+    return "output truncated without test counts";
+  if (!counted && usesKnownRunner(execution.argv))
+    return "missing test summary";
+  if (execution.collected === 0) return "zero tests collected";
+  if (
+    execution.collected !== undefined &&
+    (execution.skipped ?? 0) >= execution.collected
+  )
+    return "all tests skipped";
+  return undefined;
+}
+
 /**
  * Whether a task is verified is a pure function of its entries. It is verified
  * when it has a change, and every command that was run after the last change
  * last passed. A later change voids every earlier check, and a failure stands
  * until that same command passes again. A claim is backed only by the latest
  * run of its command since the last change, and only if that run passed.
+ * With `requireExecutor`, an executed check without executor metadata is
+ * ignored, as if it had not been recorded.
  */
-export function statusOf(taskId: string, entries: LedgerEntry[]): TaskStatus {
+export function statusOf(
+  taskId: string,
+  entries: LedgerEntry[],
+  options: StatusOptions = {},
+): TaskStatus {
   const lastChange = entries.findLast((e) => e.kind === "change")?.id ?? 0;
   const executed = entries.filter(
-    (e) => e.kind === "check" && e.provenance === "executed",
+    (e) =>
+      e.kind === "check" &&
+      e.provenance === "executed" &&
+      (!options.requireExecutor || e.execution !== undefined),
   );
   const latest = new Map<string, LedgerEntry>();
   for (const entry of executed) {
     if (entry.id > lastChange) latest.set(entry.command!, entry);
   }
+  // Why an executor-run check failed beyond its exit code: the rejection the
+  // conductor recorded, or else what the shared rules find in the metadata.
+  const why = (e: LedgerEntry): string | undefined => {
+    if (!e.execution) return undefined;
+    if (e.execution.rejection) return e.execution.rejection;
+    const failure = executionFailure(e.execution, e.exit_code);
+    return failure === "command did not pass" ? undefined : failure;
+  };
   const checks = [...latest.values()].map((e) => ({
     id: e.id,
     command: e.command!,
     exit_code: e.exit_code!,
-    // Executor metadata, when a check has it, must also hold up. A check an
-    // in-process runner (security scanners, MCP ledger_add) recorded as
-    // executed without it passes on its exit code, as before; the CLI refuses
-    // to record executed checks, so it cannot be used to forge one.
+    // Executor metadata, when a check has it, must also hold up. A check
+    // without it (recorded by `ledger add check`, which defaults to executed,
+    // or by an in-process runner such as the security scanners) passes on its
+    // exit code alone, unless the caller asks for requireExecutor.
     passed:
       e.exit_code === 0 &&
       (e.execution === undefined ||
         (!e.execution.rejection &&
-          !e.execution.timedOut &&
-          (!e.execution.outputTruncated ||
-            e.execution.countSource === "runner") &&
-          e.execution.collected !== 0 &&
-          (e.execution.collected === undefined ||
-            (e.execution.skipped ?? 0) < e.execution.collected) &&
-          e.execution.signal === null)),
+          executionFailure(e.execution, e.exit_code) === undefined)),
   }));
   // A linked check backs a claim only if it is the latest run of its command
   // since the last change and it passed. An older pass, even one that a later
@@ -204,16 +283,20 @@ export function statusOf(taskId: string, entries: LedgerEntry[]): TaskStatus {
   const changes = entries.filter((e) => e.kind === "change").length;
   const reasons: string[] = [];
   if (changes === 0) reasons.push("no change recorded");
-  if (checks.length === 0)
+  if (checks.length === 0) {
+    const what = options.requireExecutor
+      ? "executor-run check"
+      : "executed check";
     reasons.push(
       changes === 0
-        ? "no executed check recorded"
-        : "no executed check recorded after the last change",
+        ? `no ${what} recorded`
+        : `no ${what} recorded after the last change`,
     );
+  }
   for (const check of checks) {
     if (!check.passed)
       reasons.push(
-        `check ${JSON.stringify(check.command)} last exited ${check.exit_code}${latest.get(check.command)?.execution?.rejection ? `; ${latest.get(check.command)!.execution!.rejection}` : ""}`,
+        `check ${JSON.stringify(check.command)} last exited ${check.exit_code}${why(latest.get(check.command)!) ? `; ${why(latest.get(check.command)!)}` : ""}`,
       );
   }
   return {
@@ -228,6 +311,108 @@ export function statusOf(taskId: string, entries: LedgerEntry[]): TaskStatus {
   };
 }
 
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+const invalidExecution = "invalid execution metadata";
+
+/**
+ * The stored form of an execution record, or undefined if the value is not
+ * one. It is rebuilt from the declared keys only, so nothing else a caller
+ * attached (output, handles) is kept, and every string in it is redacted. This
+ * works on the values, not on serialized JSON: a secret pattern can swallow a
+ * quote or a backslash, and redacting the text would leave invalid JSON.
+ */
+function readExecution(
+  value: unknown,
+  filter: SecretFilter,
+): CheckExecution | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return undefined;
+  const v = value as Record<string, unknown>;
+  const str = (x: unknown): x is string => typeof x === "string";
+  const num = (x: unknown): x is number =>
+    typeof x === "number" && Number.isFinite(x);
+  const optional = (x: unknown, ok: (y: unknown) => boolean) =>
+    x === undefined || ok(x);
+  const redact = (x: string) => filter.redact(x);
+  if (
+    !str(v["check_id"]) ||
+    !Array.isArray(v["argv"]) ||
+    !v["argv"].every(str) ||
+    !str(v["cwd"]) ||
+    !str(v["treeDigest"]) ||
+    !str(v["afterDigest"]) ||
+    !(v["signal"] === null || str(v["signal"])) ||
+    typeof v["timedOut"] !== "boolean" ||
+    !str(v["stdoutHash"]) ||
+    !str(v["stderrHash"]) ||
+    typeof v["outputTruncated"] !== "boolean" ||
+    !optional(v["countSource"], (x) => x === "runner" || x === "exit_code") ||
+    !optional(v["treeRoot"], str) ||
+    !optional(v["durationMs"], num) ||
+    !optional(v["exitCode"], (x) => x === null || num(x)) ||
+    !optional(v["collected"], num) ||
+    !optional(v["skipped"], num) ||
+    !optional(v["rejection"], str)
+  )
+    return undefined;
+  return {
+    check_id: redact(v["check_id"]),
+    argv: (v["argv"] as string[]).map(redact),
+    cwd: redact(v["cwd"]),
+    ...(v["treeRoot"] === undefined
+      ? {}
+      : { treeRoot: redact(v["treeRoot"] as string) }),
+    ...(v["durationMs"] === undefined
+      ? {}
+      : { durationMs: v["durationMs"] as number }),
+    treeDigest: redact(v["treeDigest"]),
+    afterDigest: redact(v["afterDigest"]),
+    ...(v["exitCode"] === undefined
+      ? {}
+      : { exitCode: v["exitCode"] as number | null }),
+    signal: v["signal"] === null ? null : redact(v["signal"] as string),
+    timedOut: v["timedOut"],
+    stdoutHash: redact(v["stdoutHash"]),
+    stderrHash: redact(v["stderrHash"]),
+    outputTruncated: v["outputTruncated"],
+    // A record without a source cannot prove any runner counted its tests.
+    countSource:
+      (v["countSource"] as CheckExecution["countSource"]) ?? "exit_code",
+    ...(v["collected"] === undefined
+      ? {}
+      : { collected: v["collected"] as number }),
+    ...(v["skipped"] === undefined ? {} : { skipped: v["skipped"] as number }),
+    ...(v["rejection"] === undefined
+      ? {}
+      : { rejection: redact(v["rejection"] as string) }),
+  };
+}
+
+/** What a stored value that is not an execution record decodes to: a check that cannot pass. */
+function unusableExecution(): CheckExecution {
+  return {
+    check_id: "",
+    argv: [],
+    cwd: "",
+    treeDigest: "",
+    afterDigest: "",
+    signal: null,
+    timedOut: false,
+    stdoutHash: "",
+    stderrHash: "",
+    outputTruncated: false,
+    countSource: "exit_code",
+    rejection: invalidExecution,
+  };
+}
+
 /** The verification ledger: what was found, changed, run and merely claimed, per task. */
 export class VerificationLedger {
   constructor(
@@ -236,7 +421,29 @@ export class VerificationLedger {
     private readonly archive: BlobArchive,
   ) {}
 
+  /** Append an entry. It never stores executor metadata; see `recordExecutedCheck`. */
   add(input: LedgerInput): LedgerEntry {
+    return this.insert(input);
+  }
+
+  /**
+   * Append an executed check together with the metadata its executor captured.
+   * This is the only way to store that metadata, and it is for the conductor,
+   * which has run the command itself. Anything with write access to the
+   * project can call it or edit `.agenthead/agenthead.db`; the strict rule
+   * detects an agent recording a check through the CLI or MCP, not that.
+   */
+  recordExecutedCheck(
+    input: Omit<Extract<LedgerInput, { kind: "check" }>, "kind" | "provenance">,
+    execution: CheckExecution,
+  ): LedgerEntry {
+    return this.insert(
+      { ...input, kind: "check", provenance: "executed" },
+      execution,
+    );
+  }
+
+  private insert(input: LedgerInput, execution?: CheckExecution): LedgerEntry {
     // Callers reach this from JavaScript and JSON: refuse an unknown kind or
     // provenance here, not as a SQLite CHECK failure.
     if (!Object.hasOwn(defaultProvenance, input.kind))
@@ -268,9 +475,11 @@ export class VerificationLedger {
       evidence_handle: null as string | null,
       execution_json: null as string | null,
     };
-    if (input.kind === "check" && input.execution !== undefined)
-      row.execution_json = this.filter.redact(JSON.stringify(input.execution));
-    else refuse(input, ["execution"], kind);
+    if (execution !== undefined) {
+      const stored = readExecution(execution, this.filter);
+      if (!stored) throw new TypeError("Invalid execution metadata");
+      row.execution_json = JSON.stringify(stored);
+    }
     let linked: readonly number[] = [];
     let output: Uint8Array | undefined;
     switch (input.kind) {
@@ -440,8 +649,8 @@ export class VerificationLedger {
     return rows.map((row) => this.decode(row, links));
   }
 
-  status(taskId: string): TaskStatus {
-    return statusOf(this.filter.redact(taskId), this.entries(taskId));
+  status(taskId: string, options?: StatusOptions): TaskStatus {
+    return statusOf(this.filter.redact(taskId), this.entries(taskId), options);
   }
 
   private linksOf(ids: number[]): Map<number, number[]> {
@@ -467,9 +676,9 @@ export class VerificationLedger {
       ...(execution_json === null
         ? {}
         : {
-            execution: JSON.parse(
-              this.filter.redact(execution_json),
-            ) as CheckExecution,
+            execution:
+              readExecution(parseJson(execution_json), this.filter) ??
+              unusableExecution(),
           }),
       task_id: this.filter.redact(row.task_id),
       produced_by: this.filter.redact(row.produced_by),

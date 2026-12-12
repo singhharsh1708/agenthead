@@ -646,12 +646,24 @@ export function createServer(
     {
       description:
         "Whether a task is verified. It is only when the ledger holds a change and every command run since the last change last passed as an executed check. " +
-        "Otherwise reasons say why, and unverified_claims lists the claims no passing check backs. Do not tell the user a task is done unless this says verified.",
-      inputSchema: { task_id: z.string().min(1).max(200) },
+        "Otherwise reasons say why, and unverified_claims lists the claims no passing check backs. Do not tell the user a task is done unless this says verified. " +
+        "Set require_executed to count only checks the conductor ran itself; checks recorded through ledger_record never carry executor metadata.",
+      inputSchema: {
+        task_id: z.string().min(1).max(200),
+        require_executed: z.boolean().optional(),
+      },
       annotations: { readOnlyHint: true },
     },
-    guard(({ task_id }) =>
-      text(untrusted("ledger-status", store.taskStatus(task_id))),
+    guard(({ task_id, require_executed }) =>
+      text(
+        untrusted(
+          "ledger-status",
+          store.taskStatus(
+            task_id,
+            require_executed ? { requireExecutor: true } : undefined,
+          ),
+        ),
+      ),
     ),
   );
 

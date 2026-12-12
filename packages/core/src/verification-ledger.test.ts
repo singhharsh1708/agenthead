@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EvidenceStore, type TaskStatus } from "./index.js";
+import {
+  EvidenceStore,
+  type CheckExecution,
+  type TaskStatus,
+} from "./index.js";
 
 const awsKey = "AKIA" + "FAKE".repeat(4);
 const hash = "a".repeat(64);
@@ -24,17 +28,45 @@ describe("verification ledger", () => {
   const change = (task_id = "t", diff = "-a\n+b\n") =>
     store.ledgerAdd({ kind: "change", task_id, diff });
   const check = (exit_code: number, command = "npm test", task_id = "t") =>
-    store.ledgerAdd({
-      kind: "check",
-      task_id,
-      command,
-      exit_code,
-      execution: executionFixture(),
-      output: `${command} exited ${exit_code}`,
-    });
+    store.recordExecutedCheck(
+      {
+        task_id,
+        command,
+        exit_code,
+        output: `${command} exited ${exit_code}`,
+      },
+      executionFixture(),
+    );
   const claim = (text = "done", check_ids?: number[], task_id = "t") =>
     store.ledgerAdd({ kind: "claim", task_id, text, check_ids });
   const status = (task = "t"): TaskStatus => store.taskStatus(task);
+  const withDb = <T>(write: boolean, fn: (db: Database.Database) => T): T => {
+    const db = new Database(join(project, ".agenthead", "agenthead.db"), {
+      readonly: !write,
+    });
+    try {
+      return fn(db);
+    } finally {
+      db.close();
+    }
+  };
+  const rawExecution = (id: number): string =>
+    withDb(
+      false,
+      (db) =>
+        (
+          db
+            .prepare("SELECT execution_json FROM ledger WHERE id = ?")
+            .get(id) as { execution_json: string }
+        ).execution_json,
+    );
+  /** Overwrite a check's stored metadata, as an older version or a bad edit might. */
+  const setRawExecution = (id: number, json: string | null) =>
+    withDb(true, (db) =>
+      db
+        .prepare("UPDATE ledger SET execution_json = ? WHERE id = ?")
+        .run(json, id),
+    );
 
   describe("entries", () => {
     it("stores each kind with its default provenance, in order", () => {
@@ -280,14 +312,14 @@ describe("verification ledger", () => {
       change();
       check(0);
       expect(status().verified).toBe(true);
-      const rejected = store.ledgerAdd({
-        kind: "check",
-        task_id: "t",
-        command: "npm test",
-        exit_code: 0,
-        provenance: "executed",
-        output: "no tests ran",
-        execution: {
+      const rejected = store.recordExecutedCheck(
+        {
+          task_id: "t",
+          command: "npm test",
+          exit_code: 0,
+          output: "no tests ran",
+        },
+        {
           check_id: "c1",
           argv: ["npm", "test"],
           cwd: ".",
@@ -301,12 +333,16 @@ describe("verification ledger", () => {
           countSource: "runner",
           collected: 0,
         },
-      });
+      );
       claim("done", [rejected.id]);
       expect(status()).toMatchObject({
         verified: false,
         checks: [{ passed: false }],
       });
+      // No rejection was stored: the reason comes from the shared rules.
+      expect(status().reasons).toEqual([
+        'check "npm test" last exited 0; zero tests collected',
+      ]);
       expect(status().unverified_claims).toHaveLength(1);
     });
 
@@ -323,16 +359,300 @@ describe("verification ledger", () => {
       expect(status().verified).toBe(true);
     });
 
+    describe("requireExecutor", () => {
+      const strict = () => store.taskStatus("t", { requireExecutor: true });
+      const attested = (exit_code: number, command = "npm test") =>
+        store.ledgerAdd({
+          kind: "check",
+          task_id: "t",
+          command,
+          exit_code,
+          output: "by the caller",
+        });
+
+      it("ignores a check without executor metadata that the default accepts", () => {
+        change();
+        attested(0);
+        expect(status().verified).toBe(true);
+        expect(strict()).toMatchObject({
+          verified: false,
+          checks: [],
+          reasons: ["no executor-run check recorded after the last change"],
+        });
+      });
+
+      it("accepts an executor-run check", () => {
+        change();
+        check(0);
+        expect(strict().verified).toBe(true);
+      });
+
+      it("does not let a later attested pass replace a failing executor run", () => {
+        change();
+        check(1);
+        attested(0);
+        expect(status().verified).toBe(true);
+        expect(strict()).toMatchObject({
+          verified: false,
+          checks: [{ exit_code: 1, passed: false }],
+        });
+      });
+
+      it("backs a claim only with an executor-run check", () => {
+        change();
+        const forged = attested(0);
+        claim("done", [forged.id]);
+        expect(strict().unverified_claims).toHaveLength(1);
+        const real = check(0, "npm run build");
+        claim("built", [real.id]);
+        expect(strict().unverified_claims).toHaveLength(1);
+      });
+
+      it("still needs a change and the executor metadata to hold up", () => {
+        check(0);
+        expect(strict().reasons).toContain("no change recorded");
+        change();
+        store.recordExecutedCheck(
+          { task_id: "t", command: "npm test", exit_code: 0, output: "slow" },
+          executionFixture({ timedOut: true }),
+        );
+        expect(strict().verified).toBe(false);
+      });
+    });
+
+    describe("who can record executor metadata", () => {
+      it("is ignored by ledgerAdd, so strict status stays unverified", () => {
+        change();
+        // A JavaScript caller can pass what the types do not allow.
+        const forged = store.ledgerAdd({
+          kind: "check",
+          task_id: "t",
+          command: "npm test",
+          exit_code: 0,
+          output: "1 passed",
+          execution: executionFixture({ countSource: "runner", collected: 1 }),
+        } as never);
+        expect(forged.execution).toBeUndefined();
+        expect(store.ledgerEntries("t").at(-1)!.execution).toBeUndefined();
+        expect(rawExecution(forged.id)).toBeNull();
+        expect(status().verified).toBe(true);
+        expect(store.taskStatus("t", { requireExecutor: true })).toMatchObject({
+          verified: false,
+          checks: [],
+        });
+      });
+
+      it("is stored by recordExecutedCheck as an executed check", () => {
+        change();
+        const entry = store.recordExecutedCheck(
+          { task_id: "t", command: "npm test", exit_code: 0, output: "ok" },
+          executionFixture(),
+        );
+        expect(entry).toMatchObject({ kind: "check", provenance: "executed" });
+        expect(entry.execution).toMatchObject({ check_id: "fixture-check" });
+        expect(store.taskStatus("t", { requireExecutor: true }).verified).toBe(
+          true,
+        );
+      });
+    });
+
+    describe("what is stored of an execution record", () => {
+      it("keeps only the declared fields and redacts every string, with a custom filter", () => {
+        const dir = mkdtempSync(join(tmpdir(), "agenthead-ledger-filter-"));
+        const custom = new EvidenceStore(dir, {
+          secretFilter: {
+            patterns: [{ type: "internal", pattern: /CORP-[A-Z0-9]{8}/ }],
+          },
+        });
+        try {
+          custom.ledgerAdd({ kind: "change", task_id: "t", diff: "-a\n+b\n" });
+          const entry = custom.recordExecutedCheck(
+            { task_id: "t", command: "run", exit_code: 0, output: "ok" },
+            {
+              ...executionFixture({
+                check_id: "id-CORP-ABCD1234",
+                argv: ["run", "--key", "CORP-ABCD1234"],
+                cwd: "/work/CORP-ABCD1234",
+                treeRoot: "/work/CORP-ABCD1234",
+                rejection: "saw CORP-ABCD1234",
+                treeDigest: "CORP-ABCD1234",
+                afterDigest: "CORP-ABCD1234",
+                signal: "CORP-ABCD1234",
+                stdoutHash: "CORP-ABCD1234",
+                stderrHash: "CORP-ABCD1234",
+              }),
+              fullOutput: `output with ${awsKey} and CORP-ABCD1234`,
+              evidenceHandle: "CORP-ABCD1234",
+              extra: { nested: "CORP-ABCD1234" },
+            } as never,
+          );
+          const stored = JSON.stringify(entry.execution);
+          expect(stored).not.toContain("CORP-ABCD1234");
+          expect(stored).not.toContain(awsKey);
+          expect(entry.execution).not.toHaveProperty("fullOutput");
+          expect(entry.execution).not.toHaveProperty("evidenceHandle");
+          expect(entry.execution).not.toHaveProperty("extra");
+          const db = new Database(join(dir, ".agenthead", "agenthead.db"));
+          try {
+            const { execution_json } = db
+              .prepare("SELECT execution_json FROM ledger WHERE kind = 'check'")
+              .get() as { execution_json: string };
+            expect(execution_json).not.toContain("CORP-ABCD1234");
+            expect(execution_json).not.toContain(awsKey);
+            expect(execution_json).not.toContain("fullOutput");
+            // A record stored before a pattern existed is redacted on read too.
+            db.prepare(
+              "UPDATE ledger SET execution_json = ? WHERE kind = 'check'",
+            ).run(
+              JSON.stringify(
+                executionFixture({
+                  check_id: "CORP-ABCD1234",
+                  argv: ["CORP-ABCD1234"],
+                  cwd: "CORP-ABCD1234",
+                  treeRoot: "CORP-ABCD1234",
+                  rejection: "CORP-ABCD1234",
+                  treeDigest: "CORP-ABCD1234",
+                  afterDigest: "CORP-ABCD1234",
+                  signal: "CORP-ABCD1234",
+                  stdoutHash: "CORP-ABCD1234",
+                  stderrHash: "CORP-ABCD1234",
+                }),
+              ),
+            );
+            expect(
+              JSON.stringify(custom.ledgerEntries("t").at(-1)!.execution),
+            ).not.toContain("CORP-ABCD1234");
+          } finally {
+            db.close();
+          }
+        } finally {
+          custom.close();
+          rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+        }
+      });
+
+      it("keeps a null signal null", () => {
+        change();
+        expect(check(0).execution!.signal).toBeNull();
+      });
+
+      it("refuses to record something that is not an execution record", () => {
+        change();
+        expect(() =>
+          store.recordExecutedCheck(
+            { task_id: "t", command: "x", exit_code: 0, output: "ok" },
+            { argv: "x" } as never,
+          ),
+        ).toThrow(/Invalid execution metadata/);
+      });
+    });
+
+    describe("malformed or legacy stored metadata", () => {
+      it.each([
+        ["an empty object", "{}"],
+        ["an array", "[]"],
+        ["a null", "null"],
+        ["a string argv", '{"argv":"x","cwd":1}'],
+        ["a partial record", '{"check_id":"partial"}'],
+        ["a number", "7"],
+        [
+          "a wrong field type",
+          JSON.stringify(executionFixture({ timedOut: "no" as never })),
+        ],
+      ])(
+        "decodes %s to a check that cannot verify, and never throws",
+        (_n, json) => {
+          change();
+          const entry = check(0);
+          setRawExecution(entry.id, json);
+          expect(status()).toMatchObject({
+            verified: false,
+            checks: [{ passed: false }],
+          });
+          expect(status().reasons.join()).toContain(
+            "invalid execution metadata",
+          );
+          expect(
+            store.taskStatus("t", { requireExecutor: true }).verified,
+          ).toBe(false);
+          expect(store.ledgerEntries("t").at(-1)!.execution).toMatchObject({
+            rejection: "invalid execution metadata",
+          });
+        },
+      );
+
+      it("fails closed on a legacy truncated record with no countSource", () => {
+        change();
+        const entry = check(0);
+        const legacy: Partial<CheckExecution> = executionFixture({
+          outputTruncated: true,
+          exitCode: 0,
+        });
+        delete legacy.countSource;
+        setRawExecution(entry.id, JSON.stringify(legacy));
+        expect(status()).toMatchObject({
+          verified: false,
+          checks: [{ passed: false }],
+        });
+      });
+
+      it("treats a legacy record with no countSource as exit-code only", () => {
+        change();
+        const entry = check(0);
+        const legacy: Partial<CheckExecution> = executionFixture();
+        delete legacy.countSource;
+        setRawExecution(entry.id, JSON.stringify(legacy));
+        expect(status().verified).toBe(true);
+        expect(store.ledgerEntries("t").at(-1)!.execution).toMatchObject({
+          countSource: "exit_code",
+        });
+      });
+    });
+
+    describe("execution metadata redaction", () => {
+      // Each of these swallows a quote or a backslash of the serialized JSON.
+      // The filter ignores values under four characters, so the literal
+      // PASSWORD=abc"def from #255 only has to be stored; a longer one must
+      // also be redacted.
+      it.each([
+        ['PASSWORD=abc"def', undefined],
+        ['PASSWORD=hunter2abc"def', "hunter2abc"],
+        [`--token="${awsKey}"`, awsKey],
+        ["PASSWORD=abc\\def", "abc"],
+      ])("stores argv %s without breaking the JSON", (arg, secret) => {
+        change();
+        const entry = store.recordExecutedCheck(
+          { task_id: "t", command: "run", exit_code: 0, output: "ok" },
+          executionFixture({
+            argv: ["run", arg],
+            cwd: `/work/${arg}`,
+            treeRoot: `/work/${arg}`,
+            rejection: `failed on ${arg}`,
+          }),
+        );
+        const stored = entry.execution!;
+        if (secret !== undefined)
+          for (const value of [
+            ...stored.argv,
+            stored.cwd,
+            stored.treeRoot!,
+            stored.rejection!,
+          ])
+            expect(value).not.toContain(secret);
+        expect(stored.argv[0]).toBe("run");
+        expect(store.ledgerEntries("t").at(-1)!.execution).toEqual(stored);
+        const row = rawExecution(entry.id);
+        expect(() => JSON.parse(row)).not.toThrow();
+        if (secret !== undefined) expect(row).not.toContain(secret);
+      });
+    });
+
     it("allows runner writes while retaining the after digest", () => {
       change();
-      store.ledgerAdd({
-        kind: "check",
-        task_id: "t",
-        command: "npm test",
-        exit_code: 0,
-        execution: executionFixture({ afterDigest: "d".repeat(64) }),
-        output: "1 passed",
-      });
+      store.recordExecutedCheck(
+        { task_id: "t", command: "npm test", exit_code: 0, output: "1 passed" },
+        executionFixture({ afterDigest: "d".repeat(64) }),
+      );
       expect(status().verified).toBe(true);
       expect(store.ledgerEntries("t")[1]!.execution?.afterDigest).toBe(
         "d".repeat(64),

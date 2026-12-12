@@ -22,6 +22,7 @@ import {
   link,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { existsSync, realpathSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -31,7 +32,12 @@ import { renderTaskPrompt } from "./agent-context.js";
 import { CodexAgentAdapter, CODEX_MAX_ATTEMPTS } from "./codex.js";
 import { calculateCost } from "./pricing.js";
 import { buildReport, renderMarkdown, type Report } from "./report.js";
-import { runTasks, type AgentAdapter, type RunConfig } from "./runner.js";
+import {
+  runTasks,
+  type AgentAdapter,
+  type Configuration,
+  type RunConfig,
+} from "./runner.js";
 import { loadTasks, type Task } from "./tasks.js";
 
 const exec = promisify(execFile);
@@ -58,6 +64,7 @@ let task: Task;
 let config: RunConfig;
 
 beforeEach(async () => {
+  workspaceArms.clear();
   root = await mkdtemp(join(tmpdir(), "bench-codex-"));
   binary = executablePath(join(root, "fake codex"));
   const fixture = join(root, "set", "copy", "fixture");
@@ -131,28 +138,68 @@ async function fake(body: string) {
 }
 const solve = `fs.copyFileSync('input.txt', 'answer.txt');\n`;
 const record = `fs.appendFileSync(RECORD, JSON.stringify({args: process.argv.slice(2), cwd: process.cwd(), stdin: prompt, home: process.env.CODEX_HOME, files: fs.readdirSync(process.env.CODEX_HOME), auth: fs.readFileSync(process.env.CODEX_HOME + '/auth.json', 'utf8'), key: process.env.OPENAI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY, devin: process.env.DEVIN_API_KEY, cursor: process.env.CURSOR_API_KEY}) + '\\n');\n`;
+// The two configurations run concurrently, so the order in which their fake
+// Codex processes append to the record says nothing about which is which. The
+// adapter below notes each workspace's configuration before spawning, and
+// recordings() tags every record from the directory the process ran in.
+const workspaceArms = new Map<string, Configuration>();
 async function recordings() {
-  return (await readFile(join(root, "record"), "utf8"))
+  const configurationOrder = { baseline: 0, agenthead: 1 };
+  const records = (await readFile(join(root, "record"), "utf8"))
     .trim()
     .split("\n")
-    .map(
-      (line) =>
-        JSON.parse(line) as {
-          args: string[];
-          cwd: string;
-          stdin: string;
-          home: string;
-          files: string[];
-          auth: string;
-          key?: string;
-          anthropic?: string;
-          devin?: string;
-          cursor?: string;
-        },
-    );
+    .map((line) => {
+      const call = JSON.parse(line) as {
+        args: string[];
+        cwd: string;
+        stdin: string;
+        home: string;
+        files: string[];
+        auth: string;
+        key?: string;
+        anthropic?: string;
+        devin?: string;
+        cursor?: string;
+      };
+      const arm =
+        workspaceArms.get(call.cwd) ??
+        (existsSync(call.cwd)
+          ? workspaceArms.get(realpathSync.native(call.cwd))
+          : undefined);
+      if (!arm) throw new Error(`No configuration noted for ${call.cwd}`);
+      return { ...call, arm };
+    });
+  return records.sort(
+    (a, b) => configurationOrder[a.arm] - configurationOrder[b.arm],
+  );
+}
+/** The recorded call of each configuration, selected by tag and not by position. */
+async function recordingsByArm() {
+  const records = await recordings();
+  const pick = (arm: Configuration) => {
+    const call = records.find((record) => record.arm === arm);
+    if (!call) throw new Error(`No ${arm} call was recorded`);
+    return call;
+  };
+  return { baseline: pick("baseline"), agenthead: pick("agenthead") };
+}
+class NotingCodexAdapter extends CodexAgentAdapter {
+  override run(
+    ...[task, context]: Parameters<CodexAgentAdapter["run"]>
+  ): ReturnType<CodexAgentAdapter["run"]> {
+    // Windows may report the same folder by its 8.3 short name or its long
+    // name, so note every spelling the fake codex could see as its cwd.
+    for (const path of [
+      context.workspace,
+      realpathSync(context.workspace),
+      realpathSync.native(context.workspace),
+    ])
+      workspaceArms.set(path, context.configuration);
+    return super.run(task, context);
+  }
 }
 function adapter(): CodexAgentAdapter {
-  return new CodexAgentAdapter({ env });
+  return new NotingCodexAdapter({ env });
 }
 
 describe("Codex CLI adapter (only a mocked executable)", () => {
@@ -164,15 +211,15 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
         completed() +
         completed(),
     );
-    const contexts: string[] = [];
-    const workspaces: string[] = [];
+    const contexts: Partial<Record<Configuration, string>> = {};
+    const workspaces: Partial<Record<Configuration, string>> = {};
     const workspaceFiles: string[][] = [];
     const native = adapter();
     const observed: AgentAdapter = {
       name: "codex",
       async run(t, c) {
-        contexts.push(renderTaskPrompt(t.prompt, c));
-        workspaces.push(c.workspace);
+        contexts[c.configuration] = renderTaskPrompt(t.prompt, c);
+        workspaces[c.configuration] = c.workspace;
         workspaceFiles.push(await readdir(c.workspace));
         expect(c.config).toMatchObject({
           model: "test-model",
@@ -199,9 +246,9 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       },
     };
     const attempts = await runTasks([task], observed, config);
-    const [baseline, agenthead] = await recordings();
+    const { baseline, agenthead } = await recordingsByArm();
     expect(workspaceFiles).toEqual([["input.txt"], ["input.txt"]]);
-    expect(baseline!.args.slice(0, -1)).toEqual([
+    expect(baseline.args.slice(0, -1)).toEqual([
       "exec",
       "--json",
       "--ephemeral",
@@ -213,27 +260,27 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       "-c",
       "model_reasoning_effort=medium",
     ]);
-    expect(baseline!.args.join(" ")).not.toContain("mcp_servers");
-    const common = agenthead!.args
+    expect(baseline.args.join(" ")).not.toContain("mcp_servers");
+    const common = agenthead.args
       .slice(0, -1)
       .filter(
         (arg, index, args) =>
           !arg.startsWith("mcp_servers.") &&
           !(arg === "-c" && args[index + 1]?.startsWith("mcp_servers.")),
       );
-    expect(common).toEqual(baseline!.args.slice(0, -1));
-    expect(agenthead!.args).toContain(
+    expect(common).toEqual(baseline.args.slice(0, -1));
+    expect(agenthead.args).toContain(
       `mcp_servers.agenthead.command=${JSON.stringify(env.AGENTHEAD_BENCH_MCP_BIN)}`,
     );
-    expect(agenthead!.args).toContain(
-      `mcp_servers.agenthead.args=${JSON.stringify([dirname(workspaces[1]!)])}`,
+    expect(agenthead.args).toContain(
+      `mcp_servers.agenthead.args=${JSON.stringify([dirname(workspaces.agenthead!)])}`,
     );
-    expect(baseline!.stdin).toBe(task.prompt);
-    expect(agenthead!.stdin).toBe(contexts[1]);
-    expect(contexts[1]).toMatch(
+    expect(baseline.stdin).toBe(task.prompt);
+    expect(agenthead.stdin).toBe(contexts.agenthead);
+    expect(contexts.agenthead).toMatch(
       /^Copy input.txt into answer.txt.\n\nAgentHead selected/,
     );
-    for (const call of [baseline!, agenthead!]) {
+    for (const call of [baseline, agenthead]) {
       expect(call.args.at(-1)).toBe("-");
       expect(call.args).not.toContain(call.stdin);
       expect(call.files).toEqual(["auth.json"]);
@@ -248,7 +295,7 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       await expect(access(call.cwd)).rejects.toThrow();
       await expect(access(call.home)).rejects.toThrow();
     }
-    expect(baseline!.home).not.toBe(agenthead!.home);
+    expect(baseline.home).not.toBe(agenthead.home);
     for (const attempt of attempts) {
       expect(attempt).toMatchObject({
         passed: true,
@@ -341,11 +388,11 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
       contextBudget: 100_000,
     });
     expect(attempts.every((attempt) => attempt.passed)).toBe(true);
-    const [baseline, agenthead] = await recordings();
-    expect(baseline!.stdin).toBe(task.prompt);
-    expect(Buffer.byteLength(agenthead!.stdin)).toBeGreaterThan(128 * 1024);
+    const { baseline, agenthead } = await recordingsByArm();
+    expect(baseline.stdin).toBe(task.prompt);
+    expect(Buffer.byteLength(agenthead.stdin)).toBeGreaterThan(128 * 1024);
     expect(
-      agenthead!.args.every((arg) => Buffer.byteLength(arg) < 128 * 1024),
+      agenthead.args.every((arg) => Buffer.byteLength(arg) < 128 * 1024),
     ).toBe(true);
   });
 
@@ -1073,18 +1120,18 @@ it.each(["prepended", "tools"] as const)(
         completed(),
     );
     const attempts = await runTasks([task], adapter(), { ...config, mcpMode });
-    const [baseline, agenthead] = await recordings();
-    expect(baseline!.args.join(" ")).not.toContain("mcp_servers");
-    expect(baseline!.stdin).toBe(task.prompt);
+    const { baseline, agenthead } = await recordingsByArm();
+    expect(baseline.args.join(" ")).not.toContain("mcp_servers");
+    expect(baseline.stdin).toBe(task.prompt);
     if (mcpMode === "prepended") {
-      expect(agenthead!.args.join(" ")).not.toContain("mcp_servers");
-      expect(agenthead!.stdin).toContain("AgentHead selected");
+      expect(agenthead.args.join(" ")).not.toContain("mcp_servers");
+      expect(agenthead.stdin).toContain("AgentHead selected");
     } else {
-      expect(agenthead!.args.join(" ")).toContain(
+      expect(agenthead.args.join(" ")).toContain(
         "mcp_servers.agenthead.command",
       );
-      expect(agenthead!.stdin).toContain("Use AgentHead pack");
-      expect(agenthead!.stdin).not.toContain("<file path=");
+      expect(agenthead.stdin).toContain("Use AgentHead pack");
+      expect(agenthead.stdin).not.toContain("<file path=");
       expect(attempts[1]?.packTokens).toBe(0);
       expect(attempts[1]?.pack).toBeUndefined();
       expect(attempts[1]?.noop).toBe(false);

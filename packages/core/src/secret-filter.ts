@@ -351,6 +351,13 @@ const placeholderValue =
 
 const version = /^[\^~<>=v]*\d+(?:\.[\dx*]+)*(?:[-+][\w.-]+)?$/;
 
+/** Drop trailing characters in `chars` with a linear scan (a `[...]+$` regex backtracks polynomially). */
+function trimTrailing(value: string, chars: string): string {
+  let end = value.length;
+  while (end > 0 && chars.includes(value[end - 1]!)) end--;
+  return value.slice(0, end);
+}
+
 // Without quotes, "password = getConfig()" and "token: string" are code. A
 // value written like an environment variable, "KEY=value", is data.
 function isCredential(
@@ -362,7 +369,7 @@ function isCredential(
   if (
     value.length < 4 ||
     placeholderValue.test(value) ||
-    placeholderValue.test(value.replace(/[,;:)\]}]+$/, ""))
+    placeholderValue.test(trimTrailing(value, ",;:)]}"))
   )
     return false;
   if (publicKey.test(key) || version.test(value)) return false;
@@ -507,8 +514,7 @@ export class SecretFilter {
       const envStyle =
         groups.sep === "=" && indices.sep![0] === keyEnd && !groups.pre;
       // Delimiters that end a code statement are not part of the value.
-      const trimmed =
-        quoted || envStyle ? value : value.replace(/[,;)\]}]+$/, "");
+      const trimmed = quoted || envStyle ? value : trimTrailing(value, ",;)]}");
       if (isCredential(groups.key!, trimmed, quoted, envStyle)) {
         spans.push({
           start: start!,

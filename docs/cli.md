@@ -175,7 +175,7 @@ agenthead ledger add check --task <id> --command <command> --exit-code <n> --out
 agenthead ledger add check --task <id> --command <command> --exit-code <n> --output-hash <hash>
 agenthead ledger add claim --task <id> --text <text> [--check <id>]
 agenthead ledger show --task <id>
-agenthead ledger status --task <id> [--require]
+agenthead ledger status --task <id> [--require | --require-executed]
 ```
 
 `--check` is repeatable for claims. Hash-based checks may also take `--handle`.
@@ -183,6 +183,9 @@ agenthead ledger status --task <id> [--require]
 defaults depend on kind, with `executed` for checks. Only an executed check can
 verify a task.
 `ledger status` exits 0 for an unverified task unless `--require` is given.
+`--require-executed` exits 1 unless the task is verified by checks the conductor
+itself ran (those with executor metadata); a check recorded with `ledger add` is
+ignored. `--require` is the caller's-attestation rule and is unchanged.
 The [ledger guide](ledger.md) explains verification.
 
 ## Decisions, tasks and evidence links
