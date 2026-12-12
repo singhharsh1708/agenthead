@@ -844,6 +844,55 @@ it.each([
   },
 );
 
+it.each([undefined, {}])(
+  "keeps CLI reported estimates separate from cost without complete pricing: %j",
+  async (pricing) => {
+    const { adapter } = fake();
+    const run = adapter.run.bind(adapter);
+    adapter.run = async (options) => ({
+      ...(await run(options)),
+      costUsd: 1.23,
+    });
+    const summary = await runTask(
+      { task: "Fix value", cwd },
+      {
+        adapters: [adapter],
+        routeTask: route,
+        routingConfig: {},
+        verificationMode: "self",
+        pricing,
+      },
+    );
+    expect(summary.status).toBe("ship");
+    expect(summary).not.toHaveProperty("cost");
+    expect(summary.attempts).toHaveLength(3);
+    expect(
+      summary.attempts.every((attempt) => attempt.reportedCostUsd === 1.23),
+    ).toBe(true);
+  },
+);
+
+it("prices an all-Devin run from Devin's reported cost when there is no pricing table", async () => {
+  const { adapter } = fake();
+  const run = adapter.run.bind(adapter);
+  const devin: AgentAdapter = {
+    ...adapter,
+    name: "devin-cli",
+    run: async (options) => ({ ...(await run(options)), costUsd: 0.5 }),
+  };
+  const summary = await runTask(
+    { task: "Fix value", cwd },
+    {
+      adapters: [devin],
+      routeTask: () => route().map((r) => ({ ...r, agent: "devin-cli" })),
+      routingConfig: {},
+      verificationMode: "self",
+    },
+  );
+  expect(summary.status).toBe("ship");
+  expect(summary.cost).toBeCloseTo(1.5, 12);
+});
+
 it.each(["plan", "implement", "verify"] as const)(
   "cools down quota-limited agents across models in the same role after %s failure",
   async (failedRole) => {

@@ -445,3 +445,18 @@ describe("report JSON", () => {
     expect(json.summary.baseline.totalCost).toBe(0.000052);
   });
 });
+
+it("labels bounded costs in ordinary benchmark tables", () => {
+  const a = {
+    ...attempt("text", "bounded", 1, 2, true),
+    costLowerBound: true as const,
+    costEstimated: true as const,
+  };
+  const report = buildReport(config, [a]);
+  expect(report.summary.baseline).toMatchObject({
+    costLowerBound: true,
+    usageLowerBound: true,
+  });
+  expect(renderMarkdown(report)).toContain("2 (lower bound) | 2 (lower bound)");
+  expect(renderMarkdown(report)).toContain("2000000 (lower-bound usage)");
+});

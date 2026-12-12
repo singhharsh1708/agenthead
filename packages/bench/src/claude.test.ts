@@ -823,7 +823,19 @@ describe("cost", () => {
   });
 
   it("holds the documented list prices for each supported model", () => {
-    expect(claudePricing).toEqual({
+    expect(
+      Object.fromEntries(
+        Object.entries(claudePricing).map(([model, entry]) => [
+          model,
+          {
+            input: entry.input,
+            output: entry.output,
+            cached: entry.cached,
+            cacheWrite: entry.cacheWrite,
+          },
+        ]),
+      ),
+    ).toEqual({
       "claude-sonnet-5-5": {
         input: 2,
         cacheWrite: 2.5,
@@ -835,6 +847,11 @@ describe("cost", () => {
       "claude-sonnet-5": { input: 2, cacheWrite: 2.5, cached: 0.2, output: 10 },
       "claude-opus-5": { input: 5, cacheWrite: 6.25, cached: 0.5, output: 25 },
     });
+    for (const entry of Object.values(claudePricing)) {
+      expect(entry.cacheWrite5m).toBe(entry.cacheWrite);
+      expect(entry.cacheWrite1h).toBe(entry.input * 2);
+      expect(entry.priceTableDate).toBe("2026-12-04");
+    }
     expect(claudeRates("claude-haiku-4-5")).toBeUndefined();
     expect(claudeRates("toString")).toBeUndefined();
     // Worst case: all input written to the cache, full output, 10% margin.

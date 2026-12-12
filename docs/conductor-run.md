@@ -373,8 +373,9 @@ local choice falls back to the next choice for the role; the next attempt has
 (totals) and `costBreakdown` (`cloudUsd`, `localUsd` always 0, and
 `equivalentCloudUsd` at the reference rate when there is one). `cost` counts a
 local call as 0. A call whose agent reports its own cost (the Devin CLI) adds
-that as `reportedCostUsd`; when a call has neither a rate nor a reported cost,
-`cost` is absent rather than 0. See [local models](local-models.md).
+that as `reportedCostUsd`; Claude's `total_cost_usd` is never used as a cost.
+When a call has neither a rate nor a Devin-reported cost, `cost` is absent
+rather than 0. See [local models](local-models.md).
 
 ## Limits and results
 

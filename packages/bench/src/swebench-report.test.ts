@@ -29,6 +29,7 @@ function record(
     inputTokens: 100,
     cachedTokens: 50,
     cacheWriteTokens: 10,
+    cacheWriteTokensByTtl: { "5m": 10, "1h": 0, unknown: 0 },
     outputTokens: 20,
     wallTimeMs: 1000,
     ...extra,
@@ -417,6 +418,36 @@ describe("run health in the report", () => {
     );
   });
 
+  it.each([undefined, { "5m": 0, "1h": 0, unknown: 10 }])(
+    "labels old cortex costs with missing or unknown write TTL: %j",
+    (cacheWriteTokensByTtl) => {
+      const report = buildSwebenchReport([
+        record("cortex-1", "agenthead", 1, true, 1, {
+          cacheWriteTokensByTtl,
+        }),
+      ]);
+      expect(report.series[0]?.costLowerBoundAttempts).toBe(1);
+      const md = renderSwebenchMarkdown(report);
+      expect(md).toContain("$1.0000 (lower bound)");
+      expect(md).toContain(
+        "Legacy records priced cache writes at the 5-minute rate, and Claude Code writes 1-hour caches, so their costs are understated.",
+      );
+    },
+  );
+
+  it("does not label a record without cache writes solely for missing TTL", () => {
+    const report = buildSwebenchReport([
+      record("cortex-1", "agenthead", 1, true, 1, {
+        cacheWriteTokens: 0,
+        cacheWriteTokensByTtl: undefined,
+      }),
+    ]);
+    expect(report.series[0]?.costLowerBoundAttempts).toBe(0);
+    expect(renderSwebenchMarkdown(report)).not.toContain(
+      "$1.0000 (lower bound)",
+    );
+  });
+
   it("is quiet for a healthy run, and notices pass through", () => {
     const quiet = buildSwebenchReport(baseline);
     expect(quiet.warnings).toEqual([]);
@@ -558,11 +589,42 @@ describe("cache share, tokens per resolved, session reuse and pack size", () => 
       buildSwebenchReport([...records, ...baseline]),
     );
     expect(md).toContain("## Cache and tokens per resolved");
-    expect(md).toContain("| team/agenthead | 40.0% | 20.0% |");
+    expect(md).toContain(
+      "| team/agenthead | 40.0% (lower-bound usage) | 20.0% (lower-bound usage) |",
+    );
     expect(md).toContain("| team/baseline | 50.0% |");
     expect(md).toContain("| team/agenthead | 2 | 2 | 1 | 1 | 1 |");
     expect(md).toContain(
       "| team/agenthead | 2 | 1 | 800 | cutoff 1, none sent 1 |",
     );
   });
+});
+
+it("keeps mixed TTL writes apart from observed reads and labels every affected cost column", () => {
+  const report = buildSwebenchReport([
+    record("a__a-1", "agenthead", 1, true, 2, {
+      cacheWriteTokensByTtl: { "5m": 3, "1h": 7, unknown: 0 },
+      costLowerBound: true,
+      calls: [
+        { role: "implement", round: 1, tokens: 120, usageLowerBound: true },
+      ],
+    }),
+    record("a__a-1", "baseline", 1, true, 1),
+  ]);
+  const series = report.series.find((s) => s.series === "team/agenthead")!;
+  expect(series.cache.cacheWriteTokensByTtl).toEqual({
+    "5m": 3,
+    "1h": 7,
+    unknown: 0,
+  });
+  expect(series.cache.cacheReadShare).toBe(0.5);
+  expect(series.cache.usageLowerBound).toBe(true);
+  const markdown = renderSwebenchMarkdown(report);
+  expect(markdown).toContain("Write 5m | Write 1h | Write unknown");
+  expect(markdown).toContain("3 (lower-bound usage) | 7 (lower-bound usage)");
+  expect(markdown).toContain("$2.0000 (lower bound)");
+  expect(markdown).toContain("+100.0% (lower-bound costs)");
+  expect(markdown).toContain("50.0% (lower-bound usage)");
+  expect(markdown).toContain("observed, paid work");
+  expect(report.tasks[0]?.results["team/agenthead"]?.costLowerBound).toBe(true);
 });

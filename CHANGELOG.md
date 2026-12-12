@@ -42,6 +42,23 @@
   - Docs. The benchmark's team mode compares agent and model names
     case-insensitively ([Benchmarks](docs/benchmarks.md)).
 
+- Usage and cache pricing (#226): retain 5-minute, 1-hour and unknown cache writes,
+  price-table revisions and per-call provider/model/CLI provenance. Resumed calls
+  difference session totals; missing, reset and partial outputs carry lower-bound
+  flags. Prompt diagnostics store segment hashes and lengths, never text. Reports
+  separate writes by TTL, count reads as paid work and label affected costs and
+  token metrics. Known TTL writes fall back to the scalar write price in legacy
+  tables; missing 1-hour prices and unknown retention carry cost bounds, while
+  single-price OpenAI tables do not. Bundled Claude prices include both TTLs and
+  the 2026-12-04 revision. Both CLI TTL field formats are retained. Old records
+  with unknown write TTL now show lower-bound costs. Calls with no session usage
+  growth omit reported cost, and Claude's reported estimate stays separate from
+  the pricing-table cost; no table means no total cost.
+  Fresh Claude calls deliberately use `modelUsage` instead of `usage`, including
+  side-model calls, for consistency with resumed calls; this shifts first-call
+  token counts slightly. Removed unused upper-cost bounds and the unsupported
+  retention-control stub. The live 10-task paired spend smoke has not been measured.
+
 - Local models and the Devin CLI. A routing target may set `provider: "ollama"` or
   `"lmstudio"` (and an optional loopback `baseUrl`) with agent `codex` or
   `claude-code` and a local model name, so the conductor can plan, implement or

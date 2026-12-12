@@ -46,6 +46,7 @@ import {
 } from "./context.js";
 import {
   calculateCost,
+  calculateCostEstimate,
   type CompleteUsage,
   type Rates,
   type Usage,
@@ -414,7 +415,9 @@ function costFlags(conductor: RoutedTelemetry | undefined) {
     ...(conductor?.calls.some((call) => call.estimated)
       ? { costEstimated: true as const }
       : {}),
-    ...(conductor?.calls.some((call) => call.timedOut || call.usageLowerBound)
+    ...(conductor?.calls.some(
+      (call) => call.timedOut || call.usageLowerBound || call.costLowerBound,
+    )
       ? { costLowerBound: true as const }
       : {}),
   };
@@ -567,6 +570,13 @@ async function runAttempt(
       const { inputTokens, cachedTokens, outputTokens } = usage;
       const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
       const unreportedCost = usage.unreportedCost ?? 0;
+      const retention = usage.cacheWriteTokensByTtl
+        ? { cacheWriteTokensByTtl: usage.cacheWriteTokensByTtl }
+        : {};
+      const costBound =
+        !conductor && calculateCostEstimate(usage, config.rates).lowerBound
+          ? { costLowerBound: true as const }
+          : {};
       const reasoning =
         usage.reasoningTokens === undefined
           ? {}
@@ -580,6 +590,7 @@ async function runAttempt(
         outputTokens,
         unreportedCost,
         ...reasoning,
+        ...retention,
       };
       reported = true;
       check ??= exclusive(score);
@@ -592,8 +603,10 @@ async function runAttempt(
         outputTokens,
         unreportedCost,
         ...reasoning,
+        ...retention,
         ...(conductor ? { conductor } : {}),
         cost,
+        ...costBound,
         check: checkReport,
         checkWallTimeMs,
         wallTimeMs: performance.now() - start,
@@ -679,6 +692,10 @@ async function runAttempt(
           ...telemetry(),
           ...(conductor ? { conductor } : {}),
           ...costFlags(conductor),
+          ...(!conductor &&
+          calculateCostEstimate(known, config.rates).lowerBound
+            ? { costLowerBound: true as const }
+            : {}),
           check: checkReport,
           checkWallTimeMs,
           cost: price(known),

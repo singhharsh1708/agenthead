@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { calculateCost, parsePricingTable } from "./pricing.js";
 
@@ -45,6 +46,32 @@ describe("cost accounting", () => {
     { inputTokens: 2, cachedTokens: 0, cacheWriteTokens: -1, outputTokens: 0 },
   ])("rejects inconsistent usage %j", (usage) => {
     expect(() => calculateCost(usage, rates)).toThrow();
+  });
+
+  it("charges $4 for a million Sonnet 1-hour writes with the bundled rates", async () => {
+    const prices = parsePricingTable(
+      JSON.parse(
+        await readFile(
+          new URL(
+            "../../../bench-results/prices/claude-5-5.json",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      ),
+    );
+    expect(
+      calculateCost(
+        {
+          inputTokens: 1_000_000,
+          outputTokens: 0,
+          cachedTokens: 0,
+          cacheWriteTokens: 1_000_000,
+          cacheWriteTokensByTtl: { "5m": 0, "1h": 1_000_000, unknown: 0 },
+        },
+        prices["claude-sonnet-5-5"]!,
+      ),
+    ).toBe(4);
   });
 
   it("loads model-specific rates", () => {

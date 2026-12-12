@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   approximateTokenCounter,
   calculateCost,
+  calculateCostEstimate,
   independenceKey,
   validateRoutingConfig,
   type LocalProvider,
@@ -28,9 +29,14 @@ import {
   DEFAULT_TIMEOUT_MS,
   type AgentAdapter,
   type RunResult,
+  type UsageMetadata,
   type SessionHandle,
 } from "./adapters.js";
-import type { TokenUsage } from "./usage.js";
+import {
+  fingerprintPrompt,
+  type PromptFingerprint,
+  type TokenUsage,
+} from "./usage.js";
 import {
   changes,
   snapshot,
@@ -191,6 +197,9 @@ export interface RunDependencies {
 }
 
 export interface RunAttempt {
+  usageMetadata?: UsageMetadata;
+  promptFingerprint?: PromptFingerprint;
+  costLowerBound?: true;
   role: RoutingRole;
   agent: string;
   model: string;
@@ -219,8 +228,8 @@ export interface RunAttempt {
   /** The usage may understate the call (a resumed run's total could not be differenced exactly). */
   usageLowerBound?: true;
   /**
-   * USD the agent itself reported for this call (the Devin CLI's export, when it
-   * has one). Absent means unknown, never zero: Devin bills credits, not tokens.
+   * Provider-reported estimate in USD for this call; resumed costs are differenced.
+   * Absent means unknown. Devin's zero placeholder is treated as unreported.
    */
   reportedCostUsd?: number;
   /** Present when this call ran a model on this machine (Ollama or LM Studio). */
@@ -281,6 +290,8 @@ export interface AgentCooldown {
 }
 
 export interface RunSummary {
+  costLowerBound?: true;
+  usageLowerBound?: true;
   /** Rate/quota failures, including expired cooldowns, in occurrence order. */
   cooldowns: AgentCooldown[];
   taskId: string;
@@ -572,19 +583,27 @@ export async function runTask(
 
   /**
    * The run's estimated USD: a local call is 0, another call is priced from the
-   * pricing table, or is the cost its agent reported. Undefined, never 0, when
-   * any call has neither (a Devin call with no rates and no reported cost).
+   * pricing table, with the existing Devin export fallback for an unpriced model.
+   * Undefined without a pricing table or when any cloud call cannot be priced.
    */
   function costTotal(): number | undefined {
     const pricing = dependencies.pricing;
-    if (!pricing && !attempts.some((a) => a.reportedCostUsd !== undefined))
+    // Without a table only Devin's own reported cost can price a run: Claude's
+    // total_cost_usd is a client-side estimate and is not used as a cost.
+    if (
+      !pricing &&
+      !attempts.some(
+        (a) => a.agent === "devin-cli" && a.reportedCostUsd !== undefined,
+      )
+    )
       return undefined;
     let total = 0;
     for (const a of attempts) {
       if (a.provider) continue;
       if (pricing && Object.hasOwn(pricing, a.model))
         total += calculateCost(a.usage, pricing[a.model]!);
-      else if (a.reportedCostUsd !== undefined) total += a.reportedCostUsd;
+      else if (a.agent === "devin-cli" && a.reportedCostUsd !== undefined)
+        total += a.reportedCostUsd;
       else return undefined;
     }
     return total;
@@ -679,6 +698,15 @@ export async function runTask(
       ...(planOverdraft ? { planOverdraft } : {}),
       planChars: plan.length,
       estimatedUsage: attempts.some((a) => a.estimated),
+      ...(attempts.some(
+        (a) =>
+          a.estimated || a.usageLowerBound || a.timedOut || a.costLowerBound,
+      )
+        ? { costLowerBound: true as const }
+        : {}),
+      ...(attempts.some((a) => a.estimated || a.usageLowerBound || a.timedOut)
+        ? { usageLowerBound: true as const }
+        : {}),
       ...(costTotal() === undefined ? {} : { cost: costTotal() }),
       ...localReport(),
       ...(fallbackLog.length ? { fallbacks: fallbackLog } : {}),
@@ -766,6 +794,7 @@ export async function runTask(
     fresh?: string;
   }
   const sessions = new Map<string, ImplementerSession>();
+  const renderedSegments = new Map<string, { name: string; text: string }[]>();
   const sessionKey = (step: RunStep) =>
     JSON.stringify([
       step.agent,
@@ -887,6 +916,15 @@ export async function runTask(
           ...(lease.notes.length ? { notes: lease.notes } : {}),
         };
       }
+      attempt.promptFingerprint = fingerprintPrompt(
+        [
+          { name: "cwd", text: workspace?.cwd ?? cwd },
+          ...(renderedSegments.get(prompt) ?? [
+            { name: "prompt", text: prompt },
+          ]),
+        ],
+        use?.resume?.promptFingerprint,
+      );
       callStart = performance.now();
       result = await adapter.run({
         prompt,
@@ -910,6 +948,7 @@ export async function runTask(
           ? {
               resume: {
                 id: use.resume.id,
+                promptFingerprint: use.resume.promptFingerprint,
                 ...(use.resume.usage ? { usage: use.resume.usage } : {}),
                 ...(use.resume.costUsd === undefined
                   ? {}
@@ -928,6 +967,14 @@ export async function runTask(
         if (result.usageDifferenced) attempt.session.differenced = true;
       }
       if (result.usageLowerBound) attempt.usageLowerBound = true;
+      attempt.usageMetadata = {
+        provider: result.usageMetadata?.provider ?? step.provider ?? "unknown",
+        exactModels: result.usageMetadata?.exactModels ?? [],
+        requestedModel: step.model,
+        cliVersion: result.usageMetadata?.cliVersion ?? null,
+        priceTableDate:
+          dependencies.pricing?.[step.model]?.priceTableDate ?? null,
+      };
       if (workspace) extra?.collect?.(workspace.cwd);
       if (step.role === "verify") {
         attempt.reviewerVerdict = reviewerVerdict(
@@ -944,16 +991,18 @@ export async function runTask(
       attempt.exitCode = result.exitCode;
       attempt.outputChars = result.finalMessage.length;
       if (result.turns !== undefined) attempt.turns = result.turns;
-      // Zero from a call that used tokens is "not reported", never a free call.
+      // Devin uses zero as a placeholder when its export has no cost.
       if (
-        step.agent === "devin-cli" &&
         result.costUsd !== undefined &&
-        result.costUsd > 0
+        Number.isFinite(result.costUsd) &&
+        result.costUsd >= 0 &&
+        (step.agent !== "devin-cli" || result.costUsd > 0)
       )
         attempt.reportedCostUsd = result.costUsd;
       const usage = result.usage;
       if (
         usage &&
+        usage.inputTokens > 0 &&
         [usage.inputTokens, usage.outputTokens].every(
           (n) => Number.isSafeInteger(n) && n >= 0,
         ) &&
@@ -978,6 +1027,12 @@ export async function runTask(
         );
         attempt.tokens += attempt.usage.outputTokens;
       }
+      const callRates = dependencies.pricing?.[step.model];
+      if (
+        callRates &&
+        calculateCostEstimate(attempt.usage, callRates).lowerBound
+      )
+        attempt.costLowerBound = true;
       if (attempt.local) {
         // Generation time is the call's wall time with the load and queue taken out;
         // an agent's own tool time is in it, so the rate is a floor, not the model's peak.
@@ -1373,6 +1428,7 @@ export async function runTask(
           if (reuse && result.session && !result.timedOut)
             sessions.set(sessionKey(step), {
               ...result.session,
+              promptFingerprint: attempt.promptFingerprint,
               diff: readDiff().text,
             });
           else sessions.delete(sessionKey(step));
@@ -1761,8 +1817,6 @@ export async function runTask(
       if (!(error instanceof PlanSkipped)) throw error;
       plan = "";
     }
-    const basePrompt = (call: TaskCall) =>
-      `Task:\n${taskFor(call)}\n\nPlan:\n${plan || "(no plan: the planner used its share of the token budget without returning one; plan from the task and the code)"}`;
     /**
      * A call's prompt. Legacy leads with the instruction. Stable leads with what
      * repeats (the task and its pack, the plan, the repro) and puts the
@@ -1774,10 +1828,31 @@ export async function runTask(
       instruction: string,
       shared: string,
       tail: string,
-    ) =>
-      stable
-        ? `${basePrompt(call)}${shared}\n\n${instruction}${tail}`
-        : `${instruction}\n\n${basePrompt(call)}${shared}${tail}`;
+    ) => {
+      const base = [
+        { name: "task", text: `Task:\n${taskFor(call)}` },
+        {
+          name: "plan",
+          text: `\n\nPlan:\n${plan || "(no plan: the planner used its share of the token budget without returning one; plan from the task and the code)"}`,
+        },
+      ];
+      const segments = stable
+        ? [
+            ...base,
+            { name: "shared", text: shared },
+            { name: "instruction", text: `\n\n${instruction}` },
+            { name: "tail", text: tail },
+          ]
+        : [
+            { name: "instruction", text: `${instruction}\n\n` },
+            ...base,
+            { name: "shared", text: shared },
+            { name: "tail", text: tail },
+          ];
+      const prompt = segments.map((segment) => segment.text).join("");
+      renderedSegments.set(prompt, segments);
+      return prompt;
+    };
     /**
      * What a resumed implementer is sent: the feedback, the files changed and
      * what changed in the worktree since it last wrote. The task, the plan, the
@@ -1788,8 +1863,24 @@ export async function runTask(
       session: { diff: string },
       label: string,
       feedback: string,
-    ) =>
-      `${instruction}\n\nThe task, the plan and your earlier work are already in this session; they are not repeated.${sinceLastTurn(session)}\nChanged files: ${[...changedFiles].join(", ")}\n\n${label}:\n${feedback}`;
+    ) => {
+      const segments = [
+        { name: "instruction", text: instruction },
+        {
+          name: "session-note",
+          text: "\n\nThe task, the plan and your earlier work are already in this session; they are not repeated.",
+        },
+        { name: "worktree", text: sinceLastTurn(session) },
+        {
+          name: "changed-files",
+          text: `\nChanged files: ${[...changedFiles].join(", ")}`,
+        },
+        { name: "feedback", text: `\n\n${label}:\n${feedback}` },
+      ];
+      const prompt = segments.map((segment) => segment.text).join("");
+      renderedSegments.set(prompt, segments);
+      return prompt;
+    };
     let reproNote = "";
     if (repro) {
       const invalid = await establishRepro();

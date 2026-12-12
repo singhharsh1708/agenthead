@@ -28,6 +28,7 @@ import {
   parseCodexUsage,
   type SessionReport,
   type TokenUsage,
+  type PromptFingerprint,
 } from "./usage.js";
 
 export interface AgentProcessEvent {
@@ -45,6 +46,7 @@ export type VerifierSandbox = "on" | "off";
  */
 export interface SessionHandle extends Partial<SessionReport> {
   id: string;
+  promptFingerprint?: PromptFingerprint;
 }
 
 /** Session ids go onto a command line: letters, digits, dot, dash, underscore only, never starting with a dash. */
@@ -130,7 +132,17 @@ export interface RunOptions {
   resume?: SessionHandle;
 }
 
+export interface UsageMetadata {
+  provider: string;
+  /** Exact identifiers reported by the CLI; empty when not reported. */
+  exactModels: string[];
+  requestedModel?: string;
+  cliVersion: string | null;
+  priceTableDate: string | null;
+}
+
 export interface RunResult {
+  usageMetadata?: UsageMetadata;
   /** Null for a signal or launch failure. */
   exitCode: number | null;
   /** Absent when no valid token usage was reported. */
@@ -181,6 +193,7 @@ export interface AgentAdapter {
 export interface AdapterOptions {
   /** Override the binary, including absolute paths with spaces (useful in tests). */
   binary?: string;
+  cliVersion?: string;
   env?: Readonly<NodeJS.ProcessEnv>;
 }
 
@@ -503,6 +516,9 @@ class UsageReader {
   #modelUsage?: TokenUsage;
   #raw?: Record<string, unknown>;
   #failure?: string;
+  incomplete = false;
+  exactModels: string[] = [];
+  cliVersion?: string;
   constructor(readonly kind: string) {}
 
   /** What Codex said when a turn failed: it prints this on stdout, not stderr. */
@@ -545,12 +561,16 @@ class UsageReader {
       const event = object(JSON.parse(text));
       if (!event) return;
       this.#events ||= typeof event.type === "string";
+      if (typeof event.model === "string") this.exactModels = [event.model];
+      if (typeof event.cli_version === "string")
+        this.cliVersion = event.cli_version;
       if (this.kind === "codex" && event.type === "turn.failed") {
         const error = object(event.error);
         if (typeof error?.message === "string")
           this.#failure = error.message.slice(0, 2000);
       }
       if (this.kind !== "codex" && event.type === "result") {
+        this.incomplete ||= event.is_error === true;
         if (typeof event.result === "string")
           this.#finalMessage = messagePrefix(event.result);
         if (this.kind === "claude") {
@@ -566,6 +586,8 @@ class UsageReader {
           )
             this.#costUsd = event.total_cost_usd;
           this.#modelUsage = sumModelUsage(event.modelUsage);
+          if (object(event.modelUsage))
+            this.exactModels = Object.keys(event.modelUsage as object);
           // Keep only usage and shape fields: no reply text, tool inputs
           // (permission_denials) or anything else that could carry secrets.
           const raw: Record<string, unknown> = {};
@@ -658,7 +680,7 @@ class UsageReader {
 function sumModelUsage(value: unknown): TokenUsage | undefined {
   const models = object(value);
   if (!models || Object.keys(models).length === 0) return undefined;
-  const total = {
+  const total: TokenUsage = {
     inputTokens: 0,
     outputTokens: 0,
     cachedTokens: 0,
@@ -687,12 +709,42 @@ function sumModelUsage(value: unknown): TokenUsage | undefined {
     total.outputTokens += output;
     total.cachedTokens += read;
     total.cacheWriteTokens += write;
+    const hasCamelTtl =
+      model?.cacheCreationEphemeral5mInputTokens !== undefined ||
+      model?.cacheCreationEphemeral1hInputTokens !== undefined;
+    const creation = hasCamelTtl
+      ? {
+          ephemeral_5m_input_tokens: model?.cacheCreationEphemeral5mInputTokens,
+          ephemeral_1h_input_tokens: model?.cacheCreationEphemeral1hInputTokens,
+        }
+      : object(model?.cache_creation);
+    if (creation) {
+      try {
+        const ttl = parseClaudeUsage({
+          input_tokens: 0,
+          output_tokens: 0,
+          cache_creation_input_tokens: write,
+          cache_creation: creation,
+        }).cacheWriteTokensByTtl!;
+        total.cacheWriteTokensByTtl ??= {
+          "5m": 0,
+          "1h": 0,
+          unknown: total.cacheWriteTokens - write,
+        };
+        for (const key of ["5m", "1h", "unknown"] as const)
+          total.cacheWriteTokensByTtl[key] += ttl[key];
+      } catch {
+        return undefined;
+      }
+    } else if (total.cacheWriteTokensByTtl)
+      total.cacheWriteTokensByTtl.unknown += write;
   }
   return total;
 }
 
 export class NativeAdapter implements AgentAdapter {
   readonly #env: Readonly<NodeJS.ProcessEnv>;
+  readonly #cliVersion?: string;
   constructor(
     readonly name: string,
     readonly binary: string,
@@ -700,6 +752,7 @@ export class NativeAdapter implements AgentAdapter {
     readonly kind = name,
   ) {
     this.#env = { ...(options.env ?? process.env) };
+    this.#cliVersion = options.cliVersion;
   }
 
   get resumable(): boolean {
@@ -961,30 +1014,39 @@ export class NativeAdapter implements AgentAdapter {
         usageSource = "session-log";
       }
     }
+    if (this.resumable && !options.resume && reader.modelUsage) {
+      const own = usage;
+      usage = { ...reader.modelUsage };
+      if (
+        !usage.cacheWriteTokensByTtl &&
+        own?.cacheWriteTokensByTtl &&
+        own.cacheWriteTokens <= usage.cacheWriteTokens
+      )
+        usage.cacheWriteTokensByTtl = {
+          ...own.cacheWriteTokensByTtl,
+          unknown:
+            own.cacheWriteTokensByTtl.unknown +
+            usage.cacheWriteTokens -
+            own.cacheWriteTokens,
+        };
+    }
     let differenced: ReturnType<typeof differenceUsage> | undefined;
     let session: SessionHandle | undefined;
     if (this.resumable && (options.resume || options.keepSession)) {
       // modelUsage and total_cost_usd are the session's totals, kept for the next
       // call to difference against; `usage` is this call's own.
-      const now = reader.modelUsage
-        ? { usage: reader.modelUsage, costUsd: reader.costUsd }
-        : undefined;
-      if (options.resume)
-        differenced = differenceUsage(
-          usage,
-          options.resume.usage
-            ? { usage: options.resume.usage, costUsd: options.resume.costUsd }
-            : undefined,
-          now,
-        );
-      if (reader.sessionId && (usage || now))
+      const now = { usage: reader.modelUsage, costUsd: reader.costUsd };
+      if (options.resume && reader.sessionId === options.resume.id)
+        differenced = differenceUsage(usage, options.resume, now);
+      if (reader.sessionId)
         session = {
           id: reader.sessionId,
-          ...(now ? { usage: now.usage } : {}),
+          ...(now.usage ? { usage: now.usage } : {}),
           ...(reader.costUsd === undefined ? {} : { costUsd: reader.costUsd }),
         };
       if (differenced) usage = differenced.usage;
     }
+    if (usage?.inputTokens === 0) usage = undefined;
     return {
       exitCode,
       usage,
@@ -994,10 +1056,37 @@ export class NativeAdapter implements AgentAdapter {
         ? { resumed: reader.sessionId === options.resume.id }
         : {}),
       ...(differenced?.differenced ? { usageDifferenced: true as const } : {}),
-      ...(differenced?.lowerBound ? { usageLowerBound: true as const } : {}),
-      ...(differenced?.costUsd === undefined
+      ...(differenced?.lowerBound ||
+      reader.incomplete ||
+      timedOut ||
+      exitCode !== 0 ||
+      !usage ||
+      (options.resume && !differenced) ||
+      usage.inputTokens === 0
+        ? { usageLowerBound: true as const }
+        : {}),
+      ...((options.resume ? differenced?.costUsd : reader.costUsd) === undefined
         ? {}
-        : { costUsd: differenced.costUsd }),
+        : { costUsd: options.resume ? differenced?.costUsd : reader.costUsd }),
+      usageMetadata: {
+        provider:
+          options.provider ??
+          (this.kind === "claude"
+            ? env.CLAUDE_CODE_USE_BEDROCK === "1"
+              ? "bedrock"
+              : env.CLAUDE_CODE_USE_VERTEX === "1"
+                ? "vertex"
+                : env.ANTHROPIC_BASE_URL
+                  ? "unknown"
+                  : "anthropic"
+            : this.kind === "codex"
+              ? "openai"
+              : "unknown"),
+        exactModels: reader.exactModels,
+        ...(options.model ? { requestedModel: options.model } : {}),
+        cliVersion: reader.cliVersion ?? this.#cliVersion ?? null,
+        priceTableDate: null,
+      },
       // One raw result event of a resumed call, to confirm its shape in a paid run.
       ...(options.resume && reader.rawResult
         ? { resumeEvent: reader.rawResult }

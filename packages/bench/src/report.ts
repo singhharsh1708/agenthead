@@ -29,6 +29,8 @@ export interface LocalMetrics {
 }
 
 export interface Metrics {
+  costLowerBound?: true;
+  usageLowerBound?: true;
   /** Total scoring command wall time, when recorded. */
   checkWallTimeMs?: number;
   /** Present when any routed call ran a local model. */
@@ -223,6 +225,16 @@ function summarize(attempts: readonly Attempt[]): Metrics {
           ).length,
         }
       : {}),
+    ...(attempts.some((a) => a.costLowerBound || a.costEstimated)
+      ? { costLowerBound: true as const }
+      : {}),
+    ...(attempts.some(
+      (a) =>
+        a.costEstimated ||
+        a.conductor?.calls.some((c) => c.usageLowerBound || c.timedOut),
+    )
+      ? { usageLowerBound: true as const }
+      : {}),
     attempts: attempts.length,
     successes,
     successRate: attempts.length ? successes / attempts.length : 0,
@@ -345,6 +357,12 @@ const seconds = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 
+const bounded = (
+  value: string | number,
+  flag: boolean | undefined,
+  label = "lower bound",
+) => (flag && value !== "n/a" ? `${value} (${label})` : value);
+
 function cells(
   metrics: Metrics | TaskMetrics,
   codex = false,
@@ -355,17 +373,29 @@ function cells(
     metrics.attempts,
     metrics.successes,
     percent.format(metrics.successRate),
-    dollars.format(metrics.totalCost),
+    bounded(dollars.format(metrics.totalCost), metrics.costLowerBound),
     metrics.costPerSuccess === "n/a"
       ? "n/a"
-      : dollars.format(metrics.costPerSuccess),
-    metrics.inputTokens,
-    metrics.outputTokens,
+      : bounded(dollars.format(metrics.costPerSuccess), metrics.costLowerBound),
+    bounded(metrics.inputTokens, metrics.usageLowerBound, "lower-bound usage"),
+    bounded(metrics.outputTokens, metrics.usageLowerBound, "lower-bound usage"),
     ...(codex
       ? [
-          metrics.cachedTokens,
-          metrics.cacheWriteTokens,
-          metrics.reasoningTokens ?? 0,
+          bounded(
+            metrics.cachedTokens,
+            metrics.usageLowerBound,
+            "lower-bound usage",
+          ),
+          bounded(
+            metrics.cacheWriteTokens,
+            metrics.usageLowerBound,
+            "lower-bound usage",
+          ),
+          bounded(
+            metrics.reasoningTokens ?? 0,
+            metrics.usageLowerBound,
+            "lower-bound usage",
+          ),
           metrics.turns ?? 0,
         ]
       : []),
@@ -378,7 +408,10 @@ function cells(
           metrics.costPerVerifiedSuccess === undefined ||
           metrics.costPerVerifiedSuccess === "n/a"
             ? "n/a"
-            : dollars.format(metrics.costPerVerifiedSuccess),
+            : bounded(
+                dollars.format(metrics.costPerVerifiedSuccess),
+                metrics.costLowerBound,
+              ),
         ]
       : []),
     metrics.recoveries,
@@ -518,11 +551,11 @@ export function renderMarkdown(report: Report): string {
           "",
         ]
       : []),
-    ...["baseline", "agenthead"].flatMap((configuration) => {
+    ...(["baseline", "agenthead"] as const).flatMap((configuration) => {
       const l = report.summary[configuration as Configuration].local;
       return l
         ? [
-            `Local models, ${configuration}: ${l.calls} local calls (${l.failedCalls} failed), ${l.inputTokens} input and ${l.outputTokens} output tokens, load ${seconds.format(l.loadMs / 1000)} s, generation ${seconds.format(l.generationMs / 1000)} s${l.tokensPerSecond === null ? "" : `, about ${l.tokensPerSecond} tokens/s`}. Cloud spend ${dollars.format(l.cloudCost)} USD; local spend 0 USD; equivalent cloud cost of the local tokens ${l.equivalentCloudCost === null ? "n/a (a model has no reference rate)" : `${dollars.format(l.equivalentCloudCost)} USD at the pricing file's reference rate (what the same tokens would have cost, not money spent)`}. Tokens per second counts the call's wall time without model load, tool time included, so it understates decode speed.`,
+            `Local models, ${configuration}: ${l.calls} local calls (${l.failedCalls} failed), ${bounded(l.inputTokens, report.summary[configuration].usageLowerBound, "lower-bound usage")} input and ${bounded(l.outputTokens, report.summary[configuration].usageLowerBound, "lower-bound usage")} output tokens, load ${seconds.format(l.loadMs / 1000)} s, generation ${seconds.format(l.generationMs / 1000)} s${l.tokensPerSecond === null ? "" : `, about ${l.tokensPerSecond} tokens/s`}. Cloud spend ${bounded(dollars.format(l.cloudCost), report.summary[configuration].costLowerBound)} USD; local spend 0 USD; equivalent cloud cost of the local tokens ${l.equivalentCloudCost === null ? "n/a (a model has no reference rate)" : `${bounded(dollars.format(l.equivalentCloudCost), report.summary[configuration].usageLowerBound, "lower-bound usage")} USD at the pricing file's reference rate (what the same tokens would have cost, not money spent)`}. Tokens per second counts the call's wall time without model load, tool time included, so it understates decode speed.`,
             "",
           ]
         : [];
@@ -542,7 +575,7 @@ export function renderMarkdown(report: Report): string {
     ...(report.config.runBudget === undefined
       ? []
       : [
-          `Run budget: spent ${dollars.format(report.summary.baseline.totalCost + report.summary.agenthead.totalCost)} of ${dollars.format(report.config.runBudget)} USD.`,
+          `Run budget: spent ${bounded(dollars.format(report.summary.baseline.totalCost + report.summary.agenthead.totalCost), report.summary.baseline.costLowerBound || report.summary.agenthead.costLowerBound)} of ${dollars.format(report.config.runBudget)} USD.`,
           "",
         ]),
     ...(report.stopped
@@ -701,7 +734,9 @@ export function renderRoutedComparison(report: RoutedComparison): string {
   const metrics = (m: Metrics) => [
     `${m.successes}/${m.attempts}`,
     percent.format(m.successRate),
-    m.costPerSuccess === "n/a" ? "n/a" : dollars.format(m.costPerSuccess),
+    m.costPerSuccess === "n/a"
+      ? "n/a"
+      : bounded(dollars.format(m.costPerSuccess), m.costLowerBound),
     seconds.format(m.wallTimeMs / 1000),
     m.attempts ? seconds.format(m.wallTimeMs / m.attempts / 1000) : "n/a",
     m.rounds ?? 0,
@@ -710,7 +745,7 @@ export function renderRoutedComparison(report: RoutedComparison): string {
     m.verifiedSuccesses ?? "n/a",
     m.costPerVerifiedSuccess === undefined || m.costPerVerifiedSuccess === "n/a"
       ? "n/a"
-      : dollars.format(m.costPerVerifiedSuccess),
+      : bounded(dollars.format(m.costPerVerifiedSuccess), m.costLowerBound),
   ];
   const rows: string[] = [];
   for (const configuration of ["baseline", "agenthead"] as const) {
