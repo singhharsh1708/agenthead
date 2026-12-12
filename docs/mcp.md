@@ -25,13 +25,13 @@ Tool names below are the protocol names; clients may add a server prefix.
 
 ## Evidence tools
 
-| Tool      | Input                                                                                                                            | Result                                                             |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `search`  | Required `query`; optional `limit` (1–50, default 10).                                                                           | Full-text matches, metadata and previews up to 300 characters.     |
-| `recover` | Exactly one of `handle` or `id`.                                                                                                 | Original filtered text. Binary recovery is refused by MCP.         |
-| `ingest`  | Required `kind`, `content`, `source`, `provenance`; optional `produced_by`, `task_id` (both default `mcp`).                      | Evidence `id`, recovery `handle`, `content_hash`.                  |
-| `stats`   | No parameters.                                                                                                                   | Evidence total, stale count and counts by kind.                    |
-| `pack`    | Required `task`; optional `budget`, `ids`, `limit` (1–50, default 20), `layout`, `recite`, `localize`, `locFiles`, `locSymbols`. | Ordered `items`, omission inventory, token counts and noop status. |
+| Tool      | Input                                                                                                                                              | Result                                                                    |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `search`  | Required `query`; optional `limit` (1–50, default 10).                                                                                             | Full-text matches, metadata and previews up to 300 characters.            |
+| `recover` | First call: `handle` or `id`; optional byte `start`, `end`, `max_bytes` (2,048–16,384; default 16,384), line/symbol views. Continue with `cursor`. | UTF-8 `text` or base64 `bytes`, byte offsets and `next_cursor`.           |
+| `ingest`  | Required `kind`, `content`, `source`, `provenance`; optional `produced_by`, `task_id` (both default `mcp`).                                        | Evidence `id`, recovery `handle`, `content_hash`.                         |
+| `stats`   | No parameters.                                                                                                                                     | Evidence counts and the server’s local `run_id`.                          |
+| `pack`    | First call: `task`; optional `budget`, `page_tokens` (1,024–4,000; default 4,000), `ids`, ranking/layout options. Continue with `cursor`.          | One page of ordered `items`, counts, page omission IDs and `next_cursor`. |
 
 `ingest` kinds are `source`, `tool_output`, `test_result`, `doc`, `decision`,
 `error`, `inference`. Provenance is `observed`, `inferred` or `executed`.
@@ -55,9 +55,56 @@ not fetch it. Content and command provenance are supplied by the caller.
 
 `pack` takes up to 200 explicit evidence IDs, or selects search matches for the
 task. `budget` is optional, an integer from 1 to 10,000,000. Without it, adaptive
-packing may return `noop: true`. Omission placeholders occur in both `items` and
-`omitted`; do not concatenate the arrays. Reserve model space for metadata beyond
-the evidence budget. `layout: "edges"` orders every pack strongest at the ends,
+packing may return `noop: true`. `budget` selects evidence text; `page_tokens`
+caps the complete serialized MCP result with the conservative tokenizer estimate,
+including the envelope, header, escaping, IDs and continuation. Omitted items and
+oversized items have recovery handles in `items`; `omitted_ids` lists only this
+page's omissions, and `omitted_count` counts the original pack's omissions.
+The header includes `item_count` and `total_tokens` for the immutable pack.
+Large metadata moves behind `details_handle` on multipage results; single-page
+results instead omit oversized optional metadata and set `metadata_omitted: true`.
+Mandatory pins exceeding only the text budget return full text with
+`status: "budget_overflow"` and `pinnedOverflow`. Only pins exceeding the serialized
+page cap return `status: "pin_overflow"` and recoverable locations.
+No item text is cut halfway through. Oversized individual items become recoverable
+placeholders. Page with `pack({cursor: next_cursor})`; changing the task, evidence
+or ranking requires a new first call. Cursors are `pack_id:offset`, and snapshots
+survive store/server restarts. A pack snapshot blob is archived only when the
+result needs more than one page; single-page `pack_id` values identify the result
+but have no archived snapshot. There is no garbage collection yet for archived
+pack snapshots. A stricter secret policy invalidates old snapshots.
+
+`recover({id: "e1", start: 0, end: 50000})` starts a half-open byte interval.
+Continue with `recover({cursor: next_cursor})`, optionally choosing `max_bytes`.
+The byte cap covers the entire serialized MCP result, including JSON escaping,
+base64 expansion and the envelope. Valid UTF-8 text pages return only `text`
+(`encoding: "utf8"`), with cuts moved back at most three bytes to a character
+boundary. Chunks with invalid UTF-8, NUL or binary control data return only
+base64 `bytes` (`encoding: "base64"`). Encode each `text` field as UTF-8 or decode
+its `bytes` field from base64, then concatenate the chunks to reassemble the
+selected accepted evidence byte for byte, preserving CRLF and empty blobs.
+Line views use one-based `start_line`/`end_line`, defaulting to 100 lines; `symbol`
+starts a view at the first line containing that literal name. These views resolve
+to byte intervals in the same blob. Huge lines still paginate.
+Recovery cursors are plain `<handle>:<offset>` values, where a handle is
+`sha256:<64-lowercase-hex-digest>:<start>:<end>`. Offsets are validated against the
+blob and selected interval. No signing key is created. Missing/corrupted blobs
+and snapshots changed by secret filtering fail; restart from a fresh handle.
+Extra request keys are ignored, as with `pack`. The first page counts as one
+logical recovery; continuation pages validate and read without adding recovery
+log rows. Each page still counts separately in MCP tool telemetry.
+
+`pack` and `recover` calls, including rejected arguments, append local-only
+`.agenthead/telemetry.jsonl` rows: `run_id`, tool, page cursor, estimated tokens
+returned, latency and error status. Writes are best effort and never fail a tool
+call. At 5 MiB the file rotates to `telemetry.jsonl.1`, keeping one previous file;
+stats reads both. No task text or evidence is logged. Set
+`AGENTHEAD_RUN_ID` to group servers in one run; otherwise each server uses a UUID,
+also shown by `stats`. Run `agenthead stats tools --run <id> --json` to summarize
+calls, errors, tokens per call and latency. Nothing is transmitted. Pack snapshots
+and telemetry remain local project storage.
+
+`layout: "edges"` orders every pack strongest at the ends,
 adds `positions` and ends the result with `task` (`"descending"` is an
 experimental control that does the same with strict rank order); `recite: true` adds an
 instruction to list the evidence items to use, as labelled. `localize: "graph"` also

@@ -132,6 +132,7 @@ const help = `Usage: agenthead-bench run [--tasks <dir>] [options]
                                        adaptive, lets core size the pack (1,000 to
                                        4,000 tokens) and send none when it would not
                                        pay; a number packs to that budget, every time
+  --mcp-mode hybrid|prepended|tools     Codex: existing setup, prepended pack without MCP, or MCP-only context.
   --pack-layout ranked|edges|descending  Order of the AgentHead pack (default ranked, unchanged).
                                        edges alternates the strongest evidence between the
                                        start and end and puts the task last, for a paired
@@ -345,6 +346,7 @@ export async function runCli(
       permissions: { type: "string", default: "workspace-write" },
       "check-timeout": { type: "string" },
       "context-budget": { type: "string", default: "adaptive" },
+      "mcp-mode": { type: "string" },
       "pack-layout": { type: "string" },
       "pack-roles": { type: "string" },
       "pack-size": { type: "string" },
@@ -722,7 +724,18 @@ export async function runCli(
   }
   const runBudget = values["budget-usd"];
   const verifierSandbox = verifierSandboxSetting(values["verifier-sandbox"]);
+  const mcpMode = values["mcp-mode"];
+  if (
+    mcpMode !== undefined &&
+    (agent !== "codex" || !["hybrid", "prepended", "tools"].includes(mcpMode))
+  )
+    throw new Error(
+      "--mcp-mode requires --agent codex and hybrid, prepended or tools",
+    );
   const config: RunConfig = {
+    ...(mcpMode === undefined
+      ? {}
+      : { mcpMode: mcpMode as RunConfig["mcpMode"] }),
     agent,
     model,
     ...(agent === "codex" || routed

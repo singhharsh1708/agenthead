@@ -763,3 +763,32 @@ Calling the stub's `run(task, context)` rejects with `Coding agent adapter not c
 After all agent work, an adapter can instead `return context.finish(usage)` to get a priced, checked result. If `run` throws, the runner records a failed attempt with reason `agent_error`, charges the usage last passed to `context.finish(usage)` (zero if none), and continues. An adapter that has spent tokens before an error should call `finish(usage)` with that cumulative spend before rethrowing. `finish` starts the check only once, so use it after workspace edits are complete. Reported over-budget usage is charged in full; success requires a passing check within the USD budget.
 
 `RunConfig.runBudget` is a hard USD cap for the whole run. The runner starts no attempt once the attempts so far cost that much, and passes each attempt the amount left as `context.remainingRunBudget` (`Infinity` without a cap). Only the adapter can stop mid-attempt. Before each model call it should check that the call cannot exceed what is left of `config.budget` or of `remainingRunBudget`. When the attempt's own budget is the limit, end the attempt as usual with `finish(usage)`, so the check decides it. When the run's cap is the limit, throw `BudgetExhaustedError`: the run stops, and the attempt fails with reason `budget`, or is left out of the results if it never called `finish(usage)`, as nothing ran. Throw `StopRunError` for a failure every later attempt would repeat, such as rejected credentials: the attempt fails with reason `agent_error` and the run stops.
+
+## Local MCP call rates
+
+Attempts retain `toolCalls` from `.agenthead/telemetry.jsonl` in the attempt’s
+evidence directory and agent workspace. JSON and Markdown reports show pack and
+recover call rates, calls/run, estimated tokens/call and successful calling runs.
+These count actual MCP calls, including failed calls and continuation pages;
+prepended packs and the benchmark-specific recover tool are separate. Older
+reports without telemetry are unavailable, rather than zero.
+
+MCP tool responses describe child-internal context. Conductor parent-handoff
+truncation is separate, and child Bash/Read savings remain unmeasured. The paid
+50-task × 3-repeat prepended-only versus MCP-only protocol, reread/first-failure
+recall study and success non-inferiority analysis have not been run. Existing
+harness defaults retain their current prompts and tool setup.
+
+For Codex, `--mcp-mode prepended` sends the pack and disables the MCP server;
+`--mcp-mode tools` sends no initial evidence and asks the agent to fetch context
+with pack/recover. `hybrid` is the default. Compare AgentHead results from the
+two mode reports, with the baseline as an unchanged control. For 50 tasks × 3
+repeats, use batches of at most 16 tasks (96 attempts for both configurations)
+to stay within the existing 100-attempt cap. For example, on a prepared task batch:
+
+```sh
+npm run bench -- run --agent codex --tasks task-batch --repeats 3 --mcp-mode prepended --out prepended.json
+npm run bench -- run --agent codex --tasks task-batch --repeats 3 --mcp-mode tools --out tools.json
+```
+
+These commands use real agents and have not been run for this change.

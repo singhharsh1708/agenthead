@@ -357,14 +357,15 @@ export function isAssertionFailure(
 ): boolean {
   if (result.timedOut || result.exitCode === null || result.exitCode === 0)
     return false;
-  const lines = result.output.split(/\r?\n/);
+  const output = result.fullOutput ?? result.output;
+  const lines = output.split(/\r?\n/);
   if (
     lines.some((line) =>
       LOAD_ERROR_LINES.some((load) => load.test(errorLine(line))),
     )
   )
     return false;
-  if (pattern) return new RegExp(pattern, "i").test(result.output);
+  if (pattern) return new RegExp(pattern, "i").test(output);
   return lines.some((line) => {
     // pytest's gutter is part of the marker; the other patterns want it gone.
     const trimmed = line.trim();

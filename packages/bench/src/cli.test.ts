@@ -119,6 +119,20 @@ it("runs the CLI with no credentials and reports every attempt at the selected p
         0,
       );
       expect(report.summary[configuration]).toEqual({
+        toolUsage: Object.fromEntries(
+          ["pack", "recover"].map((tool) => [
+            tool,
+            {
+              observedRuns: 21,
+              runsCalling: 0,
+              callRate: 0,
+              calls: 0,
+              callsPerRun: 0,
+              tokensPerCall: 0,
+              successesWhenCalled: 0,
+            },
+          ]),
+        ),
         attempts: 21,
         successes: 9,
         successRate: 3 / 7,

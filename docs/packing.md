@@ -223,13 +223,17 @@ no `stop`. The defaults are first guesses, not calibrated: the bench's
 
 ## Reading the result
 
-Core and MCP results include `items`, `omitted`, `usedTokens`, `budget`,
+Core results include `items`, `omitted`, `usedTokens`, `budget`,
 `candidateTokens`, `noop` and `pinnedOverflow`. Items are `full`, `view` or
 `omitted`. Views and omissions have durable [recovery handles](recovery.md).
 The omission inventory duplicates the omission placeholders in `items`; iterate
-either representation, never concatenate them. CLI JSON exposes `items` and an
+either representation, never concatenate them. MCP instead returns one capped page
+with `pack_id`, `item_count`, `total_tokens`, page-only `omitted_ids`, and
+`next_cursor`; it does not repeat the omission inventory. Oversized pins produce
+`pin_overflow` with handles. See [MCP](mcp.md#evidence-tools). CLI JSON exposes `items` and an
 `omitted` count, plus CLI-specific savings and skipped-record counts.
 
-The budget covers evidence text only. Task prompts, headers, IDs, handles and
+The selection budget covers evidence text only. MCP separately caps the complete
+serialized response with `page_tokens`, including metadata and its envelope. Task prompts, headers, IDs, handles and
 omission notes consume additional model context. When all text fits, the pack
 keeps input order and does not compress; that is a pack rather than a noop.

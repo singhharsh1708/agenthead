@@ -596,17 +596,20 @@ describe("Codex CLI adapter (only a mocked executable)", () => {
     await fake(`(async () => {
       ${solve}
       if (process.argv.some((arg) => arg.startsWith('mcp_servers.agenthead.command='))) {
-        const { EvidenceStore } = await import(${JSON.stringify(core)});
+        const { EvidenceStore, recordToolCall } = await import(${JSON.stringify(core)});
         const args = process.argv.find((arg) => arg.startsWith('mcp_servers.agenthead.args='));
         const [project] = JSON.parse(args.slice(args.indexOf('=') + 1));
         const store = new EvidenceStore(project);
         store.recover(store.getOriginal('input.txt').handle);
+        recordToolCall(project, { run_id: 'test', tool: 'recover', page: 'first', tokens_returned: 123, latency_ms: 0, error: false });
         store.close();
       }
       ${completed()}
     })().catch(() => process.exit(1));`);
     const attempts = await runTasks([task], adapter(), config);
     expect(attempts.map((a) => a.recoveries)).toEqual([0, 1]);
+    expect(attempts.map((a) => a.toolCalls?.length)).toEqual([0, 1]);
+    expect(attempts[1]?.toolCalls?.[0]?.tokens_returned).toBe(123);
     expect(attempts.every((a) => a.passed)).toBe(true);
   });
 
@@ -1058,5 +1061,34 @@ it.each([
       stderr: expect.stringContaining(message),
     });
     await expect(access(binary)).rejects.toThrow();
+  },
+);
+
+it.each(["prepended", "tools"] as const)(
+  "isolates the %s MCP context ablation",
+  async (mcpMode) => {
+    await fake(
+      record.replace("RECORD", () => JSON.stringify(join(root, "record"))) +
+        solve +
+        completed(),
+    );
+    const attempts = await runTasks([task], adapter(), { ...config, mcpMode });
+    const [baseline, agenthead] = await recordings();
+    expect(baseline!.args.join(" ")).not.toContain("mcp_servers");
+    expect(baseline!.stdin).toBe(task.prompt);
+    if (mcpMode === "prepended") {
+      expect(agenthead!.args.join(" ")).not.toContain("mcp_servers");
+      expect(agenthead!.stdin).toContain("AgentHead selected");
+    } else {
+      expect(agenthead!.args.join(" ")).toContain(
+        "mcp_servers.agenthead.command",
+      );
+      expect(agenthead!.stdin).toContain("Use AgentHead pack");
+      expect(agenthead!.stdin).not.toContain("<file path=");
+      expect(attempts[1]?.packTokens).toBe(0);
+      expect(attempts[1]?.pack).toBeUndefined();
+      expect(attempts[1]?.noop).toBe(false);
+    }
+    expect(attempts.every((attempt) => attempt.passed)).toBe(true);
   },
 );

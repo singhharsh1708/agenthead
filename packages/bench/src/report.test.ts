@@ -460,3 +460,50 @@ it("labels bounded costs in ordinary benchmark tables", () => {
   expect(renderMarkdown(report)).toContain("2 (lower bound) | 2 (lower bound)");
   expect(renderMarkdown(report)).toContain("2000000 (lower-bound usage)");
 });
+
+it("reports observed MCP call rates, pages, returned tokens and success separately from handoffs", () => {
+  const calls = [
+    {
+      run_id: "one",
+      tool: "pack" as const,
+      page: "first",
+      tokens_returned: 100,
+      latency_ms: 1,
+      error: false,
+    },
+    {
+      run_id: "one",
+      tool: "recover" as const,
+      page: "first",
+      tokens_returned: 200,
+      latency_ms: 1,
+      error: false,
+    },
+    {
+      run_id: "one",
+      tool: "recover" as const,
+      page: "next",
+      tokens_returned: 400,
+      latency_ms: 1,
+      error: false,
+    },
+  ];
+  const report = buildReport(config, [
+    { ...attempt("text", "a", 1, 1, true, "agenthead"), toolCalls: calls },
+    { ...attempt("text", "a", 2, 1, false, "agenthead"), toolCalls: [] },
+  ]);
+  expect(report.summary.agenthead.toolUsage?.recover).toEqual({
+    observedRuns: 2,
+    runsCalling: 1,
+    callRate: 0.5,
+    calls: 2,
+    callsPerRun: 1,
+    tokensPerCall: 300,
+    successesWhenCalled: 1,
+  });
+  expect(report.summary.agenthead.toolUsage?.pack.calls).toBe(1);
+  const markdown = renderMarkdown(report);
+  expect(markdown).toContain("1/2 runs (50%)");
+  expect(markdown).toContain("parent-handoff");
+  expect(markdown).toContain("Bash/Read output savings are unmeasured");
+});

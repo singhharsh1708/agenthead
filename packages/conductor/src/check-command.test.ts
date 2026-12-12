@@ -147,3 +147,128 @@ it("overrides inherited Python cache settings with a fresh external directory an
   }
   expect(paths[0]).not.toBe(paths[1]);
 });
+
+it("archives complete filtered check evidence and keeps a bounded mid-log failure view", async () => {
+  const { EvidenceStore } = await import("@agenthead/core");
+  const store = new EvidenceStore(cwd);
+  const raw =
+    "progress\n".repeat(150000) +
+    "FAIL first assertion\nTraceback (most recent call last):\n  at check.ts:12\npassword=veryPrivateValue\n" +
+    "🙂".repeat(300000) +
+    "\n1 failed, 20 passed\n";
+  await writeFile(join(cwd, "fixture.log"), raw);
+  try {
+    const result = await runCheckCommand(
+      node(
+        'process.stdout.write(require("node:fs").readFileSync("fixture.log")); process.exitCode = 1',
+      ),
+      { cwd, timeoutMs: 10000, evidenceStore: store },
+    );
+    expect(result.evidenceHandle).toMatch(/^sha256:/);
+    expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(4096);
+    expect(result.output.split("\n").length).toBeLessThanOrEqual(100);
+    expect(result.output).toContain("FAIL first assertion");
+    expect(result.output).toContain("Traceback");
+    expect(result.output).toContain("1 failed, 20 passed");
+    expect(result.output).not.toContain("Recover:");
+    expect(result.output).not.toContain(result.evidenceHandle);
+    expect(result.output).not.toContain("veryPrivateValue");
+    const recovered = store.recover(result.evidenceHandle!);
+    expect(
+      recovered.equals(
+        Buffer.from(
+          raw.replace("password=veryPrivateValue", "[REDACTED:credential]"),
+        ),
+      ),
+    ).toBe(true);
+  } finally {
+    store.close();
+  }
+});
+
+it("preserves the first failure when traceback context fills the handoff", async () => {
+  const { boundedCheckView } = await import("./check-command.js");
+  const raw =
+    "FAIL first failure\n" +
+    ("🙂".repeat(100) + "\n").repeat(7) +
+    "Traceback (most recent call last):\n" +
+    ("漢".repeat(100) + "\n").repeat(30) +
+    "last summary";
+  const result = boundedCheckView("check", 1, raw);
+  expect(Buffer.byteLength(result)).toBeLessThanOrEqual(4096);
+  expect(result).toContain("FAIL first failure");
+  expect(result).toContain("Traceback");
+  expect(result).toContain("last summary");
+});
+
+it("classifies long pytest failures and load errors from the full filtered capture", async () => {
+  const { EvidenceStore } = await import("@agenthead/core");
+  const { isAssertionFailure } = await import("./repro.js");
+  const store = new EvidenceStore(cwd);
+  const body = Array.from(
+    { length: 30 },
+    (_, i) => `        step${i} = compute(${i})`,
+  ).join("\n");
+  const raw = `=================================== FAILURES ===================================
+_________________________________ test_thing __________________________________
+
+    def test_thing():
+${body}
+>       assert step29 == 3
+E       assert 29 == 3
+
+repro/test_repro.py:35: AssertionError
+============================== 1 failed in 0.02s ===============================\n`;
+  try {
+    for (const loadError of [false, true]) {
+      const result = await runCheckCommand(
+        node(
+          `process.stdout.write(${JSON.stringify(raw + (loadError ? "E   ModuleNotFoundError: missing fixture\n" : ""))}); process.exitCode = 1`,
+        ),
+        { cwd, timeoutMs: 10000, evidenceStore: store },
+      );
+      expect(result.output).not.toContain("E       assert");
+      expect(result.fullOutput).toContain("E       assert 29 == 3");
+      expect(isAssertionFailure(result)).toBe(!loadError);
+      expect(isAssertionFailure(result, "assert 29 == 3")).toBe(!loadError);
+    }
+  } finally {
+    store.close();
+  }
+});
+
+it.each([false, true])(
+  "reports a normal failed check for 64 MiB of output (store: %s)",
+  async (archive) => {
+    const { EvidenceStore } = await import("@agenthead/core");
+    const store = archive ? new EvidenceStore(cwd) : undefined;
+    try {
+      const result = await runCheckCommand(
+        node(`
+      const fs = require("node:fs");
+      const chunk = Buffer.alloc(64 * 1024, 120);
+      for (let i = 0; i < 1024; i++) fs.writeSync(1, chunk);
+      fs.writeSync(1, "\\nAssertionError: huge failure\\n");
+      process.exitCode = 1;
+    `),
+        { cwd, timeoutMs: 10000, evidenceStore: store },
+      );
+      expect(result).toMatchObject({ exitCode: 1, timedOut: false });
+      expect(result.fullOutput).toContain(
+        "Capture truncated: 67108894 total bytes",
+      );
+      expect(result.fullOutput).toContain("AssertionError: huge failure");
+      expect(Buffer.byteLength(result.fullOutput!)).toBeLessThan(
+        16 * 1024 * 1024 + 200,
+      );
+      expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(4096);
+      if (store)
+        expect(store.recover(result.evidenceHandle!).toString()).toBe(
+          result.fullOutput,
+        );
+    } finally {
+      store?.close();
+    }
+  },
+  20000,
+);

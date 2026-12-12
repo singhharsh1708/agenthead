@@ -61,15 +61,16 @@ exits 0. Non-TTY refusal is a usage error (2).
 
 ## Evidence
 
-| Command                                              | Behavior                                                     |
-| ---------------------------------------------------- | ------------------------------------------------------------ |
-| `agenthead init`                                     | Create `.agenthead/`; safe to repeat.                        |
-| `agenthead ingest <file>`                            | Store a file as `source` evidence.                           |
-| `agenthead ingest -`                                 | Store piped bytes as `tool_output`.                          |
-| `agenthead pack --task "<text>" [--budget <tokens>]` | Select evidence for the task.                                |
-| `agenthead localize --task "<text>"`                 | Rank files, functions and lines from the code graph.         |
-| `agenthead recover <handle>`                         | Write the archived bytes to stdout.                          |
-| `agenthead stats`                                    | Store size, counts by kind, recoveries and CLI pack savings. |
+| Command                                              | Behavior                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------ |
+| `agenthead init`                                     | Create `.agenthead/`; safe to repeat.                              |
+| `agenthead ingest <file>`                            | Store a file as `source` evidence.                                 |
+| `agenthead ingest -`                                 | Store piped bytes as `tool_output`.                                |
+| `agenthead pack --task "<text>" [--budget <tokens>]` | Select evidence for the task.                                      |
+| `agenthead localize --task "<text>"`                 | Rank files, functions and lines from the code graph.               |
+| `agenthead recover <handle>`                         | Write the archived bytes to stdout.                                |
+| `agenthead stats tools --run <id>`                   | Local MCP pack/recover calls, errors, returned tokens and latency. |
+| `agenthead stats`                                    | Store size, counts by kind, recoveries and CLI pack savings.       |
 
 `ingest --kind <kind>` overrides the default. Kinds are `source`, `tool_output`,
 `test_result`, `doc`, `decision`, `error` and `inference`. Binary input needs

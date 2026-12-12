@@ -139,7 +139,9 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
                 "hook",
                 "local",
               ].includes(args[0]!) ||
-              (args[0] === "route" && ["learn", "explain"].includes(args[1]!));
+              (args[0] === "route" &&
+                ["learn", "explain"].includes(args[1]!)) ||
+              (args[0] === "stats" && args[1] === "tools");
             cliCalls.add(args.slice(0, grouped ? 2 : 1).join(" "));
             const result = spawnSync(
               process.execPath,
@@ -181,6 +183,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
           );
           call(["pack", "--task", "coverage evidence", "--budget", "1000"]);
           call(["stats"]);
+          call(["stats", "tools", "--run", "coverage"]);
           call(["agents"]);
           // Nothing listens on port 9: each local command reports the server down and exits 1.
           for (const action of ["list", "check qwen3:1.7b", "warm qwen3:1.7b"])

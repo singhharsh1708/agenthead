@@ -48,6 +48,18 @@ export interface Metrics {
   verifiedSuccesses?: number;
   /** totalCost / verifiedSuccesses, failed attempts included; "n/a" with none. */
   costPerVerifiedSuccess?: number | "n/a";
+  toolUsage?: Record<
+    "pack" | "recover",
+    {
+      observedRuns: number;
+      runsCalling: number;
+      callRate: number;
+      calls: number;
+      callsPerRun: number;
+      tokensPerCall: number;
+      successesWhenCalled: number;
+    }
+  >;
   attempts: number;
   successes: number;
   successRate: number;
@@ -180,6 +192,38 @@ function summarize(attempts: readonly Attempt[]): Metrics {
   const local = localMetrics(attempts);
   return {
     ...codexTelemetry,
+    ...(attempts.some((a) => a.toolCalls !== undefined)
+      ? {
+          toolUsage: Object.fromEntries(
+            (["pack", "recover"] as const).map((tool) => {
+              const observed = attempts.filter(
+                (a) => a.toolCalls !== undefined,
+              );
+              const calling = observed.filter((a) =>
+                a.toolCalls!.some((call) => call.tool === tool),
+              );
+              const calls = observed.flatMap((a) =>
+                a.toolCalls!.filter((call) => call.tool === tool),
+              );
+              return [
+                tool,
+                {
+                  observedRuns: observed.length,
+                  runsCalling: calling.length,
+                  callRate: calling.length / observed.length,
+                  calls: calls.length,
+                  callsPerRun: calls.length / observed.length,
+                  tokensPerCall: calls.length
+                    ? calls.reduce((n, c) => n + c.tokens_returned, 0) /
+                      calls.length
+                    : 0,
+                  successesWhenCalled: calling.filter((a) => a.passed).length,
+                },
+              ];
+            }),
+          ) as NonNullable<Metrics["toolUsage"]>,
+        }
+      : {}),
     ...(local ? { local } : {}),
     ...(attempts.some((a) => a.checkWallTimeMs !== undefined)
       ? {
@@ -535,6 +579,9 @@ export function renderMarkdown(report: Report): string {
       ]),
     ),
     "",
+    ...(report.config.agent === "codex"
+      ? [`MCP context mode: ${report.config.mcpMode ?? "hybrid"}.`, ""]
+      : []),
     ...(report.config.runCommand
       ? [
           `Command sandbox: ${[...new Set(report.attempts.map((attempt) => attempt.commandSandbox ?? "unknown"))].join(", ") || "no attempts"}.`,
@@ -566,6 +613,20 @@ export function renderMarkdown(report: Report): string {
           "",
         ]
       : []),
+    ...(["baseline", "agenthead"] as const).flatMap((configuration) => {
+      const usage = report.summary[configuration].toolUsage;
+      return usage
+        ? [
+            ...(["pack", "recover"] as const).map((tool) => {
+              const m = usage[tool];
+              return `MCP ${configuration} ${tool}: ${m.runsCalling}/${m.observedRuns} runs (${percent.format(m.callRate)}), ${m.calls} calls, ${m.callsPerRun.toFixed(2)} calls/run, ${m.tokensPerCall.toFixed(1)} tokens/call, ${m.successesWhenCalled} successful calling runs.`;
+            }),
+            "",
+          ]
+        : [`MCP ${configuration}: call telemetry unavailable.`, ""];
+    }),
+    "MCP tokens measure tool responses inside the child. Prepended pack tokens and conductor parent-handoff tails are separate; child Bash/Read output savings are unmeasured.",
+    "",
     "Cost per success = total cost of all attempts / successful attempts, separately for each configuration.",
     "",
     `AgentHead sent no pack (noop) in ${report.summary.agenthead.noopAttempts} of ${report.summary.agenthead.attempts} attempts; those attempts got baseline's input.`,
