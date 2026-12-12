@@ -70,7 +70,8 @@ export function splitCommand(line: string, name: string): string[] {
   }
   if (quote) throw new UsageError(`${name} has an unclosed quote`);
   if (started || current) parts.push(current);
-  if (!parts.length) throw new UsageError(`${name} must not be empty`);
+  if (!parts.length || !parts[0]?.trim())
+    throw new UsageError(`${name} must not be empty`);
   return parts;
 }
 
@@ -204,6 +205,7 @@ export async function conductorRun(
     "verify-timeout": { type: "string" },
     localize: { type: "string" },
     "require-repro": { type: "boolean" },
+    "required-check": { type: "string", multiple: true },
     "repro-command": { type: "string" },
     "regression-command": { type: "string" },
     "protected-tests": { type: "string", multiple: true },
@@ -212,6 +214,9 @@ export async function conductorRun(
   });
   if (values.localize !== undefined && values.localize !== "graph")
     throw new UsageError('--localize must be "graph"');
+  const requiredChecks = values["required-check"]?.map((line) =>
+    splitCommand(line, "--required-check"),
+  );
   const [task, ...extra] = positionals;
   if (!task?.trim() || extra.length)
     throw new UsageError("agenthead run takes one quoted task");
@@ -327,6 +332,7 @@ export async function conductorRun(
         quotaCooldownMinutes,
         ...(values.localize ? { localize: "graph" as const } : {}),
         ...(repro ? { repro } : {}),
+        requiredChecks,
         ...(values["protected-tests"]
           ? { protectedGlobs: values["protected-tests"] }
           : {}),
@@ -352,6 +358,11 @@ export async function conductorRun(
       [
         `${summary.status.toUpperCase()}: ${summary.reason}`,
         `Task: ${summary.taskId}`,
+        `Check policy: ${summary.checkPolicy ?? "reported_only"}`,
+        ...(summary.checks ?? []).map(
+          (entry) =>
+            `Check [${entry.provenance}]: ${entry.command}; exit ${entry.exit_code}${entry.execution ? `; check_id ${entry.execution.check_id}${entry.execution.rejection ? `; ${entry.execution.rejection}` : ""}` : ""}`,
+        ),
         `Fix rounds: ${summary.fixRounds}/${maxRounds}; tokens: ${summary.tokensUsed}/${summary.budgetTokens}${summary.usageLowerBound ? " (lower-bound usage)" : ""}${summary.estimatedUsage ? " (includes estimates)" : ""}`,
         ...(summary.planOverdraft
           ? [

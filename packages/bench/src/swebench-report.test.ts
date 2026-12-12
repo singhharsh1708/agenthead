@@ -390,7 +390,7 @@ describe("run health in the report", () => {
   it("lists budget stops, resolved ones apart, in the table", () => {
     const md = renderSwebenchMarkdown(buildSwebenchReport(series(2)));
     expect(md).toContain("Stopped on budget with a resolved patch");
-    expect(md).toContain("| team/agenthead | 2 | 1 | 0 | 0 |");
+    expect(md).toContain("| team/agenthead | 2 | 1 | 0 | 0 | 0 |");
     expect(md).toContain("not a verified success");
   });
 
@@ -414,7 +414,7 @@ describe("run health in the report", () => {
       "the cost of 2 attempts is a lower bound",
     );
     expect(renderSwebenchMarkdown(report)).toContain(
-      "| team/agenthead | 0 | 0 | 1 | 2 |",
+      "| team/agenthead | 0 | 0 | 1 | 0 | 2 |",
     );
   });
 
@@ -627,4 +627,39 @@ it("keeps mixed TTL writes apart from observed reads and labels every affected c
   expect(markdown).toContain("50.0% (lower-bound usage)");
   expect(markdown).toContain("observed, paid work");
   expect(report.tasks[0]?.results["team/agenthead"]?.costLowerBound).toBe(true);
+});
+
+it("keeps required-check runs separate and counts unverified without losing resolved patches or cost", () => {
+  const report = buildSwebenchReport([
+    record("a__a-1", "agenthead", 1, true, 1),
+    record("a__a-1", "agenthead", 1, true, 2, {
+      label: "team-required-checks",
+      requiredChecks: true,
+      conductorStatus: "unverified",
+      verifiedSuccess: false,
+    }),
+    record("a__a-2", "agenthead", 1, false, 3, {
+      label: "team-required-checks",
+      requiredChecks: true,
+      conductorStatus: "unverified",
+      verifiedSuccess: false,
+    }),
+  ]);
+  expect(report.series).toHaveLength(2);
+  expect(
+    report.series.find(
+      (series) => series.series === "team-required-checks/agenthead",
+    ),
+  ).toMatchObject({
+    unverified: 2,
+    resolved: 1,
+    verifiedSuccesses: 0,
+    totalCost: 5,
+    attempts: 2,
+  });
+  const md = renderSwebenchMarkdown(report);
+  expect(md).toContain("Required checks unverified");
+  expect(md).toContain(
+    "| team-required-checks/agenthead | 0 | 0 | 0 | 2 | 0 |",
+  );
 });

@@ -1,3 +1,4 @@
+import { executionFixture } from "../../../test/helpers.js";
 import { symlinkSync } from "../../../test/helpers.js";
 import {
   existsSync,
@@ -485,6 +486,7 @@ describe("agenthead hook stop", () => {
         kind: "check",
         command: "npm test",
         exit_code: 0,
+        execution: executionFixture(),
         output: "ok",
       });
     } finally {

@@ -74,6 +74,8 @@ export {
 export {
   runCheckCommand,
   checkEnvironment,
+  checkTreeDigest,
+  requiredCheckFailure,
   type CheckCommandOptions,
   type CheckCommandResult,
 } from "./check-command.js";

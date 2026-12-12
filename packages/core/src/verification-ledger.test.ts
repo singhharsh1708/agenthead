@@ -1,3 +1,4 @@
+import { executionFixture } from "../../../test/helpers.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +29,7 @@ describe("verification ledger", () => {
       task_id,
       command,
       exit_code,
+      execution: executionFixture(),
       output: `${command} exited ${exit_code}`,
     });
   const claim = (text = "done", check_ids?: number[], task_id = "t") =>
@@ -274,6 +276,69 @@ describe("verification ledger", () => {
       expect(status()).toMatchObject({ verified: false, changes: 1 });
     });
 
+    it("fails an executed check whose executor metadata does not hold up", () => {
+      change();
+      check(0);
+      expect(status().verified).toBe(true);
+      const rejected = store.ledgerAdd({
+        kind: "check",
+        task_id: "t",
+        command: "npm test",
+        exit_code: 0,
+        provenance: "executed",
+        output: "no tests ran",
+        execution: {
+          check_id: "c1",
+          argv: ["npm", "test"],
+          cwd: ".",
+          treeDigest: "a".repeat(64),
+          afterDigest: "a".repeat(64),
+          signal: null,
+          timedOut: false,
+          stdoutHash: "b".repeat(64),
+          stderrHash: "b".repeat(64),
+          outputTruncated: false,
+          countSource: "runner",
+          collected: 0,
+        },
+      });
+      claim("done", [rejected.id]);
+      expect(status()).toMatchObject({
+        verified: false,
+        checks: [{ passed: false }],
+      });
+      expect(status().unverified_claims).toHaveLength(1);
+    });
+
+    it("passes an in-process executed check without metadata on its exit code", () => {
+      change();
+      store.ledgerAdd({
+        kind: "check",
+        task_id: "t",
+        command: "semgrep --config p/ci",
+        exit_code: 0,
+        provenance: "executed",
+        output: "0 findings",
+      });
+      expect(status().verified).toBe(true);
+    });
+
+    it("allows runner writes while retaining the after digest", () => {
+      change();
+      store.ledgerAdd({
+        kind: "check",
+        task_id: "t",
+        command: "npm test",
+        exit_code: 0,
+        execution: executionFixture({ afterDigest: "d".repeat(64) }),
+        output: "1 passed",
+      });
+      expect(status().verified).toBe(true);
+      expect(store.ledgerEntries("t")[1]!.execution?.afterDigest).toBe(
+        "d".repeat(64),
+      );
+    });
+
     it("is verified by a change followed by a passing executed check", () => {
       change();
       const passed = check(0);
@@ -374,7 +439,7 @@ describe("verification ledger", () => {
       expect(status().verified).toBe(true);
     });
 
-    it.each(["inferred", "reported"] as const)(
+    it.each(["inferred", "reported", "imported"] as const)(
       "does not verify with %s checks or back claims with them",
       (provenance) => {
         change();

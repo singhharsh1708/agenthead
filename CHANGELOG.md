@@ -45,6 +45,24 @@
   `--mcp-mode prepended|tools` isolates delivery arms. Paid 50-task experiments
   and success non-inferiority have not been measured.
 
+- Require conductor-executed checks before SHIP with repeatable `agenthead run
+--required-check "<argv>"` (#224). Required checks run in a fresh disposable
+  copy per command; runner caches and build writes are allowed. Applicability uses
+  the copy's initial digest (including when unsafe links are dropped), while a
+  single source audit before/after the gate catches concurrent edits. Failures
+  feed bounded output into remaining fix rounds, then leave SHIP `unverified`.
+  Executor IDs, argv, cwd, tree and stream hashes, counts and rejection reasons
+  persist in the ledger. JSON and CLI output distinguish reported, imported
+  and executed evidence. An executed check with executor metadata must also hold
+  up (no rejection, timeout, signal or empty suite); one without it passes on
+  exit 0 as before. The SHIP gate reads only its own in-memory results, never
+  the ledger. The default remains `reported_only`.
+  SWE-bench CI makes visible checks opt-in (`required_checks: false` by default),
+  labels opted-in series `-required-checks`, and reports exhausted gate failures
+  separately. Hidden scoring passes with final BLOCK or `unverified` are counted
+  once in `checksPassedWhileBlocked`. The gate proves command execution in a clean
+  copy, not the integrity of project runners or their reported counts.
+
 - Fix `ingest --kind doc` causing oversized packs when documentation contains
   requirement wording (#215). Ordinary packs now compress, excerpt or omit docs
   to fit the text budget, preserving recovery of the full document. Security

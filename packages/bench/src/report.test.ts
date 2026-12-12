@@ -295,7 +295,7 @@ describe("benchmark report", () => {
 });
 
 describe("report JSON", () => {
-  it("counts passing attempts with a final BLOCK once, excluding failed checks and resolved BLOCKs", () => {
+  it("counts passing attempts with a final BLOCK or unverified once, excluding failed checks and resolved BLOCKs", () => {
     const routedAttempt = (
       passed: boolean,
       status: RoutedTelemetry["status"],
@@ -315,6 +315,8 @@ describe("report JSON", () => {
     });
     const entries = [
       routedAttempt(true, "block"),
+      routedAttempt(true, "unverified"),
+      routedAttempt(false, "unverified"),
       routedAttempt(false, "block"),
       routedAttempt(true, "ship"),
       routedAttempt(false, "failed"),
@@ -324,7 +326,7 @@ describe("report JSON", () => {
     ];
     const report = buildReport({ ...config, agent: "team" }, entries);
     for (const scope of [report.summary, ...report.groups, ...report.tasks]) {
-      expect(scope.baseline.checksPassedWhileBlocked).toBe(1);
+      expect(scope.baseline.checksPassedWhileBlocked).toBe(2);
       expect(scope.agenthead.checksPassedWhileBlocked).toBe(2);
     }
     const json = JSON.parse(serializeReport(report)) as typeof report;
@@ -338,7 +340,7 @@ describe("report JSON", () => {
     const agentheadColumn = headings.indexOf(
       "agenthead Checks passed while BLOCK",
     );
-    expect(values[baselineColumn]).toBe("1");
+    expect(values[baselineColumn]).toBe("2");
     expect(values[agentheadColumn]).toBe("2");
     // Older JSON has neither the optional aggregate nor verifier finalMessage.
     for (const scope of [json.summary, ...json.groups, ...json.tasks])

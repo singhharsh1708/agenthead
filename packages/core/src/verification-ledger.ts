@@ -4,7 +4,30 @@ import type { SecretFilter } from "./secret-filter.js";
 
 export type LedgerKind = "fact" | "inference" | "change" | "check" | "claim";
 export type LedgerProvenance =
-  "observed" | "inferred" | "executed" | "reported";
+  "observed" | "inferred" | "executed" | "reported" | "imported";
+
+/** Metadata captured by a check executor, never parsed from reviewer text. */
+export interface CheckExecution {
+  check_id: string;
+  argv: readonly string[];
+  cwd: string;
+  treeRoot?: string;
+  durationMs?: number;
+  treeDigest: string;
+  /** Observational only: checks may write files in their disposable copy. */
+  afterDigest: string;
+  exitCode?: number | null;
+  signal: string | null;
+  timedOut: boolean;
+  stdoutHash: string;
+  stderrHash: string;
+  outputTruncated: boolean;
+  countSource: "runner" | "exit_code";
+  collected?: number;
+  skipped?: number;
+  /** Why this execution did not satisfy the required-check gate. */
+  rejection?: string;
+}
 
 interface LedgerBase {
   task_id: string;
@@ -18,7 +41,8 @@ interface LedgerBase {
  * and a claim is something stated but not yet proven. Omitted provenance is
  * `observed` for facts and changes, `executed` for checks and `inferred` for
  * the rest. Agent-reported checks use `reported`, which cannot verify anything.
- * Only an `executed` check can verify anything.
+ * Only an `executed` check can verify anything; one with executor metadata
+ * must also satisfy it (no rejection, timeout, signal or empty suite).
  */
 export type LedgerInput = LedgerBase &
   (
@@ -38,6 +62,7 @@ export type LedgerInput = LedgerBase &
         text?: string;
         command: string;
         exit_code: number;
+        execution?: CheckExecution;
         /** The output. It is archived (filtered) and its hash recorded. */
         output?: string | Uint8Array;
         /** Or the hash of output archived elsewhere. */
@@ -62,6 +87,7 @@ export interface LedgerEntry {
   evidence_handle: string | null;
   /** Checks a claim is linked to. Empty for every other kind. */
   check_ids: number[];
+  execution?: CheckExecution;
 }
 
 export interface TaskCheck {
@@ -91,6 +117,7 @@ const provenances: readonly LedgerProvenance[] = [
   "inferred",
   "executed",
   "reported",
+  "imported",
 ];
 
 const defaultProvenance: Record<LedgerKind, LedgerProvenance> = {
@@ -102,9 +129,11 @@ const defaultProvenance: Record<LedgerKind, LedgerProvenance> = {
 };
 
 const columns = `id, task_id, kind, provenance, produced_by, created_at, text,
-                 command, exit_code, output_hash, diff, diff_hash, evidence_handle`;
+                 command, exit_code, output_hash, diff, diff_hash, evidence_handle, execution_json`;
 
-type LedgerRow = Omit<LedgerEntry, "check_ids">;
+type LedgerRow = Omit<LedgerEntry, "check_ids" | "execution"> & {
+  execution_json: string | null;
+};
 
 function need<T>(value: T | undefined, what: string, kind: LedgerKind): T {
   if (value === undefined || value === "")
@@ -152,7 +181,21 @@ export function statusOf(taskId: string, entries: LedgerEntry[]): TaskStatus {
     id: e.id,
     command: e.command!,
     exit_code: e.exit_code!,
-    passed: e.exit_code === 0,
+    // Executor metadata, when a check has it, must also hold up. A check an
+    // in-process runner (security scanners, MCP ledger_add) recorded as
+    // executed without it passes on its exit code, as before; the CLI refuses
+    // to record executed checks, so it cannot be used to forge one.
+    passed:
+      e.exit_code === 0 &&
+      (e.execution === undefined ||
+        (!e.execution.rejection &&
+          !e.execution.timedOut &&
+          (!e.execution.outputTruncated ||
+            e.execution.countSource === "runner") &&
+          e.execution.collected !== 0 &&
+          (e.execution.collected === undefined ||
+            (e.execution.skipped ?? 0) < e.execution.collected) &&
+          e.execution.signal === null)),
   }));
   // A linked check backs a claim only if it is the latest run of its command
   // since the last change and it passed. An older pass, even one that a later
@@ -170,7 +213,7 @@ export function statusOf(taskId: string, entries: LedgerEntry[]): TaskStatus {
   for (const check of checks) {
     if (!check.passed)
       reasons.push(
-        `check ${JSON.stringify(check.command)} last exited ${check.exit_code}`,
+        `check ${JSON.stringify(check.command)} last exited ${check.exit_code}${latest.get(check.command)?.execution?.rejection ? `; ${latest.get(check.command)!.execution!.rejection}` : ""}`,
       );
   }
   return {
@@ -223,7 +266,11 @@ export class VerificationLedger {
       diff: null as string | null,
       diff_hash: null as string | null,
       evidence_handle: null as string | null,
+      execution_json: null as string | null,
     };
+    if (input.kind === "check" && input.execution !== undefined)
+      row.execution_json = this.filter.redact(JSON.stringify(input.execution));
+    else refuse(input, ["execution"], kind);
     let linked: readonly number[] = [];
     let output: Uint8Array | undefined;
     switch (input.kind) {
@@ -323,10 +370,10 @@ export class VerificationLedger {
           .prepare(
             `INSERT INTO ledger (
                task_id, kind, provenance, produced_by, created_at, text, command,
-               exit_code, output_hash, diff, diff_hash, evidence_handle
+               exit_code, output_hash, diff, diff_hash, evidence_handle, execution_json
              ) VALUES (
                @task_id, @kind, @provenance, @produced_by, @created_at, @text, @command,
-               @exit_code, @output_hash, @diff, @diff_hash, @evidence_handle
+               @exit_code, @output_hash, @diff, @diff_hash, @evidence_handle, @execution_json
              )`,
           )
           .run(row);
@@ -414,8 +461,16 @@ export class VerificationLedger {
   private decode(row: LedgerRow, links: Map<number, number[]>): LedgerEntry {
     const redact = (value: string | null) =>
       value === null ? null : this.filter.redact(value);
+    const { execution_json, ...entry } = row;
     return {
-      ...row,
+      ...entry,
+      ...(execution_json === null
+        ? {}
+        : {
+            execution: JSON.parse(
+              this.filter.redact(execution_json),
+            ) as CheckExecution,
+          }),
       task_id: this.filter.redact(row.task_id),
       produced_by: this.filter.redact(row.produced_by),
       text: redact(row.text),

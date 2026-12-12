@@ -17,22 +17,34 @@ agenthead ledger add change --task fix-42 --diff-file change.diff
 npm test > test.log 2>&1; code=$?
 agenthead ledger add check --task fix-42 --command "npm test" --exit-code "$code" --output-file test.log
 agenthead ledger show --task fix-42
-agenthead ledger status --task fix-42 --require
+agenthead ledger status --task fix-42
+# To require conductor-executed verification:
+agenthead run "Fix the parser" --required-check "npm test"
 ```
 
-The ledger records what its caller reports and runs nothing itself. `executed`
-is the caller's attestation, not independent proof. Record the real exit code,
-including failures. Use `reported` provenance for another agent's command
-reports. Reported checks can neither verify nor un-verify a task.
-They are retained with their output but cannot back claims. `agenthead run` uses
-this provenance for verifier reports; its SHIP
-decision is separate from ledger verification and may leave the ledger unverified.
+The ledger records evidence and runs nothing itself. A check recorded with
+`agenthead ledger add` is `executed` by default: that is the caller's attestation
+that it ran the command. Use `reported` for another agent's reports or `imported`
+for results brought in from elsewhere; both retain output and cannot verify,
+un-verify or back claims. `agenthead run` records verifier reports as `reported`
+and its required checks as `executed` with conductor-owned execution metadata,
+which must also hold up (no rejection, timeout, signal or empty suite). An
+executed check without that metadata passes on exit 0. The conductor's SHIP gate
+reads only its own in-memory check results, never the ledger, so a ledger entry
+cannot make a SHIP; it can leave the ledger unverified when required checks are
+off.
 Output and diffs are secret-filtered before archiving/hashing.
 
 ## What verified means
 
 A task is verified only when it has a change and **every command run since the
-last change last passed as an executed check**. A later change invalidates
+last change last passed as an executed check**. Executor metadata can also reject a run
+(for example, zero tests, all skipped, timeout or a concurrent source edit); its actual exit
+code stays recorded. `ledger show --json` includes this `execution` metadata.
+Writes inside the disposable copy are allowed and `afterDigest` is data only.
+The gate proves the conductor ran the command in a clean copy, not that a
+project runner such as `node_modules/.bin` or `.venv` was untampered; runner
+output, including counts, comes from project code. Human output shows the executor ID and rejection reason when present. A later change invalidates
 earlier checks. A failed command stays failed until that same command passes
 again. Entries are ordered by ID rather than timestamp.
 

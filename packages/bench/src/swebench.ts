@@ -488,6 +488,20 @@ export function reproCommandFor(
     : [...helper.execPrefix(instanceId), "python", "{file}"];
 }
 
+/** The visible repository suite, with no grading test names or gold patch. */
+export function visibleCheckCommandFor(
+  helper: Pick<SwebenchHelper, "execPrefix">,
+  instance: SwebenchInstance,
+): string[] {
+  const command =
+    instance.repo === "django/django"
+      ? ["python", "tests/runtests.py", "--verbosity", "2"]
+      : instance.repo === "sympy/sympy"
+        ? ["python", "bin/test", "-v"]
+        : ["python", "-m", "pytest", "-v", "-p", "no:cacheprovider"];
+  return [...helper.execPrefix(instance.instance_id), ...command];
+}
+
 /** Never a test: the harness grades the patch, so the runner's own check only has to run. */
 const PLACEHOLDER_CHECK = ["node", "-e", "process.exit(0)"] as const;
 
@@ -505,6 +519,8 @@ export interface AttemptLine {
   repeat: number;
   modelName: string;
   patchBytes: number;
+  /** Opt-in executed-check policy, retained when grading later. */
+  requiredChecks?: true;
   /** Why this attempt cannot count: it touched grading-only data. Empty when clean. */
   contaminated: string[];
   attempt: Attempt;
@@ -543,6 +559,8 @@ export interface SwebenchRunOptions {
    * needs the verifier sandbox off (the workflow's `image_exec` does that).
    */
   imageExec?: boolean;
+  /** Require the conductor to execute the visible suite before SHIP. Off by default. */
+  requireVisibleCheck?: boolean;
   /** Collect patches and stop, grade later with `swebench grade`. */
   grade?: boolean;
   /** Keep the harness's run directories, which name tests, after grading. */
@@ -613,7 +631,11 @@ async function indexedCopy(fixture: string): Promise<string> {
 export async function runSwebench(
   options: SwebenchRunOptions,
 ): Promise<SwebenchReport | undefined> {
-  const { helper, outDir, label } = options;
+  const { helper, outDir } = options;
+  // Keep opt-in measurements apart even when callers reuse their usual label.
+  const label = options.requireVisibleCheck
+    ? `${options.label}-required-checks`
+    : options.label;
   let config = withSwebenchDefaults(options.config);
   const log = options.log ?? (() => undefined);
   const oracle = isOracleAgent(config.agent);
@@ -683,6 +705,7 @@ export async function runSwebench(
         localize: options.localize ?? false,
         requireRepro: options.requireRepro ?? false,
         imageExec: options.imageExec ?? false,
+        requireVisibleCheck: options.requireVisibleCheck ?? false,
         ...(isRoutedAgent(config.agent)
           ? {
               toolPolicy: toolPolicy({
@@ -720,7 +743,10 @@ export async function runSwebench(
 
   // Images take minutes each and agents wait on a model, so build while they run.
   const builds =
-    options.grade !== false || options.requireRepro || options.imageExec
+    options.grade !== false ||
+    options.requireRepro ||
+    options.imageExec ||
+    options.requireVisibleCheck
       ? startImageBuilds(
           helper,
           instances.map((i) => i.instance_id),
@@ -755,7 +781,12 @@ export async function runSwebench(
       stopped = "The run budget was spent.";
       break;
     }
-    if (options.requireRepro || options.imageExec) await builds.get(id);
+    if (
+      options.requireRepro ||
+      options.imageExec ||
+      options.requireVisibleCheck
+    )
+      await builds.get(id);
     const prepared = await helper.prepare(id);
     // The agents get a wrapper outside the helper's home, not the helper's command line.
     const imageExec = options.imageExec
@@ -806,6 +837,9 @@ export async function runSwebench(
             ? { localize: "graph" as const }
             : {}),
           ...(reproCommand ? { repro: { command: reproCommand } } : {}),
+          ...(options.requireVisibleCheck
+            ? { requiredChecks: [visibleCheckCommandFor(helper, instance)] }
+            : {}),
           ...(config.runBudget === undefined
             ? {}
             : { runBudget: Math.max(0, config.runBudget - spent) }),
@@ -844,6 +878,9 @@ export async function runSwebench(
             arm: attempt.configuration,
             repeat: attempt.repeat,
             modelName,
+            ...(options.requireVisibleCheck
+              ? { requiredChecks: true as const }
+              : {}),
             patchBytes: patch?.bytes ?? 0,
             contaminated: [
               ...(patch?.leaks.length
@@ -960,7 +997,11 @@ export function recordOf(line: AttemptLine, entry: GradeEntry): SwebenchRecord {
     repeat: line.repeat,
     status: entry.status,
     resolved: entry.resolved,
-    verifiedSuccess: entry.resolved && verifiedByConductor,
+    ...(line.requiredChecks ? { requiredChecks: true as const } : {}),
+    verifiedSuccess:
+      entry.resolved &&
+      verifiedByConductor &&
+      (!line.requiredChecks || conductor?.checkPolicy === "executed"),
     cost: attempt.cost,
     inputTokens: attempt.inputTokens,
     cachedTokens: attempt.cachedTokens,

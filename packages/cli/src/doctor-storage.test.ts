@@ -28,8 +28,8 @@ it("does not create missing storage during inspection", () => {
 it("reads schema and full integrity and rejects corrupt stores", () => {
   new EvidenceStore(root).close();
   expect(EvidenceStore.inspect(root)).toEqual({
-    schemaVersion: 8,
-    expectedSchemaVersion: 8,
+    schemaVersion: 9,
+    expectedSchemaVersion: 9,
     integrity: ["ok"],
   });
   writeFileSync(join(root, ".agenthead/agenthead.db"), "broken sqlite");
@@ -44,7 +44,7 @@ it("reads uncheckpointed WAL data through read-only connections", async () => {
     expect(existsSync(join(root, ".agenthead/agenthead.db-wal"))).toBe(true);
     expect(existsSync(join(root, ".agenthead/graph.db-wal"))).toBe(true);
     expect(EvidenceStore.inspect(root)).toMatchObject({
-      schemaVersion: 8,
+      schemaVersion: 9,
       integrity: ["ok"],
     });
     const inspection = new GraphStore(root, { readonly: true });

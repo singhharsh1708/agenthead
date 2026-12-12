@@ -5,6 +5,10 @@ name: SWE-bench
 on:
   workflow_dispatch:
     inputs:
+      required_checks:
+        description: Require conductor-run visible tests before SHIP (separate measurement series)
+        type: boolean
+        default: false
       sample:
         description: Instances in the seeded sample, stratified by repo
         type: number
@@ -289,6 +293,7 @@ jobs:
           REUSE_SESSION: ${{ inputs.reuse_session }}
           IMAGE_EXEC: ${{ inputs.image_exec }}
           LOCALIZE: ${{ inputs.localize }}
+          REQUIRED_CHECKS: ${{ inputs.required_checks }}
         run: |
           set -euo pipefail
           arms="$ARMS"
@@ -305,6 +310,7 @@ jobs:
             --verifier-sandbox "$VERIFIER_SANDBOX"
             --label "ci-$(basename "$ROUTING" .json)-$PACK_SIZE-reuse-$REUSE_SESSION"
             --home "$HOME_DIR" --out-dir "$OUT")
+          [ "$REQUIRED_CHECKS" = true ] && args+=(--require-visible-check)
           [ "$LOCALIZE" = graph ] && args+=(--localize graph)
           [ "$IMAGE_EXEC" = true ] && args+=(--image-exec)
           node packages/bench/bin/agenthead-bench.js "${args[@]}"

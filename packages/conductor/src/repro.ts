@@ -352,7 +352,10 @@ function errorLine(line: string): string {
  * line is not an assertion failure. `pattern` replaces the assertion markers.
  */
 export function isAssertionFailure(
-  result: ReproCommandResult,
+  result: Pick<
+    ReproCommandResult,
+    "exitCode" | "timedOut" | "output" | "fullOutput"
+  >,
   pattern?: string,
 ): boolean {
   if (result.timedOut || result.exitCode === null || result.exitCode === 0)

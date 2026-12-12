@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { opaqueId } from "./evidence-id.js";
 import { migrate } from "./migrations.js";
 
-const latest = 8;
+const latest = 9;
 
 describe("evidence database migrations", () => {
   let directory: string;
@@ -142,6 +142,7 @@ describe("evidence database migrations", () => {
     db.exec(
       "DROP TABLE security_findings; DROP TABLE security_audit; DROP TRIGGER evidence_index_path; DROP TABLE evidence_paths_fts",
     );
+    db.exec("ALTER TABLE ledger DROP COLUMN execution_json");
     db.pragma("user_version = 3");
     db.exec(`
       INSERT INTO evidence (
@@ -159,7 +160,9 @@ describe("evidence database migrations", () => {
     migrate(db);
     expect(db.pragma("user_version", { simple: true })).toBe(latest);
     expect(db.prepare("SELECT * FROM evidence").all()).toEqual(evidence);
-    expect(db.prepare("SELECT * FROM ledger").all()).toEqual(ledger);
+    expect(db.prepare("SELECT * FROM ledger").all()).toEqual(
+      ledger.map((entry) => ({ ...(entry as object), execution_json: null })),
+    );
     expect(db.prepare("SELECT id FROM memory_decisions").all()).toEqual([]);
     expect(db.prepare("SELECT id FROM memory_tasks").all()).toEqual([]);
     db.prepare(
@@ -291,7 +294,7 @@ describe("evidence database migrations", () => {
     const entries = db.prepare("SELECT * FROM ledger ORDER BY id").all();
     migrate(db);
     expect(db.prepare("SELECT * FROM ledger ORDER BY id").all()).toEqual(
-      entries,
+      entries.map((entry) => ({ ...(entry as object), execution_json: null })),
     );
     expect(db.prepare("SELECT * FROM ledger_claim_checks").all()).toEqual([
       { claim_id: 20, check_id: 10 },

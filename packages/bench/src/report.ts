@@ -38,7 +38,7 @@ export interface Metrics {
   /** Conductor totals, present only for routed runs. */
   fixRounds?: number;
   rounds?: number;
-  /** Passing attempts whose final conductor status is BLOCK, counted once each. */
+  /** Passing scoring checks whose final conductor status is BLOCK or unverified, counted once each. */
   checksPassedWhileBlocked?: number;
   /**
    * Routed runs only. A verified success passed the hidden check and ended with
@@ -265,7 +265,9 @@ function summarize(attempts: readonly Attempt[]): Metrics {
           ),
           checksPassedWhileBlocked: attempts.filter(
             (attempt) =>
-              attempt.passed && attempt.conductor?.status === "block",
+              attempt.passed &&
+              (attempt.conductor?.status === "block" ||
+                attempt.conductor?.status === "unverified"),
           ).length,
         }
       : {}),
