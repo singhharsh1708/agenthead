@@ -25,7 +25,10 @@ The core task router uses deterministic rules for `question`, `bug_fix`,
 confidence is a heuristic. Class policy influences evidence retention and ranking.
 
 Errors, failing test results, task-named source files, and task-related decisions
-and requirements stay full. Security reviews keep every evidence kind full.
+stay full. Documents are not pinned by requirement wording such as `must` or
+`shall`; they can be compressed, excerpted or omitted to fit the text budget,
+with their full text available through recovery handles.
+Security reviews keep every evidence kind full.
 Pinned evidence can exceed the text budget; `pinnedOverflow` reports the excess,
 and unpinned evidence is then omitted.
 

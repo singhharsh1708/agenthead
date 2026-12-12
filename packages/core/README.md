@@ -268,9 +268,10 @@ text tokens; the task, IDs, handles and other metadata are outside this budget.
 Callers must reserve space for that metadata when choosing a model budget.
 
 Errors, failing test results, source files named in the task, and task-related
-decisions and requirements stay full. Requirements use the existing `doc`
-kind, identified by `requirement`, `must`, `shall` or `acceptance criteria` in
-the text or source. Task relevance uses lexical overlap or an explicit record
+decisions stay full. Documents (`doc`) are not pinned, even when their text or
+source mentions requirements, `must`, `shall` or acceptance criteria. They can be
+compressed, excerpted or omitted to fit the text budget, with their full text
+available through recovery handles. Task relevance uses lexical overlap or an explicit record
 ID/file mention. Test failures are detected from a nonzero command exit code
 or common failure markers; a report of zero failures alone does not pin a test.
 For `security_review` tasks, every evidence kind has router retention 1 and

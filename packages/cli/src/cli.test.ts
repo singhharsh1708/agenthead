@@ -628,6 +628,49 @@ describe("agenthead pack", () => {
     expect(stats).toMatchObject({ packs: 1, recoveries: 2 });
   });
 
+  it.each(["README.md", "-"])(
+    "keeps an oversized doc ingested from %s within the pack budget",
+    async (target) => {
+      const content = Array.from(
+        { length: 100 },
+        (_, i) =>
+          `Section ${i}: The origin callback must return false to disable CORS headers.\n`,
+      ).join("");
+      write("README.md", content);
+      const stored = await json<{ id: string; kind: string; handle: string }>(
+        ["ingest", target, "--kind", "doc"],
+        target === "-" ? content : undefined,
+      );
+      expect(stored.kind).toBe("doc");
+      const args = [
+        "pack",
+        "--task",
+        "When the origin callback returns false, answer 403",
+        "--budget",
+        "1500",
+      ];
+      const pack = await json<PackJson>(args);
+      expect(pack.candidateTokens).toBeGreaterThan(1500);
+      expect(pack.usedTokens).toBeGreaterThan(0);
+      expect(pack.usedTokens).toBeLessThanOrEqual(1500);
+      expect(pack.pinnedOverflow).toBe(0);
+      expect(pack.items).toHaveLength(1);
+      expect(pack.items[0]).toMatchObject({
+        id: stored.id,
+        kind: "doc",
+        mode: "view",
+        handle: stored.handle,
+      });
+      const text = await agenthead(args);
+      expect(text.code).toBe(0);
+      expect(text.stderr).toBe("");
+      expect(text.stdout).toContain("compressed view");
+      expect((await agenthead(["recover", stored.handle])).stdout).toBe(
+        content,
+      );
+    },
+  );
+
   it("warns when pinned evidence alone exceeds the budget", async () => {
     await agenthead(
       ["ingest", "-", "--kind", "error"],

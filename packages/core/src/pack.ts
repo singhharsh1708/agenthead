@@ -423,14 +423,8 @@ function isPinned(candidate: Candidate, names: Set<string>): boolean {
   if (record.kind === "test_result") return failedTest(record, text);
   if (record.kind === "source" && record.source.type === "file")
     return namesFile(record.source.path, names);
-  // Requirements use the existing doc kind rather than adding a storage kind.
-  const requirement =
-    record.kind === "doc" &&
-    /\b(?:requirements?|must|shall|acceptance criteria)\b/i.test(
-      sourceText(record) + "\n" + text,
-    );
   return (
-    (record.kind === "decision" || requirement) &&
+    record.kind === "decision" &&
     (relevance > 0 ||
       names.has(record.id) ||
       (record.source.type === "file" && namesFile(record.source.path, names)))
