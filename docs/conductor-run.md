@@ -362,6 +362,20 @@ claim of independently executed verification. A SHIP summary can therefore have
 change can verify the ledger. Planning, attempts, fallbacks and the stop reason
 are also recorded as inferences.
 
+## Local models in a run
+
+A routed target with `provider` runs on the local server. Before the call the
+conductor checks the model, waits its turn, makes room and warms it up; the
+attempt then has `provider`, `local` (queue, load and generation milliseconds,
+tokens per second, memory figures) and, on failure, `localFailure`. A failed
+local choice falls back to the next choice for the role; the next attempt has
+`fellBackFrom` and the summary has `fallbacks`. The summary also has `local`
+(totals) and `costBreakdown` (`cloudUsd`, `localUsd` always 0, and
+`equivalentCloudUsd` at the reference rate when there is one). `cost` counts a
+local call as 0. A call whose agent reports its own cost (the Devin CLI) adds
+that as `reportedCostUsd`; when a call has neither a rate nor a reported cost,
+`cost` is absent rather than 0. See [local models](local-models.md).
+
 ## Limits and results
 
 | Option                     | Default                   | Meaning                                                                                                  |

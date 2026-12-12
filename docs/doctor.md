@@ -119,6 +119,16 @@ mcp, graph, routing.plan, routing.implement, routing.verify, routing.independent
 See [agent instructions](https://github.com/singhharsh1708/agenthead/blob/main/AGENT_SETUP.md)
 for handing setup to a coding agent, and [CLI reference](cli.md) for other commands.
 
+When `.agenthead/routing.json` names a local model (a target with `provider`),
+doctor also checks `local.server` (the server answers; a down server warns that
+those choices will fall back), `local.models` (each model is installed; a missing
+one warns with the exact `ollama pull` command) and `local.memory` (model plus
+context estimate fits in RAM minus the safety margin; a model that cannot fit
+fails). When routing names `devin-cli`, `devin-cli.installed` reports the
+`devin --version` and `devin-cli.login` reports `devin auth status`, with
+`devin auth login` as the fix. Neither group is probed, or shown, when routing
+does not use them. See [local models](local-models.md).
+
 The optional `security.tools` check lists installed Semgrep, Gitleaks, OSV-Scanner
 and Syft paths. It skips when none are found, never fails and runs no scanners.
 

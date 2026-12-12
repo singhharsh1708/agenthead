@@ -1,5 +1,7 @@
 export {
   calculateCost,
+  equivalentCost,
+  localRates,
   parsePricingTable,
   type CompleteUsage,
   type PricingTable,

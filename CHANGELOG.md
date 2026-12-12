@@ -2,6 +2,72 @@
 
 ## Unreleased
 
+- Local models and the Devin CLI. A routing target may set `provider: "ollama"` or
+  `"lmstudio"` (and an optional loopback `baseUrl`) with agent `codex` or
+  `claude-code` and a local model name, so the conductor can plan, implement or
+  verify on a model running on the user's machine. Existing cloud routing is
+  unchanged. See [Local models](docs/local-models.md).
+  - Adapters. Codex runs `codex exec --oss --local-provider <p> -c
+model_provider=<p> -m <model>` (the override is needed on Codex 0.166, which
+    otherwise fails with `modelProviderMismatch`), in an empty Codex home of its
+    own, with `CODEX_OSS_BASE_URL` for a non-default server. Claude Code is
+    pointed at the local Anthropic-compatible endpoint through environment
+    variables for that call only, replicating `ollama launch claude`, with
+    `--setting-sources ""` so no settings file (user, project or local) can redirect
+    the call or leak an `apiKeyHelper` credential; the price is that project
+    permissions and hooks do not apply to a local Claude call. The user's settings and
+    login are never written, and their real API key and OAuth token are removed from
+    that child's environment. Codex's temporary home is made unless the caller passes
+    `CODEX_HOME` in the call's own env, and is removed on every error path. Config
+    validation is strict: providers, agents, model names and loopback-only
+    addresses.
+  - Management (`local-models.ts`). Detects the server, lists installed models with
+    sizes and loaded models, checks model size plus a KV-cache estimate against RAM
+    minus a safety margin, warms a model with `keep_alive` and records load time
+    apart from generation, runs local calls one at a time per server (calls for
+    different models never overlap), and reports server down, model not pulled (with
+    the exact `ollama pull` command, never run for you), out of memory and context
+    too small. Models already in memory, the user's own included, are left alone
+    unless the new one does not fit beside them; then the largest are unloaded until
+    it does, and `agenthead run` prints `Unloaded <model> to make room`.
+    `localhost`, `127.0.0.1` and `[::1]` on one port share one queue, and the base
+    URL reaches the agents as a validated origin. A `local` section in `routing.json`
+    sets concurrency, context, RAM (`memoryGb`; a container's cgroup limit is
+    used when lower), margin, keep-alive and a reference model.
+  - Independence. A local model is its model name alone: the same weights through
+    another agent or another server cannot verify their own patch (core routing, the
+    conductor's checks, the benchmark's team mode and `route learn`). Cloud targets
+    are unchanged. A fully local run needs two different local models;
+    `bench-results/routing/local-single.json` is the benchmark's explicit
+    self-verification control, not an independent review.
+  - Fallback. A local call that fails, times out, returns no usable patch or an
+    empty plan falls back to the next routing choice; the attempt records
+    `localFailure`, the next `fellBackFrom`, and the summary `fallbacks`.
+  - Cost. Local calls are $0 but record tokens, wall, load and queue time and
+    tokens per second. Run summaries and bench reports (routed and SWE-bench) show
+    cloud and local spend apart and an "equivalent cloud cost" at a reference rate
+    (`reference` on a pricing entry, or `local.referenceModel`). `route learn`
+    treats local models as candidates; calls that never reached the model are not
+    counted against them.
+  - CLI. `agenthead local list|check|warm`; `doctor` checks the server, installed
+    models and memory when routing names a local model; `route` marks and explains
+    local choices. Examples: `bench-results/routing/local-team.json`,
+    `local-single.json` and `bench-results/prices/local-qwen3.8.json`.
+  - Fixed along the way: a Codex failure is now reported with the reason Codex
+    prints on stdout, not only its stderr.
+  - Devin CLI. A new `devin-cli` agent runs the official Devin CLI locally
+    (`devin -p --prompt-file ... --respect-workspace-trust false --permission-mode
+normal|smart --process-model in-process [--config <empty>] [--sandbox] [--model]
+--export ...`) for plan, implement and verify, separate from the API adapter.
+    Discovery, doctor and every call read `devin auth status` and fail closed: only
+    text starting "Logged in" counts, and otherwise the CLI is refused before
+    `devin -p` can start a login flow. A planner reads an empty `{}` config, and the
+    agent runs in-process so a timeout kills it. Usage, turns and the reply come
+    from the ATIF export; cost is the pricing entry's estimate or the export's
+    positive reported cost, and absent otherwise: a reported 0 on a call that used
+    tokens is treated as not reported, never $0. The export format and what
+    `--config` replaces were not verified against a logged-in CLI.
+
 - Bench and conductor: make the pack pay for itself on SWE-bench (issues #222, #208).
   The 20-task Claude team run resolved the same with and without the pack but the
   pack arm cost 60% more per resolved task, with 6.0M cache-write tokens against

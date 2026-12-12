@@ -410,10 +410,11 @@ See [the site method](../../docs/benchmarks.md#routed-team-vs-single-model-metho
 This section specifies the method only; it claims no measured routed-team
 or large-repository results.
 
-Library callers use `new RoutedAgentAdapter("team" | "single", adapters?)`
+Library callers use `new RoutedAgentAdapter("team" | "single", adapters?, signal?, localModels?)`
 with `RunConfig.routing`, `pricing`, `budgetTokens` and `maxRounds`. The optional
 adapters implement conductor's `AgentAdapter` interface (for custom agents or
-offline tests). The CLI supports Codex and Claude Code, including mixed routes.
+offline tests). Benchmarks read no `routing.json`, so `localModels` (a
+`LocalModelManager`) is how to set RAM for local models in a VM or container. The CLI supports Codex and Claude Code, including mixed routes.
 `buildRoutedComparison(team, single)`,
 `renderRoutedComparison` and the shared `serializeReport` produce comparison
 artifacts without executing agents.

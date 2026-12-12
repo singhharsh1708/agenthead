@@ -3,9 +3,12 @@ import { readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import {
+  LocalModelManager,
   discoverAgents,
   findBinary,
   type AgentStatus,
+  type LocalCheck,
+  type LocalTarget,
 } from "@agenthead/conductor";
 import {
   EvidenceStore,
@@ -16,10 +19,14 @@ import {
   StoreSourceError,
   WorkspaceBoundary,
   loadRoutingConfig,
+  localModelsFor,
+  localTargetsOf,
+  routingTargets,
   resolveProjectRoot,
   routeTask,
   routingCandidates,
   type AvailableAgent,
+  type LocalSettings,
   type RoutingConfig,
 } from "@agenthead/core";
 import { GraphStore } from "@agenthead/graph";
@@ -179,27 +186,65 @@ export function routingInventory(
   agents: AgentStatus[],
   config: RoutingConfig,
 ): AvailableAgent[] {
-  const detected = agents.map((agent) => ({
-    agent: agent.id === "claude" ? "claude-code" : agent.id,
-    status:
-      agent.installed && agent.loggedIn !== false
-        ? ("available" as const)
-        : ("unavailable" as const),
-  }));
-  return (
-    config.agents?.map((entry) => ({
-      ...entry,
+  const detected = agents.map((agent) => {
+    const id = agent.id === "claude" ? "claude-code" : agent.id;
+    // An installed CLI that is not logged in can still run a local model.
+    const localOnly =
+      agent.installed && agent.loggedIn === false
+        ? localModelsFor(config, id)
+        : [];
+    return {
+      agent: id,
       status:
-        detected.find(
-          (agent) => agent.agent.toLowerCase() === entry.agent.toLowerCase(),
-        )?.status === "available"
-          ? (entry.status ?? "available")
-          : "unavailable",
-    })) ?? detected
+        (agent.installed && agent.loggedIn !== false) || localOnly.length
+          ? ("available" as const)
+          : ("unavailable" as const),
+      ...(localOnly.length ? { models: localOnly } : {}),
+    };
+  });
+  return (
+    config.agents?.map((entry) => {
+      const found = detected.find(
+        (agent) => agent.agent.toLowerCase() === entry.agent.toLowerCase(),
+      );
+      return {
+        ...entry,
+        status:
+          found?.status === "available"
+            ? (entry.status ?? "available")
+            : "unavailable",
+        ...(found && "models" in found && !entry.models
+          ? { models: found.models }
+          : {}),
+      };
+    }) ?? detected
+  );
+}
+
+/** The distinct local models the routing config names, as the manager takes them. */
+export function localTargets(config: RoutingConfig): LocalTarget[] {
+  return localTargetsOf(config).map((target) => ({
+    provider: target.provider!,
+    ...(target.baseUrl ? { baseUrl: target.baseUrl } : {}),
+    model: target.model,
+  }));
+}
+
+/** Does the routing config name this agent anywhere? */
+export function routesTo(config: RoutingConfig, agent: string): boolean {
+  return routingTargets(config).some(
+    (target) => target.agent.toLowerCase() === agent,
   );
 }
 
 export const doctorProbes = {
+  devinVersion: async (binary: string, root: string) =>
+    (
+      await promisify(execFile)(binary, ["--version"], {
+        cwd: root,
+        timeout: 5000,
+      })
+    ).stdout.trim(),
   nodeVersion: () => process.versions.node,
   resolveRoot: resolveProjectRoot,
   findBinary: (name: string, root: string, env = process.env) =>
@@ -236,6 +281,10 @@ export const doctorProbes = {
     }
   },
   routingConfig: loadRoutingConfig,
+  localCheck: (
+    target: LocalTarget,
+    settings?: LocalSettings,
+  ): Promise<LocalCheck> => new LocalModelManager({ settings }).check(target),
   route: routeTask,
   candidates: routingCandidates,
 };

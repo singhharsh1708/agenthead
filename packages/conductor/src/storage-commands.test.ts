@@ -137,6 +137,7 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
                 "diagram",
                 "setup",
                 "hook",
+                "local",
               ].includes(args[0]!) ||
               (args[0] === "route" && ["learn", "explain"].includes(args[1]!));
             cliCalls.add(args.slice(0, grouped ? 2 : 1).join(" "));
@@ -181,6 +182,13 @@ it("ships after every CLI subcommand and every advertised MCP tool runs between 
           call(["pack", "--task", "coverage evidence", "--budget", "1000"]);
           call(["stats"]);
           call(["agents"]);
+          // Nothing listens on port 9: each local command reports the server down and exits 1.
+          for (const action of ["list", "check qwen3:1.7b", "warm qwen3:1.7b"])
+            call(
+              ["local", ...action.split(" "), "--url", "http://127.0.0.1:9"],
+              "",
+              [1],
+            );
           call(["route", "Fix a parser"]);
           call(["route", "explain", "Fix a parser"]);
           call([

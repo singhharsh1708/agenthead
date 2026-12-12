@@ -1022,6 +1022,18 @@ export function recordOf(line: AttemptLine, entry: GradeEntry): SwebenchRecord {
               : { outputChars: call.outputChars }),
             ...(call.timedOut ? { timedOut: true as const } : {}),
             ...(call.usageSource ? { usageSource: call.usageSource } : {}),
+            ...(call.provider
+              ? {
+                  provider: call.provider,
+                  ...(call.local ? { local: call.local } : {}),
+                  ...(call.equivalentCost === undefined
+                    ? {}
+                    : { equivalentCost: call.equivalentCost }),
+                  ...(call.localFailure
+                    ? { localFailure: call.localFailure }
+                    : {}),
+                }
+              : {}),
           })),
         }
       : {}),

@@ -205,6 +205,18 @@ remote edits alone cannot satisfy the conductor's captured-change requirement.
 See [Devin integration](integrations/devin.md) for setup, the API contract and
 remote repository limits.
 
+## Local models and the Devin CLI
+
+`RunOptions` takes `provider` (`ollama` or `lmstudio`), `baseUrl` and
+`localContext` for the Codex and Claude adapters: Codex gets `--oss
+--local-provider` and Claude Code gets the local server's Anthropic-compatible
+endpoint through environment variables for that one call (`localClaudeEnv`).
+`LocalModelManager` in `local-models.ts` detects the server, lists installed and
+loaded models, checks memory, warms a model, queues calls and unloads other
+models only when the new one does not fit beside them. The registry also has `devin-cli`, the official Devin CLI run locally
+(`DevinCliAdapter`). See [local models](local-models.md) and
+[Devin](integrations/devin.md#devin-cli-local).
+
 ## Quota-aware fallback
 
 When an adapter fails with a recognized rate-limit or quota diagnostic, the

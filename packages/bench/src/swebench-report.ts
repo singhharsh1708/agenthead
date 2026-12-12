@@ -1,3 +1,4 @@
+import type { LocalCallMetrics } from "@agenthead/conductor";
 import type { PackRecord } from "./context.js";
 import type { Configuration } from "./runner.js";
 import {
@@ -71,6 +72,12 @@ export interface SwebenchRecord {
     outputChars?: number;
     timedOut?: true;
     usageSource?: string;
+    /** Set when the call ran a model on this machine. */
+    provider?: string;
+    local?: LocalCallMetrics;
+    /** The call's tokens at the reference cloud rate; a local call's own cost is 0. */
+    equivalentCost?: number;
+    localFailure?: { kind: string; environment: boolean };
   }[];
   /** What the AgentHead arm was shown; paths and sizes, never file text. */
   pack?: PackRecord;
@@ -129,6 +136,21 @@ export interface PackSizeSummary {
   meanTokens: number | null;
   /** Attempts by what stopped the pack: all, budget, cutoff, knee, minimal, or none sent. */
   byReason: Record<string, number>;
+}
+
+/** Local calls of a series: spend kept apart from cloud, with the equivalent cloud cost. */
+export interface LocalSeriesSummary {
+  calls: number;
+  failedCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  loadMs: number;
+  generationMs: number;
+  tokensPerSecond: number | null;
+  /** Billed USD of the series' cloud calls. */
+  cloudCost: number;
+  /** What the local calls' tokens would have cost at the reference rate; null if any lacked one. */
+  equivalentCloudCost: number | null;
 }
 
 export type Interval = [number, number] | null;
@@ -193,6 +215,8 @@ export interface SeriesSummary {
   outputTokens: number;
   wallTimeMs: number;
   cache: CacheSummary;
+  /** Present when any call ran a local model. */
+  local?: LocalSeriesSummary;
   /** Present when any call asked to reuse a session. */
   sessions?: SessionSummary;
   /** Present for a series that recorded packs. */
@@ -322,8 +346,41 @@ export function summarizeSeries(
     outputTokens: add("outputTokens"),
     wallTimeMs: add("wallTimeMs"),
     cache: summarizeCache(records, resolved),
+    ...localOf(records, totalCost),
     ...sessionsOf(records),
     ...packSizeOf(records),
+  };
+}
+
+function localOf(
+  records: readonly SwebenchRecord[],
+  totalCost: number,
+): { local?: LocalSeriesSummary } {
+  const calls = records.flatMap((r) =>
+    (r.calls ?? []).filter((call) => call.provider),
+  );
+  if (!calls.length) return {};
+  const rated = calls.filter((call) => call.local?.tokensPerSecond);
+  const rateMs = rated.reduce((n, c) => n + (c.local?.generationMs ?? 0), 0);
+  const rateTokens = rated.reduce((n, c) => n + (c.outputTokens ?? 0), 0);
+  return {
+    local: {
+      calls: calls.length,
+      failedCalls: calls.filter((c) => c.localFailure).length,
+      inputTokens: calls.reduce((n, c) => n + (c.inputTokens ?? 0), 0),
+      outputTokens: calls.reduce((n, c) => n + (c.outputTokens ?? 0), 0),
+      loadMs: calls.reduce((n, c) => n + (c.local?.loadMs ?? 0), 0),
+      generationMs: calls.reduce((n, c) => n + (c.local?.generationMs ?? 0), 0),
+      tokensPerSecond:
+        rateMs > 0
+          ? Math.round((rateTokens / (rateMs / 1000)) * 10) / 10
+          : null,
+      // Local calls bill 0, so the series cost is all cloud.
+      cloudCost: totalCost,
+      equivalentCloudCost: calls.every((c) => c.equivalentCost !== undefined)
+        ? calls.reduce((n, c) => n + c.equivalentCost!, 0)
+        : null,
+    },
   };
 }
 
@@ -636,6 +693,21 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
       ),
       "",
       "Contaminated means the agent's output or patch named grading-only data (the canary or the grading directories). Empty patches are unresolved too.",
+    );
+  const local = report.series.filter((s) => s.local);
+  if (local.length)
+    lines.push(
+      "",
+      "Local models (cloud spend and local spend are kept apart; local calls bill $0):",
+      "",
+      "| Series | Local calls | Failed | Input tokens | Output tokens | Load (s) | Generation (s) | Tokens/s | Cloud spend | Local spend | Equivalent cloud cost of local tokens |",
+      "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+      ...local.map((s) => {
+        const l = s.local!;
+        return `| ${s.series} | ${l.calls} | ${l.failedCalls} | ${l.inputTokens} | ${l.outputTokens} | ${(l.loadMs / 1000).toFixed(1)} | ${(l.generationMs / 1000).toFixed(1)} | ${l.tokensPerSecond ?? "n/a"} | ${usd(l.cloudCost)} | $0.0000 | ${usd(l.equivalentCloudCost)} |`;
+      }),
+      "",
+      "Tokens per second is output tokens over each call's wall time with model load and queueing taken out; an agent's own tool time is inside it, so it understates the model's decode speed. The equivalent cloud cost prices the local tokens at the pricing file's reference rate; it is what the same tokens would have cost, not money spent.",
     );
   const stopped = report.series.filter(
     (s) => s.budgetStops || s.unverifiedPatches || s.costLowerBoundAttempts,

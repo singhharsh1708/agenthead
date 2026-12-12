@@ -58,16 +58,50 @@ export async function route(args: string[], ctx: Context): Promise<void> {
     `Task class: ${classification.class} (confidence ${classification.confidence}); ${source}.`,
     ...classification.reasons.map((reason) => `  ${reason}`),
   ];
-  for (const { role, agent, model, effort, reason, fallbacks } of plan) {
-    lines.push(`${role}: ${agent} / ${model} / ${effort}`, `  ${reason}`);
+  const tag = (choice: { provider?: string; baseUrl?: string }) =>
+    choice.provider
+      ? ` [local: ${choice.provider}${choice.baseUrl ? ` at ${choice.baseUrl}` : ""}, $0]`
+      : "";
+  for (const {
+    role,
+    agent,
+    model,
+    effort,
+    reason,
+    fallbacks,
+    ...rest
+  } of plan) {
+    lines.push(
+      `${role}: ${agent} / ${model} / ${effort}${tag(rest)}`,
+      `  ${reason}`,
+    );
     if (fallbacks.length === 0) lines.push("  No further eligible fallback.");
     for (const fallback of fallbacks) {
       lines.push(
-        `  fallback: ${fallback.agent} / ${fallback.model} / ${fallback.effort}`,
+        `  fallback: ${fallback.agent} / ${fallback.model} / ${fallback.effort}${tag(fallback)}`,
         `    ${fallback.reason}`,
       );
     }
   }
+  const localModels = [
+    ...new Map(
+      plan
+        .flatMap((step) => [step, ...step.fallbacks])
+        .filter((choice) => choice.provider)
+        .map((choice) => [
+          `${choice.provider}/${choice.baseUrl ?? ""}/${choice.model}`,
+          {
+            provider: choice.provider!,
+            baseUrl: choice.baseUrl ?? null,
+            model: choice.model,
+          },
+        ]),
+    ).values(),
+  ];
+  if (localModels.length)
+    lines.push(
+      `Local models in this plan: ${localModels.map((m) => `${m.provider}/${m.model}`).join(", ")}. They run on this machine at no API cost; a local call that fails, times out or changes no files falls back to the next choice above. Check readiness with: ${localModels.map((m) => `agenthead local check ${m.model}${m.provider === "ollama" ? "" : ` --provider ${m.provider}`}`).join("; ")}`,
+    );
   const learning = explain ? readLearning(ctx.cwd, config) : undefined;
   if (explain) {
     if (!learning)
@@ -109,6 +143,7 @@ export async function route(args: string[], ctx: Context): Promise<void> {
       risk: values.risk ?? null,
       source,
       plan,
+      ...(localModels.length ? { localModels } : {}),
       ...(explain ? { learning: learning ?? null } : {}),
     },
     lines.join("\n"),

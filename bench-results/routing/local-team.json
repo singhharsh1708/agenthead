@@ -1,0 +1,19 @@
+{
+  "plan": {
+    "agent": "codex",
+    "model": "qwen3.8:27b-mlx",
+    "effort": "high",
+    "provider": "ollama"
+  },
+  "implement": {
+    "agent": "codex",
+    "model": "qwen3.8:27b-mlx",
+    "effort": "high",
+    "provider": "ollama"
+  },
+  "verify": {
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-5",
+    "effort": "high"
+  }
+}

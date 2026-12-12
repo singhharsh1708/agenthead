@@ -21,6 +21,7 @@
   pages:
     - conductor.md
     - routing.md
+    - local-models.md
     - conductor-run.md
     - conductor-parallel.md
 - title: Reference

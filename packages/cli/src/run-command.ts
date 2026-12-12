@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   loadRoutingConfig,
+  localModelsFor,
   parsePricingTable,
   type RoutingRole,
 } from "@agenthead/core";
@@ -17,6 +18,7 @@ import {
   runTask,
   type AgentAdapter,
   type RunDependencies,
+  type RunSummary,
   type RunTaskOptions,
 } from "@agenthead/conductor";
 import { localizeProject } from "@agenthead/graph";
@@ -113,14 +115,26 @@ export async function nativeAgents(
   experimentalDevin = false,
 ): Promise<RunDependencies> {
   const routingConfig = loadRoutingConfig(cwd);
-  const discovered = (await discoverAgents({ cwd })).map((agent) => ({
-    agent: agent.id === "claude" ? "claude-code" : agent.id,
-    status:
-      (agent.id !== "devin" || experimentalDevin) &&
-      (agent.status === "available" || agent.status === "auth-unknown")
-        ? ("available" as const)
-        : ("unavailable" as const),
-  }));
+  const discovered = (await discoverAgents({ cwd })).map((agent) => {
+    const id = agent.id === "claude" ? "claude-code" : agent.id;
+    // A CLI that is installed but not logged in can still run a local model
+    // (Ollama, LM Studio): offer it for those models only, never its cloud ones.
+    const localOnly =
+      agent.status === "auth-missing" || agent.status === "login-required"
+        ? localModelsFor(routingConfig, id)
+        : [];
+    return {
+      agent: id,
+      status:
+        (agent.id !== "devin" || experimentalDevin) &&
+        (agent.status === "available" ||
+          agent.status === "auth-unknown" ||
+          localOnly.length > 0)
+          ? ("available" as const)
+          : ("unavailable" as const),
+      ...(localOnly.length ? { models: localOnly } : {}),
+    };
+  });
   return {
     adapters: agentRegistry.map((agent) =>
       agent.id === "devin"
@@ -129,16 +143,48 @@ export async function nativeAgents(
     ),
     routingConfig,
     agents:
-      routingConfig.agents?.map((entry) => ({
-        ...entry,
-        status:
-          discovered.find(
-            (agent) => agent.agent.toLowerCase() === entry.agent.toLowerCase(),
-          )?.status === "available"
-            ? (entry.status ?? "available")
-            : "unavailable",
-      })) ?? discovered,
+      routingConfig.agents?.map((entry) => {
+        const found = discovered.find(
+          (agent) => agent.agent.toLowerCase() === entry.agent.toLowerCase(),
+        );
+        return {
+          ...entry,
+          status:
+            found?.status === "available"
+              ? (entry.status ?? "available")
+              : "unavailable",
+          ...(found && "models" in found && !entry.models
+            ? { models: found.models }
+            : {}),
+        };
+      }) ?? discovered,
   };
+}
+
+/** The lines a run prints about local models: spend, totals, unloads and fallbacks. */
+export function localLines(summary: RunSummary): string[] {
+  return [
+    ...(summary.costBreakdown
+      ? [
+          `Spend (USD): cloud ${summary.costBreakdown.cloudUsd ?? "unknown (no rates for a cloud model; pass --pricing)"}; local 0; equivalent cloud cost of the local tokens ${summary.costBreakdown.equivalentCloudUsd === undefined ? "n/a (no reference rate: give a local model a reference rate in --pricing or set local.referenceModel)" : `${summary.costBreakdown.equivalentCloudUsd} at ${summary.costBreakdown.reference}`}`,
+        ]
+      : []),
+    ...(summary.local
+      ? [
+          `Local: ${summary.local.calls} call${summary.local.calls === 1 ? "" : "s"} (${summary.local.failed} failed), ${summary.local.inputTokens} in / ${summary.local.outputTokens} out tokens, load ${(summary.local.loadMs / 1000).toFixed(1)} s, generation ${(summary.local.generationMs / 1000).toFixed(1)} s${summary.local.tokensPerSecond === undefined ? "" : `, ~${summary.local.tokensPerSecond} tokens/s`}`,
+        ]
+      : []),
+    ...summary.attempts.flatMap((a) =>
+      (a.local?.unloaded ?? []).map(
+        (model) =>
+          `Unloaded ${model} to make room for ${a.model} (before the ${a.role} call)`,
+      ),
+    ),
+    ...(summary.fallbacks ?? []).map(
+      (fallback) =>
+        `Fallback: ${fallback.role} ${fallback.provider}/${fallback.model} failed (${fallback.kind}): ${fallback.reason}${fallback.to ? `; ran ${fallback.to.agent}/${fallback.to.model} instead` : "; no further choice"}`,
+    ),
+  ];
 }
 
 export async function conductorRun(
@@ -317,6 +363,7 @@ export async function conductorRun(
         ...(summary.cost === undefined
           ? []
           : [`Estimated cost (USD): ${summary.cost}`]),
+        ...localLines(summary),
         ...(summary.repro
           ? [
               `Repro: ${summary.repro.outcome}; base exit ${summary.repro.base?.exitCode ?? "n/a"}, after exit ${summary.repro.after?.exitCode ?? "n/a"}; hash ${summary.repro.reproHash?.slice(0, 12) ?? "n/a"}`,
@@ -327,7 +374,7 @@ export async function conductorRun(
             `Cooldown: ${cooldown.agent} (${cooldown.reason}) until ${cooldown.until}`,
         ),
         `Changed files: ${summary.changedFiles.join(", ") || "none"}`,
-        `Agents: ${summary.attempts.map((a) => `${a.role}=${a.agent}/${a.model}`).join(", ") || "none"}`,
+        `Agents: ${summary.attempts.map((a) => `${a.role}=${a.agent}/${a.model}${a.provider ? `@${a.provider}` : ""}`).join(", ") || "none"}`,
         `Ledger: ${summary.ledger.verified ? "verified" : "unverified"}; inspect with agenthead ledger show --task ${summary.taskId}`,
         ...(summary.findings ? [summary.findings] : []),
       ].join("\n"),

@@ -13,6 +13,7 @@ import { conductorRun } from "./run-command.js";
 import { security } from "./security-command.js";
 import { parallel } from "./parallel-command.js";
 import { doctor } from "./doctor-command.js";
+import { local } from "./local-command.js";
 import { diagram } from "./diagram-command.js";
 import { version } from "./version.js";
 import { start } from "./start-command.js";
@@ -34,6 +35,13 @@ export const help = `Usage: agenthead <command> [options]
   security fix <finding-id>                Verify a patch; --approve consumes prior TTY authorisation
   agents                                  List installed coding agents and local login status
   doctor [--fix]                          Check installation, clients, MCP, graph and routing
+                                          (and local models when routing names one)
+  local list [--provider ollama|lmstudio] [--url <u>]
+                                          Local models: server up, installed with sizes, loaded now
+  local check <model>                     Server up, model pulled, fits RAM; prints the exact
+                                          pull command when it is not installed
+  local warm <model>                      Load the model and keep it resident; prints load time.
+                                          AgentHead never pulls a model for you
   init                                    Create .agenthead/ in the current directory
   ingest <file | ->                       Store a file, or piped output, as evidence.
                                           Secrets are redacted first. Piped input is a
@@ -181,6 +189,7 @@ const commands = {
   agents,
   security,
   doctor,
+  local,
   init,
   ingest,
   pack,

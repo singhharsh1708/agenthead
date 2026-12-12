@@ -263,3 +263,21 @@ counts), and the underlying `attempts[]` (cost, passed, token counts, recoveries
 noops and elapsed milliseconds). Percent changes are `(AgentHead / baseline - 1) *
 100`; spend adds both configurations. The CI is derived by the method above.
 Commit/date provenance comes from the run inventory, as described above.
+
+## Local models
+
+[`routing/local-team.json`](routing/local-team.json) has a local Qwen model plan
+and implement through Codex and Ollama, with a cloud Claude model verifying.
+[`routing/local-single.json`](routing/local-single.json) runs every role on the
+local model (`--agent single`, self-verification). Both use
+[`prices/local-qwen3.8.json`](prices/local-qwen3.8.json): a local model's own
+rates are zero, and its `reference` rate (here the `claude-sonnet-5-5` list
+price, copied from [`prices/claude-5-5.json`](prices/claude-5-5.json)) prices
+its tokens as an "equivalent cloud cost". Reports show cloud spend, local spend
+(always 0) and that equivalent apart. The benchmark refuses a local model whose
+pricing entry is not zero-rated with a reference rate. See
+[Local models](../docs/local-models.md).
+
+```sh
+npm run bench -- run --agent team --routing bench-results/routing/local-team.json --pricing bench-results/prices/local-qwen3.8.json ...
+```
