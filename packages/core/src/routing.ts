@@ -9,11 +9,44 @@ export type RoutingProfile = "small" | "coding" | "strongest";
 export type ChangeSize = "tiny" | "small" | "medium" | "large";
 export type ChangeRisk = "low" | "medium" | "high";
 
+/** Local model servers a target can name. Both run on the user's machine. */
+export const LOCAL_PROVIDERS = ["ollama", "lmstudio"] as const;
+export type LocalProvider = (typeof LOCAL_PROVIDERS)[number];
+/** Where each provider listens by default. */
+export const LOCAL_PROVIDER_URLS: Readonly<Record<LocalProvider, string>> =
+  Object.freeze({
+    ollama: "http://localhost:11434",
+    lmstudio: "http://localhost:1234",
+  });
+/** Agents that can drive a local model. Others have no local mode. */
+export const LOCAL_AGENTS = ["codex", "claude-code"] as const;
+
 export interface RoutingTarget {
   agent: string;
   model: string;
   effort: RoutingEffort;
+  /** Run the model on this machine through this server, not a cloud API. */
+  provider?: LocalProvider;
+  /** The local server's address; loopback only. Needs provider. */
+  baseUrl?: string;
 }
+
+export interface LocalSettings {
+  /** Local calls running at once per server (default 1). */
+  concurrency?: number;
+  /** Context length assumed for the memory check, in tokens (default 32768). */
+  contextTokens?: number;
+  /** Memory kept free for the system, in GiB (default: a quarter of RAM, at least 6). */
+  memoryMarginGb?: number;
+  /** How long Ollama keeps a model loaded after a call, e.g. "30m" (default). */
+  keepAlive?: string;
+  /** Cloud model in the pricing table whose rates price local tokens as "equivalent cloud cost". */
+  referenceModel?: string;
+}
+
+export const isLocalTarget = (
+  target: Pick<RoutingTarget, "provider">,
+): target is { provider: LocalProvider } => target.provider !== undefined;
 
 export interface AvailableAgent {
   agent: string;
@@ -28,6 +61,8 @@ export interface AvailableAgent {
 export interface RoutingConfig {
   /** Per-call timeouts by role, in milliseconds. */
   roleTimeoutsMs?: Partial<Record<RoutingRole, number>>;
+  /** Limits and defaults for targets that name a local provider. */
+  local?: LocalSettings;
   /** CLI inventory; routeTask's explicit agents input takes precedence. */
   agents?: readonly AvailableAgent[];
   /** Each supplied list replaces that profile's default list, in priority order. */
@@ -172,6 +207,106 @@ function validateAgents(value: unknown, path: string): void {
   }
 }
 
+const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i;
+const LOCAL_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$/;
+
+/** Validate a loopback http(s) base URL: no credentials, query or fragment. */
+export function validateLocalBaseUrl(value: unknown, path: string): void {
+  nonblank(value, path);
+  let url: URL;
+  try {
+    url = new URL(value as string);
+  } catch {
+    throw new TypeError(`${path} must be an http(s) URL`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:")
+    throw new TypeError(`${path} must be an http(s) URL`);
+  if (url.username || url.password || url.search || url.hash)
+    throw new TypeError(
+      `${path} must not contain credentials, a query or a fragment`,
+    );
+  if (!LOOPBACK.test(url.hostname))
+    throw new TypeError(
+      `${path} must point at this machine (localhost, 127.x.x.x or [::1]): local models never receive prompts over the network`,
+    );
+}
+
+/**
+ * The address a local call uses: the validated base URL reduced to its origin
+ * (no path), or the provider's default. Callers pass this on, never the raw
+ * string, so every spelling of one server (localhost, 127.0.0.1, a stray path)
+ * reaches the same place.
+ */
+export function localOrigin(provider: LocalProvider, baseUrl?: string): string {
+  if (baseUrl === undefined) return LOCAL_PROVIDER_URLS[provider];
+  validateLocalBaseUrl(baseUrl, "baseUrl");
+  return new URL(baseUrl).origin;
+}
+
+/** The provider, baseUrl and model checks for a target that names a local provider. */
+function validateLocalFields(entry: Record<string, unknown>, at: string): void {
+  if (Object.hasOwn(entry, "baseUrl") && !Object.hasOwn(entry, "provider"))
+    throw new TypeError(`${at}.baseUrl needs ${at}.provider`);
+  if (!Object.hasOwn(entry, "provider")) return;
+  oneOf(entry.provider, LOCAL_PROVIDERS, `${at}.provider`);
+  oneOf(entry.agent, LOCAL_AGENTS, `${at}.agent (with a local provider)`);
+  if (!LOCAL_MODEL.test(entry.model as string))
+    throw new TypeError(
+      `${at}.model must be a local model name such as qwen3:1.7b (letters, digits and . _ : / @ + -, not starting with a dash)`,
+    );
+  if (Object.hasOwn(entry, "baseUrl"))
+    validateLocalBaseUrl(entry.baseUrl, `${at}.baseUrl`);
+}
+
+function validateLocalSettings(value: unknown, path: string): void {
+  const settings = record(value, path);
+  keys(
+    settings,
+    [
+      "concurrency",
+      "contextTokens",
+      "memoryMarginGb",
+      "keepAlive",
+      "referenceModel",
+    ],
+    path,
+  );
+  for (const [name, minimum, maximum] of [
+    ["concurrency", 1, 8],
+    ["contextTokens", 512, 2 ** 24],
+  ] as const) {
+    const n = settings[name];
+    if (
+      Object.hasOwn(settings, name) &&
+      (typeof n !== "number" ||
+        !Number.isSafeInteger(n) ||
+        n < minimum ||
+        n > maximum)
+    )
+      throw new TypeError(
+        `${path}.${name} must be a whole number from ${minimum} to ${maximum}`,
+      );
+  }
+  const margin = settings.memoryMarginGb;
+  if (
+    Object.hasOwn(settings, "memoryMarginGb") &&
+    (typeof margin !== "number" ||
+      !Number.isFinite(margin) ||
+      margin < 0 ||
+      margin > 1024)
+  )
+    throw new TypeError(`${path}.memoryMarginGb must be from 0 to 1024`);
+  if (Object.hasOwn(settings, "keepAlive")) {
+    const alive = settings.keepAlive;
+    if (typeof alive !== "string" || !/^(?:\d+(?:ms|s|m|h)|-1|0)$/.test(alive))
+      throw new TypeError(
+        `${path}.keepAlive must be a duration such as 30m, or -1 or 0`,
+      );
+  }
+  if (Object.hasOwn(settings, "referenceModel"))
+    nonblank(settings.referenceModel, `${path}.referenceModel`);
+}
+
 function validateTargets(value: unknown, path: string, verify = false): void {
   if (!Array.isArray(value) || value.length === 0) {
     throw new TypeError(`${path} must be a nonempty array`);
@@ -179,10 +314,11 @@ function validateTargets(value: unknown, path: string, verify = false): void {
   for (const [index, item] of value.entries()) {
     const at = `${path}[${index}]`;
     const entry = record(item, at);
-    keys(entry, ["agent", "model", "effort"], at);
+    keys(entry, ["agent", "model", "effort", "provider", "baseUrl"], at);
     nonblank(entry.agent, `${at}.agent`);
     nonblank(entry.model, `${at}.model`);
     oneOf(entry.effort, efforts, `${at}.effort`);
+    validateLocalFields(entry, at);
     if (verify && entry.effort !== "medium" && entry.effort !== "high") {
       throw new TypeError(
         `${at}.effort must be medium or high for verification`,
@@ -191,12 +327,58 @@ function validateTargets(value: unknown, path: string, verify = false): void {
   }
 }
 
+/** Every target in a config: profile lists, then class preferences. */
+function allTargets(config: RoutingConfig): RoutingTarget[] {
+  return [
+    ...Object.values(config.profiles ?? {}).flatMap((targets) => [
+      ...(targets ?? []),
+    ]),
+    ...Object.values(config.classes ?? {}).flatMap((roles) =>
+      Object.values(roles ?? {}).flatMap((targets) => [...(targets ?? [])]),
+    ),
+  ];
+}
+
+/** Every target a config names, profile lists first, then class preferences. */
+export function routingTargets(config: RoutingConfig): RoutingTarget[] {
+  return allTargets(config);
+}
+
+/** The distinct local targets a config names, in profile then class order. */
+export function localTargetsOf(config: RoutingConfig): RoutingTarget[] {
+  const found = new Map<string, RoutingTarget>();
+  for (const target of allTargets(config))
+    if (target.provider)
+      found.set(
+        JSON.stringify([target.provider, target.baseUrl ?? "", target.model]),
+        target,
+      );
+  return [...found.values()];
+}
+
+/** Local model names the config routes to this agent; they need no cloud login. */
+export function localModelsFor(config: RoutingConfig, agent: string): string[] {
+  return [
+    ...new Set(
+      localTargetsOf(config)
+        .filter((target) => target.agent.toLowerCase() === agent.toLowerCase())
+        .map((target) => target.model),
+    ),
+  ];
+}
+
 /** Validate the whole project config, including preferences for unused classes. */
 export function validateRoutingConfig(
   value: unknown,
 ): asserts value is RoutingConfig {
   const config = record(value, "routing");
-  keys(config, ["agents", "profiles", "classes", "roleTimeoutsMs"], "routing");
+  keys(
+    config,
+    ["agents", "profiles", "classes", "roleTimeoutsMs", "local"],
+    "routing",
+  );
+  if (Object.hasOwn(config, "local"))
+    validateLocalSettings(config.local, "routing.local");
   if (Object.hasOwn(config, "roleTimeoutsMs")) {
     const timeouts = record(config.roleTimeoutsMs, "routing.roleTimeoutsMs");
     keys(timeouts, roles, "routing.roleTimeoutsMs");
@@ -314,9 +496,28 @@ interface Candidate extends RoutingChoice {
   priority: number;
 }
 
+/** Same agent, model and provider: one entry in a list, one cooldown. */
 const sameIdentity = (a: RoutingTarget, b: RoutingTarget) =>
   a.agent.toLowerCase() === b.agent.toLowerCase() &&
-  a.model.toLowerCase() === b.model.toLowerCase();
+  a.model.toLowerCase() === b.model.toLowerCase() &&
+  (a.provider ?? null) === (b.provider ?? null);
+
+/**
+ * What must differ for a review to be independent. A cloud target is its agent
+ * and model, as before. A local target is its model name alone: the same weights
+ * run through Codex or Claude Code, on Ollama or LM Studio, are the same
+ * reviewer and must not verify their own patch.
+ */
+export function independenceKey(
+  target: Pick<RoutingTarget, "agent" | "model" | "provider">,
+): string {
+  const model = target.model.toLowerCase();
+  return target.provider
+    ? `local:${model}`
+    : `${target.agent.toLowerCase()}/${model}`;
+}
+const sameWeights = (a: RoutingTarget, b: RoutingTarget) =>
+  independenceKey(a) === independenceKey(b);
 
 function candidates(
   role: RoutingRole,
@@ -387,10 +588,12 @@ export function routingCandidates(
         role === "verify" ? "strongest" : profile,
         input,
         config,
-      ).map(({ agent, model, effort, reason }) => ({
+      ).map(({ agent, model, effort, provider, baseUrl, reason }) => ({
         agent,
         model,
         effort,
+        ...(provider ? { provider } : {}),
+        ...(baseUrl ? { baseUrl } : {}),
         reason,
       })),
     ]),
@@ -422,28 +625,28 @@ export function routeTask(
   if (!author)
     throw new Error("No available agent/model can implement this task");
   const rejectedOverrides = (config.classes?.[input.taskClass]?.verify ?? [])
-    .filter((target) => sameIdentity(target, author))
+    .filter((target) => sameWeights(target, author))
     .map(
       (target) =>
         `Rejected project verifier override ${target.agent}/${target.model}: same agent/model as implementer.`,
     )
     .join(" ");
   const verifiers = candidates("verify", "strongest", input, config).filter(
-    (entry) => !sameIdentity(entry, author),
+    (entry) => !sameWeights(entry, author),
   );
   const verifier = verifiers[0];
   if (!verifier)
     throw new Error(
-      `No independent verifier available: verification requires a different agent or model from implement${rejectedOverrides ? `. ${rejectedOverrides}` : ""}`,
+      `No independent verifier available: verification requires a different agent or model from implement (a local model counts by model name alone, whatever agent or server runs it)${rejectedOverrides ? `. ${rejectedOverrides}` : ""}`,
     );
   const reserved = verifiers.filter(
     (entry) => entry.priority === verifier.priority,
   );
   const authors = implementers.filter(
-    (entry) => !reserved.some((other) => sameIdentity(entry, other)),
+    (entry) => !reserved.some((other) => sameWeights(entry, other)),
   );
   const verification = verifiers.filter(
-    (entry) => !authors.some((other) => sameIdentity(entry, other)),
+    (entry) => !authors.some((other) => sameWeights(entry, other)),
   );
   const skipped = input.agents
     .filter((entry) => entry.status && entry.status !== "available")
@@ -462,10 +665,15 @@ export function routeTask(
         ? "Verification uses the strongest available independent preference at medium or high effort; all implement choices are excluded."
         : reason;
     const ranked = choices[role].map(
-      ({ agent, model, effort, reason: choiceReason }, index) => ({
+      (
+        { agent, model, effort, provider, baseUrl, reason: choiceReason },
+        index,
+      ) => ({
         agent,
         model,
         effort,
+        ...(provider ? { provider } : {}),
+        ...(baseUrl ? { baseUrl } : {}),
         reason: [
           rationale,
           choiceReason,
@@ -473,8 +681,11 @@ export function routeTask(
           agent.toLowerCase() === author.agent.toLowerCase()
             ? "same agent as implementer, different model."
             : "",
+          provider
+            ? `Runs locally on ${provider}${baseUrl ? ` at ${baseUrl}` : ""}: no API cost; AgentHead checks it fits in memory, warms it up and runs one local call at a time; a failed local call falls back to the next choice.`
+            : "",
           role === "verify" &&
-          sameIdentity({ agent, model, effort }, choices.plan[0]!)
+          sameWeights({ agent, model, effort, provider }, choices.plan[0]!)
             ? "The planner may also verify if it did not implement or modify files."
             : "",
           role === "verify" ? rejectedOverrides : "",

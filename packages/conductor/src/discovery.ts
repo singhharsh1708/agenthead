@@ -1,4 +1,5 @@
 import { DevinAgentAdapter } from "./devin.js";
+import { DevinCliAdapter, devinAuthStatus } from "./devin-cli.js";
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access, readFile, readdir, stat } from "node:fs/promises";
@@ -39,6 +40,12 @@ export const agentRegistry = [
     name: "Devin (experimental API)",
     binary: "",
     create: () => new DevinAgentAdapter(),
+  },
+  {
+    id: "devin-cli",
+    name: "Devin CLI",
+    binary: "devin",
+    create: () => new DevinCliAdapter(),
   },
 ] as const satisfies readonly {
   id: string;
@@ -185,6 +192,10 @@ export async function discoverAgents({
           (env.OPENAI_API_KEY?.trim() || (await usesCodexOsStore(codexHome)))
         )
           loggedIn = null;
+      } else if (agent.id === "devin-cli") {
+        // `devin auth status` says which; DEVIN_API_KEY is the cloud adapter's, not this one's.
+        // Fail closed: text that is not recognised counts as not logged in.
+        loggedIn = (await devinAuthStatus(binary, env, cwd)) === true;
       } else if (agent.id === "claude") {
         loggedIn =
           !!(

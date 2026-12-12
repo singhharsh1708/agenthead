@@ -6,8 +6,11 @@ import { join } from "node:path";
 import {
   approximateTokenCounter,
   calculateCost,
+  independenceKey,
   validateRoutingConfig,
+  type LocalProvider,
   type PricingTable,
+  type Rates,
   classifyTask,
   EvidenceStore,
   loadRoutingConfig,
@@ -39,6 +42,17 @@ import { parseReview, reviewerVerdict, type Review } from "./review.js";
 import { renderLocalization } from "./agent-context.js";
 import { responseText } from "./response.js";
 import { messageTail, scrubFinalMessage } from "./output.js";
+import {
+  CONTEXT_FIX,
+  LocalModelError,
+  LocalModelManager,
+  classifyLocalFailure,
+  summarizeLocal,
+  type LocalCallMetrics,
+  type LocalFailureKind,
+  type LocalLease,
+  type LocalSummary,
+} from "./local-models.js";
 import { verificationWorkspace } from "./verification-workspace.js";
 import { runCheckCommand } from "./check-command.js";
 import {
@@ -154,6 +168,14 @@ export interface RunDependencies {
   localize?: (task: string) => Localization | undefined;
   /** Optional USD per million token rates, keyed by exact routed model. */
   pricing?: Readonly<PricingTable>;
+  /**
+   * Checks, warms and queues the models that targets with a local provider
+   * name. Defaults to one built from the routing config's `local` settings.
+   * Local calls cost nothing, so pricing needs no entry for them; a reference
+   * rate (a `reference` on the model's entry, or the `local.referenceModel`
+   * entry) prices them as an equivalent cloud cost.
+   */
+  localModels?: LocalModelManager;
   /** Routing IDs and caller-supplied health/model constraints; no adapter probes. */
   agents?: readonly AvailableAgent[];
   routingConfig?: RoutingConfig;
@@ -196,6 +218,32 @@ export interface RunAttempt {
   };
   /** The usage may understate the call (a resumed run's total could not be differenced exactly). */
   usageLowerBound?: true;
+  /**
+   * USD the agent itself reported for this call (the Devin CLI's export, when it
+   * has one). Absent means unknown, never zero: Devin bills credits, not tokens.
+   */
+  reportedCostUsd?: number;
+  /** Present when this call ran a model on this machine (Ollama or LM Studio). */
+  provider?: LocalProvider;
+  baseUrl?: string;
+  /** What running locally took: queue, load and generation time, tokens per second. */
+  local?: LocalCallMetrics;
+  /** Why a local call failed: the server was down, the model missing or too big, a timeout, no patch. */
+  localFailure?: {
+    kind: LocalFailureKind;
+    message: string;
+    /** The call never reached the model, so it says nothing about the model's quality. */
+    environment: boolean;
+    /** A command or step that fixes it. */
+    fix?: string;
+  };
+  /** Set when this call ran because the previous local choice for the role failed. */
+  fellBackFrom?: {
+    agent: string;
+    model: string;
+    provider: LocalProvider;
+    reason: string;
+  };
   exitCode: number | null;
   tokens: number;
   /** True when no usage was reported and the tokens are a visible-text estimate. */
@@ -247,8 +295,33 @@ export interface RunSummary {
   fixRounds: number;
   /** Budget consumption: input minus cache reads, plus output. */
   tokensUsed: number;
-  /** Estimated API-equivalent USD; absent unless all attempted models have rates. */
+  /** Estimated API-equivalent USD; absent unless all attempted models have rates. Local calls count as 0. */
   cost?: number;
+  /**
+   * Present when a call ran locally: cloud and local spend apart (local is
+   * always $0), and what the local tokens would have cost at the reference rate.
+   */
+  costBreakdown?: {
+    cloudUsd?: number;
+    localUsd: 0;
+    /** The local calls' tokens priced at the reference cloud rate; absent when there is none. */
+    equivalentCloudUsd?: number;
+    /** Where the reference rate came from, for the report. */
+    reference?: string;
+  };
+  /** Present when a call ran locally: calls, tokens and times. */
+  local?: LocalSummary;
+  /** Local choices that failed and what happened next, in order. Present only when there were some. */
+  fallbacks?: {
+    role: RoutingRole;
+    agent: string;
+    model: string;
+    provider: LocalProvider;
+    kind: LocalFailureKind;
+    reason: string;
+    /** The choice that ran next, when there was one. */
+    to?: { agent: string; model: string; provider?: LocalProvider };
+  }[];
   budgetTokens: number;
   /** Present when the plan used more than its share and the budget was raised for the rest. */
   planOverdraft?: {
@@ -301,7 +374,11 @@ const routingAgent = (name: string) => {
 };
 type RunStep = RoutingChoice & { role: RoutingRole };
 const identity = (step: RoutingChoice) =>
-  JSON.stringify([routingAgent(step.agent), step.model.toLowerCase()]);
+  JSON.stringify([
+    routingAgent(step.agent),
+    step.model.toLowerCase(),
+    step.provider ?? null,
+  ]);
 
 /** Run agents sequentially. Each review is a new invocation with no session state. */
 export async function runTask(
@@ -326,7 +403,8 @@ export async function runTask(
   if (cooldownMinutes * 60_000 >= 2 ** 31)
     throw new TypeError("quotaCooldownMinutes is too large");
   const cooledUntil = new Map<string, { until: number; error: string }>();
-  const cooldownKey = (step: RunStep) => `${step.role}:${step.agent}`;
+  const cooldownKey = (step: RunStep) =>
+    `${step.role}:${step.agent}${step.provider ? `:${step.provider}` : ""}`;
   const cooldowns: AgentCooldown[] = [];
   const cooling = (step: RunStep) =>
     (cooledUntil.get(cooldownKey(step))?.until ?? 0) > Date.now();
@@ -369,6 +447,9 @@ export async function runTask(
   const routeTask = dependencies.routeTask ?? defaultRouteTask;
   const config = dependencies.routingConfig ?? loadRoutingConfig(cwd);
   validateRoutingConfig(config);
+  const localModels =
+    dependencies.localModels ??
+    new LocalModelManager({ settings: config.local });
   validateRoutingConfig({ roleTimeoutsMs: options.roleTimeoutsMs ?? {} });
   const roleTimeouts = Object.fromEntries(
     (["plan", "implement", "verify"] as const).map((role) => [
@@ -447,15 +528,19 @@ export async function runTask(
   const barredModels = new Set<string>();
   const modelOf = (step: RunStep) =>
     distinctModels ? modelKey(step.model) : step.model.toLowerCase();
+  // Independence: a local model is its model name alone (the same weights
+  // through another agent or server are the same reviewer); a cloud model is its
+  // agent and model, as before.
+  const weights = (step: RunStep) =>
+    independenceKey({ ...step, agent: routingAgent(step.agent) });
   const sameModel = (a: RunStep, b: RunStep) =>
-    identity(a) === identity(b) ||
-    (distinctModels && modelOf(a) === modelOf(b));
+    weights(a) === weights(b) || (distinctModels && modelOf(a) === modelOf(b));
   const barred = (step: RunStep) =>
-    implementers.has(identity(step)) ||
-    writers.has(identity(step)) ||
+    implementers.has(weights(step)) ||
+    writers.has(weights(step)) ||
     (distinctModels && barredModels.has(modelOf(step)));
   const bar = (set: Set<string>, step: RunStep) => {
-    set.add(identity(step));
+    set.add(weights(step));
     barredModels.add(modelOf(step));
   };
   // Files an implementer created during this run; only files that existed when
@@ -481,6 +566,73 @@ export async function runTask(
   let implementer: RunStep | undefined;
   let storageFailure = "";
   let trustedLedger = store.taskStatus(taskId);
+  const fallbackLog: NonNullable<RunSummary["fallbacks"]> = [];
+  // A failed local choice waits here for the next call of its role, which records it ran because of it.
+  const pendingFallback = new Map<RoutingRole, (typeof fallbackLog)[number]>();
+
+  /**
+   * The run's estimated USD: a local call is 0, another call is priced from the
+   * pricing table, or is the cost its agent reported. Undefined, never 0, when
+   * any call has neither (a Devin call with no rates and no reported cost).
+   */
+  function costTotal(): number | undefined {
+    const pricing = dependencies.pricing;
+    if (!pricing && !attempts.some((a) => a.reportedCostUsd !== undefined))
+      return undefined;
+    let total = 0;
+    for (const a of attempts) {
+      if (a.provider) continue;
+      if (pricing && Object.hasOwn(pricing, a.model))
+        total += calculateCost(a.usage, pricing[a.model]!);
+      else if (a.reportedCostUsd !== undefined) total += a.reportedCostUsd;
+      else return undefined;
+    }
+    return total;
+  }
+
+  /** Cloud and local spend apart, and the local tokens at the reference rate. */
+  function localReport(): Pick<RunSummary, "costBreakdown" | "local"> {
+    const localAttempts = attempts.filter((a) => a.provider);
+    if (!localAttempts.length) return {};
+    const pricing = dependencies.pricing;
+    const rate = (model: string): Rates | undefined =>
+      pricing && Object.hasOwn(pricing, model) ? pricing[model] : undefined;
+    const cloud = attempts.filter((a) => !a.provider);
+    const reference = (a: RunAttempt) => {
+      const own = rate(a.model)?.reference;
+      if (own) return { rates: own, source: `${a.model} reference rate` };
+      const name = config.local?.referenceModel;
+      const shared = name ? rate(name) : undefined;
+      return shared ? { rates: shared, source: `${name} rates` } : undefined;
+    };
+    const priced = localAttempts.map(reference);
+    const equivalent = priced.every((r) => r)
+      ? localAttempts.reduce(
+          (sum, a, i) => sum + calculateCost(a.usage, priced[i]!.rates),
+          0,
+        )
+      : undefined;
+    return {
+      costBreakdown: {
+        localUsd: 0,
+        ...(cloud.every((a) => rate(a.model))
+          ? {
+              cloudUsd: cloud.reduce(
+                (sum, a) => sum + calculateCost(a.usage, rate(a.model)!),
+                0,
+              ),
+            }
+          : {}),
+        ...(equivalent === undefined
+          ? {}
+          : {
+              equivalentCloudUsd: equivalent,
+              reference: [...new Set(priced.map((r) => r!.source))].join(", "),
+            }),
+      },
+      local: summarizeLocal(localAttempts),
+    };
+  }
 
   function finish(
     wanted: RunSummary["status"],
@@ -527,16 +679,9 @@ export async function runTask(
       ...(planOverdraft ? { planOverdraft } : {}),
       planChars: plan.length,
       estimatedUsage: attempts.some((a) => a.estimated),
-      ...(dependencies.pricing &&
-      attempts.every((a) => Object.hasOwn(dependencies.pricing!, a.model))
-        ? {
-            cost: attempts.reduce(
-              (sum, a) =>
-                sum + calculateCost(a.usage, dependencies.pricing![a.model]!),
-              0,
-            ),
-          }
-        : {}),
+      ...(costTotal() === undefined ? {} : { cost: costTotal() }),
+      ...localReport(),
+      ...(fallbackLog.length ? { fallbacks: fallbackLog } : {}),
       changedFiles: [...changedFiles],
       attempts,
       ...(reproState ? { repro: reproState } : {}),
@@ -654,6 +799,12 @@ export async function runTask(
       effort: step.effort,
       round: fixRounds,
       ...(extra?.author ? { purpose: "repro" as const } : {}),
+      ...(step.provider
+        ? {
+            provider: step.provider,
+            ...(step.baseUrl ? { baseUrl: step.baseUrl } : {}),
+          }
+        : {}),
       exitCode: null,
       tokens: inputEstimate,
       estimated: true,
@@ -666,6 +817,21 @@ export async function runTask(
       },
       changedFiles: [],
     };
+    const fellBack = pendingFallback.get(step.role);
+    if (fellBack) {
+      pendingFallback.delete(step.role);
+      fellBack.to = {
+        agent: step.agent,
+        model: step.model,
+        ...(step.provider ? { provider: step.provider } : {}),
+      };
+      attempt.fellBackFrom = {
+        agent: fellBack.agent,
+        model: fellBack.model,
+        provider: fellBack.provider,
+        reason: `${fellBack.kind}: ${fellBack.reason}`,
+      };
+    }
     if (options.shortTask !== undefined && extra?.call)
       attempt.fullTask = !lean(extra.call);
     if (use?.requested)
@@ -676,6 +842,8 @@ export async function runTask(
       };
     attempts.push(attempt);
     let result: RunResult | undefined;
+    let lease: LocalLease | undefined;
+    let callStart: number;
     let failure: { error: unknown } | undefined;
     let workspace: ReturnType<typeof verificationWorkspace> | undefined;
     let refsBefore: ReturnType<typeof snapshotGitRefs> | undefined;
@@ -692,12 +860,47 @@ export async function runTask(
         workspace = verificationWorkspace(cwd);
         if (workspace.notes.length) attempt.notes = workspace.notes.map(clean);
       }
+      if (step.provider) {
+        // Check the model, wait for the server's turn, make room, warm up.
+        lease = await localModels.prepare(
+          {
+            provider: step.provider,
+            ...(step.baseUrl ? { baseUrl: step.baseUrl } : {}),
+            model: step.model,
+          },
+          undefined,
+        );
+        attempt.local = {
+          provider: lease.endpoint.provider,
+          baseUrl: lease.endpoint.baseUrl,
+          model: step.model,
+          queuedMs: lease.queuedMs,
+          loadMs: lease.loadMs,
+          wasLoaded: lease.wasLoaded,
+          ...(lease.unloaded.length ? { unloaded: lease.unloaded } : {}),
+          ...(lease.fit?.requiredBytes === undefined
+            ? {}
+            : {
+                requiredBytes: lease.fit.requiredBytes,
+                budgetBytes: lease.fit.budgetBytes,
+              }),
+          ...(lease.notes.length ? { notes: lease.notes } : {}),
+        };
+      }
+      callStart = performance.now();
       result = await adapter.run({
         prompt,
         role: step.role,
         cwd: workspace?.cwd ?? cwd,
         model: step.model,
         effort: step.effort,
+        ...(step.provider
+          ? {
+              provider: step.provider,
+              ...(step.baseUrl ? { baseUrl: lease!.endpoint.baseUrl } : {}),
+              localContext: localModels.settings.contextTokens,
+            }
+          : {}),
         permissions: step.role === "plan" ? "read-only" : "workspace-write",
         allowBash: step.role === "verify",
         timeoutMs: roleTimeouts[step.role],
@@ -741,6 +944,13 @@ export async function runTask(
       attempt.exitCode = result.exitCode;
       attempt.outputChars = result.finalMessage.length;
       if (result.turns !== undefined) attempt.turns = result.turns;
+      // Zero from a call that used tokens is "not reported", never a free call.
+      if (
+        step.agent === "devin-cli" &&
+        result.costUsd !== undefined &&
+        result.costUsd > 0
+      )
+        attempt.reportedCostUsd = result.costUsd;
       const usage = result.usage;
       if (
         usage &&
@@ -767,6 +977,15 @@ export async function runTask(
           result.finalMessage + result.stderrTail,
         );
         attempt.tokens += attempt.usage.outputTokens;
+      }
+      if (attempt.local) {
+        // Generation time is the call's wall time with the load and queue taken out;
+        // an agent's own tool time is in it, so the rate is a floor, not the model's peak.
+        attempt.local.generationMs = Math.round(performance.now() - callStart);
+        const seconds = attempt.local.generationMs / 1000;
+        if (!attempt.estimated && attempt.usage.outputTokens > 0 && seconds > 0)
+          attempt.local.tokensPerSecond =
+            Math.round((attempt.usage.outputTokens / seconds) * 10) / 10;
       }
       const quota = quotaFailure(result);
       if (quota) attempt.quotaFailure = quota;
@@ -806,11 +1025,47 @@ export async function runTask(
         });
       }
       attempt.error = clean(message(error));
+      if (step.provider) {
+        const known = error instanceof LocalModelError ? error : undefined;
+        const kind: LocalFailureKind =
+          known?.kind ??
+          (attempt.timedOut
+            ? "timeout"
+            : (classifyLocalFailure(
+                `${message(error)}\n${result?.stderrTail ?? ""}`,
+              ) ?? "error"));
+        attempt.localFailure = {
+          kind,
+          message: attempt.error,
+          environment:
+            kind === "server_down" ||
+            kind === "model_not_pulled" ||
+            kind === "out_of_memory",
+          ...(known?.fix
+            ? { fix: known.fix }
+            : kind === "context_too_small"
+              ? { fix: CONTEXT_FIX }
+              : {}),
+        };
+        if (!result) {
+          // The model was never called: nothing was sent, so nothing is counted.
+          attempt.tokens = 0;
+          attempt.estimated = false;
+          delete attempt.usageSource;
+          attempt.usage = {
+            inputTokens: 0,
+            outputTokens: 0,
+            cachedTokens: 0,
+            cacheWriteTokens: 0,
+          };
+        }
+      }
       if (step.role === "verify") attempt.verdict = "BLOCK";
       if (attempt.reviewerVerdict === "SHIP")
         attempt.downgradeReason = attempt.error;
       failure = { error };
     }
+    lease?.release();
     if (refsBefore) {
       try {
         const refsAfter = snapshotGitRefs(cwd);
@@ -928,6 +1183,23 @@ export async function runTask(
           );
         }
       }
+    }
+    if (
+      !failure &&
+      step.provider &&
+      step.role === "implement" &&
+      delta.files.length === 0
+    ) {
+      // A local model that changes nothing has not implemented anything: try the next choice.
+      const reason =
+        "The local model returned no usable patch: it changed no files";
+      attempt.localFailure = {
+        kind: "no_patch",
+        message: reason,
+        environment: false,
+      };
+      attempt.error = reason;
+      throw new Error(reason);
     }
     if (failure) throw failure.error;
     return { result: result!, attempt };
@@ -1145,6 +1417,29 @@ export async function runTask(
           // completes is this patch handed to review, unverified.
           timedOutWithPatch = { step, result: lastResult };
         failures.push(`${step.agent}: ${message(error)}`);
+        if (step.provider) {
+          // Say why the local choice was given up on; the next call of this role carries it.
+          const failed =
+            attempt?.agent === step.agent && attempt.role === role
+              ? attempt
+              : undefined;
+          if (failed && !failed.localFailure)
+            failed.localFailure = {
+              kind: "error",
+              message: clean(message(error)),
+              environment: false,
+            };
+          const entry = {
+            role,
+            agent: step.agent,
+            model: step.model,
+            provider: step.provider,
+            kind: failed?.localFailure?.kind ?? ("error" as const),
+            reason: clean(message(error)),
+          };
+          fallbackLog.push(entry);
+          pendingFallback.set(role, entry);
+        }
         store.ledgerAdd({
           kind: "inference",
           task_id: taskId,

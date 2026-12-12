@@ -1,7 +1,12 @@
-import type { RoutingRole } from "@agenthead/core";
+import {
+  localOrigin,
+  type LocalProvider,
+  type RoutingRole,
+} from "@agenthead/core";
 import { agentLaunch } from "./windows-launch.js";
 import { execFile } from "node:child_process";
-import { open, readdir, stat } from "node:fs/promises";
+import { mkdtemp, open, readdir, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { readCodexCredentials } from "./codex-auth.js";
@@ -68,6 +73,19 @@ export interface RunOptions {
   onProcess?: (event: AgentProcessEvent) => void;
   model?: string;
   effort?: string;
+  /**
+   * Codex and Claude only: run `model` on this machine through a local server
+   * (Ollama or LM Studio) instead of a cloud API. Codex gets --oss and
+   * --local-provider; Claude Code gets the server's Anthropic-compatible
+   * endpoint through environment variables for this one process, so the user's
+   * login and settings files are never changed. Effort is not sent: local models
+   * have no effort setting.
+   */
+  provider?: LocalProvider;
+  /** The local server's address (loopback only); the provider's default when absent. */
+  baseUrl?: string;
+  /** Context length, in tokens, the local model is sized for. Claude Code compacts to it. */
+  localContext?: number;
   /** CLI-specific controls; Bash approval is separate for Claude verification. */
   permissions?: "read-only" | "workspace-write";
   /** Request sandboxed Bash in a disposable verification workspace; fail closed. */
@@ -168,6 +186,83 @@ export interface AdapterOptions {
 
 const exec = promisify(execFile);
 export const DEFAULT_TIMEOUT_MS = 300_000;
+
+/** Variables that would point Claude Code at a cloud account or provider. A local call must not carry them to a local server. */
+const CLAUDE_CLOUD_ENV = [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_OAUTH_TOKEN",
+  "ANTHROPIC_CUSTOM_HEADERS",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_USE_MANTLE",
+  "CLAUDE_CODE_USE_GATEWAY",
+  "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+  "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+];
+
+/**
+ * The environment that points Claude Code at a local Anthropic-compatible
+ * server, as `ollama launch claude` sets it (read from Ollama 0.40's launcher
+ * and its docs): the server's address, a placeholder token, an empty API key so
+ * no real key is sent, the local model for every model alias and for subagents,
+ * the attribution header off so the prompt prefix stays cacheable, and no
+ * telemetry or feedback calls. It is applied to one child process only.
+ */
+export function localClaudeEnv(
+  provider: LocalProvider,
+  model: string,
+  baseUrl?: string,
+  contextTokens?: number,
+): Record<string, string> {
+  return {
+    ANTHROPIC_BASE_URL: localOrigin(provider, baseUrl),
+    ANTHROPIC_AUTH_TOKEN: provider,
+    ANTHROPIC_API_KEY: "",
+    ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+    CLAUDE_CODE_SUBAGENT_MODEL: model,
+    CLAUDE_CODE_ATTRIBUTION_HEADER: "0",
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    DISABLE_ERROR_REPORTING: "1",
+    DISABLE_FEEDBACK_COMMAND: "1",
+    CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: "1",
+    ...(contextTokens === undefined
+      ? {}
+      : { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(contextTokens) }),
+  };
+}
+
+/**
+ * Codex's built-in provider ids ollama and lmstudio cannot be redefined in
+ * config, so a non-default server address goes in CODEX_OSS_BASE_URL (see
+ * codexLocalEnv). Codex 0.166's exec starts the turn on the default provider
+ * unless model_provider is set too ("modelProviderMismatch"); both measured
+ * against Ollama 0.40.21.
+ */
+function codexLocalArgs(provider: LocalProvider): string[] {
+  return [
+    "--oss",
+    "--local-provider",
+    provider,
+    "-c",
+    `model_provider=${JSON.stringify(provider)}`,
+  ];
+}
+
+/** Where Codex finds a local server other than the default. */
+export function codexLocalEnv(
+  provider: LocalProvider,
+  baseUrl?: string,
+): Record<string, string> {
+  return baseUrl
+    ? { CODEX_OSS_BASE_URL: `${localOrigin(provider, baseUrl)}/v1` }
+    : {};
+}
 
 // Confirmed against Claude Code 2.1.328's installed settings schema and
 // https://code.claude.com/docs/en/settings-reference#sandbox.
@@ -407,7 +502,13 @@ class UsageReader {
   #costUsd?: number;
   #modelUsage?: TokenUsage;
   #raw?: Record<string, unknown>;
+  #failure?: string;
   constructor(readonly kind: string) {}
+
+  /** What Codex said when a turn failed: it prints this on stdout, not stderr. */
+  get failure(): string | undefined {
+    return this.#failure;
+  }
 
   append(chunk: string): void {
     if (!this.#stdoutTruncated) {
@@ -444,6 +545,11 @@ class UsageReader {
       const event = object(JSON.parse(text));
       if (!event) return;
       this.#events ||= typeof event.type === "string";
+      if (this.kind === "codex" && event.type === "turn.failed") {
+        const error = object(event.error);
+        if (typeof error?.message === "string")
+          this.#failure = error.message.slice(0, 2000);
+      }
       if (this.kind !== "codex" && event.type === "result") {
         if (typeof event.result === "string")
           this.#finalMessage = messagePrefix(event.result);
@@ -585,7 +691,7 @@ function sumModelUsage(value: unknown): TokenUsage | undefined {
   return total;
 }
 
-class NativeAdapter implements AgentAdapter {
+export class NativeAdapter implements AgentAdapter {
   readonly #env: Readonly<NodeJS.ProcessEnv>;
   constructor(
     readonly name: string,
@@ -607,21 +713,24 @@ class NativeAdapter implements AgentAdapter {
       options.role === "plan"
         ? "read-only"
         : (options.permissions ?? "workspace-write");
+    if (options.provider && !options.model)
+      throw new RangeError("A local provider needs a model");
     if (this.kind === "codex")
       return [
         "exec",
         "--json",
+        ...(options.provider ? codexLocalArgs(options.provider) : []),
         ...(options.recordSession ? [] : ["--ephemeral"]),
         "--skip-git-repo-check",
         "-s",
         permissions,
         ...(options.model ? ["-m", options.model] : []),
-        ...(options.effort
+        ...(options.effort && !options.provider
           ? ["-c", `model_reasoning_effort=${options.effort}`]
           : []),
         "-",
       ];
-    return [
+    const argv = [
       "-p",
       ...(this.kind === "claude"
         ? [
@@ -648,13 +757,46 @@ class NativeAdapter implements AgentAdapter {
       ...(options.model ? ["--model", options.model] : []),
       "--output-format",
       "json",
-      ...(this.kind === "claude" && options.effort
+      ...(this.kind === "claude" && options.effort && !options.provider
         ? ["--effort", options.effort]
         : []),
     ];
+    // A local Claude call reads no settings file at all: a user, project or
+    // local settings.json can carry an env block (ANTHROPIC_BASE_URL, an auth
+    // token) or an apiKeyHelper that would send the call, and a credential, to
+    // another endpoint. The cost is that project permissions and hooks do not
+    // apply to it. Managed (enterprise) settings are not a source this flag can
+    // exclude.
+    if (options.provider && this.kind === "claude") {
+      const at = argv.indexOf("--setting-sources");
+      if (at < 0) argv.push("--setting-sources", "");
+      else argv[at + 1] = "";
+    }
+    return argv;
   }
 
   async run(options: RunOptions): Promise<RunResult> {
+    // A local Codex call needs no login and must not inherit the user's plugins,
+    // skills and memories (one measured call sent 55k tokens of them to a 32k
+    // model): it gets an empty Codex home of its own, removed on every path out,
+    // unless the caller passed CODEX_HOME in options.env (the benchmark does,
+    // with a home of its own). A CODEX_HOME inherited from the parent
+    // environment is not used. The user's real home is not read or written.
+    if (options.provider && this.kind === "codex" && !options.env?.CODEX_HOME) {
+      const home = await mkdtemp(join(tmpdir(), "agenthead-codex-local-"));
+      try {
+        return await this.#execute({
+          ...options,
+          env: { ...options.env, CODEX_HOME: home },
+        });
+      } finally {
+        await rm(home, { recursive: true, force: true, maxRetries: 5 });
+      }
+    }
+    return this.#execute(options);
+  }
+
+  async #execute(options: RunOptions): Promise<RunResult> {
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     if (
       !Number.isSafeInteger(timeoutMs) ||
@@ -662,7 +804,28 @@ class NativeAdapter implements AgentAdapter {
       timeoutMs > 2 ** 31 - 1
     )
       throw new RangeError("timeoutMs must be a positive integer below 2^31");
+    if (options.provider && this.kind !== "codex" && this.kind !== "claude")
+      throw new RangeError(
+        `Local models run through Codex or Claude Code, not ${this.name}`,
+      );
     const env = { ...this.#env, ...options.env };
+    if (options.provider && this.kind === "codex") {
+      delete env.CODEX_OSS_BASE_URL;
+      delete env.CODEX_OSS_PORT;
+      Object.assign(env, codexLocalEnv(options.provider, options.baseUrl));
+    }
+    if (options.provider && this.kind === "claude") {
+      for (const name of CLAUDE_CLOUD_ENV) delete env[name];
+      Object.assign(
+        env,
+        localClaudeEnv(
+          options.provider,
+          options.model!,
+          options.baseUrl,
+          options.localContext,
+        ),
+      );
+    }
     delete env.DEVIN_API_KEY;
     if (this.kind !== "cursor") delete env.CURSOR_API_KEY;
     const stdout = new OutputTail();
@@ -780,6 +943,8 @@ class NativeAdapter implements AgentAdapter {
         "\nGit status unavailable (non-Git cwd or failed snapshot); changedFiles is empty.\n",
       );
     let usage = reader.finish();
+    if (reader.failure && exitCode !== 0)
+      stderr.append(`\nCodex reported: ${reader.failure}\n`);
     let usageSource: "session-log" | undefined;
     if (
       this.kind === "codex" &&

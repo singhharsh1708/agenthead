@@ -30,7 +30,8 @@ export const CLAUDE_MAX_RETRIES = 2;
 const MAX_TOOL_RESULT_BYTES = 100_000;
 const MAX_LISTED_FILES = 2_000;
 
-const price = (rates: Required<Rates>) => Object.freeze(rates);
+const price = (rates: Required<Omit<Rates, "reference">>) =>
+  Object.freeze(rates);
 
 /**
  * Claude API list prices in USD per million tokens, for standard, global
@@ -39,7 +40,7 @@ const price = (rates: Required<Rates>) => Object.freeze(rates);
  * https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-04.
  */
 export const claudePricing: Readonly<
-  Record<string, Readonly<Required<Rates>>>
+  Record<string, Readonly<Required<Omit<Rates, "reference">>>>
 > = Object.freeze({
   "claude-sonnet-5-5": price({
     input: 2,
@@ -74,7 +75,9 @@ export const claudePricing: Readonly<
 });
 
 /** Built-in prices for a supported model, or undefined. */
-export function claudeRates(model: string): Required<Rates> | undefined {
+export function claudeRates(
+  model: string,
+): Required<Omit<Rates, "reference">> | undefined {
   return Object.hasOwn(claudePricing, model)
     ? { ...claudePricing[model]! }
     : undefined;

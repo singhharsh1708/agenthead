@@ -202,7 +202,7 @@ Every number and its report: [Where AgentHead loses](docs/where-agenthead-loses.
 - Reference: [CLI](docs/cli.md) · [MCP tools](docs/mcp.md) · [Doctor](docs/doctor.md)
 - How it works: [Packing](docs/packing.md) · [Recovery](docs/recovery.md) ·
   [Verification ledger](docs/ledger.md) · [Project memory](docs/memory.md) ·
-  [Code graph](docs/graph.md)
+  [Code graph](docs/graph.md) · [Local models](docs/local-models.md)
 - Security: [Security](docs/security.md) ·
   [Threat model](docs/threat-model.md)
 - Project: [Contributing](docs/contributing.md) ·

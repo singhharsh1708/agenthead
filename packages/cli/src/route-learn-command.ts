@@ -38,7 +38,7 @@ export function learningTable(data: RoutingLearning): string {
         row.taskClass,
         row.role,
         row.agent,
-        row.model,
+        row.provider ? `${row.model} [${row.provider}]` : row.model,
         row.effort,
         row.attempts,
         row.successes,

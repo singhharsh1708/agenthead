@@ -91,6 +91,15 @@ the JSON path. If both formats exist, JSON takes precedence.
 }
 ```
 
+A target may also run a model on this machine: add `"provider": "ollama"` or
+`"lmstudio"` (and optionally a loopback `"baseUrl"`) with agent `codex` or
+`claude-code` and a local model name, and a `local` section for limits. Local
+targets are validated strictly and never change cloud routing; a local target and
+a cloud target with the same agent and model are different identities, but for
+verification independence a local target is its model name alone: the same
+weights through another agent or server cannot verify their own patch. See
+[local models](local-models.md).
+
 All sections are optional. `roleTimeoutsMs` configures positive whole milliseconds
 per conductor call, keyed by `plan`, `implement` and/or `verify`, below 2^31.
 Omitted roles default to 300 seconds for plan/implement and 900 seconds for verify.

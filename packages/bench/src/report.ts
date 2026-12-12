@@ -8,9 +8,31 @@ import {
   validateRoutedConfig,
 } from "./routing-config.js";
 
+/** Calls that ran a model on this machine, apart from cloud spend. Routed runs only. */
+export interface LocalMetrics {
+  calls: number;
+  failedCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** Time spent loading models before calls. */
+  loadMs: number;
+  /** Call wall time with load and queueing taken out. */
+  generationMs: number;
+  /** Output tokens over generation time; a floor, since agent tool time is in it. */
+  tokensPerSecond: number | null;
+  /** Billed USD of the cloud calls. */
+  cloudCost: number;
+  /** Always 0: local calls bill nothing. */
+  localCost: 0;
+  /** The local tokens at the pricing file's reference cloud rate; null when a call lacked one. */
+  equivalentCloudCost: number | null;
+}
+
 export interface Metrics {
   /** Total scoring command wall time, when recorded. */
   checkWallTimeMs?: number;
+  /** Present when any routed call ran a local model. */
+  local?: LocalMetrics;
   /** Conductor totals, present only for routed runs. */
   fixRounds?: number;
   rounds?: number;
@@ -93,6 +115,32 @@ export function isVerifiedSuccess(attempt: Attempt): boolean {
   );
 }
 
+function localMetrics(attempts: readonly Attempt[]): LocalMetrics | undefined {
+  const all = attempts.flatMap((a) => a.conductor?.calls ?? []);
+  const calls = all.filter((call) => call.provider);
+  if (!calls.length) return undefined;
+  const rated = calls.filter((call) => call.local?.tokensPerSecond);
+  const rateMs = rated.reduce((n, c) => n + (c.local?.generationMs ?? 0), 0);
+  const rateTokens = rated.reduce((n, c) => n + c.usage.outputTokens, 0);
+  return {
+    calls: calls.length,
+    failedCalls: calls.filter((c) => c.localFailure).length,
+    inputTokens: calls.reduce((n, c) => n + c.usage.inputTokens, 0),
+    outputTokens: calls.reduce((n, c) => n + c.usage.outputTokens, 0),
+    loadMs: calls.reduce((n, c) => n + (c.local?.loadMs ?? 0), 0),
+    generationMs: calls.reduce((n, c) => n + (c.local?.generationMs ?? 0), 0),
+    tokensPerSecond:
+      rateMs > 0 ? Math.round((rateTokens / (rateMs / 1000)) * 10) / 10 : null,
+    cloudCost: all
+      .filter((call) => !call.provider)
+      .reduce((n, c) => n + c.cost, 0),
+    localCost: 0,
+    equivalentCloudCost: calls.every((c) => c.equivalentCost !== undefined)
+      ? calls.reduce((n, c) => n + c.equivalentCost!, 0)
+      : null,
+  };
+}
+
 function summarize(attempts: readonly Attempt[]): Metrics {
   let successes = 0;
   let totalCost = 0;
@@ -127,8 +175,10 @@ function summarize(attempts: readonly Attempt[]): Metrics {
         turns: attempts.reduce((sum, attempt) => sum + attempt.turns, 0),
       }
     : {};
+  const local = localMetrics(attempts);
   return {
     ...codexTelemetry,
+    ...(local ? { local } : {}),
     ...(attempts.some((a) => a.checkWallTimeMs !== undefined)
       ? {
           checkWallTimeMs: attempts.reduce(
@@ -254,6 +304,9 @@ export function buildReport(
 
 const COST_FIELDS = new Set([
   "cost",
+  "equivalentCost",
+  "cloudCost",
+  "equivalentCloudCost",
   "totalCost",
   "costPerSuccess",
   "costPerVerifiedSuccess",
@@ -465,6 +518,15 @@ export function renderMarkdown(report: Report): string {
           "",
         ]
       : []),
+    ...["baseline", "agenthead"].flatMap((configuration) => {
+      const l = report.summary[configuration as Configuration].local;
+      return l
+        ? [
+            `Local models, ${configuration}: ${l.calls} local calls (${l.failedCalls} failed), ${l.inputTokens} input and ${l.outputTokens} output tokens, load ${seconds.format(l.loadMs / 1000)} s, generation ${seconds.format(l.generationMs / 1000)} s${l.tokensPerSecond === null ? "" : `, about ${l.tokensPerSecond} tokens/s`}. Cloud spend ${dollars.format(l.cloudCost)} USD; local spend 0 USD; equivalent cloud cost of the local tokens ${l.equivalentCloudCost === null ? "n/a (a model has no reference rate)" : `${dollars.format(l.equivalentCloudCost)} USD at the pricing file's reference rate (what the same tokens would have cost, not money spent)`}. Tokens per second counts the call's wall time without model load, tool time included, so it understates decode speed.`,
+            "",
+          ]
+        : [];
+    }),
     ...(codex && !routed
       ? [
           "Codex costs are estimated API-equivalent USD from the configured pricing table. Subscription runs have no per-call bill. Unreported usage is unknown and excluded from the estimate; reasoning tokens are included in output tokens.",

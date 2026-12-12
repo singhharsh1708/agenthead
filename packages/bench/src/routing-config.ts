@@ -1,4 +1,5 @@
 import {
+  independenceKey,
   routeTask,
   validateRoutingConfig,
   type RoutingInput,
@@ -49,7 +50,9 @@ export type BenchRouting = Record<RoutingRole, RoutingTarget>;
 export const isRoutedAgent = (agent: string) =>
   agent === "team" || agent === "single";
 const same = (a: RoutingTarget, b: RoutingTarget) =>
-  a.agent === b.agent && a.model === b.model;
+  a.agent === b.agent &&
+  a.model === b.model &&
+  (a.provider ?? null) === (b.provider ?? null);
 
 export function parseBenchRouting(value: unknown): BenchRouting {
   if (
@@ -100,14 +103,32 @@ export function validateRoutedConfig(config: {
     throw new Error(
       "Single routing must use the same agent and model for every role (self-verification)",
     );
-  if (config.agent === "team" && same(routing.implement, routing.verify))
+  // Independence, not identity: the same local weights through another agent
+  // or server are the same reviewer.
+  if (
+    config.agent === "team" &&
+    independenceKey(routing.implement) === independenceKey(routing.verify)
+  )
     throw new Error(
-      "Team routing requires a different agent or model for verification",
+      "Team routing requires a different agent or model for verification (a local model counts by model name alone)",
     );
   const pricing = parsePricingTable(config.pricing);
   for (const role of roles) {
-    if (!pricing[routing[role].model])
+    const rates = pricing[routing[role].model];
+    if (!rates)
       throw new Error(`Missing pricing for model '${routing[role].model}'`);
+    // A local model bills nothing, and its report column needs a cloud rate to
+    // price its tokens against: both must be written down, never assumed.
+    if (
+      routing[role].provider &&
+      (rates.input !== 0 ||
+        rates.output !== 0 ||
+        rates.cached !== 0 ||
+        !rates.reference)
+    )
+      throw new Error(
+        `Local model '${routing[role].model}' needs a pricing entry with zero input, output and cached rates and a reference cloud rate (see bench-results/prices/local-qwen3.8.json)`,
+      );
   }
   validateAttemptLimits(config, ROUTED_MAX_TIMEOUT_MS, "Routed");
   if (

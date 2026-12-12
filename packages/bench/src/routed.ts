@@ -20,7 +20,7 @@ import {
   type RunSummary,
 } from "@agenthead/conductor";
 import { renderTaskPrompt, sentPack } from "./agent-context.js";
-import { calculateCost, type Usage } from "./pricing.js";
+import { calculateCost, equivalentCost, type Usage } from "./pricing.js";
 import {
   benchRoute,
   DEFAULT_PACK_ROLES,
@@ -72,6 +72,8 @@ export interface RoutedTelemetry {
   contamination?: string[];
   calls: (RunAttempt & {
     cost: number;
+    /** A local call's tokens at the pricing file's reference cloud rate; its own cost is 0. */
+    equivalentCost?: number;
     wallTimeMs: number;
     /** The verifier could not run commands in this call (see infra). */
     infra?: "verifier_cannot_run_commands";
@@ -96,6 +98,21 @@ function nativeCodex(): NativeAdapter {
       const home = await mkdtemp(join(dirname(store!), "codex-role-"));
       let auth: Awaited<ReturnType<typeof copyCodexAuth>> | undefined;
       try {
+        if (options.provider) {
+          // A local model needs no OpenAI login: a Codex home of its own with
+          // nothing copied into it, so no credential can reach the local server.
+          const local = { ...process.env, ...env, CODEX_HOME: home };
+          if (context === "agenthead")
+            await writeFile(
+              join(home, "config.toml"),
+              `[mcp_servers.agenthead]\ncommand = ${JSON.stringify(mcp)}\nargs = ${JSON.stringify([store])}\n`,
+            );
+          return await new CodexAgentAdapter({ binary, env: local }).run({
+            ...options,
+            env: local,
+            recordSession: true,
+          });
+        }
         try {
           auth = await copyCodexAuth(home, { ...process.env, ...env });
         } catch {
@@ -215,8 +232,11 @@ export function nativeClaude(
       // super supplies model/effort, non-persistence and the conductor's
       // fail-closed verifier sandbox settings (including its Bash fallback).
       const args = super.args(options);
-      if (!args.includes("--setting-sources"))
-        args.push("--setting-sources", "");
+      const sources = args.indexOf("--setting-sources");
+      // The benchmark reads no settings at all, even the project's: a local
+      // call's default of project,local is narrowed to none.
+      if (sources < 0) args.push("--setting-sources", "");
+      else args[sources + 1] = "";
       withDenyRules(
         args,
         denyPaths(),
@@ -467,6 +487,17 @@ export class RoutedAgentAdapter implements AgentAdapter {
     const calls = summary.attempts.map((call, index) => ({
       ...call,
       cost: calculateCost(call.usage, config.pricing![call.model]!),
+      ...(call.provider
+        ? (() => {
+            const equivalent = equivalentCost(
+              call.usage,
+              config.pricing![call.model]!,
+            );
+            return equivalent === undefined
+              ? {}
+              : { equivalentCost: equivalent };
+          })()
+        : {}),
       wallTimeMs: times[index] ?? 0,
       ...(blindCalls.includes(index)
         ? { infra: "verifier_cannot_run_commands" as const }

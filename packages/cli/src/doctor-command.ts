@@ -9,6 +9,8 @@ import {
   clientFiles,
   clientTargets,
   doctorProbes,
+  localTargets,
+  routesTo,
   routingInventory,
   safeMessage,
   type ClientId,
@@ -408,6 +410,140 @@ export async function checkDoctor(
         safeMessage(error),
         "code .agenthead/routing.json",
       );
+  }
+  // Local models are checked only when the routing config names one: doctor
+  // never probes a local server nobody asked to use.
+  let local: ReturnType<typeof localTargets> = [];
+  let localSettings: ReturnType<typeof probes.routingConfig>["local"];
+  try {
+    if (root) {
+      const config = probes.routingConfig(root);
+      local = localTargets(config);
+      localSettings = config.local;
+    }
+  } catch {
+    /* The routing checks above already report an unreadable config. */
+  }
+  if (local.length) {
+    const results = await Promise.all(
+      local.map(async (target) => {
+        try {
+          return {
+            target,
+            check: await probes.localCheck(target, localSettings),
+          };
+        } catch (error) {
+          return { target, error: safeMessage(error) };
+        }
+      }),
+    );
+    const label = (target: (typeof local)[number]) =>
+      `${target.provider}/${target.model}`;
+    const down = results.filter((r) => r.error || !r.check?.server.up);
+    const endpoints = [
+      ...new Set(
+        results.map(
+          (r) =>
+            `${r.target.provider} at ${r.check?.endpoint.baseUrl ?? r.target.baseUrl ?? "its default address"}`,
+        ),
+      ),
+    ];
+    add(
+      "local.server",
+      down.length ? "warn" : "ok",
+      down.length
+        ? `Local server not reachable for ${down.map((r) => label(r.target)).join(", ")}; those routing choices will fall back to the next one`
+        : `Local server up: ${endpoints.join(", ")}`,
+      down.length
+        ? results.find(
+            (r) => r.target.provider === "lmstudio" && down.includes(r),
+          )
+          ? "lms server start"
+          : "brew services start ollama"
+        : "agenthead local list",
+      { targets: results.map((r) => ({ ...r.target, up: !down.includes(r) })) },
+    );
+    const reachable = results.filter((r) => r.check?.server.up);
+    const missing = reachable.filter((r) =>
+      r.check!.problems.some((p) => p.kind === "model_not_pulled"),
+    );
+    add(
+      "local.models",
+      !reachable.length ? "skip" : missing.length ? "warn" : "ok",
+      !reachable.length
+        ? "Model check skipped: no local server is up"
+        : missing.length
+          ? `Not installed: ${missing.map((r) => r.target.model).join(", ")}; AgentHead never pulls models for you`
+          : `Installed: ${reachable.map((r) => r.target.model).join(", ")}`,
+      missing.length
+        ? missing
+            .map(
+              (r) =>
+                r.check!.problems.find((p) => p.kind === "model_not_pulled")!
+                  .fix,
+            )
+            .join(" && ")
+        : "agenthead local list",
+      { missing: missing.map((r) => r.target.model) },
+    );
+    const sized = reachable.filter((r) => r.check!.fit);
+    const tooBig = sized.filter((r) => r.check!.fit!.fits === false);
+    add(
+      "local.memory",
+      !sized.length ? "skip" : tooBig.length ? "fail" : "ok",
+      !sized.length
+        ? "Memory check skipped: no installed local model to size"
+        : tooBig.length
+          ? tooBig
+              .map((r) => `${r.target.model}: ${r.check!.fit!.message}`)
+              .join("; ")
+          : sized
+              .map((r) => `${r.target.model}: ${r.check!.fit!.message}`)
+              .join("; "),
+      tooBig.length
+        ? "choose a smaller or more quantized model in .agenthead/routing.json"
+        : "agenthead local check <model>",
+      {
+        models: sized.map((r) => ({ model: r.target.model, ...r.check!.fit })),
+      },
+    );
+  }
+  // The Devin CLI is checked only when routing names it, like local models.
+  try {
+    if (root && routesTo(probes.routingConfig(root), "devin-cli")) {
+      const devin = agents.find((agent) => agent.id === "devin-cli");
+      let version: string | null = null;
+      if (devin?.binary)
+        try {
+          version = await probes.devinVersion(devin.binary, root);
+        } catch {
+          version = null;
+        }
+      add(
+        "devin-cli.installed",
+        devin?.installed ? "ok" : "warn",
+        devin?.installed
+          ? `Devin CLI installed${version ? ` (${version})` : ""}`
+          : "Routing names devin-cli but the devin binary is not on PATH; those choices are skipped",
+        "install the Devin CLI: https://docs.devin.ai/cli",
+        { binary: devin?.binary ?? null, version },
+      );
+      add(
+        "devin-cli.login",
+        !devin?.installed ? "skip" : devin.loggedIn === true ? "ok" : "warn",
+        !devin?.installed
+          ? "Login check skipped: Devin CLI not installed"
+          : devin.loggedIn === true
+            ? "Devin CLI logged in"
+            : devin.loggedIn === false
+              ? "Devin CLI login not confirmed (not logged in, or `devin auth status` gave no recognisable answer); devin-cli routing choices are skipped until `devin auth login` works"
+              : "Devin CLI login unknown (`devin auth status` gave no answer)",
+        "devin auth login",
+        { loggedIn: devin?.loggedIn ?? null },
+      );
+    }
+  } catch {
+    /* The routing checks above already report an unreadable config. */
   }
   const securityTools: { tool: string; binary: string }[] = [];
   for (const tool of [...scannerTools, "cosign"]) {

@@ -23,6 +23,11 @@ export interface Rates {
   cached: number;
   /** Cache writes; the input rate when absent. */
   cacheWrite?: number;
+  /**
+   * For a local model, whose own rates are zero: the cloud rates its tokens
+   * would have cost, so a report can show what running locally saved.
+   */
+  reference?: Rates;
 }
 
 /** Usage with normalized cache and cost fields; reasoning remains optional. */
@@ -39,7 +44,7 @@ function isRate(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
-function parseRates(value: unknown): Rates {
+function parseRates(value: unknown, nested = false): Rates {
   if (
     !isRecord(value) ||
     !isRate(value.input) ||
@@ -51,13 +56,35 @@ function parseRates(value: unknown): Rates {
       "Expected nonnegative, finite input, output and cached rates, and an optional cacheWrite rate",
     );
   }
-  const { input, output, cached, cacheWrite } = value;
+  const { input, output, cached, cacheWrite, reference } = value;
+  if (reference !== undefined && nested)
+    throw new Error("A reference rate cannot have its own reference");
   return {
     input,
     output,
     cached,
     ...(cacheWrite === undefined ? {} : { cacheWrite }),
+    ...(reference === undefined
+      ? {}
+      : { reference: parseRates(reference, true) }),
   };
+}
+
+/** Rates for a local model: nothing is billed, but the reference rate prices what it would have cost. */
+export function localRates(reference?: Rates): Rates {
+  return {
+    input: 0,
+    output: 0,
+    cached: 0,
+    ...(reference ? { reference: parseRates(reference, true) } : {}),
+  };
+}
+
+/** What the usage would cost at the rates' reference (cloud) rates; undefined without one. */
+export function equivalentCost(usage: Usage, rates: Rates): number | undefined {
+  return rates.reference
+    ? calculateCost({ ...usage, unreportedCost: 0 }, rates.reference)
+    : undefined;
 }
 
 export function parsePricingTable(value: unknown): PricingTable {

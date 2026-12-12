@@ -2,6 +2,7 @@ import { classifyTask, type TaskClass } from "./router.js";
 import { calculateCost, parsePricingTable, type Usage } from "./pricing.js";
 import {
   DEFAULT_ROUTING_AGENTS,
+  independenceKey,
   validateRoutingConfig,
   type RoutingConfig,
   type RoutingRole,
@@ -54,6 +55,11 @@ function nonblank(value: unknown): value is string {
 function money(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
+/** Calls that never reached the model (server down, model missing, no memory) say nothing about it. */
+const environmentFailure = (call: Record<string, unknown>) =>
+  record(call.localFailure ?? {}, "localFailure").environment === true;
+const localProvider = (value: unknown) =>
+  value === "ollama" || value === "lmstudio" ? value : undefined;
 const agentId = (agent: string) =>
   agent.toLowerCase() === "claude" ? "claude-code" : agent.toLowerCase();
 
@@ -127,6 +133,14 @@ export function benchObservations(
             : record(fixed, `${at}.routing.${role}`);
         const agent = conductor ? call.agent : config.agent;
         const model = conductor ? call.model : config.model;
+        const provider = conductor ? call.provider : config.provider;
+        const baseUrl = conductor ? call.baseUrl : config.baseUrl;
+        if (conductor && environmentFailure(call)) {
+          warnings.add(
+            `${label}: skipped local calls that failed before reaching the model (server down, model not pulled, out of memory); they say nothing about its quality.`,
+          );
+          continue;
+        }
         // Self-reviews from single-agent benchmarks are not independent evidence.
         if (
           role === "verify" &&
@@ -136,10 +150,19 @@ export function benchObservations(
               author.role === "implement" &&
               typeof author.agent === "string" &&
               typeof agent === "string" &&
-              agentId(author.agent) === agentId(agent) &&
               typeof author.model === "string" &&
               typeof model === "string" &&
-              author.model.toLowerCase() === model.toLowerCase()
+              // Local weights are the same reviewer whatever agent or server runs them.
+              independenceKey({
+                agent: agentId(author.agent),
+                model: author.model,
+                provider: localProvider(author.provider),
+              }) ===
+                independenceKey({
+                  agent: agentId(agent),
+                  model,
+                  provider: localProvider(provider),
+                })
             );
           })
         )
@@ -173,6 +196,10 @@ export function benchObservations(
           agent: agentId(agent),
           model: model.toLowerCase(),
           effort: effort as RoutingTarget["effort"],
+          ...(provider === "ollama" || provider === "lmstudio"
+            ? { provider }
+            : {}),
+          ...(provider && typeof baseUrl === "string" ? { baseUrl } : {}),
           cost,
           source: label,
           success:
@@ -221,7 +248,13 @@ export function learnRouting(
       classes: {
         [o.taskClass]: {
           [o.role === "verify" ? "plan" : o.role]: [
-            { agent: o.agent, model: o.model, effort: o.effort },
+            {
+              agent: o.agent,
+              model: o.model,
+              effort: o.effort,
+              ...(o.provider ? { provider: o.provider } : {}),
+              ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}),
+            },
           ],
         },
       },
@@ -230,6 +263,8 @@ export function learnRouting(
       agent: agentId(o.agent),
       model: o.model.toLowerCase(),
       effort: o.effort,
+      ...(o.provider ? { provider: o.provider } : {}),
+      ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}),
     };
     const key = JSON.stringify([
       o.taskClass,
@@ -237,6 +272,8 @@ export function learnRouting(
       target.agent,
       target.model,
       target.effort,
+      target.provider ?? null,
+      target.baseUrl ?? null,
     ]);
     const row = buckets.get(key) ?? {
       ...target,
@@ -265,8 +302,18 @@ export function learnRouting(
       a.agent,
       a.model,
       a.effort,
+      a.provider ?? "",
+      a.baseUrl ?? "",
     ]).localeCompare(
-      JSON.stringify([b.taskClass, b.role, b.agent, b.model, b.effort]),
+      JSON.stringify([
+        b.taskClass,
+        b.role,
+        b.agent,
+        b.model,
+        b.effort,
+        b.provider ?? "",
+        b.baseUrl ?? "",
+      ]),
     ),
   );
   for (const row of rows) {
@@ -300,7 +347,13 @@ export function learnRouting(
       config.classes ??= {};
       config.classes[taskClass] ??= {};
       config.classes[taskClass]![role] = selected.map(
-        ({ agent, model, effort }) => ({ agent, model, effort }),
+        ({ agent, model, effort, provider, baseUrl }) => ({
+          agent,
+          model,
+          effort,
+          ...(provider ? { provider } : {}),
+          ...(baseUrl ? { baseUrl } : {}),
+        }),
       );
     }
   // Include learned custom agents in the planning inventory, retaining existing health constraints.

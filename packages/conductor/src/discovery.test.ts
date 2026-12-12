@@ -47,12 +47,14 @@ describe("agent discovery", () => {
       { id: "codex", status: "not-installed" },
       { id: "cursor", status: "not-installed" },
       { id: "devin", status: "auth-missing" },
+      { id: "devin-cli", status: "not-installed" },
     ]);
     expect(agentRegistry.map((agent) => agent.create().name)).toEqual([
       "claude",
       "codex",
       "cursor",
       "devin",
+      "devin-cli",
     ]);
   });
   it("detects installed binaries and auth file evidence without executing anything", async () => {
@@ -70,7 +72,7 @@ describe("agent discovery", () => {
       apiKey: "offline",
     });
     const result = (await discoverAgents({ env })).filter(
-      (agent) => agent.id !== "devin",
+      (agent) => agent.id !== "devin" && agent.id !== "devin-cli",
     );
     expect(
       result.every(
@@ -104,7 +106,13 @@ describe("agent discovery", () => {
       "{bad json",
     );
     expect((await discoverAgents({ env })).map(({ status }) => status)).toEqual(
-      ["auth-unknown", "login-required", "auth-unknown", "auth-missing"],
+      [
+        "auth-unknown",
+        "login-required",
+        "auth-unknown",
+        "auth-missing",
+        "not-installed",
+      ],
     );
     env.CLAUDE_CODE_OAUTH_TOKEN = "existing-login-token";
     env.CURSOR_API_KEY = "existing-user-key";
@@ -113,6 +121,29 @@ describe("agent discovery", () => {
     expect(result[2]?.loggedIn).toBe(true);
     expect(JSON.stringify(result)).not.toContain("existing-login-token");
   });
+  it.each([
+    [
+      "Not logged in.\nRun `devin auth login` to authenticate.",
+      false,
+      "login-required",
+    ],
+    ["Logged in as someone@example.invalid", true, "available"],
+    // Fail closed: text that is not recognised is not a login.
+    ["something unexpected", false, "login-required"],
+    ["Authenticated as someone", false, "login-required"],
+    ["", false, "login-required"],
+  ])(
+    "reads the Devin CLI's login from `devin auth status` (%j)",
+    async (text, loggedIn, status) => {
+      await fake(
+        "devin",
+        `if (process.argv[2] === 'auth' && process.argv[3] === 'status') { console.log(${JSON.stringify(text)}); } else process.exit(99);`,
+      );
+      expect(
+        (await discoverAgents({ env })).find((a) => a.id === "devin-cli"),
+      ).toMatchObject({ installed: true, loggedIn, status });
+    },
+  );
   it("requires cursor-agent even when a cursor editor launcher is installed", async () => {
     await fake("cursor");
     expect(

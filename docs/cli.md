@@ -89,6 +89,23 @@ says on stderr when the graph was missing or stale and ranking fell back.
 [graph](graph.md#localization). `run --localize graph` gives the planner the same
 candidates ([conductor run](conductor-run.md)).
 
+## Local models
+
+```sh
+agenthead local list [--provider ollama|lmstudio] [--url http://localhost:11434]
+agenthead local check <model>
+agenthead local warm <model>
+```
+
+`local list` shows whether the server is up, the installed models with their
+sizes, which are loaded now and the memory budget. `local check` runs the checks
+the conductor runs before a local call (server up, model installed, fits in
+memory) and exits 1 with the exact `ollama pull <model>` command when the model
+is missing. `local warm` loads the model and prints the load time; it unloads other
+models only if this one does not fit beside them. AgentHead never pulls a model. `--url` must be a
+loopback address. Limits come from the `local` section of
+`.agenthead/routing.json`. See [local models](local-models.md).
+
 ## Agent routing
 
 ```sh
@@ -105,6 +122,9 @@ store and never runs an agent or calls a model. See [agent routing](routing.md)
 for defaults, configuration, learning metrics and fallback safety. `route learn`
 writes suggested class/role preferences and their evidence; `--dry-run` writes
 nothing. `route explain` includes the benchmark data behind a learned preference.
+A choice that runs on a local model is marked `[local: ollama, $0]` and followed
+by what that means and how to check it ([local models](local-models.md)); `--json`
+lists them as `localModels`.
 
 ## Conductor
 
@@ -182,8 +202,9 @@ agenthead agents
 agenthead agents --json
 ```
 
-List Claude Code, Codex CLI, Cursor CLI and the experimental Devin API adapter
-with their local installation/authentication status. Devin reports `auth-missing`
+List Claude Code, Codex CLI, Cursor CLI, the experimental Devin API adapter and
+the Devin CLI (`devin-cli`) with their local installation/authentication status.
+`devin-cli` reads its login from `devin auth status`. Devin reports `auth-missing`
 without `DEVIN_API_KEY`. No model call or agent subprocess is made. See [conductor](conductor.md)
 for status meanings, adapter commands and the library interface.
 
