@@ -965,6 +965,11 @@ export function recordOf(line: AttemptLine, entry: GradeEntry): SwebenchRecord {
     inputTokens: attempt.inputTokens,
     cachedTokens: attempt.cachedTokens,
     cacheWriteTokens: attempt.cacheWriteTokens,
+    ...(attempt.cacheWriteTokensByTtl
+      ? { cacheWriteTokensByTtl: attempt.cacheWriteTokensByTtl }
+      : {}),
+    uncachedInputTokens:
+      attempt.inputTokens - attempt.cachedTokens - attempt.cacheWriteTokens,
     outputTokens: attempt.outputTokens,
     wallTimeMs: attempt.wallTimeMs,
     ...(entry.infra_failure ? { infraFailure: true } : {}),
@@ -989,6 +994,16 @@ export function recordOf(line: AttemptLine, entry: GradeEntry): SwebenchRecord {
             ? { planOverdraft: conductor.planOverdraft }
             : {}),
           calls: conductor.calls.map((call) => ({
+            ...(call.usageMetadata
+              ? { usageMetadata: call.usageMetadata }
+              : {}),
+            ...(call.promptFingerprint
+              ? { promptFingerprint: call.promptFingerprint }
+              : {}),
+            ...(call.costLowerBound ? { costLowerBound: true as const } : {}),
+            ...(call.reportedCostUsd === undefined
+              ? {}
+              : { reportedCostUsd: call.reportedCostUsd }),
             role: call.role,
             round: call.round,
             tokens: call.tokens,
@@ -998,6 +1013,15 @@ export function recordOf(line: AttemptLine, entry: GradeEntry): SwebenchRecord {
                   inputTokens: call.usage.inputTokens,
                   cachedTokens: call.usage.cachedTokens,
                   cacheWriteTokens: call.usage.cacheWriteTokens,
+                  ...(call.usage.cacheWriteTokensByTtl
+                    ? {
+                        cacheWriteTokensByTtl: call.usage.cacheWriteTokensByTtl,
+                      }
+                    : {}),
+                  uncachedInputTokens:
+                    call.usage.inputTokens -
+                    call.usage.cachedTokens -
+                    call.usage.cacheWriteTokens,
                   outputTokens: call.usage.outputTokens,
                 }
               : {}),

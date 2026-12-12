@@ -1,4 +1,9 @@
-import type { LocalCallMetrics } from "@agenthead/conductor";
+import type { CacheWriteTokensByTtl } from "@agenthead/core";
+import type {
+  PromptFingerprint,
+  UsageMetadata,
+  LocalCallMetrics,
+} from "@agenthead/conductor";
 import type { PackRecord } from "./context.js";
 import type { Configuration } from "./runner.js";
 import {
@@ -27,6 +32,8 @@ export interface SwebenchRecord {
   inputTokens: number;
   cachedTokens: number;
   cacheWriteTokens: number;
+  cacheWriteTokensByTtl?: CacheWriteTokensByTtl;
+  uncachedInputTokens?: number;
   outputTokens: number;
   wallTimeMs: number;
   /** The harness could not run the instance (build or infrastructure failure). */
@@ -58,6 +65,12 @@ export interface SwebenchRecord {
     inputTokens?: number;
     cachedTokens?: number;
     cacheWriteTokens?: number;
+    cacheWriteTokensByTtl?: CacheWriteTokensByTtl;
+    uncachedInputTokens?: number;
+    usageMetadata?: UsageMetadata;
+    promptFingerprint?: PromptFingerprint;
+    costLowerBound?: true;
+    reportedCostUsd?: number;
     outputTokens?: number;
     /** Present on a fix call that was asked to resume the implementer's session. */
     session?: {
@@ -100,6 +113,9 @@ const callKind = (call: {
 
 /** The cache's share of a series' input, and what a resolved task cost in tokens. */
 export interface CacheSummary {
+  cacheWriteTokensByTtl: CacheWriteTokensByTtl;
+  /** Ratios calculated from incomplete usage are not themselves bounds. */
+  usageLowerBound: boolean;
   /** Cache reads over input tokens (input includes reads and writes). Null with no input. */
   cacheReadShare: number | null;
   /** Cache writes over input tokens. */
@@ -108,7 +124,7 @@ export interface CacheSummary {
   cacheReadShareByCall: Record<CallKind, number | null>;
   /** Input plus output tokens of every attempt, over resolved attempts; null with none resolved. */
   tokensPerResolved: number | null;
-  /** The same without cache reads, which cost a tenth of an uncached input token: the tokens that were paid for at full or write price. */
+  /** Diagnostic excluding reads; reads are paid work at the model-specific rate. */
   newTokensPerResolved: number | null;
 }
 
@@ -176,6 +192,7 @@ export interface TaskTotals {
   resolved: number;
   verified: number;
   cost: number;
+  costLowerBound?: true;
 }
 
 export interface SeriesSummary {
@@ -225,6 +242,7 @@ export interface SeriesSummary {
 }
 
 export interface PairedDifference {
+  costLowerBound?: true;
   treatment: string;
   control: string;
   /** Instances present in both series. */
@@ -260,6 +278,23 @@ export interface SwebenchReport {
 
 const seriesKey = (r: SwebenchRecord) => `${r.label}/${r.arm}`;
 
+const isUsageLowerBound = (r: SwebenchRecord) =>
+  !!(
+    r.costEstimated ||
+    r.calls?.some(
+      (c) => c.usageLowerBound || c.timedOut || c.usageSource === "estimated",
+    )
+  );
+const isCostLowerBound = (r: SwebenchRecord) =>
+  !!(
+    r.costEstimated ||
+    r.costLowerBound ||
+    (r.cacheWriteTokens > 0 &&
+      (!r.cacheWriteTokensByTtl || r.cacheWriteTokensByTtl.unknown > 0)) ||
+    isUsageLowerBound(r) ||
+    r.calls?.some((c) => c.costLowerBound)
+  );
+
 function groupTasks(records: readonly SwebenchRecord[]): TaskTotals[] {
   const by = new Map<string, TaskTotals>();
   for (const r of records) {
@@ -273,6 +308,7 @@ function groupTasks(records: readonly SwebenchRecord[]): TaskTotals[] {
     };
     task.ran++;
     task.cost += r.cost;
+    if (isCostLowerBound(r)) task.costLowerBound = true;
     if (isCounted(r)) {
       task.attempts++;
       task.resolved += isCredited(r) ? 1 : 0;
@@ -326,9 +362,7 @@ export function summarizeSeries(
       (r) => r.stoppedOnBudget && isCredited(r),
     ).length,
     unverifiedPatches: records.filter((r) => r.unverifiedPatch).length,
-    costLowerBoundAttempts: records.filter(
-      (r) => r.costEstimated || r.costLowerBound,
-    ).length,
+    costLowerBoundAttempts: records.filter((r) => isCostLowerBound(r)).length,
     resolveRate: attempts ? resolved / attempts : 0,
     resolveRateCi: clusteredBootstrap(tasks, (s) =>
       ratio(sum(s, "resolved"), sum(s, "attempts")),
@@ -407,7 +441,16 @@ function summarizeCache(
       return [kind, all > 0 ? read / all : null];
     }),
   ) as Record<CallKind, number | null>;
+  const ttl: CacheWriteTokensByTtl = { "5m": 0, "1h": 0, unknown: 0 };
+  for (const r of records) {
+    const partition = r.cacheWriteTokensByTtl;
+    for (const key of ["5m", "1h", "unknown"] as const)
+      ttl[key] +=
+        partition?.[key] ?? (key === "unknown" ? r.cacheWriteTokens : 0);
+  }
   return {
+    cacheWriteTokensByTtl: ttl,
+    usageLowerBound: records.some(isUsageLowerBound),
     cacheReadShare: ratio(sumOf("cachedTokens"), input) ?? null,
     cacheWriteShare: ratio(sumOf("cacheWriteTokens"), input) ?? null,
     cacheReadShareByCall: byCall,
@@ -527,6 +570,13 @@ export function pairedDifference(
   return {
     treatment,
     control,
+    ...(records.some(
+      (r) =>
+        (seriesKey(r) === treatment || seriesKey(r) === control) &&
+        isCostLowerBound(r),
+    )
+      ? { costLowerBound: true as const }
+      : {}),
     tasks: pairs.length,
     unequalAttemptTasks: pairs.filter(({ t, c }) => t.attempts !== c.attempts)
       .length,
@@ -616,6 +666,12 @@ export function buildSwebenchReport(
   };
 }
 
+const labelBound = (value: string, bound: boolean, label = "lower bound") =>
+  bound && value !== "n/a" ? `${value} (${label})` : value;
+const seriesCost = (s: SeriesSummary, value: string) =>
+  labelBound(value, s.costLowerBoundAttempts > 0);
+const seriesUsage = (s: SeriesSummary, value: string) =>
+  labelBound(value, s.cache.usageLowerBound, "lower-bound usage");
 const usd = (v: number | null) => (v === null ? "n/a" : `$${v.toFixed(4)}`);
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 const interval = (ci: Interval, format: (v: number) => string) =>
@@ -668,6 +724,8 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
   lines.push(
     "Resolved comes only from the official SWE-bench harness, run locally in Docker. Cost is priced from reported usage and counts every attempt run. Attempts is every attempt except those the harness could not run (infrastructure failures); a harness error and a contaminated attempt count as unresolved.",
     "",
+    "Legacy records priced cache writes at the 5-minute rate, and Claude Code writes 1-hour caches, so their costs are understated.",
+    "",
     "## Results by series",
     "",
     "| Series | Tasks | Attempts | Resolved | Rate | 95% CI | Cost | Cost per resolved | 95% CI | Cost per verified | Pareto |",
@@ -675,7 +733,7 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
   );
   for (const s of report.series)
     lines.push(
-      `| ${s.series} | ${s.tasks} | ${s.attempts} | ${s.resolved} | ${pct(s.resolveRate)} | ${interval(s.resolveRateCi, pct)} | ${usd(s.totalCost)} | ${usd(s.costPerResolved)} | ${interval(s.costPerResolvedCi, usd)} | ${usd(s.costPerVerifiedSuccess)} | ${s.pareto ? "yes" : ""} |`,
+      `| ${s.series} | ${s.tasks} | ${s.attempts} | ${s.resolved} | ${pct(s.resolveRate)} | ${interval(s.resolveRateCi, pct)} | ${seriesCost(s, usd(s.totalCost))} | ${seriesCost(s, usd(s.costPerResolved))} | ${seriesCost(s, interval(s.costPerResolvedCi, usd))} | ${seriesCost(s, usd(s.costPerVerifiedSuccess))} | ${s.costLowerBoundAttempts ? "unknown (lower-bound cost)" : s.pareto ? "yes" : ""} |`,
     );
   const flagged = report.series.filter(
     (s) => s.contaminated || s.errors || s.infraFailures,
@@ -704,7 +762,7 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
       ...local.map((s) => {
         const l = s.local!;
-        return `| ${s.series} | ${l.calls} | ${l.failedCalls} | ${l.inputTokens} | ${l.outputTokens} | ${(l.loadMs / 1000).toFixed(1)} | ${(l.generationMs / 1000).toFixed(1)} | ${l.tokensPerSecond ?? "n/a"} | ${usd(l.cloudCost)} | $0.0000 | ${usd(l.equivalentCloudCost)} |`;
+        return `| ${s.series} | ${l.calls} | ${l.failedCalls} | ${seriesUsage(s, String(l.inputTokens))} | ${seriesUsage(s, String(l.outputTokens))} | ${(l.loadMs / 1000).toFixed(1)} | ${(l.generationMs / 1000).toFixed(1)} | ${seriesUsage(s, String(l.tokensPerSecond ?? "n/a"))} | ${seriesCost(s, usd(l.cloudCost))} | $0.0000 | ${seriesUsage(s, usd(l.equivalentCloudCost))} |`;
       }),
       "",
       "Tokens per second is output tokens over each call's wall time with model load and queueing taken out; an agent's own tool time is inside it, so it understates the model's decode speed. The equivalent cloud cost prices the local tokens at the pricing file's reference rate; it is what the same tokens would have cost, not money spent.",
@@ -734,10 +792,20 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
       "| Run | Tasks | Unequal attempts | Resolve rate difference (pp) | 95% CI | Cost per resolved change | 95% CI |",
       "| --- | ---: | ---: | ---: | --- | ---: | --- |",
     );
-    for (const p of report.paired)
-      lines.push(
-        `| ${p.treatment.replace(/\/agenthead$/, "")} | ${p.tasks} | ${p.unequalAttemptTasks} | ${signed(p.resolveRateDiffPp)} | ${interval(p.resolveRateDiffCi, (v) => signed(v))} | ${p.costPerResolvedChangePct === null ? "n/a" : `${signed(p.costPerResolvedChangePct)}%`} | ${interval(p.costPerResolvedChangeCi, (v) => `${signed(v)}%`)} |`,
+    for (const p of report.paired) {
+      const bound = report.series.some(
+        (s) =>
+          (s.series === p.treatment || s.series === p.control) &&
+          s.costLowerBoundAttempts > 0,
       );
+      lines.push(
+        `| ${p.treatment.replace(/\/agenthead$/, "")} | ${p.tasks} | ${p.unequalAttemptTasks} | ${signed(p.resolveRateDiffPp)} | ${interval(p.resolveRateDiffCi, (v) => signed(v))} | ${labelBound(p.costPerResolvedChangePct === null ? "n/a" : `${signed(p.costPerResolvedChangePct)}%`, bound, "lower-bound costs")} | ${labelBound(
+          interval(p.costPerResolvedChangeCi, (v) => `${signed(v)}%`),
+          bound,
+          "lower-bound costs",
+        )} |`,
+      );
+    }
   }
   if (report.paired.some((p) => p.unequalAttemptTasks))
     lines.push(
@@ -763,18 +831,18 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
     (a, b) => a.meanCostPerAttempt - b.meanCostPerAttempt,
   ))
     lines.push(
-      `| ${s.series} | ${usd(s.meanCostPerAttempt)} | ${pct(s.resolveRate)} | ${s.pareto ? "yes" : ""} |`,
+      `| ${s.series} | ${seriesCost(s, usd(s.meanCostPerAttempt))} | ${pct(s.resolveRate)} | ${s.costLowerBoundAttempts ? "unknown (lower-bound cost)" : s.pareto ? "yes" : ""} |`,
     );
   lines.push(
     "",
     "## Tokens and time",
     "",
-    "| Series | Input | Cached | Cache write | Output | Wall time (s) |",
-    "| --- | ---: | ---: | ---: | ---: | ---: |",
+    "| Series | Input | Cached | Cache write | Write 5m | Write 1h | Write unknown | Uncached input | Output | Wall time (s) |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   );
   for (const s of report.series)
     lines.push(
-      `| ${s.series} | ${s.inputTokens} | ${s.cachedTokens} | ${s.cacheWriteTokens} | ${s.outputTokens} | ${(s.wallTimeMs / 1000).toFixed(1)} |`,
+      `| ${s.series} | ${seriesUsage(s, String(s.inputTokens))} | ${seriesUsage(s, String(s.cachedTokens))} | ${seriesUsage(s, String(s.cacheWriteTokens))} | ${seriesUsage(s, String(s.cache.cacheWriteTokensByTtl["5m"]))} | ${seriesUsage(s, String(s.cache.cacheWriteTokensByTtl["1h"]))} | ${seriesUsage(s, String(s.cache.cacheWriteTokensByTtl.unknown))} | ${seriesUsage(s, String(s.inputTokens - s.cachedTokens - s.cacheWriteTokens))} | ${seriesUsage(s, String(s.outputTokens))} | ${(s.wallTimeMs / 1000).toFixed(1)} |`,
     );
   const share = (v: number | null) => (v === null ? "n/a" : pct(v));
   const count = (v: number | null) =>
@@ -783,15 +851,15 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
     "",
     "## Cache and tokens per resolved",
     "",
-    "Input includes cache reads and writes, so the read share is reads over input. Tokens per resolved is every attempt's input plus output over the resolved attempts; the second figure leaves out cache reads. The share by call is over the calls that recorded their usage (the implementer's first call apart from its fix rounds).",
+    "Cache reads are observed, paid work at the model-specific read price. Session reuse and local hash/timing candidates do not prove a provider cache hit or its miss cause. Input includes cache reads and writes, so the read share is reads over input. Tokens per resolved is every attempt's input plus output over the resolved attempts; the second figure leaves out cache reads. The share by call is over the calls that recorded their usage (the implementer's first call apart from its fix rounds).",
     "",
-    "| Series | Cache read share | Cache write share | Plan | Implement | Fix | Verify | Tokens per resolved | Without cache reads |",
+    "| Series | Observed cache read share | Cache write share | Plan | Implement | Fix | Verify | Tokens per resolved | Without cache reads |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   );
   for (const s of report.series) {
     const by = s.cache.cacheReadShareByCall;
     lines.push(
-      `| ${s.series} | ${share(s.cache.cacheReadShare)} | ${share(s.cache.cacheWriteShare)} | ${share(by.plan)} | ${share(by.implement)} | ${share(by.fix)} | ${share(by.verify)} | ${count(s.cache.tokensPerResolved)} | ${count(s.cache.newTokensPerResolved)} |`,
+      `| ${s.series} | ${seriesUsage(s, share(s.cache.cacheReadShare))} | ${seriesUsage(s, share(s.cache.cacheWriteShare))} | ${seriesUsage(s, share(by.plan))} | ${seriesUsage(s, share(by.implement))} | ${seriesUsage(s, share(by.fix))} | ${seriesUsage(s, share(by.verify))} | ${seriesUsage(s, count(s.cache.tokensPerResolved))} | ${seriesUsage(s, count(s.cache.newTokensPerResolved))} |`,
     );
   }
   const withSessions = report.series.filter((s) => s.sessions);
@@ -835,7 +903,7 @@ export function renderSwebenchMarkdown(report: SwebenchReport): string {
   );
   for (const t of report.tasks)
     lines.push(
-      `| ${t.instanceId} | ${keys.map((k) => `${t.results[k]!.resolved}/${t.results[k]!.attempts}, ${usd(t.results[k]!.cost)}`).join(" | ")} |`,
+      `| ${t.instanceId} | ${keys.map((k) => `${t.results[k]!.resolved}/${t.results[k]!.attempts}, ${labelBound(usd(t.results[k]!.cost), !!t.results[k]!.costLowerBound)}`).join(" | ")} |`,
     );
   lines.push(
     "",

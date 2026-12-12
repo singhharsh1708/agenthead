@@ -853,7 +853,8 @@ describe("session reuse and prompt order", () => {
       resumed: true,
       differenced: true,
     });
-    expect(attempt.costLowerBound).toBeUndefined();
+    // This fixture reports aggregate writes without their retention.
+    expect(attempt.costLowerBound).toBe(true);
     expect(attempt.inputTokens).toBe(5 * 125);
   }, 30_000);
 

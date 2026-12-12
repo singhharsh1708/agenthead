@@ -12,6 +12,7 @@ export {
   type CommandAdapterOptions,
   type RunOptions,
   type RunResult,
+  type UsageMetadata,
   type SessionHandle,
   type VerifierSandbox,
 } from "./adapters.js";
@@ -40,6 +41,8 @@ export {
 export { copyCodexAuth, credentials, preserveAuth } from "./codex-auth.js";
 export {
   differenceUsage,
+  fingerprintPrompt,
+  type PromptFingerprint,
   object,
   parseCodexUsage,
   parseClaudeUsage,

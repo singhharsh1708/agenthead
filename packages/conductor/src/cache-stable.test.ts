@@ -293,6 +293,24 @@ describe("implementer session reuse", () => {
     expect(resumed).toContain("The worktree is as you left it");
     expect(resumed).not.toContain("FULL-PACK-MARKER");
     expect(resumed).not.toContain("Plan: fix the value.");
+    const firstFingerprint = summary.attempts[1]!.promptFingerprint!;
+    expect(firstFingerprint.segments.map((segment) => segment.name)).toEqual([
+      "cwd",
+      "task",
+      "plan",
+      "shared",
+      "instruction",
+      "tail",
+    ]);
+    expect(calls[3]!.resume?.promptFingerprint).toEqual(firstFingerprint);
+    expect(summary.attempts[3]!.promptFingerprint?.firstChangedSegment).toBe(
+      "instruction",
+    );
+    expect(
+      JSON.stringify(
+        summary.attempts.map((attempt) => attempt.promptFingerprint),
+      ),
+    ).not.toContain("FULL-PACK-MARKER");
     const fix = summary.attempts[3]!;
     expect(fix.session).toEqual({
       requested: true,

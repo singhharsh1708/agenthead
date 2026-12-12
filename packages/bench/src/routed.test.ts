@@ -197,6 +197,7 @@ describe("routed conductor benchmark", () => {
       const plan = attempt.conductor!.calls.find((c) => c.role === "plan")!;
       expect(plan.outputChars).toBe(attempt.conductor!.planChars);
       expect(attempt.costEstimated).toBeUndefined();
+      // These OpenAI-style tables have one write price, defaulting to input.
       expect(attempt.costLowerBound).toBeUndefined();
     }
   });

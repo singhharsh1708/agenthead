@@ -166,7 +166,7 @@ export function localLines(summary: RunSummary): string[] {
   return [
     ...(summary.costBreakdown
       ? [
-          `Spend (USD): cloud ${summary.costBreakdown.cloudUsd ?? "unknown (no rates for a cloud model; pass --pricing)"}; local 0; equivalent cloud cost of the local tokens ${summary.costBreakdown.equivalentCloudUsd === undefined ? "n/a (no reference rate: give a local model a reference rate in --pricing or set local.referenceModel)" : `${summary.costBreakdown.equivalentCloudUsd} at ${summary.costBreakdown.reference}`}`,
+          `Spend (USD): cloud ${summary.costBreakdown.cloudUsd ?? "unknown (no rates for a cloud model; pass --pricing)"}${summary.costLowerBound ? " (lower bound)" : ""}; local 0; equivalent cloud cost of the local tokens ${summary.costBreakdown.equivalentCloudUsd === undefined ? "n/a (no reference rate: give a local model a reference rate in --pricing or set local.referenceModel)" : `${summary.costBreakdown.equivalentCloudUsd} at ${summary.costBreakdown.reference}`}`,
         ]
       : []),
     ...(summary.local
@@ -354,7 +354,7 @@ export async function conductorRun(
       [
         `${summary.status.toUpperCase()}: ${summary.reason}`,
         `Task: ${summary.taskId}`,
-        `Fix rounds: ${summary.fixRounds}/${maxRounds}; tokens: ${summary.tokensUsed}/${summary.budgetTokens}${summary.estimatedUsage ? " (includes estimates)" : ""}`,
+        `Fix rounds: ${summary.fixRounds}/${maxRounds}; tokens: ${summary.tokensUsed}/${summary.budgetTokens}${summary.usageLowerBound ? " (lower-bound usage)" : ""}${summary.estimatedUsage ? " (includes estimates)" : ""}`,
         ...(summary.planOverdraft
           ? [
               `Plan used ${summary.planOverdraft.planTokens} of ${summary.budgetTokens} tokens, past its share; because of --implement-reserve the budget was raised to ${summary.planOverdraft.effectiveBudgetTokens}`,
@@ -362,7 +362,9 @@ export async function conductorRun(
           : []),
         ...(summary.cost === undefined
           ? []
-          : [`Estimated cost (USD): ${summary.cost}`]),
+          : [
+              `Estimated cost (USD): ${summary.cost}${summary.costLowerBound ? " (lower bound)" : ""}`,
+            ]),
         ...localLines(summary),
         ...(summary.repro
           ? [

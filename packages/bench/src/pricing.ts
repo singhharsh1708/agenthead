@@ -1,5 +1,7 @@
 export {
   calculateCost,
+  calculateCostEstimate,
+  type CacheWriteTokensByTtl,
   equivalentCost,
   localRates,
   parsePricingTable,

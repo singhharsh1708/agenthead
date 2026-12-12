@@ -1,3 +1,4 @@
+import { calculateCost, parsePricingTable } from "@agenthead/core";
 import {
   executablePath,
   writeNodeExecutable,
@@ -1263,10 +1264,11 @@ describe("Claude session resume (fake binary only)", () => {
     const args = (await recordings()).args;
     expect(args).not.toContain("--no-session-persistence");
     expect(args).not.toContain("--resume");
-    // The first call is billed its own usage, as before.
+    // The first call includes side calls in the session total.
     expect(out.usage).toEqual({
-      inputTokens: 2 + 40398,
-      outputTokens: 3,
+      inputTokens: 41572,
+      outputTokens: 17,
+      cacheWriteTokensByTtl: { "5m": 0, "1h": 40398, unknown: 0 },
       cachedTokens: 0,
       cacheWriteTokens: 40398,
     });
@@ -1278,11 +1280,136 @@ describe("Claude session resume (fake binary only)", () => {
         outputTokens: 17,
         cachedTokens: 0,
         cacheWriteTokens: 40398,
+        cacheWriteTokensByTtl: { "5m": 0, "1h": 40398, unknown: 0 },
       },
       costUsd: r1.total_cost_usd,
     });
+    expect(
+      calculateCost(out.usage!, {
+        input: 0.1,
+        output: 0.5,
+        cached: 0.01,
+        cacheWrite1h: 0.2,
+      }),
+    ).toBeCloseTo(r1.total_cost_usd, 12);
+    expect(out.costUsd).toBe(r1.total_cost_usd);
     expect(out.usageDifferenced).toBeUndefined();
     expect(out.resumeEvent).toBeUndefined();
+  });
+
+  it("reconciles fresh t1 modelUsage including side calls to the CLI cost", async () => {
+    const t1 = await fixture("t1");
+    const prices = parsePricingTable(
+      JSON.parse(
+        await readFile(
+          new URL(
+            "../../../bench-results/prices/claude-5-5.json",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      ),
+    );
+    await fake(record + emit(t1));
+    const out = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+    });
+    expect(out.usage?.cacheWriteTokensByTtl).toEqual({
+      "5m": 0,
+      "1h": 24948,
+      unknown: 0,
+    });
+    expect(calculateCost(out.usage!, prices["claude-haiku-5-5"]!)).toBeCloseTo(
+      0.00639733,
+      12,
+    );
+    expect(calculateCost(out.usage!, prices["claude-haiku-5-5"]!)).toBeCloseTo(
+      t1.total_cost_usd,
+      12,
+    );
+  });
+
+  it("reads the real cortex camelCase totals and differences their TTL partition exactly", async () => {
+    const event = await fixture("cortex-resume");
+    const initial = structuredClone(event);
+    for (const model of Object.values(initial.modelUsage)) {
+      Object.assign(model, {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: 0,
+        cacheCreationEphemeral5mInputTokens: 0,
+        cacheCreationEphemeral1hInputTokens: 0,
+      });
+    }
+    delete initial.usage;
+    initial.total_cost_usd = 0;
+    await fake(record + emit(initial));
+    const adapter = new ClaudeAgentAdapter({ binary, env });
+    const first = await adapter.run({ prompt: "task", cwd, keepSession: true });
+    await fake(record + emit(event));
+    const out = await adapter.run({
+      prompt: "feedback",
+      cwd,
+      resume: first.session,
+    });
+    expect(out.session?.usage?.cacheWriteTokensByTtl).toEqual({
+      "5m": 0,
+      "1h": 20607,
+      unknown: 0,
+    });
+    // Own usage has only 7,351 writes. Getting all 20,607 with known TTL
+    // requires the exact cumulative-partition branch, not the own-usage fallback.
+    expect(out.usage?.cacheWriteTokensByTtl).toEqual({
+      "5m": 0,
+      "1h": 20607,
+      unknown: 0,
+    });
+    expect(out.usageDifferenced).toBe(true);
+    expect(out.usageLowerBound).toBeUndefined();
+  });
+
+  it("reads snake_case TTL partitions in modelUsage as well", async () => {
+    const event = await fixture("cortex-resume");
+    for (const model of Object.values(event.modelUsage)) {
+      Object.assign(model, {
+        cache_creation: {
+          ephemeral_5m_input_tokens: 0,
+          ephemeral_1h_input_tokens: model.cacheCreationInputTokens,
+        },
+      });
+      Reflect.deleteProperty(model, "cacheCreationEphemeral5mInputTokens");
+      Reflect.deleteProperty(model, "cacheCreationEphemeral1hInputTokens");
+    }
+    await fake(record + emit(event));
+    const out = await new ClaudeAgentAdapter({ binary, env }).run({
+      prompt: "task",
+      cwd,
+    });
+    expect(out.usage?.cacheWriteTokensByTtl).toEqual({
+      "5m": 0,
+      "1h": 20607,
+      unknown: 0,
+    });
+  });
+
+  it("does not report zero cost when a resumed session has no usage growth", async () => {
+    const event = await fixture("t1");
+    await fake(record + emit(event));
+    const adapter = new ClaudeAgentAdapter({ binary, env });
+    const first = await adapter.run({ prompt: "task", cwd, keepSession: true });
+    delete event.usage;
+    await fake(record + emit(event));
+    const out = await adapter.run({
+      prompt: "feedback",
+      cwd,
+      resume: first.session,
+    });
+    expect(out.usage).toBeUndefined();
+    expect(out.costUsd).toBeUndefined();
+    expect(out.usageDifferenced).toBe(true);
+    expect(out.usageLowerBound).toBe(true);
   });
 
   it("is non-persistent and returns no session unless asked, as before", async () => {
@@ -1293,6 +1420,7 @@ describe("Claude session resume (fake binary only)", () => {
     });
     expect((await recordings()).args).toContain("--no-session-persistence");
     expect(out.session).toBeUndefined();
+    expect(out.usage?.inputTokens).toBe(41572);
   });
 
   it("resumes by exact id, never --last, and counts the session's growth (real r1 to r2)", async () => {
@@ -1312,11 +1440,20 @@ describe("Claude session resume (fake binary only)", () => {
       outputTokens: 3,
       cachedTokens: 26833,
       cacheWriteTokens: 15771,
+      cacheWriteTokensByTtl: { "5m": 0, "1h": 15771, unknown: 0 },
     });
     expect(out.costUsd).toBeCloseTo(
       0.011629730000000001 - 0.008205500000000001,
       12,
     );
+    expect(
+      calculateCost(out.usage!, {
+        input: 0.1,
+        output: 0.5,
+        cached: 0.01,
+        cacheWrite1h: 0.2,
+      }),
+    ).toBeCloseTo(out.costUsd!, 12);
     // The next resume subtracts r2's session totals.
     expect(out.session).toMatchObject({
       id: r2.session_id,
@@ -1366,6 +1503,7 @@ describe("Claude session resume (fake binary only)", () => {
       outputTokens: 165,
       cachedTokens: 143892,
       cacheWriteTokens: 762,
+      cacheWriteTokensByTtl: { "5m": 0, "1h": 762, unknown: 0 },
     });
     expect(out.usageDifferenced).toBe(true);
     expect(out.usageLowerBound).toBeUndefined();
@@ -1425,12 +1563,14 @@ describe("Claude session resume (fake binary only)", () => {
     const out = await resume(r1, bare);
     expect(out.usage).toEqual({
       inputTokens: 42606,
+      uncachedInputTokens: 2,
       outputTokens: 3,
       cachedTokens: 26833,
       cacheWriteTokens: 15771,
+      cacheWriteTokensByTtl: { "5m": 0, "1h": 15771, unknown: 0 },
     });
     expect(out.usageDifferenced).toBeUndefined();
-    expect(out.usageLowerBound).toBeUndefined();
+    expect(out.usageLowerBound).toBe(true);
     expect(out.session?.usage).toBeUndefined();
   });
 
@@ -1450,9 +1590,11 @@ describe("Claude session resume (fake binary only)", () => {
     expect(out.usageDifferenced).toBeUndefined();
     expect(out.usage).toEqual({
       inputTokens: 42606,
+      uncachedInputTokens: 2,
       outputTokens: 3,
       cachedTokens: 26833,
       cacheWriteTokens: 15771,
+      cacheWriteTokensByTtl: { "5m": 0, "1h": 15771, unknown: 0 },
     });
   });
 
@@ -1460,6 +1602,61 @@ describe("Claude session resume (fake binary only)", () => {
     const [r1, r2] = [await fixture("r1"), await fixture("r2")];
     const out = await resume(r1, { ...r2, session_id: "other-session" });
     expect(out.resumed).toBe(false);
+  });
+
+  it("keeps a half-failed cumulative result as a labelled delta", async () => {
+    const [first, event] = [await fixture("r1"), await fixture("r2")];
+    await fake(record + emit(event) + "process.exitCode = 1;");
+    const out = await new ClaudeAgentAdapter({
+      binary,
+      env,
+      cliVersion: "fixture-1",
+    }).run({
+      prompt: "feedback",
+      cwd,
+      model: "haiku",
+      resume: {
+        id: first.session_id,
+        usage: totalsOf(first),
+        costUsd: first.total_cost_usd,
+      },
+    });
+    expect(out.exitCode).toBe(1);
+    expect(out.usageLowerBound).toBe(true);
+    expect(out.usage?.inputTokens).toBe(42606);
+    expect(out.costUsd).toBeCloseTo(
+      event.total_cost_usd - first.total_cost_usd,
+      12,
+    );
+    expect(out.usageMetadata).toMatchObject({
+      provider: "anthropic",
+      exactModels: Object.keys(event.modelUsage),
+      cliVersion: "fixture-1",
+      priceTableDate: null,
+    });
+  });
+
+  it("labels a CLI-declared partial failure even with a successful process exit", async () => {
+    const [first, event] = [await fixture("r1"), await fixture("r2")];
+    const out = await resume(first, { ...event, is_error: true });
+    expect(out.exitCode).toBe(0);
+    expect(out.usage?.inputTokens).toBe(42606);
+    expect(out.usageLowerBound).toBe(true);
+  });
+
+  it("never subtracts an unrelated session and labels missing usage", async () => {
+    const [first, event] = [await fixture("r1"), await fixture("r2")];
+    const unrelated = await resume(first, { ...event, session_id: "other" });
+    expect(unrelated.usageDifferenced).toBeUndefined();
+    expect(unrelated.costUsd).toBeUndefined();
+    expect(unrelated.usageLowerBound).toBe(true);
+    const missing = await resume(first, {
+      type: "result",
+      session_id: first.session_id,
+    });
+    expect(missing.usage).toBeUndefined();
+    expect(missing.usageLowerBound).toBe(true);
+    expect(missing.session?.usage).toBeUndefined();
   });
 
   it("refuses an id that could be read as an option", async () => {
@@ -1527,7 +1724,7 @@ describe("differenceUsage", () => {
       expect(differenceUsage(own, before, now)).toEqual({
         usage: own,
         differenced: false,
-        lowerBound: false,
+        lowerBound: true,
       });
   });
 
@@ -1537,7 +1734,7 @@ describe("differenceUsage", () => {
       usage: u(90, 30, 150, 50),
       costUsd: 0.5,
     });
-    expect(out).toEqual({ usage: own, differenced: false, lowerBound: false });
+    expect(out).toEqual({ usage: own, differenced: false, lowerBound: true });
   });
 
   it("falls back to usage when clamping would put the cache above the input", () => {

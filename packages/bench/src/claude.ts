@@ -30,8 +30,13 @@ export const CLAUDE_MAX_RETRIES = 2;
 const MAX_TOOL_RESULT_BYTES = 100_000;
 const MAX_LISTED_FILES = 2_000;
 
-const price = (rates: Required<Omit<Rates, "reference">>) =>
-  Object.freeze(rates);
+const price = (rates: Rates & Required<Pick<Rates, "cacheWrite">>) =>
+  Object.freeze({
+    ...rates,
+    cacheWrite5m: rates.cacheWrite,
+    cacheWrite1h: rates.input * 2,
+    priceTableDate: "2026-12-04",
+  });
 
 /**
  * Claude API list prices in USD per million tokens, for standard, global
@@ -40,7 +45,7 @@ const price = (rates: Required<Omit<Rates, "reference">>) =>
  * https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-04.
  */
 export const claudePricing: Readonly<
-  Record<string, Readonly<Required<Omit<Rates, "reference">>>>
+  Record<string, Readonly<Rates & Required<Pick<Rates, "cacheWrite">>>>
 > = Object.freeze({
   "claude-sonnet-5-5": price({
     input: 2,
@@ -77,7 +82,7 @@ export const claudePricing: Readonly<
 /** Built-in prices for a supported model, or undefined. */
 export function claudeRates(
   model: string,
-): Required<Omit<Rates, "reference">> | undefined {
+): (Rates & Required<Pick<Rates, "cacheWrite">>) | undefined {
   return Object.hasOwn(claudePricing, model)
     ? { ...claudePricing[model]! }
     : undefined;
@@ -453,7 +458,8 @@ export class ClaudeAgentAdapter implements AgentAdapter {
     context: AttemptContext,
   ): Promise<Usage> {
     let requested = false;
-    const usage: Required<Omit<Usage, "reasoningTokens">> = {
+    const usage: Usage &
+      Required<Pick<Usage, "cacheWriteTokens" | "unreportedCost">> = {
       inputTokens: 0,
       cachedTokens: 0,
       cacheWriteTokens: 0,
@@ -483,7 +489,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
   async #loop(
     prompt: string,
     context: AttemptContext,
-    usage: Required<Omit<Usage, "reasoningTokens">>,
+    usage: Usage & Required<Pick<Usage, "cacheWriteTokens" | "unreportedCost">>,
   ): Promise<void> {
     const { config } = context;
     if (!claudeRates(config.model))
@@ -585,10 +591,15 @@ export class ClaudeAgentAdapter implements AgentAdapter {
         inputTokens: promptTokens,
         cachedTokens: cacheRead,
         cacheWriteTokens: cacheWrite,
+        cacheWriteTokensByTtl,
       } = parseClaudeUsage(reported);
       usage.inputTokens += promptTokens;
       usage.cachedTokens += cacheRead;
       usage.cacheWriteTokens += cacheWrite;
+      usage.cacheWriteTokensByTtl ??= { "5m": 0, "1h": 0, unknown: 0 };
+      for (const key of ["5m", "1h", "unknown"] as const)
+        usage.cacheWriteTokensByTtl[key] +=
+          cacheWriteTokensByTtl?.[key] ?? (key === "unknown" ? cacheWrite : 0);
       usage.outputTokens += reported.output_tokens;
       context.recordRequest({
         turn,
@@ -596,6 +607,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
         inputTokens: promptTokens,
         cachedTokens: cacheRead,
         cacheWriteTokens: cacheWrite,
+        ...(cacheWriteTokensByTtl ? { cacheWriteTokensByTtl } : {}),
         outputTokens: reported.output_tokens,
         unreportedCost: 0,
       });

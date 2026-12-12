@@ -8,13 +8,22 @@
       "input": 2,
       "cacheWrite": 2.5,
       "cached": 0.1,
-      "output": 10
-    }
+      "output": 10,
+      "cacheWrite5m": 2.5,
+      "cacheWrite1h": 4,
+      "priceTableDate": "2026-12-04"
+    },
+    "cacheWrite5m": 0,
+    "cacheWrite1h": 0,
+    "priceTableDate": "2026-12-04"
   },
   "claude-sonnet-5-5": {
     "input": 2,
     "cacheWrite": 2.5,
     "cached": 0.1,
-    "output": 10
+    "output": 10,
+    "cacheWrite5m": 2.5,
+    "cacheWrite1h": 4,
+    "priceTableDate": "2026-12-04"
   }
 }

@@ -551,12 +551,17 @@ export class RoutedAgentAdapter implements AgentAdapter {
       cachedTokens: 0,
       cacheWriteTokens: 0,
       reasoningTokens: 0,
+      cacheWriteTokensByTtl: { "5m": 0, "1h": 0, unknown: 0 },
     };
     for (const call of calls) {
       usage.inputTokens += call.usage.inputTokens;
       usage.outputTokens += call.usage.outputTokens;
       usage.cachedTokens += call.usage.cachedTokens;
       usage.cacheWriteTokens! += call.usage.cacheWriteTokens;
+      for (const key of ["5m", "1h", "unknown"] as const)
+        usage.cacheWriteTokensByTtl![key] +=
+          call.usage.cacheWriteTokensByTtl?.[key] ??
+          (key === "unknown" ? call.usage.cacheWriteTokens : 0);
       usage.reasoningTokens! += call.usage.reasoningTokens ?? 0;
     }
     const result = { ...usage, conductor };

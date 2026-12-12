@@ -3129,8 +3129,9 @@ local choice falls back to the next choice for the role; the next attempt has
 (totals) and `costBreakdown` (`cloudUsd`, `localUsd` always 0, and
 `equivalentCloudUsd` at the reference rate when there is one). `cost` counts a
 local call as 0. A call whose agent reports its own cost (the Devin CLI) adds
-that as `reportedCostUsd`; when a call has neither a rate nor a reported cost,
-`cost` is absent rather than 0. See [local models](https://singhharsh1708.github.io/agenthead/local-models.html).
+that as `reportedCostUsd`; Claude's `total_cost_usd` is never used as a cost.
+When a call has neither a rate nor a Devin-reported cost, `cost` is absent
+rather than 0. See [local models](https://singhharsh1708.github.io/agenthead/local-models.html).
 
 ## Limits and results
 
@@ -4765,14 +4766,19 @@ call alone, but `modelUsage` and `total_cost_usd` for the whole session (measure
 real calls; `packages/conductor/src/__fixtures__/claude-resume` holds them). The
 adapter stores each call's session totals and bills a resumed call the current
 `modelUsage` totals minus the stored ones, never less than the call's own `usage` in
-any field. That includes the small side call `modelUsage` carries and any subagent
-tokens, so it can over-count slightly but not under-count. Its cost is the session
-cost now minus the previous one. Without `modelUsage` (an older CLI), or if a session
-total fell, `usage` is taken as it is and nothing is subtracted. `usageLowerBound` is
-set only when neither source gives usage, and makes the attempt's cost a lower bound.
-The first call of a kept session is billed its own `usage`, as every call was before,
-so that call's side-call tokens (about 1.2k input and 15 output on Haiku) are not
-counted. Each run directory also keeps the first resumed call's result event
+any field. That includes side calls and subagents. Missing or falling session totals,
+falling cost, inconsistent counters and half-failed outputs are labelled lower bounds;
+the call's own usage is retained when available. A missing or zero-input report falls
+back to a visible-text estimate, never an invented free call. Fresh calls use the
+initial `modelUsage` session total, including side-model calls,
+for consistency with resumed calls; this deliberately shifts first-call token counts
+slightly from the older `usage` count. The provider's cost field is stored
+per call as `reportedCostUsd`: a confirmed resume uses only the increase in
+`total_cost_usd`, never the whole conversation's cost. These are separately labelled
+reported estimates, not invoices, and Claude
+estimates never replace pricing-table costs. Without a pricing table the conductor
+omits total cost. A resumed call with no usage growth also omits its reported cost.
+Each run directory also keeps the first resumed call's result event
 (`resume-event.json`) so a paid run shows the real field shapes for the model it used;
 the workflow uploads it. Only usage and shape fields are kept: no reply text, no denied
 tool inputs (`permission_denials` is reduced to a count) and no other fields.
@@ -4798,6 +4804,74 @@ share of plan, first implement, fix and verify calls apart, tokens per resolved 
 session counts (fix calls, reuse requested, confirmed, differenced, lower bound), and
 the pack counts (sent, mean tokens, stopped on). `swebench report` prints them in
 "Cache and tokens per resolved", "Session reuse" and "Pack size" tables.
+
+**TTL-aware usage and pricing.** Input still includes uncached input, cache reads
+and cache writes. New records retain `uncachedInputTokens` and partition writes in
+`cacheWriteTokensByTtl` (`5m`, `1h`, `unknown`). Claude's `modelUsage` uses
+`cacheCreationEphemeral5mInputTokens` / `cacheCreationEphemeral1hInputTokens`;
+`usage.cache_creation` uses `ephemeral_5m_input_tokens` / `ephemeral_1h_input_tokens`.
+Both forms are parsed. Missing retention is unknown; a local
+clock never assigns a write's TTL. Pricing entries may supply `cacheWrite5m`,
+`cacheWrite1h` and `priceTableDate` alongside the legacy `cacheWrite`. For example:
+
+```json
+{
+  "example-model": {
+    "input": 2,
+    "output": 10,
+    "cached": 0.1,
+    "cacheWrite": 2.5,
+    "cacheWrite5m": 2.5,
+    "cacheWrite1h": 4,
+    "priceTableDate": "2026-12-04"
+  }
+}
+```
+
+These are example USD rates per million tokens. Use the rates for your exact model
+and provider. Core's `calculateCostEstimate` returns `cost` and `lowerBound`.
+Known 5-minute writes use `cacheWrite5m ?? cacheWrite`, and known 1-hour writes use
+`cacheWrite1h ?? cacheWrite` (the scalar defaults to input). Falling back for 1-hour
+writes carries a lower-bound flag. Unknown retention uses the cheaper TTL price,
+falling back to the scalar for missing rates, and carries a bound when TTL affects
+price or the 1-hour rate is missing. A table with a single scalar write price equal
+to input, such as OpenAI, does not raise a TTL bound. Bundled Claude tables include
+5-minute writes at 1.25 times input, 1-hour writes at twice input and the 2026-12-04
+revision; local rates remain zero. `calculateCost` remains the numeric API.
+Reasoning is part of output and is never
+charged twice. Reads remain paid work at the supplied model's read rate, including
+in cost per success; "without cache reads" is only a token diagnostic.
+
+Per-call `usageMetadata` records provider, CLI-reported exact model identifiers,
+requested model, CLI version and price-table date. Unknown values are explicit
+(`null`, or an empty exact-model list); a requested alias is not an exact model.
+Adapters can take a known `cliVersion`, or retain a version reported in CLI output.
+The price-table date is the supplied table's revision, never the run date.
+
+Per-call `promptFingerprint` stores only SHA-256 hashes, byte lengths and segment
+names for AgentHead's rendered prompt and working directory. A session cursor keeps
+the previous fingerprint, the first changed segment and elapsed time. `withinTtl`
+records strict local 5-minute and 1-hour timing windows. This is an explanation
+candidate, not an observed cache hit, predicted savings or proof of why the provider
+missed: CLI instructions, tools and other provider-owned prefixes are not visible.
+No prompt text is saved by this telemetry. AgentHead does not upgrade TTLs, pad prompts
+or send keepalives. Native adapters expose no per-call retention control.
+
+SWE-bench tables separate writes by TTL and show observed cache-read share. Every
+cost column affected by incomplete usage or retention is labelled; token columns
+and ratios derived from incomplete usage say "lower-bound usage" (the ratios
+are not themselves mathematical bounds). JSON keeps the bound flags as well.
+Ordinary benchmark and conductor reports carry these flags too. Saved records with
+cache writes and a missing TTL split or positive unknown writes are labelled
+"lower bound" even without saved flags. Legacy records priced cache writes at the
+5-minute rate, and Claude Code writes 1-hour caches, so their costs are understated.
+
+The mixed-TTL, cumulative/reset/missing/half-failed session fixtures and mocked TTL
+boundary checks run offline. The issue #226 live paired smoke (10 tasks, both arms)
+has not been run; no new provider-spend reconciliation or tolerance claim is made.
+The separate real-CLI capture test runs when Claude is installed, using loopback
+capture servers without a model call. Usage regression tests use repository fixtures
+and fake executables, including a saved cortex resume event, without host CLI access.
 
 **Comparing on one seed.** Run the workflow twice with the same `sample`, `seed` and
 `repeats` and different `pack_size` or `reuse_session`. The label carries the
