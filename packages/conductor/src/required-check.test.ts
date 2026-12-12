@@ -258,7 +258,19 @@ it("digests source only twice per gate and captures each copy's baseline once", 
     node('console.log("2 passed")'),
   ]);
   expect(summary.status).toBe("ship");
-  expect(digest.mock.calls.filter(([path]) => path === cwd)).toHaveLength(2);
+  // Resolve both sides: Windows reports the same folder under its 8.3 short name.
+  // The copies are gone by now, so a path that no longer exists is kept as is.
+  const resolved = (path: string) => {
+    try {
+      return realpathSync.native(path);
+    } catch {
+      return path;
+    }
+  };
+  const source = resolved(cwd);
+  expect(
+    digest.mock.calls.filter(([path]) => resolved(String(path)) === source),
+  ).toHaveLength(2);
   // The executor reuses these baselines; afterDigest remains observational data.
   expect(digest.mock.calls).toHaveLength(4);
 });
