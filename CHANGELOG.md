@@ -9,6 +9,39 @@
   budget, a relevant doc no longer keeps a pack alive when everything else kept
   in full is a file the task names; AgentHead then says to read those files.
 
+- Local models and Devin CLI: follow-ups from review (issue #243).
+  - Devin step costs. A per-step `cost_usd` is now held to the same rule as
+    `final_metrics`: finite and not negative. `1e309` (Infinity) or a negative step
+    cost, with or without tokens, makes the summed cost unknown instead of being
+    kept; so does a sum that overflows.
+  - Ollama tag aliases. In the independence key a local model with no tag means
+    `:latest`, so `qwen3` and `qwen3:latest` are one reviewer and cannot verify each
+    other; `qwen3:8b` and `qwen3` stay different. A registry port
+    (`localhost:5000/lib/qwen3`) is not read as a tag.
+  - Devin planner config. `--config` replaces only the user config file; the repo's
+    `.devin/config.json` still loads (read from the installed binary, not from a
+    logged-in run), and Devin has no read-only permission mode. A planner or other
+    read-only Devin call now runs in a throwaway copy of the workspace: no top-level
+    `.devin`, `.claude`, `.windsurf`, `.mcp.json`, `opencode.json`,
+    `.cursor/mcp.json` or `.codex/hooks.json` (any letter
+    case, links included; planners lose `.devin/rules` guidance), copied with
+    copy-on-write cloning where available (about 4 s on a 28,000-file, 1 GB
+    repository on APFS), counted in the call's timeout, cancellable, and deleted
+    afterwards. The copy is the isolation boundary, not a promise that no repo file
+    (`CLAUDE.md`, `.codex`, `.cursor`) can influence Devin. A planner that changes
+    a file in the copy now fails the call, with git or without; absolute paths of
+    the copy in its plan point back at the real workspace.
+  - Local-call failures. `model_not_pulled` also recognises Codex's "pull model
+    manifest: file does not exist" and Claude Code's "There's an issue with the
+    selected model"; `server_down` also recognises Claude Code's older "Connection
+    error." Both stay linear-time.
+  - Tests. The local Claude settings-redirect guard (`--setting-sources ""` plus the
+    call's own environment) is now covered with a fake `claude` on every CI runner,
+    with a control showing the fake does follow a settings file when the flag is
+    missing; the real-`claude` test still runs where it is installed.
+  - Docs. The benchmark's team mode compares agent and model names
+    case-insensitively ([Benchmarks](docs/benchmarks.md)).
+
 - Local models and the Devin CLI. A routing target may set `provider: "ollama"` or
   `"lmstudio"` (and an optional loopback `baseUrl`) with agent `codex` or
   `claude-code` and a local model name, so the conductor can plan, implement or
@@ -72,8 +105,8 @@ normal|smart --process-model in-process [--config <empty>] [--sandbox] [--model]
     agent runs in-process so a timeout kills it. Usage, turns and the reply come
     from the ATIF export; cost is the pricing entry's estimate or the export's
     positive reported cost, and absent otherwise: a reported 0 on a call that used
-    tokens is treated as not reported, never $0. The export format and what
-    `--config` replaces were not verified against a logged-in CLI.
+    tokens is treated as not reported, never $0. The export format was not verified
+    against a logged-in CLI.
 
 - Bench and conductor: make the pack pay for itself on SWE-bench (issues #222, #208).
   The 20-task Claude team run resolved the same with and without the pack but the

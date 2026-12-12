@@ -986,25 +986,55 @@ say login is not confirmed.)
 Flags used, confirmed against `devin --help` (devin 3000.17.16) and the
 [command reference](https://docs.devin.ai/cli/reference/commands):
 
-| Flag                              | Why                                                                                                                                                 |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-p`                              | Non-interactive print mode, run in the workspace directory.                                                                                         |
-| `--prompt-file <file>`            | The prompt, in a private file outside the worktree, never on the command line.                                                                      |
-| `--respect-workspace-trust false` | Print mode cannot show the trust prompt and fails in an untrusted directory.                                                                        |
-| `--permission-mode normal`        | Planner: edits and commands prompt, and print mode cannot answer, so it cannot edit.                                                                |
-| `--permission-mode smart`         | Implementer and verifier: workspace edits are auto-approved, safe commands run.                                                                     |
-| `--process-model in-process`      | Runs the agent inside the command, so a timeout kills it. By default Devin uses a shared background daemon that would outlive the call.             |
-| `--config <empty file>`           | Planner only: a temporary `{}` config instead of your user config, so an `allow` rule or default `permission_mode` there cannot let a planner edit. |
-| `--sandbox`                       | On macOS (Seatbelt, no setup). Elsewhere off unless configured; Devin refuses to start if it cannot build the sandbox.                              |
-| `--model <model>`                 | Omitted for the model name `default`, so Devin uses its own default.                                                                                |
-| `--export <path>`                 | Writes the conversation in ATIF after each turn: usage, turns and the reply.                                                                        |
+| Flag                              | Why                                                                                                                                                                                                      |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-p`                              | Non-interactive print mode, run in the workspace directory.                                                                                                                                              |
+| `--prompt-file <file>`            | The prompt, in a private file outside the worktree, never on the command line.                                                                                                                           |
+| `--respect-workspace-trust false` | Print mode cannot show the trust prompt and fails in an untrusted directory.                                                                                                                             |
+| `--permission-mode normal`        | Planner: edits and commands prompt, and print mode cannot answer, so it cannot edit.                                                                                                                     |
+| `--permission-mode smart`         | Implementer and verifier: workspace edits are auto-approved, safe commands run.                                                                                                                          |
+| `--process-model in-process`      | Runs the agent inside the command, so a timeout kills it. By default Devin uses a shared background daemon that would outlive the call.                                                                  |
+| `--config <empty file>`           | Planner only: a temporary `{}` config instead of your user config, so an `allow` rule or default `permission_mode` there cannot let a planner edit (the repo's own config is removed by the copy below). |
+| `--sandbox`                       | On macOS (Seatbelt, no setup). Elsewhere off unless configured; Devin refuses to start if it cannot build the sandbox.                                                                                   |
+| `--model <model>`                 | Omitted for the model name `default`, so Devin uses its own default.                                                                                                                                     |
+| `--export <path>`                 | Writes the conversation in ATIF after each turn: usage, turns and the reply.                                                                                                                             |
 
 `DEVIN_MODEL`, `DEVIN_PERMISSION_MODE` and `DEVIN_SANDBOX` are removed from the
-child's environment so the flags decide. What `--config` replaces was not verified
-against a logged-in CLI: the docs list project files (`.devin/config.json`,
-`.devin/config.local.json`) and a system policy file as separate layers, and those
-may still apply to a planner. The backstop is the conductor's own check: a planner
-that changed any file fails the call and the run falls back, as for every planner.
+child's environment so the flags decide.
+
+`--config <PATH>` replaces only the user config file (`~/.config/devin/config.json`):
+the help text inside the Devin binary (3000.17.16) says "Override the default user
+config file", and the same binary loads the project's `.devin/config.json` and
+`.devin/config.local.json` as separate layers ("Loaded project config from ...").
+That was read from the installed binary, not shown by a logged-in run, so
+AgentHead does not rely on `--config` alone. Devin also has no read-only
+permission mode (`devin --help` lists normal, accept-edits, smart, dangerous and
+autonomous), and it imports other tools' files as well (`CLAUDE.md`,
+`.claude/settings`, `.codex/config.toml`, `.cursor/rules`).
+
+So the isolation boundary for a planner (and any read-only call) is a throwaway
+copy of the workspace, not a flag:
+
+- The copy holds the tracked and unignored files of a Git checkout, or every file
+  but `node_modules` and `.git` otherwise. Files are cloned where the filesystem
+  can (copy-on-write on APFS), and links are recreated as links.
+- Any top-level `.devin`, `.claude`, `.windsurf`, `.mcp.json` or `opencode.json`,
+  and `.cursor/mcp.json` and `.codex/hooks.json`, is left out, in any letter case and even if it is a link,
+  so a repo's Devin config, hooks, Claude settings and MCP servers (commands
+  Devin would start) are not there. This also drops `.devin/rules` and
+  `.devin/skills` guidance for planners. Other repo files that Devin imports
+  (`CLAUDE.md`, `.codex`, `.cursor/rules`) are still in the copy: it is not a
+  guarantee that no repo file can influence Devin.
+- An edit the planner makes lands in the copy, never in your worktree. The copy
+  is snapshotted before and after, so a planner that changed or added any file
+  (apart from what Devin keeps in its own `.devin` or `.claude`) fails the call
+  with the file names in stderr, and the run falls back as for any planner that
+  edits. This works with or without git.
+- Absolute paths of the copy in the plan are rewritten to your workspace path.
+- Copying counts against the call's timeout, stops when the call is cancelled and
+  the copy is deleted on every path out. On a 28,000-file, 1 GB repository on APFS
+  the copy and its cleanup took about 4 s; other filesystems copy bytes and are
+  slower.
 
 Route to it with a target whose model is a Devin model name or `default`:
 
@@ -2483,7 +2513,10 @@ the model name alone: `qwen3:1.7b` through Codex on Ollama, through Claude Code
 on Ollama, or through Codex on LM Studio is the same reviewer, and routing
 refuses it (`No independent verifier available`) in `agenthead route`, `run` and
 the benchmark's team mode. Give the verifier a different local model, or a cloud
-model. The two local models are never run at once: AgentHead loads one, runs its
+model. A model name without a tag means `:latest`, as in Ollama, so `qwen3` and
+`qwen3:latest` are the same reviewer, while `qwen3:8b` and `qwen3` are different
+weights and may review each other. Names are compared case-insensitively. The
+two local models are never run at once: AgentHead loads one, runs its
 calls, and loads the other for the review, unloading the first only if both do
 not fit in memory together. (`--agent single` in the benchmark is the explicit
 self-verification control, not a verified run.)
@@ -4311,8 +4344,10 @@ tasks, isolated hidden checks, cold-cache prompts, pricing and reports.
 Both `--agent team --routing <file>` and `--agent single --routing <file>`
 execute conductor's `runTask`: plan, implement, fresh verification, and up to
 two fix rounds. Team uses core's `routeTask` with fixed role preferences and
-requires a different agent/model for verification. Single maps every role to
-the same agent/model. **Single uses self-verification by the same model in a
+requires a different agent/model for verification; agent and model names are
+compared case-insensitively, so `Codex`/`GPT-6.1-sol` and `codex`/`gpt-6.1-sol`
+are the same reviewer. Single maps every role to the same agent/model, compared
+the same way. **Single uses self-verification by the same model in a
 separate fresh call**, with no resumed implementation conversation. Both
 verifiers run in disposable repository copies; their edits are discarded.
 Normal conductor runs still require an independent verifier.

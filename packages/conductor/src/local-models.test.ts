@@ -295,6 +295,53 @@ describe("the server and its models", () => {
     expect(Date.now() - start).toBeLessThan(500);
   });
 
+  it.each([
+    "Error: pull model manifest: file does not exist",
+    "ERROR: Pull Model Manifest: File Does Not Exist\n",
+    "There's an issue with the selected model (qwen3:1.7b). It may not exist or you may not have access to it.",
+    "There\u2019s an issue with the selected model (qwen3:1.7b).",
+  ])("reads %j as a model that is not pulled", (text) => {
+    expect(classifyLocalFailure(text)).toBe("model_not_pulled");
+  });
+
+  it.each([
+    "fatal: could not pull manifest: network is unreachable",
+    "pull model: ok\nmanifest: file does exist",
+    "There is an issue with the build, selected files differ",
+    "There's an issue with the selected file (src/a.ts)",
+    "the selected model is fine",
+  ])("does not read %j as a model that is not pulled", (text) => {
+    expect(classifyLocalFailure(text)).toBeUndefined();
+  });
+
+  it("reads Claude Code's 'Connection error.' as the server being down, and nothing near it", () => {
+    expect(classifyLocalFailure("API Error: Connection error.")).toBe(
+      "server_down",
+    );
+    expect(classifyLocalFailure("Connection error.")).toBe("server_down");
+    for (const text of [
+      "Connection error",
+      "Connection errors.",
+      "ConnectionError.",
+      "connection error.",
+      "no Connection error: retrying",
+      "Connection  error.",
+    ])
+      expect(classifyLocalFailure(text), text).toBeUndefined();
+  });
+
+  it("stays linear on long text for the new patterns", () => {
+    const start = Date.now();
+    for (const unit of [
+      "There's an issue ",
+      "pull model manifest: ",
+      "Connection error ",
+      "Connection ",
+    ])
+      classifyLocalFailure(unit.repeat(50_000));
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+
   it("honours memoryMarginGb", async () => {
     const fake = await server({
       models: [{ name: "mid:14b", size: 17 * GIB }],

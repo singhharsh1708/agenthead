@@ -118,7 +118,10 @@ the model name alone: `qwen3:1.7b` through Codex on Ollama, through Claude Code
 on Ollama, or through Codex on LM Studio is the same reviewer, and routing
 refuses it (`No independent verifier available`) in `agenthead route`, `run` and
 the benchmark's team mode. Give the verifier a different local model, or a cloud
-model. The two local models are never run at once: AgentHead loads one, runs its
+model. A model name without a tag means `:latest`, as in Ollama, so `qwen3` and
+`qwen3:latest` are the same reviewer, while `qwen3:8b` and `qwen3` are different
+weights and may review each other. Names are compared case-insensitively. The
+two local models are never run at once: AgentHead loads one, runs its
 calls, and loads the other for the review, unloading the first only if both do
 not fit in memory together. (`--agent single` in the benchmark is the explicit
 self-verification control, not a verified run.)

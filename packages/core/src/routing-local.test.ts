@@ -319,6 +319,29 @@ describe("routing with local targets", () => {
         independenceKey({ agent: "codex", model: "qwen3:1.7b" }),
       );
     });
+
+    it("treats a missing tag as :latest, so qwen3 and qwen3:latest are one reviewer", () => {
+      const key = (model: string, provider: "ollama" | "lmstudio" = "ollama") =>
+        independenceKey(local("codex", provider, model));
+      expect(key("qwen3")).toBe(key("qwen3:latest"));
+      expect(key("QWEN3")).toBe(key("qwen3:Latest"));
+      expect(key("qwen3", "lmstudio")).toBe(key("qwen3:latest", "ollama"));
+      // A registry port is not a tag.
+      expect(key("localhost:5000/lib/qwen3")).toBe(
+        key("localhost:5000/lib/qwen3:latest"),
+      );
+      // A different tag is different weights.
+      expect(key("qwen3:8b")).not.toBe(key("qwen3"));
+      expect(key("qwen3:8b")).not.toBe(key("qwen3:latest"));
+      expect(key("qwen3:8b")).toBe(key("qwen3:8B"));
+      expect(key("localhost:5000/lib/qwen3")).not.toBe(key("qwen3"));
+    });
+
+    it("leaves a cloud target's key alone", () => {
+      expect(independenceKey({ agent: "codex", model: "qwen3" })).not.toBe(
+        independenceKey({ agent: "codex", model: "qwen3:latest" }),
+      );
+    });
   });
 
   it("finds local targets and the models an agent needs", () => {

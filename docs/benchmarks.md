@@ -267,8 +267,10 @@ tasks, isolated hidden checks, cold-cache prompts, pricing and reports.
 Both `--agent team --routing <file>` and `--agent single --routing <file>`
 execute conductor's `runTask`: plan, implement, fresh verification, and up to
 two fix rounds. Team uses core's `routeTask` with fixed role preferences and
-requires a different agent/model for verification. Single maps every role to
-the same agent/model. **Single uses self-verification by the same model in a
+requires a different agent/model for verification; agent and model names are
+compared case-insensitively, so `Codex`/`GPT-6.1-sol` and `codex`/`gpt-6.1-sol`
+are the same reviewer. Single maps every role to the same agent/model, compared
+the same way. **Single uses self-verification by the same model in a
 separate fresh call**, with no resumed implementation conversation. Both
 verifiers run in disposable repository copies; their edits are discarded.
 Normal conductor runs still require an independent verifier.

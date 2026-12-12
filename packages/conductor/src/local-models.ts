@@ -245,6 +245,10 @@ const modelNotFound = (text: string): boolean => {
   return (
     lower.includes("no such model") ||
     lower.includes("unknown model") ||
+    // Codex, for a model --oss cannot find in the server's library.
+    lower.includes("pull model manifest: file does not exist") ||
+    // Claude Code, for a model the endpoint does not serve. Either apostrophe.
+    /there.s an issue with the selected model/.test(lower) ||
     // On one line, and "model" as a word rather than part of a path or name
     // (src/model.ts): a failure of the agent's own work is not a missing model.
     lower
@@ -267,7 +271,10 @@ export function classifyLocalFailure(
     /\b(?:ECONNREFUSED|ENOTFOUND)\b/.test(text) ||
     /connection refused|error sending request|failed to connect|fetch failed|Unable to connect|is not responding|Cannot reach|No running (?:Ollama|LM Studio)/i.test(
       text,
-    )
+    ) ||
+    // Older Claude Code wording when it cannot reach the server; a backstop,
+    // case-sensitive and with its full stop so prose like "no connection errors" stays out.
+    /\bConnection error\./.test(text)
   )
     return "server_down";
   if (modelNotFound(text)) return "model_not_pulled";
