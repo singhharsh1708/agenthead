@@ -24,6 +24,7 @@ const readline = require('node:readline');
 const mode = process.argv[2];
 fs.writeFileSync('pid', String(process.pid));
 if (mode === 'version') { console.log('0.2.0'); process.exit(0); }
+if (mode === 'dev-version') { console.log('0.3.0+dev'); process.exit(0); }
 if (mode === 'bad-version') { console.log('secret bad version'); process.exit(0); }
 if (mode === 'exit') process.exit(1);
 if (mode === 'huge') process.stdout.write('x'.repeat(1024 * 1024 + 1));
@@ -90,6 +91,11 @@ it("accepts only successful semantic-version output", async () => {
   await expect(
     probeProcess(launch("bad-version"), root, "version", 2000),
   ).rejects.toThrow("valid response");
+});
+it("accepts the +dev build marker that main carries after a release", async () => {
+  expect(await probeProcess(launch("dev-version"), root, "version", 2000)).toBe(
+    "0.3.0+dev",
+  );
 });
 
 it("resolves npm Windows shims without a shell and refuses arbitrary batch scripts", async () => {

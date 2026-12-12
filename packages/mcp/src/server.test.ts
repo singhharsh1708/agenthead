@@ -139,6 +139,16 @@ describe("agenthead-mcp over stdio", () => {
 
   use(fresh);
 
+  it("reports the package version, build marker included, as its server version", () => {
+    const manifest = JSON.parse(
+      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+    ) as { version: string };
+    expect(client.getServerVersion()).toMatchObject({
+      name: "agenthead",
+      version: manifest.version,
+    });
+  });
+
   describe("defensive security", () => {
     it("serves scope and findings as untrusted data and refuses out-of-scope scans", async () => {
       const scope = await call(client, "security_scope");

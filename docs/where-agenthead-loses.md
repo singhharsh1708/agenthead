@@ -140,8 +140,8 @@ from. Go, Rust and Java are planned and not built
 
 AgentHead adds text to the agent's context before any pack is built. The Claude
 Code skill is 5,441 bytes, about 1,300 tokens by AgentHead's own estimate, and the
-MCP server registers 23 tools whose descriptions the client loads
-([MCP tools](mcp.md)). The pack itself adds to the first prompt: adaptive-run input
+MCP server registers 23 tools on `main` (22 in v0.3.0) whose descriptions the
+client loads ([MCP tools](mcp.md)). The pack itself adds to the first prompt: adaptive-run input
 tokens rose 5.5% and the pilot's 98.6%. The cold runs sent fewer input tokens
 (-6.2%, -35.6% and -25.3%), but that is a measured outcome of three runs, not a
 guarantee.

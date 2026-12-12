@@ -39,6 +39,8 @@ exclude it from every verification call.
 
 ## Devin CLI (local)
 
+> **Unreleased.** On main, not in v0.3.0, the latest release. The Devin API adapter above is in v0.3.0.
+
 The official [Devin CLI](https://docs.devin.ai/cli) is a second, separate agent,
 `devin-cli`, that AgentHead runs as a local process in the workspace. Keep the API
 adapter above for the remote flow; `devin-cli` needs no `DEVIN_API_KEY` and no

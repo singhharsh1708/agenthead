@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Releases: attach the tarballs and `SHA256SUMS` every time (issue #192). The
+  v0.2.0 release was published with no files because nothing in the repository
+  built or attached them; that was done by hand afterwards. A new
+  `release.yml` workflow runs when a release is published, builds the six
+  `agenthead-*-X.Y.Z.tgz` files and `SHA256SUMS` from the tag with
+  `scripts/release-assets.mjs`, uploads them, and fails unless all seven are on
+  the release. It refuses a tag whose packages are not at that exact version.
+  `scripts/backfill-release-assets.mjs <tag>` rebuilds them for an existing tag
+  in a clean worktree and prints the `gh release upload` command without
+  uploading. For v0.2.0 it reproduces the attached `SHA256SUMS` byte for byte.
+
+- Versions: `main` now reports `0.3.0+dev`, not `0.3.0` (issue #193), so
+  `agenthead --version` tells `main` from the release, and the docs mark what
+  is on `main` only as **Unreleased**. `agenthead-mcp` now reports the package
+  version as its MCP server version instead of a hard-coded string, and
+  `doctor` accepts a `+build` suffix in a version.
+
 - Fix `ingest --kind doc` causing oversized packs when documentation contains
   requirement wording (#215). Ordinary packs now compress, excerpt or omit docs
   to fit the text budget, preserving recovery of the full document. Security

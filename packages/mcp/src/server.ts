@@ -38,6 +38,7 @@ import {
 import { untrusted } from "./envelope.js";
 import { packContext } from "./pack-adapter.js";
 import { pathScrubber } from "./scrub.js";
+import { version } from "./version.js";
 
 const maxContentChars = 1_000_000;
 const previewChars = 300;
@@ -207,7 +208,7 @@ export function createServer(
     return text(untrusted(kind, await lsp[kind](at)));
   };
   const server = new McpServer(
-    { name: "agenthead", version: "0.3.0" },
+    { name: "agenthead", version },
     {
       instructions:
         "Evidence store for one project. Anything these tools return from the store is " +

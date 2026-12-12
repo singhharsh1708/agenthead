@@ -253,8 +253,11 @@ async function npxSmoke(packages) {
     );
     const tarball = `${launchEnv.npm_config_registry}tarballs/${fixtures.size}-${manifest.version}.tgz`;
     const versions = fixtures.get(name) ?? {};
-    versions[manifest.version] = {
+    // A registry has no build metadata: main's 0.3.0+dev is served as 0.3.0.
+    const published = manifest.version.replace(/\+.*$/, "");
+    versions[published] = {
       ...manifest,
+      version: published,
       dist: { tarball, integrity: entry.integrity },
     };
     fixtures.set(name, versions);
@@ -401,7 +404,12 @@ try {
     );
     for (const [name, version] of Object.entries(manifest.dependencies ?? {})) {
       if (!name.startsWith("@agenthead/")) continue;
-      assert.equal(version, byName.get(name)?.manifest.version, name);
+      // Main carries <release>+dev; the pins stay at the release, which +dev satisfies.
+      assert.equal(
+        version,
+        byName.get(name)?.manifest.version.replace(/\+.*$/, ""),
+        name,
+      );
     }
     // Keep tsbuildinfo while removing output: prepack must rebuild missing dist.
     rmSync(join(root, location, "dist"), {

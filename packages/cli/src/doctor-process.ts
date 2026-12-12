@@ -99,7 +99,7 @@ export function probeProcess(
         if (
           mode === "version" &&
           child.exitCode === 0 &&
-          /^\d+\.\d+\.\d+(?:-[\w.-]+)?\s*$/.test(output)
+          /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?\s*$/.test(output)
         )
           resolve(output.trim());
         else

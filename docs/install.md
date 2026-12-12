@@ -26,7 +26,10 @@ This installs the `agenthead` and `agenthead-mcp` executables. The CLI pulls in
 `@agenthead/security` automatically. All six packages share version `0.3.0`;
 internal dependencies use that exact version. The benchmark stays source-only.
 To select this release explicitly, install `@agenthead/cli@0.3.0` and
-`@agenthead/mcp@0.3.0`.
+`@agenthead/mcp@0.3.0`. The docs site follows `main`: a build from source reports
+`0.3.0+dev` (the last release plus `+dev`), so `agenthead --version` tells a
+release from `main`. Anything marked **Unreleased** in these docs needs a build
+from source until the next release.
 
 Include npm's global binary directory in the `PATH` of your terminal and MCP
 client: `agenthead setup` writes the bare `agenthead-mcp` command into MCP configs.

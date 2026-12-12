@@ -1,6 +1,6 @@
 {
   "name": "@agenthead/security",
-  "version": "0.3.0",
+  "version": "0.3.0+dev",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -26,7 +26,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "prepack": "tsc -b --force && node ../../scripts/prepare-package.mjs"
+    "prepack": "tsc -b --force && node ../../scripts/prepare-package.mjs",
+    "prepublishOnly": "node ../../scripts/refuse-dev-publish.mjs"
   },
   "description": "Scoped local security scans, findings, audit records and verified remediation for AgentHead.",
   "keywords": [

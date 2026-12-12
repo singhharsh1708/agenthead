@@ -59,6 +59,8 @@ with omissions in the middle.
 
 ## Graph localization
 
+> **Unreleased.** On main, not in v0.3.0, the latest release.
+
 `agenthead pack --localize graph` (MCP `pack` with `localize: "graph"`, library
 `buildPack({ localize: "graph" })`) adds the code graph's localization score as a
 ranking feature for candidates that share no word with the task. It is off by
@@ -70,6 +72,8 @@ that fits whole when `--layout` is `edges` or `descending`. It composes with
 layout: localization changes the ranking, and the layout orders the result. See [graph](graph.md#localization).
 
 ## Layout
+
+> **Unreleased.** On main, not in v0.3.0, the latest release.
 
 `--layout ranked|edges|descending` (MCP and library `layout`, bench `--pack-layout`) sets
 the order of a pack's items. It never changes what is selected, how it is
@@ -188,6 +192,8 @@ the size rule; pinned non-file evidence also prevents the named-files rule.
 Passing `--budget` in the CLI, or `budget` to MCP, forces packing at that budget.
 
 ## Pack size: fill, adaptive and minimal
+
+> **Unreleased.** On main, not in v0.3.0, the latest release.
 
 `buildPack` takes a `size` option. The default, `fill`, is what `agenthead pack`
 does: add evidence in rank order until the budget is used. Two other sizes treat
