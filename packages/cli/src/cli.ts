@@ -49,8 +49,11 @@ export const help = `Usage: agenthead <command> [options]
                                           Binary evidence is not searchable or packed;
                                           recover it by the returned handle.
       --kind <kind>                       Override the evidence kind
-  pack --task "<text>" [--budget <tokens>] [--edit-context] [--layout ranked|edges|descending] [--recite] [--localize graph]
+  pack --task "<text>" [--query-file plan.md] [--budget <tokens>] [--edit-context] [--layout ranked|edges|descending] [--recite] [--localize graph]
                                           Print the evidence for a task within a token budget.
+                                          --query-file reads a plan, resolves its citations,
+                                          and re-packs task plus plan at the initial budget.
+                                          It can be used without --task. Unmeasured; off by default.
                                           The budget counts evidence text only, not the task,
                                           the headers or the omission notes. Without --budget,
                                           AgentHead sizes it from the evidence (1,000 to 4,000
@@ -99,6 +102,11 @@ export const help = `Usage: agenthead <command> [options]
                                           May spend past --budget-tokens
       --localize graph                    Give the planner ranked files and functions from the
                                           code graph (off by default; needs graph index)
+      --repack-after-plan                 Re-pack task plus plan before implementation (off by default,
+                                          unmeasured; needs ingested evidence and graph index)
+      --layout ranked|edges|descending    Layout of the refreshed implementation pack
+      --repack-iterations <n>              Positive local passes over the same plan (default 1);
+                                          requires --repack-after-plan, no extra model calls
       --agents <module>                   Override native adapters with a trusted local module;
                                           AGENTHEAD_AGENTS_MODULE also sets it. See docs/conductor-run.md.
       --require-repro                     Done needs a different model's repro test that fails

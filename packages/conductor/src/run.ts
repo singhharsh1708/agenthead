@@ -19,6 +19,7 @@ import {
   SecretFilter,
   type AvailableAgent,
   type Localization,
+  type PlanRepackEvidence,
   type RoutingChoice,
   type RoutingConfig,
   type RoutingDecision,
@@ -138,6 +139,14 @@ export type SessionReuse = "off" | "implement";
 
 export interface RunTaskOptions {
   task: string;
+  /** Rendered context for agent calls; classification and localization use task. */
+  agentTask?: string;
+  /** One-shot context to restore if local repacking fails; defaults to initial context. */
+  repackFallbackTask?: string;
+  /** Local plan retrieval, off by default and unmeasured. */
+  repackAfterPlan?: boolean;
+  /** Local passes over the same plan; default 1. No extra model calls. */
+  repackIterations?: number;
   promptOrder?: PromptOrder;
   sessionReuse?: SessionReuse;
   /**
@@ -187,6 +196,21 @@ export interface RunTaskOptions {
 }
 
 export interface RunDependencies {
+  /** Build and render a replacement context using the original task and the plan. */
+  repack?: (
+    plan: string,
+    iteration: number,
+  ) =>
+    | {
+        task: string;
+        shortTask?: string;
+        evidence: PlanRepackEvidence;
+      }
+    | Promise<{
+        task: string;
+        shortTask?: string;
+        evidence: PlanRepackEvidence;
+      }>;
   adapters: readonly AgentAdapter[];
   /** Graph localization for a task, or undefined when the graph is missing or stale. */
   localize?: (task: string) => Localization | undefined;
@@ -374,6 +398,9 @@ export interface RunSummary {
   checks?: LedgerEntry[];
   /** The graph candidates the planner was given; present only when they were. */
   localization?: Localization;
+  repacks?: PlanRepackEvidence[];
+  /** Local retrieval failed; implementation used the original one-shot context. */
+  repackFallback?: { iteration: number; reason: string };
 }
 
 const HOUSE_RULES =
@@ -421,6 +448,16 @@ export async function runTask(
   dependencies: RunDependencies,
 ): Promise<RunSummary> {
   const { task, cwd } = options;
+  const repackIterations = options.repackIterations ?? 1;
+  whole(repackIterations, 1, "repackIterations");
+  if (options.repackIterations !== undefined && !options.repackAfterPlan)
+    throw new TypeError("repackIterations requires repackAfterPlan");
+  if (options.repackAfterPlan && !dependencies.repack)
+    throw new TypeError("repackAfterPlan requires a repack provider");
+  let currentTask = options.agentTask ?? task;
+  let currentShortTask = options.shortTask;
+  const repacks: PlanRepackEvidence[] = [];
+  let repackFallback: RunSummary["repackFallback"];
   const configuredChecks = options.requiredChecks ?? [];
   for (const argv of configuredChecks)
     if (
@@ -474,7 +511,8 @@ export async function runTask(
   /** This call gets the short task, not the full one. */
   const lean = (call: TaskCall) =>
     options.shortTask !== undefined && !fullCalls.has(call);
-  const taskFor = (call: TaskCall) => (lean(call) ? options.shortTask! : task);
+  const taskFor = (call: TaskCall) =>
+    lean(call) ? currentShortTask! : currentTask;
   const promptOrder = options.promptOrder ?? "legacy";
   if (promptOrder !== "legacy" && promptOrder !== "stable")
     throw new TypeError("promptOrder must be legacy or stable");
@@ -828,6 +866,8 @@ export async function runTask(
       protection,
       ledger: storageFailure ? trustedLedger : ledgerStatus(),
       ...(localization ? { localization } : {}),
+      ...(options.repackAfterPlan ? { repacks } : {}),
+      ...(repackFallback ? { repackFallback } : {}),
     };
   }
 
@@ -2102,6 +2142,48 @@ export async function runTask(
     } catch (error) {
       if (!(error instanceof PlanSkipped)) throw error;
       plan = "";
+    }
+    if (options.repackAfterPlan && plan.trim()) {
+      for (let iteration = 1; iteration <= repackIterations; iteration++) {
+        try {
+          const next = await dependencies.repack!(plan, iteration);
+          const evidence = JSON.parse(
+            store.redact(JSON.stringify(next.evidence)),
+          ) as PlanRepackEvidence;
+          store.ledgerAdd({
+            kind: "inference",
+            task_id: taskId,
+            produced_by: "agenthead-conductor",
+            text: JSON.stringify({
+              event: "plan_repack",
+              iteration,
+              ...evidence,
+            }),
+          });
+          currentTask = next.task;
+          currentShortTask = next.shortTask ?? next.task;
+          repacks.push(evidence);
+        } catch (error) {
+          repackFallback = {
+            iteration,
+            reason: store.redact(
+              error instanceof Error ? error.message : String(error),
+            ),
+          };
+          currentTask = options.repackFallbackTask ?? options.agentTask ?? task;
+          currentShortTask = options.shortTask ?? currentTask;
+          store.ledgerAdd({
+            kind: "inference",
+            task_id: taskId,
+            produced_by: "agenthead-conductor",
+            text: JSON.stringify({
+              event: "plan_repack_fallback",
+              ...repackFallback,
+            }),
+          });
+          break;
+        }
+      }
     }
     /**
      * A call's prompt. Legacy leads with the instruction. Stable leads with what

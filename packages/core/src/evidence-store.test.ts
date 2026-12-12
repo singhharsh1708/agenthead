@@ -56,6 +56,37 @@ describe("EvidenceStore", () => {
     rmSync(project, { recursive: true, force: true, maxRetries: 10 });
   });
 
+  it.each(["query", "exact ID"])(
+    "refreshes masked legacy IDs retrieved by %s under a stricter filter",
+    (lookup) => {
+      writeFileSync(join(project, "source.ts"), "legacyanchor original");
+      const legacy = store.put({
+        ...doc,
+        id: "local-token-legacy",
+        kind: "source",
+        content: "legacyanchor original",
+        source: { type: "file", path: "source.ts", start_line: 1, end_line: 1 },
+      });
+      store.close();
+      store = new EvidenceStore(project, {
+        secretFilter: {
+          patterns: [{ type: "local-token", pattern: /local-token-[a-z]+/ }],
+        },
+      });
+      const displayed = store.get(legacy.id)!.id;
+      expect(displayed).toMatch(/^\[REDACTED:evidence-id\]:/);
+      writeFileSync(join(project, "source.ts"), "changed");
+      const records =
+        lookup === "query"
+          ? store.searchTasks(["legacyanchor"])
+          : store.searchTasks([], [displayed]);
+      expect(records).toEqual([
+        expect.objectContaining({ id: displayed, stale: true }),
+      ]);
+      expect(store.get(legacy.id)?.stale).toBe(true);
+    },
+  );
+
   it("reports evidence counts by kind and staleness", () => {
     expect(store.stats()).toEqual({ total: 0, stale: 0, byKind: {} });
     const path = join(project, "source.ts");

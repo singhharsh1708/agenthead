@@ -378,3 +378,55 @@ it("records a pack that was not sent for want of relevance, and parses the sizes
     rmSync(project, { recursive: true, force: true });
   }
 });
+
+it("keeps the initial pack byte-identical with repacking on and indexes only after planning", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bench-initial-"));
+  const workspace = join(root, "workspace");
+  mkdirSync(workspace);
+  writeFileSync(
+    join(workspace, "alpha.ts"),
+    "export const alpha = 1;\n".repeat(100),
+  );
+  writeFileSync(
+    join(workspace, "beta.ts"),
+    "export function betaSymbol() {}\n".repeat(100),
+  );
+  let store = new EvidenceStore(root);
+  try {
+    const task = { id: "same", prompt: "repair alpha" };
+    const off = await prepareContext(
+      store,
+      workspace,
+      task,
+      "agenthead",
+      300,
+      "workspace/",
+      "edges",
+    );
+    store.close();
+    rmSync(join(root, ".agenthead"), { recursive: true, force: true });
+    store = new EvidenceStore(root);
+    const on = await prepareContext(
+      store,
+      workspace,
+      task,
+      "agenthead",
+      300,
+      "workspace/",
+      "edges",
+      undefined,
+      "fixed",
+      true,
+    );
+    expect(JSON.stringify(on.pack)).toBe(JSON.stringify(off.pack));
+    expect(on.input).toBe(off.input);
+    expect(existsSync(join(workspace, ".agenthead/graph.db"))).toBe(false);
+    const next = await on.repack("Edit betaSymbol()");
+    expect(existsSync(join(workspace, ".agenthead/graph.db"))).toBe(true);
+    expect(next.pack.layout).toBe("edges");
+    expect(next.pack.localization).toBeUndefined();
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -1222,6 +1222,40 @@ agenthead ingest test.log --kind test_result
 agenthead pack --task "Fix the parser test failure" --budget 2000 --json
 ```
 
+## Query from a saved plan (Unreleased)
+
+```sh
+agenthead graph index
+agenthead pack --task "Fix the parser" --query-file plan.md --budget 2000 --json
+```
+
+`--query-file` reads a UTF-8 plan and can also be used without `--task`. The CLI
+first builds the task pack, then re-packs with task plus plan at that pack's
+budget. Plan citations expand the evidence search, including graph-resolved
+symbols that the task never named. It pins evidence the plan explicitly cites
+(code-like references) while it fits the remaining budget; excess citations rank
+normally. Repeated IDs appear once. Prose words only boost ranking. Citations
+are backtick text, paths with extensions or known paths, calls (`name(`),
+camelCase/snake_case identifiers and exact evidence IDs. Slash prose such as
+"pass/fail", dotted product names such as "Node.js", and abbreviations such as
+"e.g." are prose unless quoted or identified as a path. Retrieval queries only
+the task and code-like references, up to 32 queries, 20 matches each and 200 total candidates (including exact backtick ID
+lookups). The expanded task-plus-plan search checks each candidate source once;
+the separate one-shot task search also checks its matching sources, so a source
+can be checked twice by one command. Plans and returned graph metadata pass
+through the store secret filter before reporting. Without `--task`, the edges
+layout ends with the plan instead of an empty Task section.
+Only already ingested, fresh text evidence can be included. Missing graph data
+leaves code-like references in `plan_unresolved` and falls back to lexical
+retrieval. An empty or unreadable query file fails before packing.
+
+JSON adds `planRepack`: resolved references, `plan_unresolved`, added/dropped sent
+IDs, localization, budget, used tokens and pin overflow. `added` lists evidence
+the initial pack missed; `plan_unresolved` lists names the graph could not
+resolve. Existing task pins keep their usual overflow behavior. The same report is
+saved as inference evidence. This option is **off by default and unmeasured**;
+retrieval adds no model calls, but sending different context may change usage.
+
 ## Selection and compression
 
 The core task router uses deterministic rules for `question`, `bug_fix`,
@@ -2916,6 +2950,45 @@ targets, directories or unresolved targets are dropped.
 Agents execute with your user's access, under their own authentication.
 The conductor has no model API client and adds no npm dependencies.
 
+## Re-pack after planning (Unreleased)
+
+`agenthead run "Fix the parser" --repack-after-plan --repack-iterations 1`
+opts into local retrieval after a non-empty plan and before implementation.
+The planner receives the same task as with the option off. A task pack from
+already ingested evidence supplies the budget for retrieval after planning;
+plan paths and symbols expand those matches. Run `agenthead graph index` first to resolve
+symbols; missing graph data falls back to lexical retrieval. It does not ingest
+repository files automatically.
+
+The second query combines the original task and plan, boosts resolved files,
+and re-packs at the original evidence token budget. It pins evidence the plan explicitly
+cites (code-like references) within the remaining budget; excess citations rank
+normally and duplicate IDs are removed. Prose does not pin evidence.
+`--localize graph` enables graph localization for both planning and repacking;
+without it repacking uses the usual graph ranking without forced localization.
+`--layout ranked|edges|descending` controls the refreshed pack and prompt order.
+Classification and localization always receive the raw task.
+`--repack-iterations N` repeats local retrieval against the same plan, without
+asking the planner again; it requires `--repack-after-plan` and defaults to 1.
+An empty or skipped plan keeps the initial context. If local repacking fails after
+planning, implementation falls back to the one-shot pack; `repackFallback` and a
+`plan_repack_fallback` ledger entry record the iteration and filtered reason.
+
+The run summary's `repacks` and ledger `plan_repack` entries record resolved
+references, `plan_unresolved` (names the graph could not resolve), `added`
+and `dropped` IDs, localization and token counts. In `agenthead run`, `added`
+and `dropped` are measured against an **unsent one-shot pack**: the CLI planner
+receives no evidence pack. Implementation and later calls use the refreshed
+context. Library callers set `RunTaskOptions.repackAfterPlan` and provide `RunDependencies.repack`,
+which returns the rendered task, optional short task and retrieval evidence.
+Library callers can set `agentTask` to render initial agent context separately
+from the raw `task` used for classification and localization.
+
+This changes context quality and potentially billed input tokens. It is **off by
+default and unmeasured**. Retrieval is local and adds no model calls. The planned
+50-task × 3-repeat paid comparison has not been run. To reproduce a saved plan's
+retrieval, see [Packing](https://singhharsh1708.github.io/agenthead/packing.html#query-from-a-saved-plan-unreleased).
+
 ## Agent and routing integration
 
 The runner uses the native [agent adapters](https://singhharsh1708.github.io/agenthead/conductor.html) and core's
@@ -4472,6 +4545,50 @@ only 1.3% cheaper (95% CI -6.0% to +3.7%, no significant difference), compared
 with 17.6% cheaper on repeats 2 and 3. Read these historical figures separately from the fully cold runs below.
 They describe the earlier 2026-12-05 adaptive run, not a general saving or a
 claim about future models.
+
+## Plan retrieval comparison (Unreleased)
+
+Team and single runs accept `--repack-after-plan --repack-iterations 1`.
+This is **off by default and unmeasured**. Only the AgentHead arm changes:
+the benchmark builds the identical initial pack first, then indexes its fixture
+locally after planning and re-packs task plus plan at the initial budget. The baseline arm stays unchanged.
+`--repack-iterations N` repeats retrieval over the same plan, with no extra model
+calls. The initial pack remains in `attempt.pack`; the implementer's refreshed
+pack is recorded in `attempt.conductor.implementationPack`, and `repacks` records
+resolved/unresolved citations, added/dropped IDs and token counts. Code-like
+citations are pinned only within the remaining budget; prose only ranks. Layout
+and localization follow the run options. Different context may change billed input.
+
+`attempt.planRecall.oneShot` and `.twoStage` record file/function recall against
+grading-only labels at the same budget, and the Markdown report prints both
+arms. Fixture solution paths provide file labels automatically; library tasks
+may supply `recallGold.files` and optional `recallGold.functions`. Missing labels
+show n/a. Labels never enter retrieval or agent prompts. Success and usage
+remain those of the executed arm; measuring both packs adds no model calls.
+
+For a controlled one-shot versus two-stage comparison, the source harness
+exports `comparePlanRepacking(cases, evaluate)` and `formatRepackReport(rows)`
+from `packages/bench/src/repack.ts`. Each case supplies `id`, `repeat`, a saved
+`plan`, core `BuildPackOptions`, and grading-only `gold.files` and optional
+`gold.functions` (file/name pairs). Both arms use the same task, plan, candidate
+pool and budget. The evaluator receives only task, plan and selected pack, and
+returns checked `success` and actual `billedTokens`; labels never enter retrieval
+or the evaluator input. It may replay saved outcomes or run an implementation
+and grade it. Recreate the base workspace for each arm when evaluating edits.
+
+```ts
+const rows = await comparePlanRepacking(cases, async (input) => {
+  return evaluateImplementation(input); // { success, billedTokens }
+});
+console.log(formatRepackReport(rows));
+```
+
+The report compares gold file/function recall in the sent packs, success,
+plan-reference resolve rate and total billed tokens. Supply the same 50 tasks
+with repeats 1, 2 and 3 for the proposed study. A win requires at least five
+percentage points more recall and no lower success. Offline synthetic tests
+exercise this comparison; the paid study has **not** been run and no recall,
+success or cost improvement is claimed.
 
 ## Routed team against one model
 

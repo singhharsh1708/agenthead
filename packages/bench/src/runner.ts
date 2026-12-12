@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { rmSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
+import { packRecall, type PackRecall, type RecallGold } from "./recall.js";
 import {
   EvidenceStore,
   readToolCalls,
@@ -88,6 +89,9 @@ export interface RunConfig {
   readonly pricing?: Readonly<PricingTable>;
   readonly budgetTokens?: number;
   readonly maxRounds?: number;
+  /** Unmeasured local retrieval after the plan; default off. */
+  readonly repackAfterPlan?: boolean;
+  readonly repackIterations?: number;
   /**
    * Routed runs: wall time of each conductor role call, in ms. A role left out
    * keeps the conductor's own limit (plan and implement 300 s, verify 900 s).
@@ -277,6 +281,8 @@ export type AttemptResult = CompleteUsage & {
   /** Total time spent in scoring checks, including tool-requested checks. */
   checkWallTimeMs?: number;
   conductor?: RoutedTelemetry;
+  /** Paired retrieval recall against grading-only labels, at the same ceiling. */
+  planRecall?: { oneShot: PackRecall; twoStage: PackRecall };
   cost: number;
   wallTimeMs: number;
   passed: boolean;
@@ -340,6 +346,7 @@ export interface AttemptContext {
    * When it is a noop, AgentHead sends nothing extra and input is baseline's.
    */
   readonly pack?: ContextPack;
+  readonly repack?: Awaited<ReturnType<typeof prepareContext>>["repack"];
   /** USD left under the run's cap when this attempt started; Infinity without one. */
   readonly remainingRunBudget: number;
   /** Read archived context through core and log the recovery for this attempt. */
@@ -489,7 +496,44 @@ async function runAttempt(
       config.packLayout,
       config.localize,
       effectivePackSize(config),
+      config.repackAfterPlan,
     );
+    let implementationPack: ContextPack | undefined;
+    const repack = async (plan: string) => {
+      const next = await prepared.repack(plan);
+      implementationPack = next.pack;
+      return next;
+    };
+    const recall = async () => {
+      if (!implementationPack || !prepared.pack) return undefined;
+      let gold: RecallGold | undefined = task.recallGold;
+      if (!gold) {
+        const solution = join(
+          task.directory ?? dirname(task.fixture ?? ""),
+          "solution",
+        );
+        try {
+          const files = (
+            await readdir(solution, { recursive: true, withFileTypes: true })
+          )
+            .filter((entry) => entry.isFile())
+            .map((entry) =>
+              relative(solution, join(entry.parentPath, entry.name)).replaceAll(
+                "\\",
+                "/",
+              ),
+            );
+          gold = { files };
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          gold = { files: [] };
+        }
+      }
+      return {
+        oneShot: packRecall(prepared.pack, gold),
+        twoStage: packRecall(implementationPack, gold),
+      };
+    };
     let fileRecoveries = 0;
     let commandCalls = 0;
     const toolsOnly = config.agent === "codex" && config.mcpMode === "tools";
@@ -610,7 +654,9 @@ async function runAttempt(
       check ??= exclusive(score);
       const outcome = await check;
       timedOut = outcome === "timeout";
+      const planRecall = conductor?.repackFallback ? undefined : await recall();
       return {
+        ...(planRecall ? { planRecall } : {}),
         inputTokens,
         cachedTokens,
         cacheWriteTokens,
@@ -641,6 +687,7 @@ async function runAttempt(
           config,
           configuration,
           ...prepared,
+          ...(config.repackAfterPlan ? { repack } : {}),
           remainingRunBudget,
           recover: (handle) => evidenceStore.recover(handle, { taskId: id }),
           recordFileRead: (path) => {
@@ -811,6 +858,20 @@ export async function runTasks(
       'Context budget must be a nonnegative safe integer or "adaptive"',
     );
   }
+  if (
+    config.repackIterations !== undefined &&
+    (!Number.isSafeInteger(config.repackIterations) ||
+      config.repackIterations < 1 ||
+      !config.repackAfterPlan)
+  )
+    throw new Error(
+      "repackIterations must be positive and requires repackAfterPlan",
+    );
+  if (
+    (config.repackAfterPlan || config.repackIterations !== undefined) &&
+    !isRoutedAgent(config.agent)
+  )
+    throw new Error("Plan repacking requires team or single");
   if (config.packLayout !== undefined) parsePackLayout(config.packLayout);
   if (
     config.packSize !== undefined &&

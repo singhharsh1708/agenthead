@@ -194,6 +194,10 @@ export interface BuildPackOptions {
   graphSignals?: GraphSignals;
   /** Explicit change roots; otherwise change tasks use the task's graph anchors. */
   changedFiles?: readonly string[];
+  /** Explicit evidence citations, kept in full like other pins. */
+  pinnedIds?: readonly string[];
+  /** Disable inferred pins when the caller has already selected and budgeted them. */
+  automaticPins?: boolean;
   /** Lead with pinned failing tests and source files, including their exact recorded line ranges. */
   includeEditContext?: boolean;
   /**
@@ -273,6 +277,15 @@ export interface ContextPack {
   positions: PackPosition[];
   /** Present only with an adaptive or minimal size: what was kept and why. */
   stop?: PackStop;
+}
+
+// Symbol metadata survives adapter spreads without changing serialized packs.
+const packPins = Symbol("original task pins");
+export function packPinnedIds(pack: ContextPack): readonly string[] {
+  return (
+    (pack as ContextPack & { [packPins]?: readonly string[] })[packPins] ??
+    pack.positions.filter((p) => p.role === "pinned").map((p) => p.id)
+  );
 }
 
 interface Candidate {
@@ -597,6 +610,8 @@ export function buildPack({
   store,
   graphSignals,
   changedFiles,
+  pinnedIds,
+  automaticPins = true,
   includeEditContext = false,
   localize,
   layout = DEFAULT_PACK_LAYOUT,
@@ -687,8 +702,10 @@ export function buildPack({
       pinned: false,
     };
     candidate.pinned =
-      (taskClass === "security_review" && retention[record.kind] === 1) ||
-      isPinned(candidate, names);
+      (pinnedIds?.includes(record.id) ?? false) ||
+      (automaticPins &&
+        ((taskClass === "security_review" && retention[record.kind] === 1) ||
+          isPinned(candidate, names)));
     byId.set(record.id, candidate);
     return candidate;
   });
@@ -702,7 +719,7 @@ export function buildPack({
       : ceiling;
   const reason = noopReason(entries, total, names, settings);
   if (reason) {
-    return {
+    const result = {
       outputStyle,
       items: [],
       usedTokens: 0,
@@ -714,7 +731,15 @@ export function buildPack({
       pinnedOverflow: 0,
       layout,
       positions: [],
+      ...(entries.some((entry) => entry.pinned)
+        ? {
+            [packPins]: entries
+              .filter((entry) => entry.pinned)
+              .map((entry) => entry.record.id),
+          }
+        : {}),
     };
+    return result;
   }
   /**
    * Rank the candidates and fix the order in which selection tries them. Ranked

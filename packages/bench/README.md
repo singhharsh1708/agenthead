@@ -1,5 +1,49 @@
 # AgentHead benchmark harness
 
+## Plan retrieval comparison (Unreleased)
+
+Team and single runs accept `--repack-after-plan --repack-iterations 1`.
+This is **off by default and unmeasured**. Only the AgentHead arm changes:
+the benchmark builds the identical initial pack first, then indexes its fixture
+locally after planning and re-packs task plus plan at the initial budget. The baseline arm stays unchanged.
+`--repack-iterations N` repeats retrieval over the same plan, with no extra model
+calls. The initial pack remains in `attempt.pack`; the implementer's refreshed
+pack is recorded in `attempt.conductor.implementationPack`, and `repacks` records
+resolved/unresolved citations, added/dropped IDs and token counts. Code-like
+citations are pinned only within the remaining budget; prose only ranks. Layout
+and localization follow the run options. Different context may change billed input.
+
+`attempt.planRecall.oneShot` and `.twoStage` record file/function recall against
+grading-only labels at the same budget, and the Markdown report prints both
+arms. Fixture solution paths provide file labels automatically; library tasks
+may supply `recallGold.files` and optional `recallGold.functions`. Missing labels
+show n/a. Labels never enter retrieval or agent prompts. Success and usage
+remain those of the executed arm; measuring both packs adds no model calls.
+
+For a controlled one-shot versus two-stage comparison, the source harness
+exports `comparePlanRepacking(cases, evaluate)` and `formatRepackReport(rows)`
+from `packages/bench/src/repack.ts`. Each case supplies `id`, `repeat`, a saved
+`plan`, core `BuildPackOptions`, and grading-only `gold.files` and optional
+`gold.functions` (file/name pairs). Both arms use the same task, plan, candidate
+pool and budget. The evaluator receives only task, plan and selected pack, and
+returns checked `success` and actual `billedTokens`; labels never enter retrieval
+or the evaluator input. It may replay saved outcomes or run an implementation
+and grade it. Recreate the base workspace for each arm when evaluating edits.
+
+```ts
+const rows = await comparePlanRepacking(cases, async (input) => {
+  return evaluateImplementation(input); // { success, billedTokens }
+});
+console.log(formatRepackReport(rows));
+```
+
+The report compares gold file/function recall in the sent packs, success,
+plan-reference resolve rate and total billed tokens. Supply the same 50 tasks
+with repeats 1, 2 and 3 for the proposed study. A win requires at least five
+percentage points more recall and no lower success. Offline synthetic tests
+exercise this comparison; the paid study has **not** been run and no recall,
+success or cost improvement is claimed.
+
 ## Offline dry run
 
 From the repository root:

@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { isUtf8 } from "node:buffer";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   DEFAULT_NOOP_BELOW_TOKENS,
   EvidenceStore,
@@ -25,7 +25,7 @@ import {
   type Context,
 } from "./context.js";
 import { directorySize, readTotals, recordEvent } from "./ledger.js";
-import { packEvidence } from "./pack-adapter.js";
+import { packEvidence, planEvidence } from "./pack-adapter.js";
 import { loadGraphSignals } from "@agenthead/graph";
 
 const kinds = [
@@ -220,6 +220,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     task: { type: "string" },
     budget: { type: "string" },
     "edit-context": { type: "boolean" },
+    "query-file": { type: "string" },
     localize: { type: "string" },
     "loc-files": { type: "string" },
     "loc-symbols": { type: "string" },
@@ -227,7 +228,15 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     recite: { type: "boolean" },
   });
   noExtraArguments(positionals, "pack");
-  if (!values.task?.trim()) throw new UsageError('--task "<text>" is required');
+  if (!values.task?.trim() && !values["query-file"])
+    throw new UsageError('--task "<text>" is required');
+  const task = values.task ?? "";
+  const plan =
+    values["query-file"] === undefined
+      ? undefined
+      : readFileSync(resolve(ctx.cwd, values["query-file"]), "utf8");
+  if (plan !== undefined && !plan.trim())
+    throw new UsageError("--query-file must contain a non-empty plan");
   if (values.budget !== undefined && !/^[1-9]\d*$/.test(values.budget)) {
     throw new UsageError("--budget must be a positive whole number of tokens");
   }
@@ -245,23 +254,49 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
   const localize = localizeOption(values);
   const store = openStore(ctx);
   try {
-    const records = store.searchTask(values.task);
+    const graph = loadGraphSignals(ctx.cwd);
+    const records =
+      plan === undefined
+        ? store.searchTask(task)
+        : planEvidence(store, task, plan, graph);
     const fresh = records.filter((record) => !record.stale);
     const skippedStale = records.length - fresh.length;
     if (skippedStale > 0 && !values.json)
       ctx.stderr.write(
         `agenthead: skipped ${skippedStale} stale evidence record${skippedStale === 1 ? "" : "s"}\n`,
       );
+    const previous =
+      plan === undefined
+        ? undefined
+        : packEvidence(
+            store,
+            store.searchTask(task).filter((record) => !record.stale),
+            task,
+            budget,
+            graph,
+            values["edit-context"],
+            layout,
+            localize,
+          );
     const packed = packEvidence(
       store,
       fresh,
-      values.task,
+      task,
       budget,
-      loadGraphSignals(ctx.cwd),
+      graph,
       values["edit-context"],
       layout,
       localize,
+      plan,
+      previous,
     );
+    if (packed.planRepack)
+      store.ledgerAdd({
+        kind: "inference",
+        text: JSON.stringify({ event: "plan_repack", ...packed.planRepack }),
+        produced_by: "agenthead-cli",
+        task_id: "plan-repack",
+      });
     recordEvent(ctx.cwd, {
       type: "pack",
       usedTokens: packed.usedTokens,
@@ -326,7 +361,12 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
     // The edges layout ends on the task, where long-context models attend best.
     // The recitation arm follows it.
     const sent = !packed.noop && packed.items.length > 0;
-    if (taskLastLayout(layout) && sent) lines.push("", "## Task", values.task);
+    if (taskLastLayout(layout) && sent)
+      lines.push(
+        "",
+        task.trim() ? "## Task" : "## Plan",
+        store.redact(task.trim() ? task : (plan ?? "")),
+      );
     if (values.recite && sent) lines.push("", RECITE_INSTRUCTION);
     emit(
       ctx,
@@ -345,6 +385,7 @@ export async function pack(args: string[], ctx: Context): Promise<void> {
         skippedStale,
         skippedBinary: packed.skippedBinary,
         ...(packed.localization ? { localization: packed.localization } : {}),
+        ...(packed.planRepack ? { planRepack: packed.planRepack } : {}),
         items: packed.items,
         // Opt-in fields leave the default layout's JSON as it was.
         ...(taskLastLayout(layout)

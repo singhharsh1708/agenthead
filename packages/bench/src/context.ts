@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
   buildPack,
+  repackAfterPlan,
   EvidenceStore,
   ExcludedPathError,
   type ContextPack,
@@ -14,7 +15,7 @@ import {
   type PackStop,
   type RecoveryHandle,
 } from "@agenthead/core";
-import { loadGraphSignals } from "@agenthead/graph";
+import { GraphStore, loadGraphSignals } from "@agenthead/graph";
 import type { Configuration } from "./runner.js";
 
 /** A fixture file as the prepared input shows it. Omitted items have no text. */
@@ -122,6 +123,7 @@ export async function prepareContext(
   /** Rank with graph localization as well; off by default. */
   localize?: PackLocalize,
   size: PackSize = "fixed",
+  repackEnabled = false,
 ) {
   const candidates = await collectEvidence(
     store,
@@ -129,7 +131,7 @@ export async function prepareContext(
     task.id,
     sourcePrefix,
   );
-  const pack =
+  let pack =
     configuration === "agenthead"
       ? buildPack({
           task: task.prompt,
@@ -164,6 +166,37 @@ export async function prepareContext(
   return {
     input: `${task.prompt}${heading}${JSON.stringify(items)}`,
     pack,
+    repack: async (plan: string) => {
+      if (repackEnabled) {
+        const graph = new GraphStore(workspace);
+        try {
+          await graph.index();
+        } finally {
+          graph.close();
+        }
+      }
+      if (!pack) throw new Error("Plan repacking requires an AgentHead pack");
+      const next = repackAfterPlan(
+        {
+          task: task.prompt,
+          candidates,
+          store,
+          layout,
+          size: coreSize[size],
+          localize,
+          graphSignals: loadGraphSignals(workspace, {
+            mapPath: (path) =>
+              sourcePrefix && path.startsWith(sourcePrefix)
+                ? path.slice(sourcePrefix.length)
+                : path,
+          }),
+        },
+        pack,
+        plan,
+      );
+      pack = next.pack;
+      return next;
+    },
   };
 }
 

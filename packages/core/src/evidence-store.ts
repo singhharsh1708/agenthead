@@ -513,17 +513,7 @@ export class EvidenceStore {
 
   /** Shared CLI/MCP task matching: Unicode words, any-word relevance, no FTS operators. */
   searchTask(task: string, limit = 20): EvidenceRecord[] {
-    const stop = new Set(
-      "the and for with that this from into are was not but you how why what explain".split(
-        " ",
-      ),
-    );
-    const terms = [
-      ...new Set(task.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []),
-    ]
-      .filter((word) => word.length > 1 && !stop.has(word))
-      .slice(0, 24);
-    const query = terms.map((word) => `"${word}"`).join(" OR ");
+    const query = this.taskQuery(task);
     let records = this.searchRaw(query);
     for (const path of new Set(
       records.flatMap((r) => (r.source.type === "file" ? [r.source.path] : [])),
@@ -536,6 +526,40 @@ export class EvidenceStore {
     }
     records = this.searchRaw(query);
     return records.slice(0, limit);
+  }
+
+  private taskQuery(task: string): string {
+    const stop = new Set(
+      "the and for with that this from into are was not but you how why what explain".split(
+        " ",
+      ),
+    );
+    const terms = [
+      ...new Set(task.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []),
+    ]
+      .filter((word) => word.length > 1 && !stop.has(word))
+      .slice(0, 24);
+    return terms.map((word) => `"${word}"`).join(" OR ");
+  }
+
+  /** Bounded multi-query retrieval; refresh each candidate source once, including exact IDs. */
+  searchTasks(
+    tasks: readonly string[],
+    ids: readonly string[] = [],
+    limit = 200,
+  ): EvidenceRecord[] {
+    const records = new Map<string, EvidenceRecord>();
+    const add = (record: EvidenceRecord | undefined) => {
+      if (record && records.size < limit) records.set(record.id, record);
+    };
+    for (const id of ids.slice(0, limit)) add(this.get(id));
+    for (const task of tasks.slice(0, 32)) {
+      if (records.size >= limit) break;
+      for (const record of this.match(this.taskQuery(task), 20)) add(record);
+    }
+    const found = [...records.keys()];
+    this.recheck(found.flatMap((id) => this.find(id)?.id ?? []));
+    return found.map((id) => this.get(id)!);
   }
 
   /** Like `search`, but takes raw FTS5 syntax. Throws `InvalidQueryError` if it does not parse. */
@@ -564,10 +588,10 @@ export class EvidenceStore {
     }
   }
 
-  private match(query: string): EvidenceRecord[] {
+  private match(query: string, limit = -1): EvidenceRecord[] {
     if (!query.trim()) return [];
     return this.db
-      .prepare<[string, string], EvidenceRow>(
+      .prepare<[string, string, number], EvidenceRow>(
         `
           SELECT ${columns} FROM evidence
           JOIN (
@@ -577,9 +601,9 @@ export class EvidenceStore {
               SELECT rowid, rank FROM evidence_paths_fts WHERE evidence_paths_fts MATCH ?
             ) GROUP BY rowid
           ) AS matches ON evidence.rowid = matches.rowid
-          ORDER BY matches.relevance, evidence.rowid`,
+          ORDER BY matches.relevance, evidence.rowid LIMIT ?`,
       )
-      .all(query, query)
+      .all(query, query, limit)
       .map((row) => this.decode(row));
   }
 

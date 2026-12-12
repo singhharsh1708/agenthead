@@ -865,3 +865,68 @@ it.each(["", "'unfinished", '""'])(
     expect(result.code).toBe(2);
   },
 );
+
+it("re-packs ingested context after the plan through the CLI flag", () => {
+  writeFileSync(join(project, "result.txt"), "waiting for implementation\n");
+  const store = new EvidenceStore(project);
+  try {
+    store.put({
+      id: "result-context",
+      kind: "source",
+      content: "waiting for implementation\n",
+      source: { type: "file", path: "result.txt", start_line: 1, end_line: 1 },
+      provenance: "observed",
+      produced_by: "test",
+      task_id: "test",
+    });
+  } finally {
+    store.close();
+  }
+  const { summary, calls } = run({}, [
+    "--repack-after-plan",
+    "--repack-iterations",
+    "1",
+  ]);
+  expect(summary.status).toBe("ship");
+  expect(summary.repacks).toHaveLength(1);
+  expect(summary.repacks![0]).toMatchObject({
+    plan_unresolved: ["result.txt"],
+    added: ["result-context"],
+    pinnedOverflow: 0,
+  });
+  expect(calls.map((call) => call.role)).toEqual([
+    "plan",
+    "implement",
+    "verify",
+  ]);
+  expect(calls[0]!.prompt).not.toContain("waiting for implementation");
+  expect(calls[1]!.prompt).toContain("waiting for implementation");
+});
+
+it("keeps matching evidence out of the planner and respects repack layout", () => {
+  const store = new EvidenceStore(project);
+  try {
+    store.put({
+      id: "planner-note",
+      kind: "doc",
+      content: "Make result ready planner private marker",
+      source: { type: "command", command: "notes", exit_code: 0 },
+      provenance: "observed",
+      produced_by: "test",
+      task_id: "test",
+    });
+  } finally {
+    store.close();
+  }
+  const { summary, calls } = run({}, [
+    "--repack-after-plan",
+    "--layout",
+    "edges",
+  ]);
+  expect(calls[0]!.prompt).not.toContain("planner private marker");
+  expect(calls[1]!.prompt).toContain("planner private marker");
+  expect(calls[1]!.prompt.indexOf("AgentHead selected")).toBeLessThan(
+    calls[1]!.prompt.indexOf("Make result.txt ready"),
+  );
+  expect(summary.repacks![0]!.localization).toBeUndefined();
+});
