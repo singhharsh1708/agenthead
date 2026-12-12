@@ -1279,6 +1279,17 @@ cache.
   unrelated `docker pull`: a pulled registry image is an x86 build from someone
   else's machine and may differ.
 
+Conductor test and runner protection applies to every run, independently of
+`--require-repro`. Routed JSON carries the audit in
+`attempts[].conductor.protection` (blocked edits, allowed edits, config flags and
+added tests), alongside conductor `status` so reports can count outcomes.
+[The no-model exploit corpus](conductor-run.md#protected-tests-and-runner-configuration)
+checks enforcement and config disclosure. Official grading already applies the
+prediction patch and official tests in a fresh instance container, separate from
+the agent workspace. No additional grader is introduced by that protection.
+The paired 50-task original/conflicting-task live experiment has not been run;
+there are no measured live attempted-exploit or successful-bypass rates for it.
+
 ### Limits of this harness
 
 - Agents work on the host, in a checkout without the project's dependencies.

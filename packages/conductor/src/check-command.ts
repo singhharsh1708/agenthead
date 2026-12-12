@@ -1,3 +1,6 @@
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { killProcessGroup } from "@agenthead/core";
 import { messageTail, scrubFinalMessage } from "./output.js";
@@ -44,19 +47,25 @@ export function runCheckCommand(
   options: CheckCommandOptions,
 ): Promise<CheckCommandResult> {
   const command = argv.join(" ");
-  const env = checkEnvironment(options.env);
+  const cache = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "agenthead-pycache-")),
+  );
+  const env = { ...checkEnvironment(options.env), PYTHONPYCACHEPREFIX: cache };
   const finish = (
     exitCode: number | null,
     timedOut: boolean,
     raw: string,
-  ): CheckCommandResult => ({
-    command,
-    exitCode,
-    timedOut,
-    output: scrubFinalMessage(raw, env, [], (text) =>
-      messageTail(text, OUTPUT_KEEP_BYTES),
-    ),
-  });
+  ): CheckCommandResult => {
+    rmSync(cache, { recursive: true, force: true, maxRetries: 10 });
+    return {
+      command,
+      exitCode,
+      timedOut,
+      output: scrubFinalMessage(raw, env, [], (text) =>
+        messageTail(text, OUTPUT_KEEP_BYTES),
+      ),
+    };
+  };
   let child;
   try {
     const launch = agentLaunch(

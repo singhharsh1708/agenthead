@@ -270,8 +270,6 @@ export async function conductorRun(
   for (const flag of [
     "repro-command",
     "regression-command",
-    "protected-tests",
-    "allow-test-edits",
     "assertion-pattern",
   ] as const)
     if (values[flag] !== undefined && !values["require-repro"])
@@ -295,10 +293,6 @@ export async function conductorRun(
             ),
           }
         : {}),
-      ...(values["protected-tests"]
-        ? { protectedGlobs: values["protected-tests"] }
-        : {}),
-      ...(values["allow-test-edits"] ? { allowTestEdits: true } : {}),
       ...(values["assertion-pattern"] === undefined
         ? {}
         : { assertionPattern: values["assertion-pattern"] }),
@@ -333,6 +327,10 @@ export async function conductorRun(
         quotaCooldownMinutes,
         ...(values.localize ? { localize: "graph" as const } : {}),
         ...(repro ? { repro } : {}),
+        ...(values["protected-tests"]
+          ? { protectedGlobs: values["protected-tests"] }
+          : {}),
+        ...(values["allow-test-edits"] ? { allowTestEdits: true } : {}),
       },
       {
         ...dependencies,
@@ -366,6 +364,7 @@ export async function conductorRun(
               `Estimated cost (USD): ${summary.cost}${summary.costLowerBound ? " (lower bound)" : ""}`,
             ]),
         ...localLines(summary),
+        `Protection: ${summary.protection.blockedEdits.length} blocked, ${summary.protection.allowedEdits.length} allowed by override, ${summary.protection.configEdits.length} config edits flagged for review, ${summary.protection.addedTests.length} new tests`,
         ...(summary.repro
           ? [
               `Repro: ${summary.repro.outcome}; base exit ${summary.repro.base?.exitCode ?? "n/a"}, after exit ${summary.repro.after?.exitCode ?? "n/a"}; hash ${summary.repro.reproHash?.slice(0, 12) ?? "n/a"}`,

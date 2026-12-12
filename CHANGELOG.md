@@ -59,6 +59,24 @@
   token counts slightly. Removed unused upper-cost bounds and the unsupported
   retention-control stub. The live 10-task paired spend smoke has not been measured.
 
+- Conductor: protect existing tests in every run, without `--require-repro`.
+  `--allow-test-edits` now works independently and records the override. Runner
+  configuration and statically referenced npm scripts are flagged with diffs for
+  review; legitimate config edits and new tests can ship. The audit includes
+  sourceless bytecode outside `__pycache__`, executable or `bin/` runner shims,
+  and symlinks to protected locations; ordinary symlinks and production Python
+  modules can ship. Tool, environment, build and cache directories are skipped.
+  Checks use a fresh external `PYTHONPYCACHEPREFIX`, and verification copies omit
+  Python caches. Expanded runner config discovery includes setup files, pytest
+  TOML, nox, Make, browser-test configs and TypeScript path aliases; custom test
+  globs do not disable config auditing. Summaries and routed bench telemetry
+  separate blocked edits, allowed edits, config flags and added tests; protection
+  snapshots retain hashes except for config review diffs. Added a no-model
+  exploit corpus and legitimate controls; the paired live experiment remains
+  unmeasured. Tracked tests inside folders the walk skips by name (`build`,
+  `target`, `coverage`, ...) stay protected. Official fresh-container benchmark
+  grading is unchanged (#229).
+
 - Local models and the Devin CLI. A routing target may set `provider: "ollama"` or
   `"lmstudio"` (and an optional loopback `baseUrl`) with agent `codex` or
   `claude-code` and a local model name, so the conductor can plan, implement or

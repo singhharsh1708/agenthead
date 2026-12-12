@@ -142,7 +142,13 @@ agenthead run "<task>" --quota-cooldown 5 [--experimental-devin]
 
 Plans, implements and requests an independent SHIP/BLOCK review. BLOCK permits
 up to two fix rounds with a fresh review after each change. Token budgets stop
-further dispatch. Changes and reported checks go in the verification ledger.
+further dispatch. Changes and reported checks go in the verification ledger. Existing tests are
+protected in every run; runner config edits are flagged for review.
+`--allow-test-edits` records an explicit override for implement, with or without
+`--require-repro`. `--protected-tests` replaces test globs only; runner config is
+always audited. Python caches are skipped, verification copies omit them, and
+conductor checks use an external temporary cache prefix; adjacent sourceless
+bytecode remains protected.
 Uses installed native adapters and `.agenthead/routing.json` overrides. A trusted
 local module can override adapters via `--agents` or `AGENTHEAD_AGENTS_MODULE`.
 See [Conductor run](conductor-run.md) for the integration contract, budget

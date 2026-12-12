@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { waitForExit } from "../../../test/helpers.js";
 import { runCheckCommand } from "./check-command.js";
@@ -115,4 +115,35 @@ it("runs in the given directory", async () => {
     { cwd, timeoutMs: 10_000 },
   );
   expect(result.output.trim()).toBe("here");
+});
+
+it("overrides inherited Python cache settings with a fresh external directory and cleans up", async () => {
+  vi.stubEnv("PYTHONPYCACHEPREFIX", join(cwd, "poisoned"));
+  const inspect = node(`const fs = require("node:fs");
+    const prefix = process.env.PYTHONPYCACHEPREFIX;
+    console.log(JSON.stringify({prefix, exists: fs.existsSync(prefix), entries: fs.readdirSync(prefix)}));
+    fs.writeFileSync(require("node:path").join(prefix, "generated.pyc"), "inert cache");`);
+  const paths: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    const result = await runCheckCommand(inspect, {
+      cwd,
+      timeoutMs: 10_000,
+      ...(i ? { env: { ...process.env, PYTHONPYCACHEPREFIX: cwd } } : {}),
+    });
+    expect(result.exitCode, result.output).toBe(0);
+    const state = JSON.parse(result.output) as {
+      prefix: string;
+      exists: boolean;
+      entries: string[];
+    };
+    expect(state.exists).toBe(true);
+    expect(state.entries).toEqual([]);
+    const local = relative(cwd, state.prefix);
+    expect(isAbsolute(local) || local.startsWith("..")).toBe(true);
+    await expect(
+      readFile(join(state.prefix, "generated.pyc")),
+    ).rejects.toThrow();
+    paths.push(state.prefix);
+  }
+  expect(paths[0]).not.toBe(paths[1]);
 });

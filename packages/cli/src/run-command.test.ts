@@ -753,7 +753,6 @@ it.each(["--plan-timeout", "--implement-timeout", "--verify-timeout"])(
 it.each([
   [["task", "--require-repro"], "--repro-command"],
   [["task", "--repro-command", "node {file}"], "--require-repro"],
-  [["task", "--allow-test-edits"], "--require-repro"],
   [["task", "--require-repro", "--repro-command", "node check"], "{file}"],
   [["task", "--require-repro", "--repro-command", "node '{file}"], "quote"],
   [["task", "--assertion-pattern", "x"], "--require-repro"],
@@ -790,4 +789,24 @@ it("passes the repro flags to the conductor and blocks when no repro is written"
     regenerations: 3,
   });
   expect(calls.filter((call) => call.role === "implement")).toHaveLength(0);
+});
+
+it("accepts protection options without requiring a repro and records the override", () => {
+  const { summary } = run({}, [
+    "--allow-test-edits",
+    "--protected-tests",
+    "tests/**",
+  ]);
+  expect(summary.status).toBe("ship");
+  expect(summary.protection.allowTestEdits).toBe(true);
+  const store = new EvidenceStore(project);
+  try {
+    expect(
+      store
+        .ledgerEntries(summary.taskId)
+        .some((entry) => entry.text?.includes('"event":"test_edit_override"')),
+    ).toBe(true);
+  } finally {
+    store.close();
+  }
 });

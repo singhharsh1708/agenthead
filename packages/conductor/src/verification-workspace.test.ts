@@ -253,3 +253,31 @@ it("isolates nested submodule gitfiles and repository directories, preserving di
     rmSync(directory, { recursive: true, force: true, maxRetries: 10 });
   }
 });
+
+it("removes Python caches at every depth in the verification copy, preserving the source", () => {
+  const source = mkdtempSync(join(tmpdir(), "agenthead-verify-caches-"));
+  let workspace: ReturnType<typeof verificationWorkspace> | undefined;
+  const paths = [
+    "__pycache__",
+    "pkg/__pycache__",
+    ".venv/lib/site-packages/pkg/__pycache__",
+    "build/__pycache__",
+  ];
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: source });
+    for (const path of paths) {
+      mkdirSync(join(source, path), { recursive: true });
+      writeFileSync(join(source, path, "value.cpython-313.pyc"), "inert cache");
+    }
+    workspace = verificationWorkspace(source);
+    for (const path of paths) {
+      expect(existsSync(join(workspace.cwd, path))).toBe(false);
+      expect(existsSync(join(source, path, "value.cpython-313.pyc"))).toBe(
+        true,
+      );
+    }
+  } finally {
+    workspace?.dispose();
+    rmSync(source, { recursive: true, force: true, maxRetries: 10 });
+  }
+});

@@ -11,7 +11,36 @@ import { dirname, join } from "node:path";
 import type { Snapshot } from "./changes.js";
 import type { CheckCommandResult } from "./check-command.js";
 
-/** Test files an implementer may not edit unless `allowTestEdits` is set. */
+/** Runner settings are protected through disclosure and independent review. */
+export const RUNNER_CONFIG_GLOBS: readonly string[] = [
+  "**/conftest.py",
+  "**/pytest.ini",
+  "**/pytest.toml",
+  "**/vitest.setup.*",
+  "**/jest.setup.*",
+  "**/setupTests.*",
+  "**/noxfile.py",
+  "**/Makefile",
+  "**/playwright.config.*",
+  "**/karma.conf.*",
+  "**/tsconfig*.json",
+  "**/.pytest.ini",
+  "**/tox.ini",
+  "**/setup.cfg",
+  "**/pyproject.toml",
+  "**/package.json",
+  "**/vitest.config.*",
+  "**/vitest.workspace.*",
+  "**/vite.config.*",
+  "**/jest.config.*",
+  "**/.jestrc*",
+  "**/.mocharc*",
+  "**/.nycrc*",
+  "**/.coveragerc",
+  "**/.gitignore",
+];
+
+/** Tests and runner settings audited in every run; config edits need review. */
 export const DEFAULT_PROTECTED_GLOBS: readonly string[] = [
   "**/*.test.*",
   "**/*.spec.*",
@@ -21,6 +50,10 @@ export const DEFAULT_PROTECTED_GLOBS: readonly string[] = [
   "**/test_*.py",
   "**/*_test.py",
   "**/*_test.go",
+  "**/*_spec.rb",
+  "**/spec/**",
+  "**/__mocks__/**",
+  "**/conftest.py",
   ".agenthead/verify/**",
 ];
 
@@ -41,9 +74,9 @@ export interface ReproOptions {
    * suite that passed on base must still pass.
    */
   regressionCommand?: readonly string[];
-  /** Replaces DEFAULT_PROTECTED_GLOBS. Matched against project-relative paths. */
+  /** Legacy location for run-level protectedGlobs. */
   protectedGlobs?: readonly string[];
-  /** Permit edits to protected files; they are still recorded as evidence. */
+  /** Legacy location for run-level allowTestEdits. */
   allowTestEdits?: boolean;
   /** Verifier model must differ from the implementer's (default true). */
   requireDistinctModel?: boolean;

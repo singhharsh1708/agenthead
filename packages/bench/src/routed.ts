@@ -67,6 +67,8 @@ export interface RoutedTelemetry {
     calls: number;
     detail: string;
   };
+  /** Protection audit; absent in reports from older conductor versions. */
+  protection?: RunSummary["protection"];
   /** Present only when the run required a reproduction test. */
   repro?: ReproSummary;
   /** Present when a call's output named grading-only data (see RunConfig.leakGuard). */
@@ -510,6 +512,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
     const conductor: RoutedTelemetry = {
       status: summary.status,
       reason: summary.reason,
+      protection: summary.protection,
       fixRounds: summary.fixRounds,
       rounds: new Set(
         calls
