@@ -1188,7 +1188,10 @@ The core task router uses deterministic rules for `question`, `bug_fix`,
 confidence is a heuristic. Class policy influences evidence retention and ranking.
 
 Errors, failing test results, task-named source files, and task-related decisions
-and requirements stay full. Security reviews keep every evidence kind full.
+stay full. Documents are not pinned by requirement wording such as `must` or
+`shall`; they can be compressed, excerpted or omitted to fit the text budget,
+with their full text available through recovery handles.
+Security reviews keep every evidence kind full.
 Pinned evidence can exceed the text budget; `pinnedOverflow` reports the excess,
 and unpinned evidence is then omitted.
 
@@ -3479,6 +3482,11 @@ exits 0. Non-TTY refusal is a usage error (2).
 `--kind tool_output`; it is archived but cannot be searched or packed. Save the
 returned recovery handle. In JSON recovery, binary data is base64 with an
 `encoding` field.
+
+`--kind doc` stores documentation without pinning it in ordinary packs, even
+when it contains requirements. Oversized documents can be compressed, excerpted
+or omitted to fit the text budget; the recovery handle retains the full text.
+Security reviews keep all evidence kinds full.
 
 `pack --layout ranked|edges|descending` orders the items (default `ranked`,
 unchanged; `descending` is an experimental A/B control);

@@ -729,9 +729,8 @@ describe("context pack", () => {
     expect(pack.items[0]?.mode).toBe("full");
   });
 
-  it("pins task requirements, decisions, errors, failing tests and named source files", () => {
+  it("pins decisions, errors, failing tests and named source files, but not docs", () => {
     const candidates = [
-      record("requirements", "Requirement: cache must expire"),
       record("decision", "Use cache expiry", { kind: "decision" }),
       record("error", "cache error", { kind: "error" }),
       record("test", "cache failed", {
@@ -747,12 +746,13 @@ describe("context pack", () => {
           end_line: 1,
         },
       }),
+      record("requirements", "Requirement: cache must expire"),
       record("other", "unrelated background"),
       record("unrelated-decision", "Use blue widgets", { kind: "decision" }),
       record("unrelated-requirement", "Requirement: widgets must be blue"),
     ];
     const pinnedTokens = candidates
-      .slice(0, 5)
+      .slice(0, 4)
       .reduce((sum, item) => sum + item.content!.length, 0);
     const pack = buildPack({
       task: "Fix cache expiry in src/cache.ts",
@@ -762,16 +762,16 @@ describe("context pack", () => {
     });
     expect(
       pack.items
-        .slice(0, 5)
+        .slice(0, 4)
         .map((item) => item.id)
         .sort(),
-    ).toEqual(["decision", "error", "requirements", "source", "test"]);
-    expect(pack.items.slice(0, 5).every((item) => item.mode === "full")).toBe(
+    ).toEqual(["decision", "error", "source", "test"]);
+    expect(pack.items.slice(0, 4).every((item) => item.mode === "full")).toBe(
       true,
     );
     expect(pack.usedTokens).toBe(pinnedTokens);
     expect(pack.pinnedOverflow).toBe(0);
-    expect(pack.omitted).toHaveLength(3);
+    expect(pack.omitted).toHaveLength(4);
   });
 
   it("reports pinned overflow and omits every unpinned item", () => {
@@ -1486,7 +1486,7 @@ describe("noop decision and adaptive budget", () => {
     });
     expect(withOutput.noop).toBe(false);
     expect(withOutput.items.some((item) => item.id === output.id)).toBe(true);
-    // A pinned error does, and so does a requirement the task does not name.
+    // A pinned error keeps the pack, but a document with requirements does not.
     const error = record("error", "TypeError: expiry", { kind: "error" });
     expect(
       buildPack({ ...options, candidates: [...candidates, error] }).noop,
@@ -1501,7 +1501,7 @@ describe("noop decision and adaptive budget", () => {
     });
     expect(
       buildPack({ ...options, candidates: [...candidates, rules] }).noop,
-    ).toBe(false);
+    ).toBe(true);
     expect(
       buildPack({ ...options, policy: { noopNamedFiles: false } }).noop,
     ).toBe(false);
@@ -1788,6 +1788,33 @@ describe("stored context packs", () => {
     ).toThrow("does not exist");
   });
 });
+
+it.each(["requirement", "must", "shall", "acceptance criteria"])(
+  "does not pin a document containing %s",
+  (keyword) => {
+    const doc = {
+      ...source(
+        "README.md",
+        `The origin callback ${keyword} return false. ` +
+          "Unicode café defaults preserve values. ".repeat(200),
+      ),
+      kind: "doc" as const,
+    };
+    const pack = buildPack({
+      task: "When the origin callback returns false, answer 403",
+      candidates: [doc],
+      budget: 1500,
+    });
+    expect(pack.candidateTokens).toBeGreaterThan(1500);
+    expect(pack.pinnedOverflow).toBe(0);
+    expect(pack.usedTokens).toBeGreaterThan(0);
+    expect(pack.usedTokens).toBeLessThanOrEqual(1500);
+    expect(pack.items[0]).toMatchObject({
+      mode: "view",
+      handle: `sha256:${doc.content_hash}:0:${Buffer.byteLength(doc.content!)}`,
+    });
+  },
+);
 
 it("returns a bounded recoverable document excerpt when one prose line exceeds the budget", () => {
   const doc = record(

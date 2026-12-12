@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix `ingest --kind doc` causing oversized packs when documentation contains
+  requirement wording (#215). Ordinary packs now compress, excerpt or omit docs
+  to fit the text budget, preserving recovery of the full document. Security
+  reviews retain their existing full-evidence policy. With the default adaptive
+  budget, a relevant doc no longer keeps a pack alive when everything else kept
+  in full is a file the task names; AgentHead then says to read those files.
+
 - Local models and the Devin CLI. A routing target may set `provider: "ollama"` or
   `"lmstudio"` (and an optional loopback `baseUrl`) with agent `codex` or
   `claude-code` and a local model name, so the conductor can plan, implement or

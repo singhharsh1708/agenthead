@@ -70,6 +70,11 @@ exits 0. Non-TTY refusal is a usage error (2).
 returned recovery handle. In JSON recovery, binary data is base64 with an
 `encoding` field.
 
+`--kind doc` stores documentation without pinning it in ordinary packs, even
+when it contains requirements. Oversized documents can be compressed, excerpted
+or omitted to fit the text budget; the recovery handle retains the full text.
+Security reviews keep all evidence kinds full.
+
 `pack --layout ranked|edges|descending` orders the items (default `ranked`,
 unchanged; `descending` is an experimental A/B control);
 `edges` and `descending` end with the task and `--recite` adds a request to list the evidence items
