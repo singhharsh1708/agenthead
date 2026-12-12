@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import {
   executablePath,
   readStdin,
@@ -131,9 +132,8 @@ describe("the Devin CLI adapter", () => {
     });
     expect(result.exitCode).toBe(0);
     const seen = await recording();
-    expect(seen.cwd).toBe(
-      await import("node:fs/promises").then((m) => m.realpath(cwd)),
-    );
+    // realpathSync.native expands Windows 8.3 short names (RUNNER~1) on both sides.
+    expect(realpathSync.native(seen.cwd)).toBe(realpathSync.native(cwd));
     expect(seen.args).toEqual([
       "-p",
       "--prompt-file",

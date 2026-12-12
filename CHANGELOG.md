@@ -32,7 +32,8 @@ model_provider=<p> -m <model>` (the override is needed on Codex 0.166, which
     it does, and `agenthead run` prints `Unloaded <model> to make room`.
     `localhost`, `127.0.0.1` and `[::1]` on one port share one queue, and the base
     URL reaches the agents as a validated origin. A `local` section in `routing.json`
-    sets concurrency, context, margin, keep-alive and a reference model.
+    sets concurrency, context, RAM (`memoryGb`; a container's cgroup limit is
+    used when lower), margin, keep-alive and a reference model.
   - Independence. A local model is its model name alone: the same weights through
     another agent or another server cannot verify their own patch (core routing, the
     conductor's checks, the benchmark's team mode and `route learn`). Cloud targets

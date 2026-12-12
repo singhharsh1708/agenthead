@@ -2500,13 +2500,14 @@ leaves the machine. Existing cloud routing is unchanged.
 
 The optional `local` section sets limits:
 
-| Setting          | Default          | Meaning                                                                 |
-| ---------------- | ---------------- | ----------------------------------------------------------------------- |
-| `concurrency`    | `1`              | Local calls at once per server (1 to 8; only the same model overlaps).  |
-| `contextTokens`  | `32768`          | Context assumed for the memory check, and Claude Code's compact window. |
-| `memoryMarginGb` | a quarter of RAM | Memory kept free for the system, at least 6 GiB when not set.           |
-| `keepAlive`      | `30m`            | How long Ollama keeps a model loaded after warm-up.                     |
-| `referenceModel` | none             | Cloud model in the `--pricing` file whose rates price local tokens.     |
+| Setting          | Default                      | Meaning                                                                                                       |
+| ---------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `concurrency`    | `1`                          | Local calls at once per server (1 to 8; only the same model overlaps).                                        |
+| `contextTokens`  | `32768`                      | Context assumed for the memory check, and Claude Code's compact window.                                       |
+| `memoryGb`       | RAM, or a lower cgroup limit | RAM the memory check assumes. Set it when the server runs under a different limit, e.g. in another container. |
+| `memoryMarginGb` | a quarter of RAM             | Memory kept free for the system, at least 6 GiB when not set.                                                 |
+| `keepAlive`      | `30m`                        | How long Ollama keeps a model loaded after warm-up.                                                           |
+| `referenceModel` | none                         | Cloud model in the `--pricing` file whose rates price local tokens.                                           |
 
 `agenthead route "<task>"` marks local choices (`[local: ollama, $0]`), says they
 run on this machine at no API cost, how a failure falls back, and the

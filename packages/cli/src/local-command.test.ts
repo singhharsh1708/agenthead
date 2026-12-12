@@ -23,6 +23,14 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => s.close()));
   rmSync(project, { recursive: true, force: true, maxRetries: 10 });
 });
+/** Pin the RAM the memory check assumes, so results do not depend on the machine. */
+function pinMemory(memoryGb = 32, extra: object = {}) {
+  mkdirSync(join(project, ".agenthead"), { recursive: true });
+  writeFileSync(
+    join(project, ".agenthead", "routing.json"),
+    JSON.stringify({ local: { memoryGb, ...extra } }),
+  );
+}
 async function server(options?: FakeOllamaOptions) {
   const fake = await fakeOllama(options);
   servers.push(fake);
@@ -115,6 +123,7 @@ describe("agenthead local list", () => {
 
 describe("agenthead local check", () => {
   it("passes for an installed model that fits", async () => {
+    pinMemory();
     const fake = await server();
     const result = await agenthead([
       "local",
@@ -188,6 +197,7 @@ describe("agenthead local check", () => {
 
 describe("agenthead local warm", () => {
   it("loads the model and reports the load time", async () => {
+    pinMemory();
     const fake = await server({ loadMs: 2300 });
     const result = await agenthead([
       "local",
@@ -204,6 +214,7 @@ describe("agenthead local warm", () => {
   });
 
   it("says so when it was already loaded", async () => {
+    pinMemory();
     const fake = await server({
       loaded: [{ name: "qwen3:1.7b", size: 3 * GIB }],
     });
@@ -242,6 +253,8 @@ describe("agenthead local warm", () => {
       ],
       loaded: [{ name: "other:14b", size: 12 * GIB }],
     });
+    // 32 GiB leaves a 24 GiB budget: big:27b (18 + 5 KV) fits only once other:14b goes.
+    pinMemory(32);
     const result = await agenthead([
       "local",
       "warm",

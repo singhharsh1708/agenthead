@@ -143,6 +143,16 @@ export interface MemoryFit {
 
 const gib = (bytes: number) => `${(bytes / GIB).toFixed(1)} GiB`;
 
+/**
+ * RAM, or this process's cgroup limit when that is lower. A server in another
+ * container with a different limit needs local.memoryGb.
+ */
+export function machineMemoryBytes(): number {
+  const total = totalmem();
+  const limit = process.constrainedMemory?.() ?? 0;
+  return limit > 0 && limit < total ? limit : total;
+}
+
 /** A quarter of RAM, at least 6 GiB: roughly what macOS leaves outside the GPU limit. */
 export function defaultMarginBytes(totalBytes: number): number {
   return Math.max(6 * GIB, Math.round(totalBytes * 0.25));
@@ -229,8 +239,21 @@ const OUT_OF_MEMORY =
 /** The request was longer than the context the server loaded the model with. */
 const CONTEXT_TOO_SMALL =
   /exceeds the available context size|context (?:length|window|size) (?:exceeded|is too small)|prompt is too long/i;
-const NOT_FOUND =
-  /model .*not found|not found.*model|no such model|unknown model/i;
+/** Plain substring checks: a regex with two unbounded wildcards backtracks polynomially on long server output. */
+const modelNotFound = (text: string): boolean => {
+  const lower = text.toLowerCase();
+  return (
+    lower.includes("no such model") ||
+    lower.includes("unknown model") ||
+    // On one line, and "model" as a word rather than part of a path or name
+    // (src/model.ts): a failure of the agent's own work is not a missing model.
+    lower
+      .split("\n")
+      .some(
+        (line) => line.includes("not found") && /\bmodel(?![\w./-])/.test(line),
+      )
+  );
+};
 
 /** Map a failed local call's text to what went wrong, or undefined when it is not local-specific. */
 export function classifyLocalFailure(
@@ -239,13 +262,15 @@ export function classifyLocalFailure(
   if (OUT_OF_MEMORY.test(text)) return "out_of_memory";
   if (CONTEXT_TOO_SMALL.test(text)) return "context_too_small";
   if (
-    /ECONNREFUSED|connection refused|error sending request|failed to connect|Connect(?:ion)? ?Error|ENOTFOUND|fetch failed|Unable to connect|is not responding|Cannot reach|No running (?:Ollama|LM Studio)/i.test(
+    // Error codes match case-sensitively as words, so FileNotFoundError or a
+    // test's own ConnectionError is not read as the server being down.
+    /\b(?:ECONNREFUSED|ENOTFOUND)\b/.test(text) ||
+    /connection refused|error sending request|failed to connect|fetch failed|Unable to connect|is not responding|Cannot reach|No running (?:Ollama|LM Studio)/i.test(
       text,
     )
   )
     return "server_down";
-  if (NOT_FOUND.test(text) && /ollama|lm ?studio|model/i.test(text))
-    return "model_not_pulled";
+  if (modelNotFound(text)) return "model_not_pulled";
   return undefined;
 }
 
@@ -406,7 +431,11 @@ export class LocalModelManager {
       contextTokens: s.contextTokens ?? DEFAULT_LOCAL_CONTEXT_TOKENS,
       keepAlive: s.keepAlive ?? DEFAULT_LOCAL_KEEP_ALIVE,
     };
-    this.totalBytes = options.totalMemoryBytes ?? totalmem();
+    this.totalBytes =
+      options.totalMemoryBytes ??
+      (s.memoryGb === undefined
+        ? machineMemoryBytes()
+        : Math.round(s.memoryGb * GIB));
     this.marginBytes =
       s.memoryMarginGb === undefined
         ? defaultMarginBytes(this.totalBytes)
@@ -651,7 +680,7 @@ export class LocalModelManager {
         new LocalModelError(
           "out_of_memory",
           `Model '${target.model}' does not fit in memory: ${result.fit.message}`,
-          "use a smaller or more quantized model, or lower local.contextTokens / raise local.memoryMarginGb in .agenthead/routing.json only if you know the machine has room",
+          "use a smaller or more quantized model, or lower local.contextTokens / lower local.memoryMarginGb (or set local.memoryGb in a container) in .agenthead/routing.json only if you know the machine has room",
         ),
       );
     const loaded = await this.loaded(endpoint);
@@ -750,7 +779,7 @@ export class LocalModelManager {
         `${endpoint.provider} could not load '${model}': ${detail}`,
         "use a smaller or more quantized model, or free memory by quitting other apps",
       );
-    if (reply.status === 404 || NOT_FOUND.test(detail))
+    if (reply.status === 404 || modelNotFound(detail))
       throw new LocalModelError(
         "model_not_pulled",
         `${endpoint.provider} does not have '${model}': ${detail}`,

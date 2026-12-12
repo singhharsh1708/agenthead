@@ -36,7 +36,7 @@ let env: NodeJS.ProcessEnv;
 
 const record = `fs.writeFileSync(require('node:path').join(require('node:path').dirname(process.argv[1]), 'record.json'), JSON.stringify({ args: process.argv.slice(2), prompt: stdin, cwd: process.cwd(), env: process.env, codexHomeExisted: process.env.CODEX_HOME ? fs.existsSync(process.env.CODEX_HOME) : null }));`;
 const emit = (value: unknown) =>
-  `console.log(${JSON.stringify(JSON.stringify(value))});`;
+  `console.log(Buffer.from(${JSON.stringify(Buffer.from(JSON.stringify(value)).toString("base64"))}, "base64").toString("utf8"));`;
 async function fake(body: string) {
   writeNodeExecutable(
     binary,

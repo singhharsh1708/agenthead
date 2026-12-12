@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  LocalModelManager,
   resetLocalGates,
   type AgentAdapter as NativeAdapter,
   type RunOptions,
@@ -129,7 +130,13 @@ describe("routed benchmark with a local model", () => {
     };
     const attempts = await runTasks(
       tasks,
-      new RoutedAgentAdapter("team", list),
+      // Pinned RAM, so the memory check does not depend on the machine running the test.
+      new RoutedAgentAdapter(
+        "team",
+        list,
+        undefined,
+        new LocalModelManager({ totalMemoryBytes: 32 * 1024 ** 3 }),
+      ),
       config,
     );
     const agenthead = attempts.find((a) => a.configuration === "agenthead")!;

@@ -249,6 +249,52 @@ describe("the server and its models", () => {
     expect(check.fit?.contextBytes).toBe(1000 * 2 * 28 * 8 * 128 * 2);
   });
 
+  it("honours memoryGb over the machine's RAM", async () => {
+    const fake = await server({
+      models: [{ name: "mid:14b", size: 17 * GIB }],
+    });
+    const check = async (memoryGb: number) =>
+      (
+        await new LocalModelManager({ settings: { memoryGb } }).check(
+          target(fake, "mid:14b"),
+        )
+      ).fit;
+    expect((await check(64))?.fits).toBe(true);
+    expect((await check(64))?.totalBytes).toBe(64 * GIB);
+    expect((await check(8))?.fits).toBe(false);
+  });
+
+  it("classifies model-not-found text without a backtracking regex", () => {
+    expect(classifyLocalFailure('model "x" not found, try pulling it')).toBe(
+      "model_not_pulled",
+    );
+    expect(classifyLocalFailure("Error: no such model")).toBe(
+      "model_not_pulled",
+    );
+    // A header naming the model must not pair with an unrelated "not found" line.
+    expect(
+      classifyLocalFailure(
+        "model: qwen3:1.7b\nsandbox: workspace-write\nbash: rg: command not found",
+      ),
+    ).toBeUndefined();
+    for (const text of [
+      "fatal: path 'src/model.ts' not found",
+      "src/model.ts: not found",
+      "FileNotFoundError: [Errno 2] No such file or directory: 'x'",
+      "requests.exceptions.ConnectionError: HTTPSConnectionPool(host='x')",
+    ])
+      expect(classifyLocalFailure(text), text).toBeUndefined();
+    expect(classifyLocalFailure("404 Not Found: model")).toBe(
+      "model_not_pulled",
+    );
+    expect(classifyLocalFailure("Error: getaddrinfo ENOTFOUND localhost")).toBe(
+      "server_down",
+    );
+    const start = Date.now();
+    classifyLocalFailure("model ".repeat(50_000));
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+
   it("honours memoryMarginGb", async () => {
     const fake = await server({
       models: [{ name: "mid:14b", size: 17 * GIB }],

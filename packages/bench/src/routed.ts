@@ -14,6 +14,7 @@ import {
   DEFAULT_BUDGET_TOKENS,
   DEFAULT_MAX_ROUNDS,
   type AgentAdapter as NativeAdapter,
+  type LocalModelManager,
   type ReproSummary,
   type RunAttempt,
   type RunOptions,
@@ -271,6 +272,8 @@ export class RoutedAgentAdapter implements AgentAdapter {
     readonly name: "team" | "single",
     adapters?: readonly NativeAdapter[],
     readonly signal?: AbortSignal,
+    /** Replaces the local-model manager built from the machine's RAM (tests, custom limits). */
+    readonly localModels?: LocalModelManager,
   ) {
     // Library callers can still replace the native executors with other/fake adapters.
     this.#adapters = adapters ?? [
@@ -479,6 +482,7 @@ export class RoutedAgentAdapter implements AgentAdapter {
         adapters,
         store: context.store,
         routingConfig: {},
+        ...(this.localModels ? { localModels: this.localModels } : {}),
         routeTask: (input) =>
           benchRoute(input, routing, this.name === "single"),
         verificationMode: this.name === "single" ? "self" : "independent",

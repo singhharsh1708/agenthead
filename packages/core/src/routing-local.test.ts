@@ -128,6 +128,7 @@ describe("validating local targets", () => {
         local: {
           concurrency: 2,
           contextTokens: 65536,
+          memoryGb: 24,
           memoryMarginGb: 8,
           keepAlive: "30m",
           referenceModel: "claude-sonnet-5-5",
@@ -140,6 +141,8 @@ describe("validating local targets", () => {
       { concurrency: 99 },
       { contextTokens: 10 },
       { memoryMarginGb: -1 },
+      { memoryGb: 0 },
+      { memoryGb: "16" },
       { keepAlive: "soon" },
       { referenceModel: " x" },
       { gpu: 1 },

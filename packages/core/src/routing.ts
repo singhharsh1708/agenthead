@@ -36,6 +36,8 @@ export interface LocalSettings {
   concurrency?: number;
   /** Context length assumed for the memory check, in tokens (default 32768). */
   contextTokens?: number;
+  /** RAM the memory check assumes, in GiB (default: RAM, or this process's cgroup limit when lower). Set it when the server runs under a different limit. */
+  memoryGb?: number;
   /** Memory kept free for the system, in GiB (default: a quarter of RAM, at least 6). */
   memoryMarginGb?: number;
   /** How long Ollama keeps a model loaded after a call, e.g. "30m" (default). */
@@ -265,6 +267,7 @@ function validateLocalSettings(value: unknown, path: string): void {
     [
       "concurrency",
       "contextTokens",
+      "memoryGb",
       "memoryMarginGb",
       "keepAlive",
       "referenceModel",
@@ -287,6 +290,15 @@ function validateLocalSettings(value: unknown, path: string): void {
         `${path}.${name} must be a whole number from ${minimum} to ${maximum}`,
       );
   }
+  const memory = settings.memoryGb;
+  if (
+    Object.hasOwn(settings, "memoryGb") &&
+    (typeof memory !== "number" ||
+      !Number.isFinite(memory) ||
+      memory <= 0 ||
+      memory > 65536)
+  )
+    throw new TypeError(`${path}.memoryGb must be above 0 and at most 65536`);
   const margin = settings.memoryMarginGb;
   if (
     Object.hasOwn(settings, "memoryMarginGb") &&
