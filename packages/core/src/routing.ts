@@ -518,15 +518,24 @@ const sameIdentity = (a: RoutingTarget, b: RoutingTarget) =>
  * What must differ for a review to be independent. A cloud target is its agent
  * and model, as before. A local target is its model name alone: the same weights
  * run through Codex or Claude Code, on Ollama or LM Studio, are the same
- * reviewer and must not verify their own patch.
+ * reviewer and must not verify their own patch. A missing tag means `:latest`
+ * (the Ollama rule), so `qwen3` and `qwen3:latest` are one reviewer; `qwen3:8b`
+ * stays another.
  */
 export function independenceKey(
   target: Pick<RoutingTarget, "agent" | "model" | "provider">,
 ): string {
   const model = target.model.toLowerCase();
   return target.provider
-    ? `local:${model}`
+    ? `local:${withDefaultTag(model)}`
     : `${target.agent.toLowerCase()}/${model}`;
+}
+
+/** `name` becomes `name:latest`; a colon before the last slash is a registry port, not a tag. */
+function withDefaultTag(model: string): string {
+  return model.indexOf(":", model.lastIndexOf("/") + 1) === -1
+    ? `${model}:latest`
+    : model;
 }
 const sameWeights = (a: RoutingTarget, b: RoutingTarget) =>
   independenceKey(a) === independenceKey(b);

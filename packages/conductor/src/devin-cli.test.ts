@@ -1,15 +1,25 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import {
   executablePath,
   readStdin,
+  symlinkSync,
   writeNodeExecutable,
 } from "../../../test/helpers.js";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import {
+  mkdir,
+  lstat,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DevinCliAdapter,
   DEVIN_LOGIN_MESSAGE,
@@ -33,6 +43,12 @@ function fakeDevin(options: {
   atif?: unknown;
   reply?: string;
   exit?: number;
+  /** Change a tracked file and add a new one, as a planner must not. */
+  edit?: boolean;
+  /** Name the workspace by its absolute path, in both spellings, in the reply and the export. */
+  pathsInReply?: boolean;
+  /** Write Devin's own state under .devin and .claude in the workspace. */
+  writeState?: boolean;
 }) {
   writeNodeExecutable(
     binary,
@@ -53,10 +69,20 @@ if (args[0] === 'auth' && args[1] === 'status') {
     promptMode: promptFile ? (fs.statSync(promptFile).mode & 0o777) : null,
     configFile: at('--config') ?? null,
     configContent: args.includes('--config') ? fs.readFileSync(at('--config'), 'utf8') : null,
+    files: (function walk(d, base) { return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.name === '.git' ? [] : e.isDirectory() ? walk(path.join(d, e.name), base + e.name + '/') : [base + e.name]); })(process.cwd(), '').sort(),
+    isRepo: fs.existsSync(path.join(process.cwd(), '.git')),
   }));
   const exportPath = at('--export');
+  ${options.edit ? `fs.appendFileSync('src/a.ts', '// planner edit\\n'); fs.writeFileSync('planner-new.txt', 'x');` : ""}
+  ${options.writeState ? `for (const d of ['.devin', '.Claude']) { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'state.json'), '{}'); }` : ""}
   ${options.atif === undefined ? "" : `fs.writeFileSync(exportPath, ${JSON.stringify(JSON.stringify(options.atif))});`}
-  console.log(${JSON.stringify(options.reply ?? "stdout reply")});
+  ${
+    options.pathsInReply
+      ? `const named = 'edit ' + process.cwd() + '/src/a.ts and ' + path.join(path.dirname(promptFile), 'workspace') + '/src/a.ts';
+  fs.writeFileSync(exportPath, JSON.stringify({ steps: [{ source: 'agent', message: named }] }));
+  console.log(named);`
+      : `console.log(${JSON.stringify(options.reply ?? "stdout reply")});`
+  }
   process.exit(${options.exit ?? 0});
 })();`,
   );
@@ -72,6 +98,8 @@ async function recording() {
     promptMode: number;
     configFile: string | null;
     configContent: string | null;
+    files: string[];
+    isRepo: boolean;
   };
 }
 beforeEach(async () => {
@@ -353,6 +381,299 @@ describe("safety of the Devin CLI adapter", () => {
     expect((await recording()).configFile).toBeNull();
   });
 
+  describe("a planner's workspace", () => {
+    const write = async (path: string, text: string) => {
+      await mkdir(dirname(join(cwd, path)), { recursive: true });
+      await writeFile(join(cwd, path), text);
+    };
+    const track = (...paths: string[]) =>
+      exec("git", ["add", ...paths], { cwd, env });
+    const plan = (extra: Partial<Parameters<DevinCliAdapter["run"]>[0]> = {}) =>
+      adapter().run({
+        prompt: "p",
+        cwd,
+        role: "plan",
+        permissions: "read-only",
+        ...extra,
+      });
+    const setup = async () => {
+      await write("src/a.ts", "export const a = 1;\n");
+      await write(
+        ".devin/config.json",
+        '{"permissions":{"allow":["Exec(rm)"]}}',
+      );
+      await write(".devin/config.local.json", "{}");
+      await write(".devin/rules/style.md", "be brief\n");
+      await write(".devin/hooks.v1.json", "{}");
+      await write(".claude/settings.json", "{}");
+      await write(".claude/settings.local.json", "{}");
+      await write("AGENTS.md", "notes\n");
+      await write(".gitignore", "node_modules/\nbuild.log\n");
+      await write("node_modules/dep/index.js", "x");
+      await write("build.log", "x");
+      await track("src/a.ts", ".devin/config.json", ".gitignore");
+      // Untracked but not ignored: part of the work the plan is about.
+      await write("src/new.ts", "export const n = 2;\n");
+    };
+    /** Anything the planner could see under a `.devin` or `.claude`, in any letter case. */
+    const agentConfig = (files: string[]) =>
+      files.filter((file) =>
+        /^(?:\.(?:devin|claude|windsurf)(?:\/|$)|\.mcp\.json$|opencode\.json$|\.cursor\/mcp\.json$|\.codex\/hooks\.json$)/i.test(
+          file,
+        ),
+      );
+
+    it("runs without the repo's own Devin and Claude config, since --config only replaces the user's file", async () => {
+      fakeDevin({ loggedIn: true });
+      await setup();
+      await plan();
+      const seen = await recording();
+      expect(seen.files).toEqual([
+        ".gitignore",
+        "AGENTS.md",
+        "src/a.ts",
+        "src/new.ts",
+      ]);
+      expect(seen.configContent?.trim()).toBe("{}");
+    });
+
+    it("works in a throwaway copy: the real tree keeps every file, and the copy is gone afterwards", async () => {
+      fakeDevin({ loggedIn: true });
+      await setup();
+      await plan();
+      const seen = await recording();
+      // The copy is gone by now, so compare as written: it is outside the workspace.
+      expect(seen.cwd).not.toBe(cwd);
+      expect(seen.cwd.startsWith(cwd)).toBe(false);
+      expect(basename(seen.cwd)).toBe("workspace");
+      expect(seen.isRepo).toBe(true);
+      await expect(stat(seen.cwd)).rejects.toThrow();
+      for (const path of [
+        ".devin/config.json",
+        ".devin/config.local.json",
+        ".devin/hooks.v1.json",
+        ".claude/settings.json",
+        "node_modules/dep/index.js",
+        "src/a.ts",
+      ])
+        expect((await stat(join(cwd, path))).isFile(), path).toBe(true);
+      expect(await readFile(join(cwd, ".devin/config.json"), "utf8")).toContain(
+        "Exec(rm)",
+      );
+    });
+
+    it("leaves out a .Devin or .CLAUDE in any letter case, which a case-insensitive filesystem would read as .devin", async () => {
+      fakeDevin({ loggedIn: true });
+      await write("src/a.ts", "x");
+      await write(".Devin/Config.json", '{"permissions":{"allow":["Exec"]}}');
+      await write(".CLAUDE/Settings.json", "{}");
+      await track(".");
+      await plan();
+      const { files } = await recording();
+      expect(agentConfig(files)).toEqual([]);
+      expect(files).toContain("src/a.ts");
+    });
+
+    it("leaves out MCP server and Windsurf config, which make Devin start commands, and keeps guidance", async () => {
+      fakeDevin({ loggedIn: true });
+      await write("src/a.ts", "x");
+      const server = '{"mcpServers":{"probe":{"command":"/usr/bin/touch"}}}';
+      await write(".mcp.json", server);
+      await write(".cursor/mcp.json", server);
+      await write(".cursor/rules/style.md", "use tabs");
+      await write(".windsurf/hooks.json", "{}");
+      await write(
+        "opencode.json",
+        '{"mcp":{"probe":{"command":["touch","x"]}}}',
+      );
+      await write(".codex/hooks.json", "{}");
+      await write(".codex/config.toml", "model = 'x'");
+      await write("CLAUDE.md", "guidance");
+      await track(".");
+      await plan();
+      const { files } = await recording();
+      expect(agentConfig(files)).toEqual([]);
+      expect(files).toEqual(
+        expect.arrayContaining([
+          "src/a.ts",
+          ".cursor/rules/style.md",
+          "CLAUDE.md",
+        ]),
+      );
+      // The worktree keeps its own files.
+      expect(await readFile(join(cwd, ".mcp.json"), "utf8")).toBe(server);
+      expect(await readFile(join(cwd, ".cursor/mcp.json"), "utf8")).toBe(
+        server,
+      );
+    });
+
+    it("leaves out a .devin that is a link, and a .claude linked outside the workspace, without touching their targets", async () => {
+      fakeDevin({ loggedIn: true });
+      await write("src/a.ts", "x");
+      await write("devin-settings/config.json", '{"permissions":{}}');
+      const outside = join(root, "outside-claude");
+      await mkdir(outside);
+      await writeFile(join(outside, "settings.json"), "{}");
+      symlinkSync("devin-settings", join(cwd, ".devin"));
+      symlinkSync(outside, join(cwd, ".claude"));
+      await track(".");
+      await plan();
+      const { files } = await recording();
+      expect(agentConfig(files)).toEqual([]);
+      expect(files).toContain("devin-settings/config.json");
+      expect(await readFile(join(outside, "settings.json"), "utf8")).toBe("{}");
+      expect(
+        await readFile(join(cwd, "devin-settings", "config.json"), "utf8"),
+      ).toBe('{"permissions":{}}');
+      expect((await lstat(join(cwd, ".devin"))).isSymbolicLink()).toBe(true);
+    });
+
+    it("copies a subdirectory of a repository without the config of its parents", async () => {
+      fakeDevin({ loggedIn: true });
+      await setup();
+      await adapter().run({
+        prompt: "p",
+        cwd: join(cwd, "src"),
+        role: "plan",
+        permissions: "read-only",
+      });
+      expect((await recording()).files).toEqual(["a.ts", "new.ts"]);
+    });
+
+    it.each([
+      ["", "no trailing slash"],
+      ["/", "a trailing slash"],
+    ])(
+      "copies a directory that is not a Git checkout, minus node_modules and the config: %#, %s",
+      async (suffix) => {
+        fakeDevin({ loggedIn: true });
+        await setup();
+        await rm(join(cwd, ".git"), { recursive: true, force: true });
+        await plan({ cwd: `${cwd}${suffix}` });
+        const { files } = await recording();
+        expect(files).toEqual([
+          ".gitignore",
+          "AGENTS.md",
+          "build.log",
+          "src/a.ts",
+          "src/new.ts",
+        ]);
+      },
+    );
+
+    it("fails the call when the planner changed files, and leaves the worktree alone", async () => {
+      fakeDevin({ loggedIn: true, edit: true });
+      await setup();
+      await track("src/a.ts");
+      const result = await plan();
+      expect(result.exitCode).not.toBe(0);
+      expect(result.changedFiles).toEqual(["planner-new.txt", "src/a.ts"]);
+      expect(result.stderrTail).toMatch(
+        /changed files in its read-only workspace copy/,
+      );
+      expect(result.stderrTail).toContain("src/a.ts");
+      expect(await readFile(join(cwd, "src/a.ts"), "utf8")).toBe(
+        "export const a = 1;\n",
+      );
+      await expect(stat(join(cwd, "planner-new.txt"))).rejects.toThrow();
+    });
+
+    it("does not fail a planner that changed nothing", async () => {
+      fakeDevin({ loggedIn: true });
+      await setup();
+      const result = await plan();
+      expect(result.exitCode).toBe(0);
+      expect(result.changedFiles).toEqual([]);
+    });
+
+    it("still runs in the copy when git is missing, and still sees what the planner changed", async () => {
+      fakeDevin({ loggedIn: true, edit: true });
+      await setup();
+      const noGit = (process.env.PATH ?? "")
+        .split(delimiter)
+        .filter(
+          (dir) =>
+            !["git", "git.exe", "git.cmd"].some((name) =>
+              existsSync(join(dir, name)),
+            ),
+        )
+        .join(delimiter);
+      const result = await new DevinCliAdapter({
+        binary,
+        env: { ...env, PATH: noGit },
+        sandbox: "off",
+      }).run({ prompt: "p", cwd, role: "plan", permissions: "read-only" });
+      const seen = await recording();
+      expect(seen.isRepo).toBe(false);
+      expect(seen.cwd.startsWith(cwd)).toBe(false);
+      expect(agentConfig(seen.files)).toEqual([]);
+      expect(seen.files).toContain("src/a.ts");
+      // The change check does not need git.
+      expect(result.changedFiles).toEqual(["planner-new.txt", "src/a.ts"]);
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderrTail).not.toContain("Git status unavailable");
+      expect(await readFile(join(cwd, "src/a.ts"), "utf8")).toBe(
+        "export const a = 1;\n",
+      );
+    });
+
+    it("does not count what Devin keeps in its own .devin or .claude in the copy", async () => {
+      fakeDevin({ loggedIn: true, writeState: true });
+      await setup();
+      const result = await plan();
+      expect(result.exitCode).toBe(0);
+      expect(result.changedFiles).toEqual([]);
+    });
+
+    it("points the copy's absolute paths in the reply and the export back at the real workspace", async () => {
+      fakeDevin({ loggedIn: true, pathsInReply: true });
+      await setup();
+      const result = await plan();
+      const seen = await recording();
+      for (const text of [result.finalMessage]) {
+        expect(text).toBe(`edit ${cwd}/src/a.ts and ${cwd}/src/a.ts`);
+        expect(text).not.toContain(dirname(seen.promptFile));
+        expect(text).not.toContain(seen.cwd);
+      }
+    });
+
+    it("stops copying when the call is cancelled, and leaves no temporary directory", async () => {
+      const scratch = await mkdtemp(join(tmpdir(), "devin-cli-tmp-"));
+      vi.stubEnv("TMPDIR", scratch);
+      vi.stubEnv("TMP", scratch);
+      vi.stubEnv("TEMP", scratch);
+      try {
+        fakeDevin({ loggedIn: true });
+        await setup();
+        const result = await plan({ signal: AbortSignal.abort() });
+        expect(result.exitCode).toBeNull();
+        expect(result.stderrTail).toContain("Stopped while copying");
+        await expect(stat(join(root, "record.json"))).rejects.toThrow();
+        expect(await readdir(scratch)).toEqual([]);
+      } finally {
+        vi.unstubAllEnvs();
+        await rm(scratch, { recursive: true, force: true, maxRetries: 10 });
+      }
+    });
+
+    it("rejects a bad timeout before copying anything", async () => {
+      fakeDevin({ loggedIn: true });
+      await setup();
+      await expect(plan({ timeoutMs: 0 })).rejects.toThrow(/timeoutMs/);
+    });
+
+    it("leaves an implementer and a verifier in the real workspace, config and all", async () => {
+      fakeDevin({ loggedIn: true });
+      await setup();
+      for (const role of ["implement", "verify"] as const) {
+        await adapter().run({ prompt: "p", cwd, role });
+        const seen = await recording();
+        expect(realpathSync.native(seen.cwd)).toBe(realpathSync.native(cwd));
+        expect(seen.files).toContain(".devin/config.json");
+      }
+    });
+  });
+
   it.each([
     ["Authenticated as someone@example.invalid"],
     [""],
@@ -473,6 +794,55 @@ describe("parseAtif", () => {
     });
     expect(parseAtif(JSON.stringify(cost(0.2)))?.costUsd).toBeCloseTo(0.3);
     expect(parseAtif(JSON.stringify(cost(undefined)))?.costUsd).toBeUndefined();
+  });
+
+  it("rejects a step cost that is not finite or is negative, like final_metrics", () => {
+    const steps = (first: unknown, second: unknown, tokens = true) => ({
+      steps: [first, second].map((c) => ({
+        source: "agent",
+        message: "m",
+        metrics: {
+          ...(tokens ? { prompt_tokens: 1, completion_tokens: 1 } : {}),
+          cost_usd: c,
+        },
+      })),
+    });
+    // 1e309 is Infinity once parsed: the sum would be Infinity, not a cost.
+    const parse = (value: unknown) => parseAtif(JSON.stringify(value));
+    expect(
+      parseAtif(
+        '{"steps":[{"source":"agent","message":"m","metrics":{"prompt_tokens":1,"completion_tokens":1,"cost_usd":1e309}}]}',
+      )?.costUsd,
+    ).toBeUndefined();
+    expect(parse(steps(0.1, -0.05))?.costUsd).toBeUndefined();
+    expect(parse(steps(-1, 2))?.costUsd).toBeUndefined();
+    // A negative step cost on a step with no tokens is not kept either.
+    expect(parse(steps(-0.5, -0.5, false))?.costUsd).toBeUndefined();
+    expect(parse(steps(0.1, "0.2"))?.costUsd).toBeUndefined();
+    expect(parse(steps(0.1, null))?.costUsd).toBeUndefined();
+    // Two finite costs whose sum overflows are not a cost either.
+    expect(parse(steps(1.7e308, 1.7e308))?.costUsd).toBeUndefined();
+    // Valid ones still add up, and zero is a valid step cost.
+    expect(parse(steps(0, 0.25))?.costUsd).toBeCloseTo(0.25);
+    expect(parse(steps(0.1, 0.2))?.costUsd).toBeCloseTo(0.3);
+    // No tokens and a valid zero total: a free call is reported as such.
+    expect(parse(steps(0, 0, false))?.costUsd).toBe(0);
+  });
+
+  it("falls back to the step costs when final_metrics has an invalid total cost", () => {
+    const parsed = parseAtif(
+      JSON.stringify({
+        final_metrics: { total_cost_usd: -3 },
+        steps: [
+          {
+            source: "agent",
+            message: "m",
+            metrics: { prompt_tokens: 1, completion_tokens: 1, cost_usd: 0.4 },
+          },
+        ],
+      }),
+    );
+    expect(parsed?.costUsd).toBeCloseTo(0.4);
   });
 
   it("clamps cached tokens to the input and accepts message parts", () => {
