@@ -47,6 +47,7 @@ AgentHead ships as the `agenthead` CLI and the `agenthead-mcp` stdio server (npm
 - [Benchmarks](https://singhharsh1708.github.io/agenthead/benchmarks.html): The benchmark harness is source-only and not in the npm packages, so this page follows main; the SWE-bench harness and several flags below are newer than v0.3.0.
 - [Where AgentHead loses](https://singhharsh1708.github.io/agenthead/where-agenthead-loses.html): The known cases where AgentHead adds cost or shows no benefit, each with its number and the committed report or issue it comes from.
 - [Verifier catches](https://singhharsh1708.github.io/agenthead/verifier-catches.html): Real BLOCK verdicts from the committed routed benchmark runs, quoted from the reports, with what happened next and the BLOCKs that were not defects.
+- [Paper](https://singhharsh1708.github.io/agenthead/paper.html): "AgentHead: Independent, Checkable Verification for Coding Agents. A systems and experience report with negative cost results."
 - [Comparison with similar tools](https://singhharsh1708.github.io/agenthead/comparison.html): A facts-only comparison of AgentHead with Caveman, Understand Anything, Archify, Conductor and the Augment Context Engine, each cell backed by the tool's own pages.
 - [FAQ](https://singhharsh1708.github.io/agenthead/faq.html): Answers about API keys, empty packs, MCP startup, recovery, what verified means, rejected memory notes, the 11% figure and language servers.
 
