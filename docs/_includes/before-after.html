@@ -71,9 +71,10 @@ _data/before_after.yml, which holds the transcript of the run. {% endcomment %}
     this one task, counted with AgentHead's own estimator, not a model
     tokenizer. The left side is an upper bound: an agent that opens every file.
     An agent fixing this would likely also recover test/test.js (6,842 tokens).
-    It is not a cost result: in the three cold-cache benchmark runs packs
-    changed cost per success by −4% to −16% and every 95% interval crosses zero,
-    and an early fixed-budget pilot cost 53% more.
+    It is not a cost result: on 20 SWE-bench Verified issues packs raised cost
+    per resolved task by 60%. On ten small tasks they changed cost per success
+    by −4% to −16% in three cold-cache runs, where every 95% interval crosses
+    zero, and an early fixed-budget pilot cost 53% more.
     <a
       href="https://github.com/{{ site.repository }}/blob/main/docs/_data/before_after.yml"
       >Full transcript</a

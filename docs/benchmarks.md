@@ -16,6 +16,11 @@ metric is **cost per success**: total cost of all attempts, including failures,
 divided by successful attempts, separately for baseline and AgentHead. Read success
 counts, token totals, wall time and recoveries alongside it.
 
+**So far, no.** On 20 SWE-bench Verified issues, AgentHead packs raised cost per
+resolved task by 60.1% and resolved no more issues
+([results](#results-on-20-instances)). On ten small tasks they lowered the
+estimate, but every cold-run interval crosses zero.
+
 **Most of the adaptive run's -11% comes from prompt caching across repeats.**
 Repeats 2 and 3 reused the first prompt within the five-minute cache lifetime.
 AgentHead's larger first prompt gains more from that cache. First cold attempts were
@@ -308,8 +313,8 @@ strong model. The 2026-12-06 runs above found the team cheaper per success
 than the single model (Codex -36.4% with baseline context and -39.5% with
 AgentHead packs; Claude -48.4% and -44.6%; all four 95% intervals exclude zero)
 on ten small tasks with one repeat, using estimated costs. The Codex team took
-longer; the Claude team took less wall time. **No large-repository result is
-claimed.** The method uses `packages/bench`'s existing runner, coding
+longer; the Claude team took less wall time. **This comparison has not been run on
+large repositories.** The method uses `packages/bench`'s existing runner, coding
 tasks, isolated hidden checks, cold-cache prompts, pricing and reports.
 
 Both `--agent team --routing <file>` and `--agent single --routing <file>`
@@ -607,6 +612,35 @@ hidden tests, and says resolved or not. The bench never decides that itself. It
 prepares a checkout, runs the arm, collects `git diff` as the patch and reads the
 harness's verdict. Agents never see the tests or the gold patch, and no answer is
 on disk while they run (see [Leakage controls](#leakage-controls)).
+
+### Results on 20 instances
+
+Run 48026753543, 8 December 2026, at commit `911a526`: 20 instances (seed 3), two
+repeats per arm, the routed Claude team (`claude-haiku-5-5` plans,
+`claude-sonnet-5-5` implements, `claude-opus-5-5` reviews), with and without
+AgentHead packs.
+
+|                                      | Without packs | With packs  |
+| ------------------------------------ | ------------- | ----------- |
+| Instances, attempts                  | 20, 40        | 19, 38      |
+| Resolved                             | 36 of 40      | 36 of 38    |
+| Resolved, 38 paired attempts         | 36            | the same 36 |
+| Reviewer approved                    | 40 of 40      | 38 of 38    |
+| Approved but failed the hidden tests | 4             | 2           |
+| Cost per resolved task               | $0.365        | $0.559      |
+
+**Packs raised cost per resolved task by 60.1%** on the 19 instances both arms ran
+(95% task-clustered bootstrap interval +35.2% to +89.6%). `sympy__sympy-18763` ran
+only without packs and failed twice there, which is the whole difference between
+36 of 40 and 36 of 38; identical paired outcomes in a sample this size do not
+establish that packs leave the resolve rate unchanged.
+
+Costs are lower bounds, because one-hour cache writes were priced at the
+five-minute rate. The run did not record the split, and across every possible split
+the increase lies between +32.1% and +110.6%. The conductor's own required checks,
+the strict ledger and other later changes were not on in this run and have not been
+measured. The [paper](paper.md) has the full tables, the per-attempt records and
+the script that recomputes them.
 
 The dataset is `SWE-bench/SWE-bench_Verified`. The older
 `princeton-nlp/SWE-bench_Verified` copy has the same 500 instances but lacks the
@@ -1390,9 +1424,9 @@ there are no measured live attempted-exploit or successful-bypass rates for it.
 - Only the routed agents (`team`, `single`) and the three no-model validation
   agents are supported. The Claude API and Codex adapters rely on a check the
   agent can run during the attempt, and the official harness only grades after.
-- No paid model call was made to build or validate this: the arms themselves are
-  untested on real instances, the pack on django came to its 4,000-token cap
-  offline, and no resolve rate is reported here.
+- The team arm has been run on 20 instances
+  ([results](#results-on-20-instances)); the single arm has no published result on
+  real instances.
 - Instances run one at a time; images build and grading run in parallel. The
   hard cap of 100 attempts per `run` in the bench applies per instance, so it does
   not limit a sample.
@@ -1411,7 +1445,8 @@ there are no measured live attempted-exploit or successful-bypass rates for it.
   confidence interval crosses zero; these results do not establish a cold-start
   cost benefit. The three fully cold runs also have 95% intervals crossing zero.
 - Ten small repositories, roughly 6,000–15,000 tokens each; the earlier adaptive run has
-  only 30 attempts per side, and the cold runs have 30 to 50. Large-repository testing is still to come.
+  only 30 attempts per side, and the cold runs have 30 to 50. The SWE-bench run is
+  20 instances of one benchmark with one model family.
 - Baseline cost per success moved from $0.0247 to $0.0202 between runs, a swing
   larger than the claimed effect. Runs vary, and the pilot's one repeat versus
   the adaptive run's three further limits comparison.

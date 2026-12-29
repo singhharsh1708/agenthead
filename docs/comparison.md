@@ -131,7 +131,8 @@ Augment's code-understanding service, offered through its agent and over MCP.
   AgentHead's graph covers TypeScript, JavaScript and Python
   ([where it loses](where-agenthead-loses.md#languages-outside-the-graph)).
 - **Scale of evidence.** Augment reports results on a public suite (Terminal Bench
-  2.0). AgentHead's benchmarks are ten small tasks, and the pack effect is not
+  2.0). AgentHead's are 20 SWE-bench Verified issues, where packs raised cost per
+  resolved task by 60%, and ten small tasks, where the pack effect is not
   statistically significant ([benchmarks](benchmarks.md)).
 - **Proxy-level compression.** Caveman sits between the agent and the model and
   trims tool output on the wire, which AgentHead does not do: AgentHead selects

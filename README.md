@@ -52,8 +52,9 @@ byte-exact
 
 That is 93% fewer tokens in the context for this one task, counted with
 AgentHead's own estimator; the left side is an upper bound (an agent that opens
-every file) and it is not a cost result. In the benchmarks, packs changed cost
-per success by -4% to -16% in the three cold-cache runs, every 95% interval
+every file) and it is not a cost result. On 20 SWE-bench Verified issues packs
+raised cost per resolved task by 60%. On ten small tasks they changed cost per
+success by -4% to -16% in the three cold-cache runs, where every 95% interval
 crosses zero, and an early fixed-budget pilot cost 53% more. Full transcript:
 [`docs/_data/before_after.yml`](docs/_data/before_after.yml).
 
@@ -130,6 +131,19 @@ a backup and support `--remove`; generic setup only prints JSON. See the
 
 ## Benchmarks
 
+### SWE-bench Verified: packs cost more
+
+On 20 real GitHub issues, two attempts per side (Haiku 5.5 plans, Sonnet 5.5
+implements, Opus 5.5 reviews), packs raised cost per resolved task by 60.1% (95%
+interval +35.2% to +89.6%) and resolved no more issues: 36 of the 38 paired
+attempts with packs, and the same 36 without. The reviewer approved every final
+patch, including the six that failed the hidden tests. Costs are lower bounds
+from list prices; at every cache price that could apply, packs cost more (+32.1%
+to +110.6%). Method, data and limits: [Paper](docs/paper.md) and
+[Benchmarks](docs/benchmarks.md#results-on-20-instances).
+
+### Ten small tasks
+
 Claude Sonnet 5.5 on ten small coding tasks, every attempt starting with an empty
 cache. Both sides solved every task.
 
@@ -139,16 +153,16 @@ cache. Both sides solved every task.
 | With stop-on-pass and edit tool, 5 reps | -7.3%            | -15.7% to +2.4% | -33%      |
 
 AgentHead was cheaper and faster in all three cold runs (a third, 3-repeat loop run
-gave -15.9%), but every cost interval still crosses zero: the saving is
-suggestive, not yet proven. The tasks are small; Claude Sonnet 5.5 and Codex
-`gpt-6.1-sol` (est. -5.9%, interval also crossing zero) have been measured. Method, raw reports, earlier runs and limitations:
+gave -15.9%), but every cost interval crosses zero, and the saving did not carry
+over to SWE-bench. Codex `gpt-6.1-sol` on the same tasks gave an estimated -5.9%,
+its interval also crossing zero. Method, raw reports, earlier runs and limitations:
 [Benchmarks](docs/benchmarks.md) and
 [bench-results](bench-results/README.md). Where AgentHead loses, with every
 number and its report: [Where AgentHead loses](docs/where-agenthead-loses.md).
 
-## Results
+### Routed team vs a single model
 
-Routed team vs a single model, in two separate runs. Codex: the team plans and
+The same ten small tasks, in two separate runs. Codex: the team plans and
 implements with `gpt-6.1-sol` and is reviewed by `gpt-6.2-astra`; the single model
 is `gpt-6.2-astra` in every role; all 40 attempts passed. Claude: the team plans
 with Haiku 5.5, implements with Sonnet 5.5 and is reviewed by Opus 5.5; the single
@@ -167,8 +181,9 @@ rejected the plan agent for modifying files).
 | Claude, AgentHead packs, team     | -5.3%            | -21.9% to +10.9% | -12.9%    |
 | Claude, AgentHead packs, single   | -11.9%           | -33.4% to +10.0% | +6.0%     |
 
-The team was cheaper per success in both runs, slower with Codex and faster with
-Claude. The effect of AgentHead's packs is small and not significant: all four
+The team was cheaper per success in both runs, mainly because its models cost
+less, slower with Codex and faster with Claude. This comparison has not been run
+on SWE-bench. The effect of AgentHead's packs is small and not significant: all four
 pack intervals cross zero. Method: 10 small tasks, 1 repeat per run, costs
 estimated from a price table (Anthropic's public list prices for Claude). They are
 not invoices. The Claude single model's baseline cost includes its two failed
@@ -182,9 +197,9 @@ attempts; over the eight tasks both sides passed, the saving is -44.5%. Reports:
 - **No model calls.** AgentHead selects, stores and recovers evidence; your agent
   does the modelling. The conductor runs agents you have installed.
 - **Graph languages.** The code graph covers TypeScript, JavaScript and Python.
-- **Small-task benchmarks.** Ten small tasks; the pack effect is small and every
-  interval crosses zero; the Codex team was slower in wall time; large
-  repositories are unmeasured.
+- **Small samples.** Twenty SWE-bench issues, where packs cost more, and ten small
+  tasks, where every pack interval crosses zero. The routed team has not been
+  compared with one model on SWE-bench; the Codex team was slower in wall time.
 - **Early development.** Version 0.3.0 is the current release; 0.2.0 was the
   first public one. CI is required on Linux, macOS and Windows with Node 22, 24 and 26.
 
