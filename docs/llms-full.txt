@@ -4540,8 +4540,8 @@ counts, token totals, wall time and recoveries alongside it.
 
 **So far, no.** On 20 SWE-bench Verified issues, AgentHead packs raised cost per
 resolved task by 60.1% and resolved no more issues
-([results](#results-on-20-instances)). On ten small tasks they lowered the
-estimate, but every cold-run interval crosses zero.
+([results](#results-on-20-instances)). In the cold-cache runs on ten small tasks they lowered the
+estimate, but every interval crosses zero.
 
 **Most of the adaptive run's -11% comes from prompt caching across repeats.**
 Repeats 2 and 3 reused the first prompt within the five-minute cache lifetime.
@@ -4624,8 +4624,8 @@ high effort and verifies with `gpt-6.2-astra`; the single model,
 Claude team plans with `claude-haiku-5-5` at low effort, implements with
 `claude-sonnet-5-5` and verifies with `claude-opus-5-5`, both at high effort; the
 single model, `claude-opus-5-5` at high effort, does every role and reviews its
-own work in a fresh call. These runs do not separate routing from the cheaper
-planning and implementation models. They cover ten small tasks with one repeat
+own work in a fresh call. The saving is mainly the price of the team's cheaper
+planning and implementation models: with every call repriced at the single model's rates, the Codex team costs more ($26.71 against $19.75) and the Claude team about the same ($16.90 against $17.20). The runs cover ten small tasks with one repeat
 each, and their costs are API-equivalent estimates from the price table saved
 in each report, not bills. The Claude prices are Anthropic's public list prices
 ([pricing page](https://platform.claude.com/docs/en/about-claude/pricing)),
@@ -4675,8 +4675,8 @@ reports were recorded on 2026-12-04; they are not a current price quotation.
 
 AgentHead was cheaper in all three cold runs (-4% to -16%) and consistently faster
 (-22% to -37% wall time), but the cost difference is not statistically significant
-at 30 to 50 attempts per side. **Every cold-run 95% interval still crosses zero:
-the effect is suggestive, not yet significant.**
+at 30 to 50 attempts per side. **Every cold-run 95% interval crosses
+zero, and the saving did not appear on [SWE-bench Verified](#results-on-20-instances).**
 
 All ran on 2026-12-05 with `claude-sonnet-5-5` at
 `9396e3a1562c5b8719b70b7fe28156a685e1ac52` (main after PRs #78 and #84): cold
@@ -5007,7 +5007,8 @@ fake adapters only; no real agents or model APIs run in CI.
 The harness accepts a pinned `repo` in place of `fixture`: `url`, full 40-hex
 `baseCommit` and `fixCommit`, optional `treeSha`, nonempty `testPaths`, and a
 required `patchSha256` of the test-only diff. Branches and tags are rejected.
-No repository benchmark tasks or large-repository results are bundled yet.
+No repository benchmark tasks of this kind, or results for them, are bundled yet; the
+SWE-bench records are with the [paper](https://singhharsh1708.github.io/agenthead/paper.html).
 
 Each run initializes a separate bare repository for each URL/base pair and
 fetches only history reachable from `baseCommit`, without tags or other branches.
@@ -5251,8 +5252,8 @@ verifier that now reads the pack's files itself may spend some of it back. Compa
 
 A 20-task, 2-repeat Actions run of the Claude team (haiku plan, sonnet implement,
 opus verify) resolved the same tasks with and without the pack, but the pack arm
-cost 60% more per resolved task (35% to 90% over the repeats). Its cache writes were
-6.0M tokens against 1.7M, and its input 39.6M against 22.2M. Sending the full pack
+cost 60% more per resolved task (95% interval 35% to 90%). Its cache writes were
+6.0M tokens against 1.7M, and its input 39.6M against 21.1M on the paired attempts. Sending the full pack
 to the planner and the first implement call (above) did not fix that. Three
 switches, on by default for routed runs (`--agent team` or `single`), go after the
 rest. None has been measured yet: they are there to be compared on one seed.
@@ -5648,9 +5649,9 @@ runs only if every part is allowed) plus Claude Code's built-in read-only comman
 list is ever widened; a deny rule misses `/usr/bin/curl` and `sh -c '...'`. Edits
 still go through the Edit and Write tools. The wrapper's container runs with
 `--network none`, so what an agent runs through it cannot fetch the upstream fix.
-The Bash rule that denies commands naming the helper's home is still there. None of
-this was run against a model yet: the preflight below checks that the wrapper runs
-and the argv tests check the rules.
+The Bash rule that denies commands naming the helper's home is still there. The [20-instance run](#results-on-20-instances) used this
+policy; the preflight below checks that the wrapper runs and the argv tests check the
+rules.
 
 Before the preflight, a model-free step (`agenthead-bench swebench exec-check`, with
 the run's sample, seed and shard) builds the shard's first instance image, which the
@@ -5794,8 +5795,9 @@ first two are structural, the rest catch mistakes.
 What this does not cover, so read a result with it in mind. **Agents have network
 access and could look the fix up online** (the repository, its pull requests and
 the many public mirrors of SWE-bench), and a model trained on these repositories
-may already know it. Nothing here restricts that; layer 1 only removes every local
-copy. The Claude adapter uses `--output-format json`, which records no tool calls,
+may already know it. By default nothing here restricts that; layer 1 only removes every
+local copy. With `image_exec`, as in the 20-instance run, the Bash rules above also deny
+network commands by name, which is not a sandbox. The Claude adapter uses `--output-format json`, which records no tool calls,
 so a read outside the workspace shows up only if its content reaches the final
 message, the output tails or the patch.
 
@@ -5915,19 +5917,18 @@ there are no measured live attempted-exploit or successful-bypass rates for it.
 ### Limits of this harness
 
 - Agents work on the host, in a checkout without the project's dependencies.
-  Two options run commands in the instance image and are **experimental and not
-  model-tested**: `--image-exec` (off by default, so it is in no agent's prompt
-  unless you ask; the Actions workflow turns it on) tells an agent how to run
-  commands there, and `--require-repro`
-  runs the team verifier's repro there. Each applies the agent's diff to a fresh
+  Two options run commands in the instance image. `--image-exec` (off by default, so it is
+  in no agent's prompt unless you ask; the Actions workflow turns it on) tells an agent
+  how to run commands there, and the [20-instance run](#results-on-20-instances) used it.
+  `--require-repro` runs the team verifier's repro there and is **experimental and not
+  model-tested**. Each applies the agent's diff to a fresh
   container with no network and runs the command in the instance's conda
   environment. They were run by hand against the sympy and django images from a
   normal shell. They were not shown to work from inside an agent's sandbox, which
   must reach the Docker socket and write to the uv cache, so the workflow runs the
   agents without Claude Code's sandbox when it uses them. The wiring is covered by
   offline tests (the prompts, the wrapper, the Bash allow and deny rules in argv,
-  Claude-only routing, the exec check against a stub helper); no model has yet run
-  tests through it on a real image, so the label stays until a run has. The default repro command
+  Claude-only routing, the exec check against a stub helper). The default repro command
   runs the repro file as a script (`python {file}`), because those images have no
   pytest; `--repro-command` takes another, with `{instance}` for the instance id.
 - Only the routed agents (`team`, `single`) and the three no-model validation
@@ -5953,7 +5954,7 @@ there are no measured live attempted-exploit or successful-bypass rates for it.
 - **Caching across repeats explains most of the earlier adaptive run's -11%.** The cold-repeat
   confidence interval crosses zero; these results do not establish a cold-start
   cost benefit. The three fully cold runs also have 95% intervals crossing zero.
-- Ten small repositories, roughly 6,000–15,000 tokens each; the earlier adaptive run has
+- Ten small repositories, roughly 6,900–18,500 tokens each; the earlier adaptive run has
   only 30 attempts per side, and the cold runs have 30 to 50. The SWE-bench run is
   20 instances of one benchmark with one model family.
 - Baseline cost per success moved from $0.0247 to $0.0202 between runs, a swing
@@ -5961,12 +5962,11 @@ there are no measured live attempted-exploit or successful-bypass rates for it.
   the adaptive run's three further limits comparison.
 - Adaptive input tokens **increased 5.5%**. Lower output tokens and shorter wall
   time accompany the saving; it did not come from sending less input.
-- The Claude runs measure one model, and the Codex runs one more. Other models
+- The single-agent Claude runs measure one model, and the Codex runs one more. Other models
   have different prices and exploration behavior. Keep future per-model and per-method rows separate.
 - The routed comparisons have ten small tasks, one repeat and estimated costs,
   from one Codex run and one Claude run. The team plans and implements with
-  cheaper models than the single side, so they do not separate routing from
-  model price. The Codex team took longer in wall time; the Claude team did not.
+  cheaper models than the single side, and most of the saving is that price difference. The Codex team took longer in wall time; the Claude team did not.
   In the Claude run the single model's baseline-context cost includes two
   attempts the conductor rejected for a plan agent that modified files, and
   Haiku 5.5's higher price for prompts over 100,000 tokens is not applied.
@@ -6015,19 +6015,19 @@ comes from. Paths below are in the
 [repository](https://github.com/singhharsh1708/agenthead); the method and the
 full tables are on the [benchmarks page](https://singhharsh1708.github.io/agenthead/benchmarks.html).
 
-| Where it loses                        | The number                                                                                                      | Source                                                                                                               |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Packs on SWE-bench Verified           | +60.1% cost per resolved task (95% interval +35.2% to +89.6%), no more issues resolved                          | [Paper](https://singhharsh1708.github.io/agenthead/paper.html)                                                                                                    |
-| Reviewer approves wrong patches       | all six patches that failed SWE-bench's hidden tests were approved, out of 78 attempts                          | [Paper](https://singhharsh1708.github.io/agenthead/paper.html)                                                                                                    |
-| Packs on small tasks: not significant | -4.0%, -15.9%, -7.3% cost per success; every 95% interval crosses zero                                          | [`2026-12-05-cold/`](https://github.com/singhharsh1708/agenthead/tree/main/bench-results/2026-12-05-cold)            |
-| An early pilot                        | +52.6% cost per success, +98.6% input tokens                                                                    | [`2026-12-05/pilot.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05/pilot.json) |
-| Small samples                         | 20 SWE-bench issues and ten small tasks; below 6,000 tokens the CLI prints no pack                              | [Benchmarks](https://singhharsh1708.github.io/agenthead/benchmarks.html#limitations), [issue #71](https://github.com/singhharsh1708/agenthead/issues/71)          |
-| Codex team routing: slower            | +58.9% wall time with baseline context, +36.0% with packs; 6 and 5 fix rounds against 4, 4                      | [`2026-12-06-routed/`](https://github.com/singhharsh1708/agenthead/tree/main/bench-results/2026-12-06-routed)        |
-| Planner edits files (fixed)           | 2 of 10 Claude single-model baseline attempts failed; planners are read-only since #198, not yet re-benchmarked | [issue #161](https://github.com/singhharsh1708/agenthead/issues/161)                                                 |
-| Verifier misses                       | a real defect missed by both verifiers on NonlinearSolve.jl #1037                                               | [issue #142](https://github.com/singhharsh1708/agenthead/issues/142)                                                 |
-| Windows on Node 22 (fixed)            | needed a C++ toolchain; fixed in #167, no toolchain needed on any Node version                                  | [Install](https://singhharsh1708.github.io/agenthead/install.html#platform-coverage), [issue #166](https://github.com/singhharsh1708/agenthead/issues/166)        |
-| Languages outside the graph           | graph, outlines and ranking signals cover TypeScript, JavaScript and Python only                                | [Code graph](https://singhharsh1708.github.io/agenthead/graph.html)                                                                                               |
-| A plain "be brief" prompt             | never benchmarked as its own arm                                                                                | [issue #187](https://github.com/singhharsh1708/agenthead/issues/187)                                                 |
+| Where it loses                                    | The number                                                                                                      | Source                                                                                                               |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Packs on SWE-bench Verified                       | +60.1% cost per resolved task (95% interval +35.2% to +89.6%), no more issues resolved                          | [Paper](https://singhharsh1708.github.io/agenthead/paper.html)                                                                                                    |
+| Reviewer approves wrong patches                   | all six patches that failed SWE-bench's hidden tests were approved, out of 78 attempts                          | [Paper](https://singhharsh1708.github.io/agenthead/paper.html)                                                                                                    |
+| Packs on small tasks, cold cache: not significant | -4.0%, -15.9%, -7.3% cost per success; every 95% interval crosses zero                                          | [`2026-12-05-cold/`](https://github.com/singhharsh1708/agenthead/tree/main/bench-results/2026-12-05-cold)            |
+| An early pilot                                    | +52.6% cost per success, +98.6% input tokens                                                                    | [`2026-12-05/pilot.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-05/pilot.json) |
+| Small samples                                     | 20 SWE-bench issues and ten small tasks; below 6,000 tokens the CLI prints no pack                              | [Benchmarks](https://singhharsh1708.github.io/agenthead/benchmarks.html#limitations), [issue #71](https://github.com/singhharsh1708/agenthead/issues/71)          |
+| Codex team routing: slower                        | +58.9% wall time with baseline context, +36.0% with packs; 6 and 5 fix rounds against 4, 4                      | [`2026-12-06-routed/`](https://github.com/singhharsh1708/agenthead/tree/main/bench-results/2026-12-06-routed)        |
+| Planner edits files (fixed)                       | 2 of 10 Claude single-model baseline attempts failed; planners are read-only since #198, not yet re-benchmarked | [issue #161](https://github.com/singhharsh1708/agenthead/issues/161)                                                 |
+| Verifier misses                                   | a real defect missed by both verifiers on NonlinearSolve.jl #1037                                               | [issue #142](https://github.com/singhharsh1708/agenthead/issues/142)                                                 |
+| Windows on Node 22 (fixed)                        | needed a C++ toolchain; fixed in #167, no toolchain needed on any Node version                                  | [Install](https://singhharsh1708.github.io/agenthead/install.html#platform-coverage), [issue #166](https://github.com/singhharsh1708/agenthead/issues/166)        |
+| Languages outside the graph                       | graph, outlines and ranking signals cover TypeScript, JavaScript and Python only                                | [Code graph](https://singhharsh1708.github.io/agenthead/graph.html)                                                                                               |
+| A plain "be brief" prompt                         | never benchmarked as its own arm                                                                                | [issue #187](https://github.com/singhharsh1708/agenthead/issues/187)                                                 |
 
 ## Packs cost more on SWE-bench Verified
 
@@ -6081,7 +6081,7 @@ Two earlier runs make the same point from the other side:
 
 Two sets of tasks have been measured. SWE-bench Verified gives 20 issues in real
 Python repositories, two attempts per side. The other set is ten small
-repositories of roughly 6,000 to 15,000 tokens, five TypeScript and five Python,
+repositories of roughly 6,900 to 18,500 tokens, five TypeScript and five Python,
 with 30 to 50 attempts per side in the cold runs and one repeat per task in the
 routed runs. The team against single model comparison exists only on the ten small
 tasks. The repeated large-repository run in
@@ -6104,8 +6104,8 @@ was faster, by 13.6% and 29.0%. In an earlier one-repeat Codex pilot, AgentHead'
 packs alone made attempts 32.1% slower; the three-repeat run measured -3.4% and
 that slowdown did not hold up ([bench-results README](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/README.md#codex-runs), [issue #89](https://github.com/singhharsh1708/agenthead/issues/89)).
 
-The team also plans and implements with cheaper models than the single side, so
-the cost saving does not separate routing from model price. Reports:
+The team also plans and implements with cheaper models than the single side, and that
+is where most of the saving comes from: with every call repriced at the single model's rates, the Codex team costs more ($26.71 against $19.75) and the Claude team about the same ($16.90 against $17.20). Reports:
 [`team.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-06-routed/team.json),
 [`single.json`](https://github.com/singhharsh1708/agenthead/blob/main/bench-results/2026-12-06-routed/single.json).
 
@@ -6230,9 +6230,10 @@ verifier's own words, and says plainly what they are not.
 
 - **Benchmark tasks, not public pull requests.** The tasks are the ten small
   repositories in [`packages/bench/tasks/coding`](https://github.com/singhharsh1708/agenthead/tree/main/packages/bench/tasks/coding).
-  The only run on a public repository so far, Julia NonlinearSolve.jl #1037, is
-  the one where both verifiers missed a defect; it is on
-  [Where AgentHead loses](https://singhharsh1708.github.io/agenthead/where-agenthead-loses.html#a-verifier-can-miss-a-real-defect).
+  Runs on public repositories went worse for the reviewer. On 20 SWE-bench Verified
+  issues it approved every final patch, including the six that failed the hidden
+  tests, and on Julia NonlinearSolve.jl #1037 both verifiers missed a defect. Both
+  are on [Where AgentHead loses](https://singhharsh1708.github.io/agenthead/where-agenthead-loses.html#a-verifier-can-miss-a-real-defect).
 - **Independent verifiers only.** In the team runs the verifier is a different
   model from the implementer: Codex `gpt-6.2-astra` reviewing `gpt-6.1-sol`, and
   Claude Opus 5.5 reviewing Sonnet 5.5. The single-model runs review their own
@@ -6406,10 +6407,10 @@ a bug it caught in the change.
   team needed 6 and 5 fix rounds against 4 and 4 for the single model (see
   [Benchmarks](https://singhharsh1708.github.io/agenthead/benchmarks.html) and [Where AgentHead loses](https://singhharsh1708.github.io/agenthead/where-agenthead-loses.html)).
 - **Verifiers are not oracles.** Cases 2 and 4 are the same task: the Codex
-  verifier asked for `NFD` and the Claude verifier for `NFKD`. A verifier also
-  missed a real defect on a public repository.
-- **Not a public-repository gallery yet.** A page of catches on public pull
-  requests needs more runs on public repositories than the one that exists.
+  verifier asked for `NFD` and the Claude verifier for `NFKD`. Verifiers have also approved wrong patches on public repositories.
+- **Not a public-repository gallery yet.** In the SWE-bench run five attempts were blocked once, then fixed and approved, but
+  the records do not say whether the blocked versions would have failed the hidden
+  tests, so they are not listed as catches.
 
 ---
 
@@ -6595,8 +6596,7 @@ Augment's code-understanding service, offered through its agent and over MCP.
   ([where it loses](https://singhharsh1708.github.io/agenthead/where-agenthead-loses.html#languages-outside-the-graph)).
 - **Scale of evidence.** Augment reports results on a public suite (Terminal Bench
   2.0). AgentHead's are 20 SWE-bench Verified issues, where packs raised cost per
-  resolved task by 60%, and ten small tasks, where the pack effect is not
-  statistically significant ([benchmarks](https://singhharsh1708.github.io/agenthead/benchmarks.html)).
+  resolved task by 60%, and ten small tasks, where the pack effect in the cold-cache runs is not statistically significant ([benchmarks](https://singhharsh1708.github.io/agenthead/benchmarks.html)).
 - **Proxy-level compression.** Caveman sits between the agent and the model and
   trims tool output on the wire, which AgentHead does not do: AgentHead selects
   and recovers evidence the agent asks for.

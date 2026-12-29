@@ -28,7 +28,8 @@ there. {% endcomment %}
     <ul>
       <li>
         A statistically significant saving from packs: every pack interval in
-        these runs crosses zero, and on SWE-bench Verified packs
+        the cold-cache and routed runs crosses zero, and on SWE-bench Verified
+        packs
         <a
           href="{{ '/benchmarks.html' | relative_url }}#results-on-20-instances"
           >cost more</a
@@ -40,9 +41,10 @@ there. {% endcomment %}
         repeat.
       </li>
       <li>
-        Which part of the team setup saves the money: it plans and implements
-        with cheaper models (<code>gpt-6.1-sol</code>, or Haiku 5.5 and Sonnet
-        5.5), and these runs do not separate that from routing itself.
+        A saving from routing itself: the team plans and implements with cheaper
+        models (<code>gpt-6.1-sol</code>, or Haiku 5.5 and Sonnet 5.5). With
+        every call repriced at the single model's rates, the Codex team costs
+        more and the Claude team about the same.
       </li>
       <li>
         A consistently faster team: the Codex team took 36–59% longer in wall

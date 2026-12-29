@@ -803,8 +803,10 @@ gitleaks: completed; 0 findings
         an estimated 60% and resolved no more issues.
       </h3>
       <p class="bench-stat-note">
-        With and without packs, the same 36 of 38 paired attempts were resolved.
-        The 95% interval is +35% to +90%. The AI reviewer approved every final
+        With and without packs, the same 36 of 38 paired attempts were resolved
+        (19 issues, two tries each). The 95% interval is +35% to +90%. How the
+        cache writes were billed is unknown; across the possible prices the
+        increase is between +32% and +111%. The AI reviewer approved every final
         patch, including the six that failed the hidden tests.
         <a href="{{ '/paper.html' | relative_url }}">Read the paper</a>
         ·
@@ -828,8 +830,8 @@ gitleaks: completed; 0 findings
   </div>
   {% include routed-plot.html %}
   <h3 class="bench-lead">
-    AgentHead packs on the small tasks: small savings, not statistically
-    significant.
+    AgentHead packs on the small tasks, cold cache: small savings, not
+    statistically significant.
   </h3>
   {% include interval-plot.html %} {% include bench-notes.html %}
   <p class="section-more">
@@ -866,9 +868,9 @@ gitleaks: completed; 0 findings
       <h3>Small samples</h3>
       <p>
         Twenty SWE-bench issues, where packs cost more, and ten small tasks,
-        where every pack interval crosses zero. The routed team has not been
-        compared with one model on SWE-bench, and the Codex team was slower in
-        wall time.
+        where packs had no statistically clear effect in the cold-cache runs.
+        The routed team has not been compared with one model on SWE-bench, and
+        the Codex team was slower in wall time.
       </p>
     </div>
     <div class="bench-note">

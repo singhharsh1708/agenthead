@@ -480,7 +480,7 @@ artifacts without executing agents.
 | `rate-limit-refill`      | API gateway           | continuous token refill, capped                |
 | `markdown-toc`           | documentation builder | no code-block headings, unique anchors         |
 
-Each repository also holds docs, other modules, sample data and a changelog that the task does not need, from about 6,000 to 15,000 tokens in all. That is above the noop threshold and no prompt names a file, so AgentHead packs every task, and the pack has to choose, both at the adaptive budget (1,000 tokens for all ten) and at `--context-budget 4000`. A hidden `check.mjs` or `check.py` beside each fixture decides success. It is not in the workspace, and the agent learns only its outcome through `run_check`. TypeScript checks transpile the workspace into a temporary directory (`ts-harness.mjs`) with the `typescript` package, which their manifests list in `checkModules`, and Python checks run `python3 -I -B`, so checks are offline and deterministic, and leave no files behind; they need Node and Python 3. Each check runs from a private copy, away from the task set (see "Task sets are trusted code"). Each task's `solution/` holds a reference fix, which the tests apply to confirm the task fails as shipped and passes once fixed.
+Each repository also holds docs, other modules, sample data and a changelog that the task does not need, from about 6,900 to 18,500 tokens in all. That is above the noop threshold and no prompt names a file, so AgentHead packs every task, and the pack has to choose, both at the adaptive budget (1,000 tokens for all ten) and at `--context-budget 4000`. A hidden `check.mjs` or `check.py` beside each fixture decides success. It is not in the workspace, and the agent learns only its outcome through `run_check`. TypeScript checks transpile the workspace into a temporary directory (`ts-harness.mjs`) with the `typescript` package, which their manifests list in `checkModules`, and Python checks run `python3 -I -B`, so checks are offline and deterministic, and leave no files behind; they need Node and Python 3. Each check runs from a private copy, away from the task set (see "Task sets are trusted code"). Each task's `solution/` holds a reference fix, which the tests apply to confirm the task fails as shipped and passes once fixed.
 
 ## Context configurations
 
@@ -731,9 +731,9 @@ npm run bench -- swebench run --agent team --routing routing/team.json --pricing
   collects each workspace's diff, builds the instance images in the background
   while agents run, then grades every arm and repeat.
 - It adds `--localize graph` (the graph is indexed in a copy of the checkout for
-  the pack arm only), `--require-repro` and `--image-exec` (both experimental and
-  not model-tested: they run the verifier's repro, or tell the agent how to run
-  code, in the instance's image),
+  the pack arm only), `--require-repro` and `--image-exec` (they run the
+  verifier's repro, or tell the agent how to run code, in the instance's image;
+  `--require-repro` is experimental and not model-tested),
   `--pack-layout`, `--context-budget`, `--budget-tokens` and `--max-rounds`, as
   for `run`.
 - `--agent gold`, `empty` and `touch` call no model. They apply the reference

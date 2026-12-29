@@ -133,7 +133,7 @@ a backup and support `--remove`; generic setup only prints JSON. See the
 
 ### SWE-bench Verified: packs cost more
 
-On 20 real GitHub issues, two attempts per side (Haiku 5.5 plans, Sonnet 5.5
+On 20 real GitHub issues (19 of them run on both sides), two attempts per side (Haiku 5.5 plans, Sonnet 5.5
 implements, Opus 5.5 reviews), packs raised cost per resolved task by 60.1% (95%
 interval +35.2% to +89.6%) and resolved no more issues: 36 of the 38 paired
 attempts with packs, and the same 36 without. The reviewer approved every final
@@ -198,7 +198,7 @@ attempts; over the eight tasks both sides passed, the saving is -44.5%. Reports:
   does the modelling. The conductor runs agents you have installed.
 - **Graph languages.** The code graph covers TypeScript, JavaScript and Python.
 - **Small samples.** Twenty SWE-bench issues, where packs cost more, and ten small
-  tasks, where every pack interval crosses zero. The routed team has not been
+  tasks, where packs had no statistically clear effect in the cold-cache runs. The routed team has not been
   compared with one model on SWE-bench; the Codex team was slower in wall time.
 - **Early development.** Version 0.3.0 is the current release; 0.2.0 was the
   first public one. CI is required on Linux, macOS and Windows with Node 22, 24 and 26.
