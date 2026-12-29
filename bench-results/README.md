@@ -185,8 +185,8 @@ for the team (baseline and AgentHead context) and 0 and 2 for single.
 
 The intervals use the same method as the Codex run: team as the treated side, in
 the team report's `tasks[]` order, 20,000 resamples, seed 1. With ten tasks and
-one repeat they say little about other task sets, and the team's cheaper planning
-and implementation models are not separated from routing itself.
+one repeat they say little about other task sets, and most of the saving is the lower price of the team's planning and
+implementation models.
 
 The reports come from ten shard runs of two tasks each (`team-s0..4`,
 `single-s0..4`) with identical settings, none stopped early. They were merged the

@@ -66,7 +66,8 @@ for field limits and known false positives.
 No. That is one warm-repeat aggregate from one model on ten small tasks. Most of
 the measured saving comes from caching across repeats; first cold attempts were
 only 1.3% cheaper with a confidence interval crossing zero. The pilot was more
-expensive. See [benchmarks](benchmarks.md) and
+expensive, and on 20 SWE-bench Verified issues packs raised cost per resolved task
+by 60%. See [benchmarks](benchmarks.md) and
 [where AgentHead loses](where-agenthead-loses.md).
 
 ## How does AgentHead compare with Caveman, Understand Anything or Conductor?

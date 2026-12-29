@@ -2469,6 +2469,15 @@ html:not(.js) .integration + .integration {
   white-space: nowrap;
 }
 
+.bench-stat-loss {
+  color: var(--ink);
+}
+
+.bench-stat-note {
+  max-width: 60ch;
+  margin: var(--space-3) 0 0;
+}
+
 .bench-stat-dash {
   margin-inline: 0.08em;
   letter-spacing: 0;

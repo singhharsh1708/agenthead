@@ -16,6 +16,11 @@ metric is **cost per success**: total cost of all attempts, including failures,
 divided by successful attempts, separately for baseline and AgentHead. Read success
 counts, token totals, wall time and recoveries alongside it.
 
+**So far, no.** On 20 SWE-bench Verified issues, AgentHead packs raised cost per
+resolved task by 60.1% and resolved no more issues
+([results](#results-on-20-instances)). In the cold-cache runs on ten small tasks they lowered the
+estimate, but every interval crosses zero.
+
 **Most of the adaptive run's -11% comes from prompt caching across repeats.**
 Repeats 2 and 3 reused the first prompt within the five-minute cache lifetime.
 AgentHead's larger first prompt gains more from that cache. First cold attempts were
@@ -99,8 +104,8 @@ high effort and verifies with `gpt-6.2-astra`; the single model,
 Claude team plans with `claude-haiku-5-5` at low effort, implements with
 `claude-sonnet-5-5` and verifies with `claude-opus-5-5`, both at high effort; the
 single model, `claude-opus-5-5` at high effort, does every role and reviews its
-own work in a fresh call. These runs do not separate routing from the cheaper
-planning and implementation models. They cover ten small tasks with one repeat
+own work in a fresh call. The saving is mainly the price of the team's cheaper
+planning and implementation models: with every call repriced at the single model's rates, the Codex team costs more ($26.71 against $19.75) and the Claude team about the same ($16.90 against $17.20). The runs cover ten small tasks with one repeat
 each, and their costs are API-equivalent estimates from the price table saved
 in each report, not bills. The Claude prices are Anthropic's public list prices
 ([pricing page](https://platform.claude.com/docs/en/about-claude/pricing)),
@@ -150,8 +155,8 @@ reports were recorded on 2026-12-04; they are not a current price quotation.
 
 AgentHead was cheaper in all three cold runs (-4% to -16%) and consistently faster
 (-22% to -37% wall time), but the cost difference is not statistically significant
-at 30 to 50 attempts per side. **Every cold-run 95% interval still crosses zero:
-the effect is suggestive, not yet significant.**
+at 30 to 50 attempts per side. **Every cold-run 95% interval crosses
+zero, and the saving did not appear on [SWE-bench Verified](#results-on-20-instances).**
 
 {% include interval-plot.html %}
 
@@ -308,8 +313,8 @@ strong model. The 2026-12-06 runs above found the team cheaper per success
 than the single model (Codex -36.4% with baseline context and -39.5% with
 AgentHead packs; Claude -48.4% and -44.6%; all four 95% intervals exclude zero)
 on ten small tasks with one repeat, using estimated costs. The Codex team took
-longer; the Claude team took less wall time. **No large-repository result is
-claimed.** The method uses `packages/bench`'s existing runner, coding
+longer; the Claude team took less wall time. **This comparison has not been run on
+large repositories.** The method uses `packages/bench`'s existing runner, coding
 tasks, isolated hidden checks, cold-cache prompts, pricing and reports.
 
 Both `--agent team --routing <file>` and `--agent single --routing <file>`
@@ -493,7 +498,8 @@ fake adapters only; no real agents or model APIs run in CI.
 The harness accepts a pinned `repo` in place of `fixture`: `url`, full 40-hex
 `baseCommit` and `fixCommit`, optional `treeSha`, nonempty `testPaths`, and a
 required `patchSha256` of the test-only diff. Branches and tags are rejected.
-No repository benchmark tasks or large-repository results are bundled yet.
+No repository benchmark tasks of this kind, or results for them, are bundled yet; the
+SWE-bench records are with the [paper](paper.md).
 
 Each run initializes a separate bare repository for each URL/base pair and
 fetches only history reachable from `baseCommit`, without tags or other branches.
@@ -608,6 +614,35 @@ prepares a checkout, runs the arm, collects `git diff` as the patch and reads th
 harness's verdict. Agents never see the tests or the gold patch, and no answer is
 on disk while they run (see [Leakage controls](#leakage-controls)).
 
+### Results on 20 instances
+
+Run 48026753543, 8 December 2026, at commit `911a526`: 20 instances (seed 3), two
+repeats per arm, the routed Claude team (`claude-haiku-5-5` plans,
+`claude-sonnet-5-5` implements, `claude-opus-5-5` reviews), with and without
+AgentHead packs.
+
+|                                      | Without packs | With packs  |
+| ------------------------------------ | ------------- | ----------- |
+| Instances, attempts                  | 20, 40        | 19, 38      |
+| Resolved                             | 36 of 40      | 36 of 38    |
+| Resolved, 38 paired attempts         | 36            | the same 36 |
+| Reviewer approved                    | 40 of 40      | 38 of 38    |
+| Approved but failed the hidden tests | 4             | 2           |
+| Cost per resolved task               | $0.365        | $0.559      |
+
+**Packs raised cost per resolved task by 60.1%** on the 19 instances both arms ran
+(95% task-clustered bootstrap interval +35.2% to +89.6%). `sympy__sympy-18763` ran
+only without packs and failed twice there, which is the whole difference between
+36 of 40 and 36 of 38; identical paired outcomes in a sample this size do not
+establish that packs leave the resolve rate unchanged.
+
+Costs are lower bounds, because one-hour cache writes were priced at the
+five-minute rate. The run did not record the split, and across every possible split
+the increase lies between +32.1% and +110.6%. The conductor's own required checks,
+the strict ledger and other later changes were not on in this run and have not been
+measured. The [paper](paper.md) has the full tables, the per-attempt records and
+the script that recomputes them.
+
 The dataset is `SWE-bench/SWE-bench_Verified`. The older
 `princeton-nlp/SWE-bench_Verified` copy has the same 500 instances but lacks the
 image, eval script and log parser columns that swebench 5.x grades from.
@@ -708,8 +743,8 @@ verifier that now reads the pack's files itself may spend some of it back. Compa
 
 A 20-task, 2-repeat Actions run of the Claude team (haiku plan, sonnet implement,
 opus verify) resolved the same tasks with and without the pack, but the pack arm
-cost 60% more per resolved task (35% to 90% over the repeats). Its cache writes were
-6.0M tokens against 1.7M, and its input 39.6M against 22.2M. Sending the full pack
+cost 60% more per resolved task (95% interval 35% to 90%). Its cache writes were
+6.0M tokens against 1.7M, and its input 39.6M against 21.1M on the paired attempts. Sending the full pack
 to the planner and the first implement call (above) did not fix that. Three
 switches, on by default for routed runs (`--agent team` or `single`), go after the
 rest. None has been measured yet: they are there to be compared on one seed.
@@ -1105,9 +1140,9 @@ runs only if every part is allowed) plus Claude Code's built-in read-only comman
 list is ever widened; a deny rule misses `/usr/bin/curl` and `sh -c '...'`. Edits
 still go through the Edit and Write tools. The wrapper's container runs with
 `--network none`, so what an agent runs through it cannot fetch the upstream fix.
-The Bash rule that denies commands naming the helper's home is still there. None of
-this was run against a model yet: the preflight below checks that the wrapper runs
-and the argv tests check the rules.
+The Bash rule that denies commands naming the helper's home is still there. The [20-instance run](#results-on-20-instances) used this
+policy; the preflight below checks that the wrapper runs and the argv tests check the
+rules.
 
 Before the preflight, a model-free step (`agenthead-bench swebench exec-check`, with
 the run's sample, seed and shard) builds the shard's first instance image, which the
@@ -1251,8 +1286,9 @@ first two are structural, the rest catch mistakes.
 What this does not cover, so read a result with it in mind. **Agents have network
 access and could look the fix up online** (the repository, its pull requests and
 the many public mirrors of SWE-bench), and a model trained on these repositories
-may already know it. Nothing here restricts that; layer 1 only removes every local
-copy. The Claude adapter uses `--output-format json`, which records no tool calls,
+may already know it. By default nothing here restricts that; layer 1 only removes every
+local copy. With `image_exec`, as in the 20-instance run, the Bash rules above also deny
+network commands by name, which is not a sandbox. The Claude adapter uses `--output-format json`, which records no tool calls,
 so a read outside the workspace shows up only if its content reaches the final
 message, the output tails or the patch.
 
@@ -1372,27 +1408,26 @@ there are no measured live attempted-exploit or successful-bypass rates for it.
 ### Limits of this harness
 
 - Agents work on the host, in a checkout without the project's dependencies.
-  Two options run commands in the instance image and are **experimental and not
-  model-tested**: `--image-exec` (off by default, so it is in no agent's prompt
-  unless you ask; the Actions workflow turns it on) tells an agent how to run
-  commands there, and `--require-repro`
-  runs the team verifier's repro there. Each applies the agent's diff to a fresh
+  Two options run commands in the instance image. `--image-exec` (off by default, so it is
+  in no agent's prompt unless you ask; the Actions workflow turns it on) tells an agent
+  how to run commands there, and the [20-instance run](#results-on-20-instances) used it.
+  `--require-repro` runs the team verifier's repro there and is **experimental and not
+  model-tested**. Each applies the agent's diff to a fresh
   container with no network and runs the command in the instance's conda
   environment. They were run by hand against the sympy and django images from a
   normal shell. They were not shown to work from inside an agent's sandbox, which
   must reach the Docker socket and write to the uv cache, so the workflow runs the
   agents without Claude Code's sandbox when it uses them. The wiring is covered by
   offline tests (the prompts, the wrapper, the Bash allow and deny rules in argv,
-  Claude-only routing, the exec check against a stub helper); no model has yet run
-  tests through it on a real image, so the label stays until a run has. The default repro command
+  Claude-only routing, the exec check against a stub helper). The default repro command
   runs the repro file as a script (`python {file}`), because those images have no
   pytest; `--repro-command` takes another, with `{instance}` for the instance id.
 - Only the routed agents (`team`, `single`) and the three no-model validation
   agents are supported. The Claude API and Codex adapters rely on a check the
   agent can run during the attempt, and the official harness only grades after.
-- No paid model call was made to build or validate this: the arms themselves are
-  untested on real instances, the pack on django came to its 4,000-token cap
-  offline, and no resolve rate is reported here.
+- The team arm has been run on 20 instances
+  ([results](#results-on-20-instances)); the single arm has no published result on
+  real instances.
 - Instances run one at a time; images build and grading run in parallel. The
   hard cap of 100 attempts per `run` in the bench applies per instance, so it does
   not limit a sample.
@@ -1410,19 +1445,19 @@ there are no measured live attempted-exploit or successful-bypass rates for it.
 - **Caching across repeats explains most of the earlier adaptive run's -11%.** The cold-repeat
   confidence interval crosses zero; these results do not establish a cold-start
   cost benefit. The three fully cold runs also have 95% intervals crossing zero.
-- Ten small repositories, roughly 6,000–15,000 tokens each; the earlier adaptive run has
-  only 30 attempts per side, and the cold runs have 30 to 50. Large-repository testing is still to come.
+- Ten small repositories, roughly 6,900–18,500 tokens each; the earlier adaptive run has
+  only 30 attempts per side, and the cold runs have 30 to 50. The SWE-bench run is
+  20 instances of one benchmark with one model family.
 - Baseline cost per success moved from $0.0247 to $0.0202 between runs, a swing
   larger than the claimed effect. Runs vary, and the pilot's one repeat versus
   the adaptive run's three further limits comparison.
 - Adaptive input tokens **increased 5.5%**. Lower output tokens and shorter wall
   time accompany the saving; it did not come from sending less input.
-- The Claude runs measure one model, and the Codex runs one more. Other models
+- The single-agent Claude runs measure one model, and the Codex runs one more. Other models
   have different prices and exploration behavior. Keep future per-model and per-method rows separate.
 - The routed comparisons have ten small tasks, one repeat and estimated costs,
   from one Codex run and one Claude run. The team plans and implements with
-  cheaper models than the single side, so they do not separate routing from
-  model price. The Codex team took longer in wall time; the Claude team did not.
+  cheaper models than the single side, and most of the saving is that price difference. The Codex team took longer in wall time; the Claude team did not.
   In the Claude run the single model's baseline-context cost includes two
   attempts the conductor rejected for a plan agent that modified files, and
   Haiku 5.5's higher price for prompts over 100,000 tokens is not applied.

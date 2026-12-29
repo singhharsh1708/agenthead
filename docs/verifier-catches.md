@@ -17,9 +17,10 @@ verifier's own words, and says plainly what they are not.
 
 - **Benchmark tasks, not public pull requests.** The tasks are the ten small
   repositories in [`packages/bench/tasks/coding`](https://github.com/singhharsh1708/agenthead/tree/main/packages/bench/tasks/coding).
-  The only run on a public repository so far, Julia NonlinearSolve.jl #1037, is
-  the one where both verifiers missed a defect; it is on
-  [Where AgentHead loses](where-agenthead-loses.md#a-verifier-can-miss-a-real-defect).
+  Runs on public repositories went worse for the reviewer. On 20 SWE-bench Verified
+  issues it approved every final patch, including the six that failed the hidden
+  tests, and on Julia NonlinearSolve.jl #1037 both verifiers missed a defect. Both
+  are on [Where AgentHead loses](where-agenthead-loses.md#a-verifier-can-miss-a-real-defect).
 - **Independent verifiers only.** In the team runs the verifier is a different
   model from the implementer: Codex `gpt-6.2-astra` reviewing `gpt-6.1-sol`, and
   Claude Opus 5.5 reviewing Sonnet 5.5. The single-model runs review their own
@@ -193,7 +194,7 @@ a bug it caught in the change.
   team needed 6 and 5 fix rounds against 4 and 4 for the single model (see
   [Benchmarks](benchmarks.md) and [Where AgentHead loses](where-agenthead-loses.md)).
 - **Verifiers are not oracles.** Cases 2 and 4 are the same task: the Codex
-  verifier asked for `NFD` and the Claude verifier for `NFKD`. A verifier also
-  missed a real defect on a public repository.
-- **Not a public-repository gallery yet.** A page of catches on public pull
-  requests needs more runs on public repositories than the one that exists.
+  verifier asked for `NFD` and the Claude verifier for `NFKD`. Verifiers have also approved wrong patches on public repositories.
+- **Not a public-repository gallery yet.** In the SWE-bench run five attempts were blocked once, then fixed and approved, but
+  the records do not say whether the blocked versions would have failed the hidden
+  tests, so they are not listed as catches.

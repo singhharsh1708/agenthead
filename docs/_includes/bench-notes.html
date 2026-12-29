@@ -3,7 +3,7 @@ the landing page and benchmarks.md; keep it in step with the Limitations section
 there. {% endcomment %}
 <div class="bench-notes">
   <div class="bench-note">
-    <h3>What this shows</h3>
+    <h3>What the small tasks show</h3>
     <ul>
       <li>
         A routed team had a lower estimated cost per success than one model
@@ -13,9 +13,9 @@ there. {% endcomment %}
         the team passed 20 of 20 and the single model 18 of 20.
       </li>
       <li>
-        AgentHead packs lowered the point estimate in every run: −4.0%, −15.9%
-        and −7.3% in the Claude cold-cache runs, −5.9% for Codex, and −6.8%,
-        −2.0%, −5.3% and −11.9% in the four routed runs.
+        AgentHead packs lowered the point estimate in each of these runs: −4.0%,
+        −15.9% and −7.3% in the Claude cold-cache runs, −5.9% for Codex, and
+        −6.8%, −2.0%, −5.3% and −11.9% in the four routed comparisons.
       </li>
       <li>
         Shorter wall time with packs in the Claude cold-cache runs, from −22% to
@@ -24,20 +24,27 @@ there. {% endcomment %}
     </ul>
   </div>
   <div class="bench-note">
-    <h3>What it does not show</h3>
+    <h3>What they do not show</h3>
     <ul>
       <li>
-        A statistically significant saving from packs: every pack interval
-        crosses zero.
+        A statistically significant saving from packs: every pack interval in
+        the cold-cache and routed runs crosses zero, and on SWE-bench Verified
+        packs
+        <a
+          href="{{ '/benchmarks.html' | relative_url }}#results-on-20-instances"
+          >cost more</a
+        >.
       </li>
       <li>
-        Results on large repositories, or with more repeats: the tasks are
-        small, and the routed runs had one repeat.
+        How a routed team compares with one model on larger repositories, or
+        with more repeats: the tasks are small, and the routed runs had one
+        repeat.
       </li>
       <li>
-        Which part of the team setup saves the money: it plans and implements
-        with cheaper models (<code>gpt-6.1-sol</code>, or Haiku 5.5 and Sonnet
-        5.5), and these runs do not separate that from routing itself.
+        A saving from routing itself: the team plans and implements with cheaper
+        models (<code>gpt-6.1-sol</code>, or Haiku 5.5 and Sonnet 5.5). With
+        every call repriced at the single model's rates, the Codex team costs
+        more and the Claude team about the same.
       </li>
       <li>
         A consistently faster team: the Codex team took 36–59% longer in wall

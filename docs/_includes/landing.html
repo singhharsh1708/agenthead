@@ -791,24 +791,47 @@ gitleaks: completed; 0 findings
   <div class="section-head">
     <h2 id="benchmarks-title">Measured, with limits.</h2>
     <p class="section-lead">
-      Benchmarks from 5 and 6 December 2026 on ten small coding tasks, five
-      TypeScript and five Python, with hidden checks: a routed team against one
-      model, and AgentHead packs against baseline context.
+      Two sets of benchmarks from December 2026: 20 real GitHub issues from
+      SWE-bench Verified, and ten small coding tasks with hidden checks.
     </p>
+  </div>
+  <div class="bench-stat">
+    <p class="bench-stat-figure bench-stat-loss" aria-hidden="true">+60%</p>
+    <div>
+      <h3 class="bench-lead">
+        On SWE-bench Verified, AgentHead packs raised cost per resolved task by
+        an estimated 60% and resolved no more issues.
+      </h3>
+      <p class="bench-stat-note">
+        With and without packs, the same 36 of 38 paired attempts were resolved
+        (19 issues, two tries each). The 95% interval is +35% to +90%. How the
+        cache writes were billed is unknown; across the possible prices the
+        increase is between +32% and +111%. The AI reviewer approved every final
+        patch, including the six that failed the hidden tests.
+        <a href="{{ '/paper.html' | relative_url }}">Read the paper</a>
+        ·
+        <a
+          href="{{ '/where-agenthead-loses.html' | relative_url }}#packs-cost-more-on-swe-bench-verified"
+          >Where AgentHead loses</a
+        >
+      </p>
+    </div>
   </div>
   <div class="bench-stat">
     <p class="bench-stat-figure" aria-hidden="true">
       36<span class="bench-stat-dash">–</span>48%
     </p>
     <h3 class="bench-lead">
-      A routed team cost an estimated <span class="nowrap">36–48%</span> less
-      per success than one model: 36–40% in a Codex run, 45–48% in a Claude run
-      (44.5% on the tasks both sides completed).
+      On ten small tasks, a routed team cost an estimated
+      <span class="nowrap">36–48%</span> less per success than one model: 36–40%
+      in a Codex run, 45–48% in a Claude run (44.5% on the tasks both sides
+      completed). Most of that is the lower price of the team's models.
     </h3>
   </div>
   {% include routed-plot.html %}
   <h3 class="bench-lead">
-    AgentHead packs: small savings, not yet statistically significant.
+    AgentHead packs on the small tasks, cold cache: small savings, not
+    statistically significant.
   </h3>
   {% include interval-plot.html %} {% include bench-notes.html %}
   <p class="section-more">
@@ -842,11 +865,12 @@ gitleaks: completed; 0 findings
       </p>
     </div>
     <div class="bench-note">
-      <h3>Small-task benchmarks</h3>
+      <h3>Small samples</h3>
       <p>
-        Ten small tasks. The pack effect is small and every interval crosses
-        zero. The Codex team was slower in wall time. Large repositories have
-        not been measured.
+        Twenty SWE-bench issues, where packs cost more, and ten small tasks,
+        where packs had no statistically clear effect in the cold-cache runs.
+        The routed team has not been compared with one model on SWE-bench, and
+        the Codex team was slower in wall time.
       </p>
     </div>
     <div class="bench-note">
